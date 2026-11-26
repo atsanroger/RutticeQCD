@@ -1,0 +1,227 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\renewcommand{\ttdefault}{cmtt}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=green!35!black,urlcolor=blue!50!black]{hyperref}
+\geometry{a4paper,left=2.5cm,right=2.5cm,top=2.4cm,bottom=2.6cm}
+\renewcommand{\baselinestretch}{1.05}
+\numberwithin{equation}{section}
+
+\newcommand{\dg}{^{\dagger}}
+\newcommand{\Gfive}{\Gamma_5}
+\newcommand{\Pro}{\mathcal P}
+\newcommand{\Dc}{\mathcal D_{\mathrm c}}
+\newcommand{\Dsym}{D_{\mathrm{sym}}}
+\newcommand{\Pp}{P_{+}}
+\newcommand{\Pm}{P_{-}}
+
+\title{Singular directions of the quark coarse operator\\ at $L_s=8$ and $L_s=16$}
+\author{Wei-Lun Chen}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We measure the smallest singular directions of the quark coarse operator $\Dc=\Pro\dg A\Pro$ of
+the multigrid for the even-odd preconditioned M\"obius domain-wall operator, on two quenched $16^4$
+configurations. $A$ is the M\"obius operator $D$ for the existing basis and $DB_5^{-1}$ for a basis
+built from $B_5s$ alone. For each right singular vector $v$ of $\Dc$ with singular value $\sigma$ we
+compute the ratio $r=\|A\Pro v\|/\sigma\geq1$. An exact coarse step replaces the component of the
+residual along such a direction by a fine residual $\sqrt{r^2-1}$ times larger. When only $L_s$
+changes from $8$ to $16$, $r$ of the smallest direction grows from $14.6$ to $1214$ for the
+$B_5s$ basis and from $16.6$ to $105$ for the existing basis. At $L_s=16$ two of the four smallest
+directions have coarse chirality of opposite signs and magnitude $0.72$ to $0.85$; at $L_s=8$ none
+of the four exceeds $0.37$. In four of the five runs that record it, at least $95\%$ of $\|A\Pro v\|^2$ of the four smallest
+directions lies on the three slices next to a wall. On the stout-smeared configuration at domain-wall height
+$M_5=1.8$ a quarter of it lies in the bulk, and the outer solve needs $132$ iterations, against $65$ at
+$M_5=1.0$, although $r$ of its smallest direction is $144$.
+\end{abstract}
+
+\section{Operators and coarse spaces}
+\label{sec:defs}
+
+The M\"obius operator $D$ acts on fields $\psi(x,s)$, with $x$ a site of the four-dimensional
+lattice and $s=0,\dots,L_s-1$, and uses $(b,c)=(1.5,0.5)$, the domain-wall height $M_5$ and the
+quark mass $m=0.001$. We write $D=1+Y+WB_5$, where $W=(4-M_5)-\frac12K$ is the Wilson operator
+with mass $-M_5$ ($K$ the Wilson hop), $Y$ is the hop in the fifth dimension,
+$(Y\psi)_s=-\Pm\psi_{s+1}-\Pp\psi_{s-1}$ with the mass terms at the walls, and $B_5=b-cY$. $B_5$
+acts within a four-dimensional site. The operator
+\begin{equation}
+\Dsym=DB_5^{-1}
+\label{eq:dsym}
+\end{equation}
+therefore reaches one site in four dimensions, as $D$ does, and $D^{-1}=B_5^{-1}\Dsym^{-1}$. With
+$\Gfive=\gamma_5R$ and $(R\psi)_s=\psi_{L_s-1-s}$, the two walls $s=0$ and $s=L_s-1$ are exchanged
+by $\Gfive$.
+
+\paragraph{Coarse space.} The lattice is divided into blocks $X$ of $4^4$ sites, $256$ blocks on
+$16^4$; a block holds all $s$. On each block a coarse space has orthonormal fine fields
+$q_{X,l}$, zero outside $X$, each an eigenvector of $\Gfive$. $\Pro$ is the matrix with these columns,
+so $\Pro\dg\Pro=1$, and
+\begin{equation}
+\Gfive\Pro=\Pro\sigma_3 ,
+\label{eq:sigma3}
+\end{equation}
+where $\sigma_3$, the coarse chirality matrix of Ref.~\cite{Babich}, is $\pm1$ on the columns
+with $\Gfive q_{X,l}=\pm q_{X,l}$. The columns are made from $n$ vectors $y_j$ of the setup on
+the even sites, which are low modes of the preconditioned operator from a filter, improved by
+three bootstrap rounds. Each $y_j$ is extended to all sites in two ways, $s_j$ for the quark factor and
+$\hat t_j$ for the Pauli--Villars factor of the preconditioner. On each block a vector $w$ gives the
+two columns $\frac12(1\pm\Gfive)w$, orthonormalized with the others. We compare two coarse spaces
+of the quark factor.
+\begin{itemize}
+\item \textbf{plain}. $\Pro$ from $\{s_j,\hat t_j\}$, $n=16$, $64$ columns per block, and $A=D$.
+\item \textbf{split}. $\Pro$ from $\{B_5s_j\}$ alone, $n=20$, $40$ columns per block, and
+$A=\Dsym$. The Pauli--Villars factor has its own coarse space from $\{\hat t_j\}$.
+\end{itemize}
+In both cases the quark coarse operator is
+\begin{equation}
+\Dc=\Pro\dg A\Pro ,
+\label{eq:dc}
+\end{equation}
+a square matrix of dimension $256\times64=16384$ (plain) or $256\times40=10240$ (split) on all
+sites of the coarse lattice.
+
+\paragraph{Measured quantities.} Let $\Dc=\sum_i\sigma_iu_iv_i\dg$ be the singular value
+decomposition, with $\sigma_1\le\sigma_2\le\dots$ and unit vectors $u_i$, $v_i$. For each $i$ we
+define three numbers. The \emph{ratio}
+\begin{equation}
+r_i=\frac{\|A\Pro v_i\|}{\sigma_i}
+\label{eq:ratio}
+\end{equation}
+compares the fine operator on the prolonged vector with the coarse operator on $v_i$. Since
+$\|\Dc v_i\|=\sigma_i$ and $\Dc v_i=\Pro\dg(A\Pro v_i)$, while $\|\Pro\dg z\|\le\|z\|$ for any fine
+field $z$, we have $r_i\ge1$, with $r_i=1$ exactly when $A\Pro v_i$ lies in the range of $\Pro$. The
+\emph{coarse chirality} is
+\begin{equation}
+\chi_i=v_i\dg\sigma_3v_i=(\Pro v_i)\dg\,\Gfive\,(\Pro v_i),
+\label{eq:chi}
+\end{equation}
+where the second form follows from Eq.~\eqref{eq:sigma3} and $\Pro\dg\Pro=1$; $-1\le\chi_i\le1$. The
+\emph{bulk share} $\beta_i$ is the fraction of $\|A\Pro v_i\|^2$ on the slices $3\le s\le L_s-4$,
+more than two slices away from both walls.
+
+We store $\Dc$ in single precision, as the solver does, as a dense matrix on the device. Its $16$
+smallest singular triplets come from subspace iteration on $(\Dc\dg\Dc)^{-1}$ with an LU
+factorization of $\Dc$; the eigenpairs of $\Dc\dg\Dc$ have relative residuals below
+$3\times10^{-9}$. $A\Pro v_i$ is computed with the operators of the solver.
+
+\section{A coarse step along a direction with large ratio}
+\label{sec:step}
+
+We follow one residual through the coarse step of $A$ alone; the cycle also contains the smoother
+and the Pauli--Villars factor, which this step leaves out. Let $h$ be a fine residual. The coarse
+step adds $\delta=\Pro\Dc^{-1}\Pro\dg h$ to the solution, and the new residual is
+$h'=h-A\delta$. Its restriction vanishes,
+\begin{equation}
+\Pro\dg h'=\Pro\dg h-\Pro\dg A\Pro\,\Dc^{-1}\Pro\dg h=0 ,
+\end{equation}
+so $h'=(1-\Pro\Pro\dg)h'$. Inserting the singular value decomposition,
+$\Dc^{-1}\Pro\dg h=\sum_iv_i\,(u_i\dg\Pro\dg h)/\sigma_i$, and applying $1-\Pro\Pro\dg$ to
+$h-A\delta$ gives
+\begin{equation}
+h'=(1-\Pro\Pro\dg)h-\sum_i\frac{u_i\dg\Pro\dg h}{\sigma_i}\,(1-\Pro\Pro\dg)A\Pro v_i .
+\label{eq:hprime}
+\end{equation}
+The vector multiplying the $i$-th coefficient has the norm
+\begin{equation}
+\big\|(1-\Pro\Pro\dg)A\Pro v_i\big\|^2=\|A\Pro v_i\|^2-\|\Pro\dg A\Pro v_i\|^2
+=\sigma_i^2r_i^2-\sigma_i^2 ,
+\end{equation}
+by Eq.~\eqref{eq:ratio} and $\|\Pro\dg A\Pro v_i\|=\|\Dc v_i\|=\sigma_i$. The $i$-th term of
+Eq.~\eqref{eq:hprime} thus has the norm
+\begin{equation}
+|u_i\dg\Pro\dg h|\,\sqrt{r_i^2-1} .
+\label{eq:amp}
+\end{equation}
+A direction with $r_i$ near $1$ removes the component $u_i\dg\Pro\dg h$ of the residual. A
+direction with $r_i\gg1$ replaces it by a residual outside the coarse space, $\sqrt{r_i^2-1}$
+times larger. Since $\Pro v_i$ is a unit vector, $\|A\Pro v_i\|=\sigma_ir_i$, so a large ratio at
+small $\sigma_i$ means that $\Pro v_i$ has a small coarse image but an ordinary fine one. We call
+such a direction \emph{spurious}.
+
+\section{Measurements on \texorpdfstring{$16^4$}{16\^{}4}}
+\label{sec:results}
+
+\begin{table}[!htbp]
+\centering
+\caption{The four smallest singular directions $i$ of $\Dc$ (Eq.~\eqref{eq:dc}) on $16^4$:
+singular value $\sigma_i$, ratio $r_i$ (Eq.~\eqref{eq:ratio}), coarse chirality $\chi_i$
+(Eq.~\eqref{eq:chi}) and bulk share $\beta_i$ (Sec.~\ref{sec:defs}); a dash marks a run that did
+not record $\beta_i$. ``conf'' is the configuration, ``GCR'' the outer iterations of the same run.
+Setup S: $M_5=1.0$, stout smearing, $\rho=0.1$, three steps, Chebyshev smoother of degree $8$ on
+the interval ratio $10$. ``S unsmeared'' and ``S at $M_5=1.8$'' change one of these. Setup B:
+$M_5=1.8$, no smearing, smoother $12$, $30$.}
+\label{tab:modes}
+\vspace{4pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}lccrcccrr@{}}
+\toprule
+basis, setup & conf & $L_s$ & GCR & $i$ & $\sigma_i$ & $r_i$ & $\chi_i$ & $\beta_i$\\
+\midrule
+\input{spurious_table.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+The configurations are configurations~1 ($Q=0$) and 4 ($Q=+3$) of the $16^4$ quenched ensemble
+at $\beta=6.0$ of Ref.~\cite{MGnote}, with the topological charge $Q$ from the Wilson flow. Both
+bases use a filter of two rounds, three bootstrap rounds of four steps, BiCGStab for the quark coarse solve to $|r|^2/|b|^2<10^{-2}$ in single precision, CG with
+$\tau=10^{-3}$ for the Pauli--Villars factor, and GCR(2) on the even sites until
+$|D\psi-\eta|^2/|\eta|^2<10^{-18}$, at most $300$ iterations. Table~\ref{tab:modes} lists the
+results.
+
+\paragraph{Fifth-dimension extent.} Changing only $L_s$ from $8$ to $16$ multiplies $r_1$ by $83$
+(split) and by $6.3$ (plain). For the split basis in setup S on configuration~4, $r_1$ grows from $14.6$ to
+$1214$ while $\sigma_1$ moves from $9.0\times10^{-4}$ to $7.7\times10^{-4}$. For the plain basis
+in setup B on configuration~1, $r_1$ grows from $16.6$ to $105$ at $\sigma_1\approx10^{-2}$. At
+$L_s=8$ the first direction of the split basis with $r_i>100$ is $i=4$ ($r_4=221$).
+
+\paragraph{Chirality.} At $L_s=16$ both cases have a pair of directions with $r_i>90$ and
+chirality of opposite signs. They are $\chi_1=-0.85$ and $\chi_4=+0.84$ (split, S), and
+$\chi_1=+0.78$ and $\chi_2=-0.72$ (plain, B). At $L_s=8$ the four smallest directions have $|\chi_i|\le0.02$ (split, S) and
+$|\chi_i|\le0.37$ (plain, B). The spurious directions of S at $M_5=1.8$ have
+$|\chi_i|\le0.10$.
+
+\paragraph{Position in the fifth dimension.} In the runs that record $\beta_i$, the fine residual
+$A\Pro v_i$ of the spurious directions lies at the walls, except in S at $M_5=1.8$. For $i\le4$ at $L_s=16$, $\beta_i\le0.04$
+(split, S) and $\beta_i\le0.05$ (plain, B), so at least $95\%$ of $\|A\Pro v_i\|^2$ is on the three
+slices next to a wall. In S at $M_5=1.8$, $\beta_i=0.24$ to $0.25$ for $i\le4$.
+
+\paragraph{Iteration counts.} The outer iteration count is not ordered by $\sigma_1$ or $r_1$. On
+configuration~4 at $L_s=16$ with the split basis, S needs $65$ iterations with
+$(\sigma_1,r_1)=(7.7\times10^{-4},1214)$, and S at $M_5=1.8$ needs $132$ with
+$(2.5\times10^{-3},144)$. Without smearing the four smallest directions have $r_i\le29.5$ and the
+solve needs $34$ iterations.
+
+\section{Open questions}
+\label{sec:open}
+
+\begin{enumerate}
+\item Why the longer fifth dimension moves spurious directions to the bottom of the coarse
+spectrum, although their fine residual stays within three slices of a wall.
+\item Whether the stall of the plain basis on $24^4$ in setup B at $L_s=16$ comes from the same
+directions. Its coarse operator has dimension $82944$, too large for the dense factorization of
+Sec.~\ref{sec:defs}; an iterative singular value solver on the device would answer it.
+\item How the terms of Eq.~\eqref{eq:amp}, together with the smoother and the Pauli--Villars factor,
+determine the iteration count, since neither $\sigma_1$ nor $r_1$ orders it.
+\item Whether, in S at $M_5=1.8$, the bulk residual comes from the branches of $W$ near zero. The
+free spectrum of $W$ has the real parts $-M_5+\sum_\mu(1-\cos p_\mu)$, which is $0.2$ at
+$M_5=1.8$ when one $p_\mu$ equals $\pi$ and the others vanish.
+\end{enumerate}
+
+\begin{thebibliography}{9}
+\bibitem{MGnote} W.-L.~Chen, \emph{Multigrid for the even-odd preconditioned M\"obius domain-wall
+operator}, internal note (2026), Appendix on the gauge configurations.
+\bibitem{Babich} R.~Babich, J.~Brannick, R.~C.~Brower, M.~A.~Clark, T.~A.~Manteuffel, S.~F.~McCormick,
+J.~C.~Osborn and C.~Rebbi, \emph{Adaptive multigrid algorithm for the lattice Wilson-Dirac operator},
+Phys.\ Rev.\ Lett.\ \textbf{105} (2010) 201602 [arXiv:1005.3043].
+\end{thebibliography}
+
+\end{document}
