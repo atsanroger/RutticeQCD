@@ -1,7 +1,7 @@
 //! Ã† with the adjoint of the cycle of Ã. With the roles of D and D_PV exchanged, the even-odd
 //! Pauli-Villars operator of the right form is (S C_e⁻¹)† (S_PV C_PV,e⁻¹) = Ã†, and the cycle
 //! built the same way on the prolongation P of Ã is its exact adjoint in structure: the
-//! correction C_PV,e π P (P†D_PV P)⁻¹ P† ι π P (P†D†P)⁻¹ P† ι C_e† = C†, the Chebyshev smoother
+//! correction C_PV,e J† P (P†D_PV P)⁻¹ P† J J† P (P†D†P)⁻¹ P† J C_e† = C†, the Chebyshev smoother
 //! (real coefficients) on Ã†. Since ‖1 − M Ã‖ = ‖1 − Ã† M†‖ it should precondition Ã† as well
 //! as M does Ã; Γ5 M Γ5 does not (Γ5 Ã Γ5 ≠ Ã†). The adjoint factor P†D†P is solved by MINRES on
 //! the Γ5-Hermitian form of P†DP or by BiCGStab on its exact adjoint.
