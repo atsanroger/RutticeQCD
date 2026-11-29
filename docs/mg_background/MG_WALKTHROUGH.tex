@@ -88,7 +88,7 @@ multigrid cycle $\mathcal M$ as right preconditioner per step.
 \item \emph{One cycle} (Sec.~\ref{sec:cycle}). A Chebyshev smoother before and after the coarse
 correction.
 \item \emph{The coarse correction} (Sec.~\ref{sec:factor}). $\AR^{-1}$ factorizes into
-$\Ce\,\pi D^{-1}\iota\,\pi(\Dpv\dg)^{-1}\iota\,\Cpve\dg$; each inverse is replaced by a solve on
+$\Ce\,J\dg D^{-1}J\,J\dg(\Dpv\dg)^{-1}J\,\Cpve\dg$; each inverse is replaced by a solve on
 the coarse lattice, the Pauli--Villars factor by CG on a regularized normal equation and the quark
 factor by BiCGStab with further levels (Sec.~\ref{sec:coarsesolve}).
 \item \emph{The coarse space} (Secs.~\ref{sec:lifts}--\ref{sec:probe} and \ref{sec:filter}).
@@ -125,13 +125,13 @@ $A'$, $X$ & $(\Dpv\Cpv^{-1})\dg DC^{-1}$; $X=\Dpv\Cpv^{-1}$ & \ref{sec:Aprime} &
 $Q$, $\alpha$ & Neff's rescaling and its parameter & \ref{sec:neff} & \\
 $\Ce,\Co,D_{eo},D_{oe}$ & even-odd blocks of $D$ & \ref{sec:eoblocks} & \\
 $S$ & Schur complement of $D$ on the even sites ($\Spv$: of $\Dpv$) & \ref{sec:schur} & \\
-$\iota$, $\pi$ & embed an even field; take the even part & \ref{sec:Sinv} & \\
+$J$, $J\dg$ & embed an even field; take the even part & \ref{sec:Sinv} & \\
 $\AR$, $\AL$ & right and left preconditioned forms & \ref{sec:pvforms} & \\
 $\mathcal K$, $\mathcal K^{(\alpha)}$ & left Schur factor $\Ce^{-1}S$, and with $\alpha$ & \ref{sec:pvforms} & \\
 $\Pro$, $\Dc$, $\Dcpv$ & prolongation; coarse operators $\Pro\dg D\Pro$, $\Pro\dg\Dpv\Pro$ & \ref{sec:factor} & \\
 $O_R,O_M,O_L$, $e$ & site-local factors of the correction; the correction & \ref{sec:factor} & \\
 $n_v$, $\Sigma$ & test vectors ($2n_v$ components per coarse site); their chirality signs & \ref{sec:agg} & \\
-$y_j$, $s$, $\hat t$, $a$ & setup vectors; their two lifts; $a=\pi Ds$ & \ref{sec:lifts} & \\
+$y_j$, $s$, $\hat t$, $a$ & setup vectors; their two lifts; $a=J\dg Ds$ & \ref{sec:lifts} & \\
 $\phi_{X,k}$, $A(X)$, $B^\pm_\mu(X)$ & basis vector on block $X$; diagonal and link blocks of $\Dc$ & \ref{sec:probe} & \\
 $\tau$ & shift of the regularized Pauli--Villars solve & \ref{sec:coarsesolve} & \\
 $\mathcal D_\ell$, $B_\ell$, $\Pro_\ell$ & operator, diagonal blocks, prolongation of level $\ell$ & \ref{sec:coarsesolve} & \\
@@ -467,22 +467,22 @@ S|\psi_e\rangle&=|\eta'_e\rangle,\qquad S\equiv\Ce-D_{eo}\Co^{-1}D_{oe},\quad |\
 \label{eq:schur}
 \end{align}
 
-\subsection{$S^{-1}=\pi D^{-1}\iota$}
+\subsection{$S^{-1}=J\dg D^{-1}J$}
 \label{sec:Sinv}
-Let $\iota$ put an even-site field on the whole lattice (zero on the odd sites) and $\pi$ take
+Let $J$ put an even-site field on the whole lattice (zero on the odd sites) and $J\dg$ take
 the even part:
 \begin{equation}
-\iota|y\rangle=\begin{pmatrix}|y\rangle\\0\end{pmatrix},\qquad
-\pi\begin{pmatrix}|\psi_e\rangle\\|\psi_o\rangle\end{pmatrix}=|\psi_e\rangle .
+J|y\rangle=\begin{pmatrix}|y\rangle\\0\end{pmatrix},\qquad
+J\dg\begin{pmatrix}|\psi_e\rangle\\|\psi_o\rangle\end{pmatrix}=|\psi_e\rangle .
 \end{equation}
-For $|\eta\rangle=\iota|\eta_e\rangle$ we have $|\eta_o\rangle=0$, so $|\eta'_e\rangle=|\eta_e\rangle$
+For $|\eta\rangle=J|\eta_e\rangle$ we have $|\eta_o\rangle=0$, so $|\eta'_e\rangle=|\eta_e\rangle$
 and Eq.~\eqref{eq:schur} reads $S|\psi_e\rangle=|\eta_e\rangle$. Hence
 \begin{equation}
-S^{-1}|\eta_e\rangle=|\psi_e\rangle=\pi D^{-1}\iota|\eta_e\rangle\quad\Longrightarrow\quad S^{-1}=\pi D^{-1}\iota .
+S^{-1}|\eta_e\rangle=|\psi_e\rangle=J\dg D^{-1}J|\eta_e\rangle\quad\Longrightarrow\quad S^{-1}=J\dg D^{-1}J .
 \label{eq:Sinv}
 \end{equation}
 The same for $D\dg$: its block form is $\begin{pmatrix}\Ce\dg & D_{oe}\dg\\ D_{eo}\dg & \Co\dg\end{pmatrix}$,
-and elimination gives $\Ce\dg-D_{oe}\dg(\Co\dg)^{-1}D_{eo}\dg=S\dg$, so $S^{-\dagger}=\pi D^{-\dagger}\iota$.
+and elimination gives $\Ce\dg-D_{oe}\dg(\Co\dg)^{-1}D_{eo}\dg=S\dg$, so $S^{-\dagger}=J\dg D^{-\dagger}J$.
 
 \subsection{The Pauli--Villars preconditioned forms}
 \label{sec:pvforms}
@@ -545,7 +545,7 @@ form the two $Q_e$ cancel: $SQ_e(\Ce Q_e)^{-1}=S\Ce^{-1}$, so $\AR$ does not see
 &=(S\Ce^{-1})^{-1}\,\big[(\Spv\Cpve^{-1})\dg\big]^{-1}\nonumber\\
 &=\Ce S^{-1}\,\big[(\Cpve^{-1})\dg\Spv\dg\big]^{-1}\nonumber\\
 &=\Ce S^{-1}\,(\Spv\dg)^{-1}\Cpve\dg\nonumber\\
-&=\Ce\;\pi D^{-1}\iota\;\;\pi(\Dpv\dg)^{-1}\iota\;\;\Cpve\dg ,
+&=\Ce\;J\dg D^{-1}J\;\;J\dg(\Dpv\dg)^{-1}J\;\;\Cpve\dg ,
 \label{eq:ARinv}
 \end{align}
 where Eq.~\eqref{eq:Sinv} was used twice. The inverse is a product of the inverses of two
@@ -583,7 +583,7 @@ coarsening $\AR$ directly.
 
 The correction of a residual $r$ (Eq.~\eqref{eq:ARinv} read from the right) is
 \begin{equation}
-e=O_L\,\pi\Pro\,\Dc^{-1}\Pro\dg\iota\;O_M\;\pi\Pro\big(\Pro\dg\Dpv\dg\Pro\big)^{-1}\Pro\dg\iota\;O_R\,r
+e=O_L\,J\dg\Pro\,\Dc^{-1}\Pro\dg J\;O_M\;J\dg\Pro\big(\Pro\dg\Dpv\dg\Pro\big)^{-1}\Pro\dg J\;O_R\,r
 \end{equation}
 with the site-local factors
 \begin{center}
@@ -604,15 +604,15 @@ lattices.
 \AOut{correction $|e\rangle$}
 \AReq{prolongation $\Pro$; coarse solvers for $\Pro\dg\Dpv\dg\Pro$ and $\Dc$; $O_R$, $O_M$, $O_L$ of the table}
 \begin{steps}
-\item $|w\rangle:=\iota\,O_R|r\rangle$\Cm{to the whole lattice}
+\item $|w\rangle:=J\,O_R|r\rangle$\Cm{to the whole lattice}
 \item $|w_c\rangle:=\Pro\dg|w\rangle$\Cm{restriction}
 \item $|u_c\rangle:=(\Pro\dg\Dpv\dg\Pro)^{-1}|w_c\rangle$\Cm{Pauli--Villars coarse solve}
 \item $|u\rangle:=\Pro|u_c\rangle$\Cm{prolongation}
-\item $|g\rangle:=\iota\,O_M\,\pi|u\rangle$\Cm{even part, site factor, whole lattice}
+\item $|g\rangle:=J\,O_M\,J\dg|u\rangle$\Cm{even part, site factor, whole lattice}
 \item $|g_c\rangle:=\Pro\dg|g\rangle$\Cm{restriction}
 \item $|v_c\rangle:=\Dc^{-1}|g_c\rangle$\Cm{quark coarse solve}
 \item $|v\rangle:=\Pro|v_c\rangle$\Cm{prolongation}
-\item $|e\rangle:=O_L\,\pi|v\rangle$\Cm{even part, site factor}
+\item $|e\rangle:=O_L\,J\dg|v\rangle$\Cm{even part, site factor}
 \end{steps}
 \end{algo}
 The coarse operators are always those of the plain
@@ -635,31 +635,31 @@ $D$ and $\Dpv$, so one setup serves both forms and every $\alpha$.
   \foreach \y/\name in {0/even sites, -1/whole lattice, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]   (r)  at (0,0)       {$r$\exactval{=\AR y}};
-  \node[val]   (w1) at (1.8,-1)    {$\iota O_R r$\exactval{=\Dpv\dg\hat t}};
+  \node[val]   (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
   \node[pvsolve] (c1) at (3.6,-2)  {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
   \node[val]   (w2) at (5.4,-1)    {$u$\exactval{=\hat t}};
-  \node[val]   (e2) at (7.2,0)     {$\pi u$\exactval{=a=\pi Ds}};
-  \node[val]   (w3) at (9.0,-1)    {$\iota O_M\pi u$\exactval{=Ds}};
+  \node[val]   (e2) at (7.2,0)     {$J\dg u$\exactval{=a=J\dg Ds}};
+  \node[val]   (w3) at (9.0,-1)    {$J O_MJ\dg u$\exactval{=Ds}};
   \node[qsolve] (c2) at (10.8,-2)  {$\Dc^{-1}$};
   \node[val]   (w4) at (12.6,-1)   {$v$\exactval{=s}};
   \node[val]   (e)  at (14.4,0)    {$e$\exactval{=y}};
-  \draw[->] (r)  -- node[lab,sloped,above] {$\iota O_R$} (w1);
+  \draw[->] (r)  -- node[lab,sloped,above] {$J O_R$} (w1);
   \draw[->] (w1) -- node[lab,sloped,above] {$\Pro\dg$} (c1);
   \draw[->] (c1) -- node[lab,sloped,above] {$\Pro$} (w2);
-  \draw[->] (w2) -- node[lab,sloped,above] {$\pi$} (e2);
-  \draw[->] (e2) -- node[lab,sloped,above] {$\iota O_M$} (w3);
+  \draw[->] (w2) -- node[lab,sloped,above] {$J\dg$} (e2);
+  \draw[->] (e2) -- node[lab,sloped,above] {$J O_M$} (w3);
   \draw[->] (w3) -- node[lab,sloped,above] {$\Pro\dg$} (c2);
   \draw[->] (c2) -- node[lab,sloped,above] {$\Pro$} (w4);
-  \draw[->] (w4) -- node[lab,sloped,above] {$O_L\pi$} (e);
+  \draw[->] (w4) -- node[lab,sloped,above] {$O_LJ\dg$} (e);
 \end{tikzpicture}
 \caption{One factorized coarse correction, from $r$ (left) to $e$ (right), on its three lattices (the
 Pauli--Villars coarse solve in orange, the quark one in green):
-$u=\Pro(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg\iota O_Rr$ is the result of the first coarse solve, its
+$u=\Pro(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg J O_Rr$ is the result of the first coarse solve, its
 even part times $O_M$ is the right-hand side of the second, whose result is
-$v=\Pro\Dc^{-1}\Pro\dg\iota O_M\pi u$, and $e=O_L\pi v$. In blue, after ``$=$'', the values for
+$v=\Pro\Dc^{-1}\Pro\dg J O_MJ\dg u$, and $e=O_LJ\dg v$. In blue, after ``$=$'', the values for
 $r=\AR y$ in the right form with exact coarse solves and $s,\hat t\in\operatorname{range}\Pro$
 (Sec.~\ref{sec:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$): the first solve returns the lift
-$\hat t$, whose even part is $a=\pi Ds$, the second returns the lift $s$, and the correction
+$\hat t$, whose even part is $a=J\dg Ds$, the second returns the lift $s$, and the correction
 returns $y$.}
 \label{fig:correction}
 \end{figure}
@@ -671,8 +671,8 @@ returns $y$.}
 &=\big(Q_e^{-1}\Ce^{-1}SQ_e\big)^{-1}\,\big[(\Cpve^{-1}\Spv)\dg\big]^{-1}\nonumber\\
 &=Q_e^{-1}S^{-1}\Ce Q_e\,\big[\Spv\dg(\Cpve^{-1})\dg\big]^{-1}\nonumber\\
 &=Q_e^{-1}S^{-1}\Ce Q_e\,\Cpve\dg\,(\Spv\dg)^{-1}\nonumber\\
-&=\underbrace{Q_e^{-1}}_{O_L}\;\pi D^{-1}\iota\;\underbrace{\Ce Q_e\Cpve\dg}_{O_M}\;
-\pi(\Dpv\dg)^{-1}\iota\;\underbrace{1}_{O_R} .
+&=\underbrace{Q_e^{-1}}_{O_L}\;J\dg D^{-1}J\;\underbrace{\Ce Q_e\Cpve\dg}_{O_M}\;
+J\dg(\Dpv\dg)^{-1}J\;\underbrace{1}_{O_R} .
 \end{align}
 Unlike the right form, the Galerkin factor of $\Dpv\dg$ acts on the plain residual, and
 $\Cpve\dg$ lands between the two coarse solves, in $O_M$.
@@ -701,10 +701,10 @@ $\AR=(\Spv\Cpve^{-1})\dg S\Ce^{-1}$ (Sec.~\ref{sec:pvforms}),
 O_R|r\rangle&=\Cpve\dg(\Cpve^{-1})\dg\Spv\dg S\Ce^{-1}|y\rangle\nonumber\\
 &=\Spv\dg|a\rangle,\qquad |a\rangle\equiv S\Ce^{-1}|y\rangle .
 \end{align}
-The first solve, with $X=\Dpv\dg$, gets $\iota\Spv\dg|a\rangle$. By Eq.~\eqref{eq:galexact} it
+The first solve, with $X=\Dpv\dg$, gets $J\Spv\dg|a\rangle$. By Eq.~\eqref{eq:galexact} it
 returns the solution $|\hat t\rangle$ of
 \begin{equation}
-\Dpv\dg|\hat t\rangle=\iota\Spv\dg|a\rangle=\begin{pmatrix}\Spv\dg|a\rangle\\0\end{pmatrix}
+\Dpv\dg|\hat t\rangle=J\Spv\dg|a\rangle=\begin{pmatrix}\Spv\dg|a\rangle\\0\end{pmatrix}
 \end{equation}
 if $|\hat t\rangle\in\operatorname{range}\Pro$. The block form of $\Dpv\dg$ is the conjugate
 transpose of that of $\Dpv$, with the even sites on top:
@@ -724,9 +724,9 @@ Put this into the even rows:
 \end{align}
 so $|\hat t_e\rangle=|a\rangle$.
 
-\paragraph{The second solve.} Its right-hand side is $\iota O_M\pi|\hat t\rangle=\iota|a\rangle$, and
+\paragraph{The second solve.} Its right-hand side is $J O_MJ\dg|\hat t\rangle=J|a\rangle$, and
 $X=D$. By Eq.~\eqref{eq:galexact} it returns the solution $|s\rangle$ of
-$D|s\rangle=\iota|a\rangle=\iota S\Ce^{-1}|y\rangle$ if $|s\rangle\in\operatorname{range}\Pro$. The
+$D|s\rangle=J|a\rangle=J S\Ce^{-1}|y\rangle$ if $|s\rangle\in\operatorname{range}\Pro$. The
 odd rows give
 \begin{align}
 D_{oe}|s_e\rangle+\Co|s_o\rangle&=0\nonumber\\
@@ -738,15 +738,15 @@ and the even rows then read
 &=S|s_e\rangle=S\Ce^{-1}|y\rangle ,
 \end{align}
 so $|s_e\rangle=\Ce^{-1}|y\rangle$. The last step gives
-$|e\rangle=O_L\pi|s\rangle=\Ce\Ce^{-1}|y\rangle=|y\rangle$.
+$|e\rangle=O_LJ\dg|s\rangle=\Ce\Ce^{-1}|y\rangle=|y\rangle$.
 
 \paragraph{The two lifts.} The two solves need
 \begin{equation}
 |s\rangle=\begin{pmatrix}\Ce^{-1}|y\rangle\\-\Co^{-1}D_{oe}\Ce^{-1}|y\rangle\end{pmatrix},\qquad
 |\hat t\rangle=\begin{pmatrix}|a\rangle\\-(\Cpvo\dg)^{-1}D_{\mathrm{PV},eo}\dg|a\rangle\end{pmatrix},\qquad
-|a\rangle=S\Ce^{-1}|y\rangle=\pi D|s\rangle ,
+|a\rangle=S\Ce^{-1}|y\rangle=J\dg D|s\rangle ,
 \end{equation}
-with $|a\rangle=\pi D|s\rangle$ because $D|s\rangle=\iota S\Ce^{-1}|y\rangle$. They are called the
+with $|a\rangle=J\dg D|s\rangle$ because $D|s\rangle=J S\Ce^{-1}|y\rangle$. They are called the
 two \emph{lifts} of $|y\rangle$: each extends a field on the even sites to all lattice sites by
 solving the odd rows of one operator, as $\psi_o$ is rebuilt from $\psi_e$ after an even-odd
 solve. The correction returns $|y\rangle$ when both lifts lie in $\operatorname{range}\Pro$; the
@@ -875,7 +875,7 @@ breaks the exactness), and the left form is not exact at all; the cycle converge
 $|r\rangle=\AL|y'\rangle$, $|y'\rangle=\Ce^{-1}|y\rangle$ ($O_R=1$, $O_M=\Ce\Cpve\dg$, $O_L=1$):
 \begin{align}
 |r\rangle&=(\Cpve^{-1}\Spv)\dg\Ce^{-1}S\,\Ce^{-1}|y\rangle=\Spv\dg(\Cpve^{-1})\dg\Ce^{-1}|a\rangle,\qquad |a\rangle=S\Ce^{-1}|y\rangle,\nonumber\\
-\iota O_R|r\rangle&=\iota\Spv\dg|u\rangle,\qquad |u\rangle\equiv(\Cpve\dg)^{-1}\Ce^{-1}|a\rangle .
+J O_R|r\rangle&=J\Spv\dg|u\rangle,\qquad |u\rangle\equiv(\Cpve\dg)^{-1}\Ce^{-1}|a\rangle .
 \end{align}
 The first solve returns the Pauli--Villars lift of $|u\rangle$, not of $|a\rangle$. $|u\rangle$ differs from $|a\rangle$ by the
 site-local matrix $(\Cpve\dg)^{-1}\Ce^{-1}$, which mixes the slices $s$ and the spin, so its lift
@@ -1262,12 +1262,12 @@ eigenvalue $\lambda$ of $Y$. Going once around $s$ on one chirality multiplies b
 so $(-Y)^{L_s}=-m$ and $(-\lambda)^{L_s}=-m$. $B_5$ is therefore singular where
 $(-b/c)^{L_s}=-m$: for real $b$, $c$ and $m>0$ only at odd $L_s$, never at $L_s=8$ or $16$.
 
-\paragraph{On the even sites.} $\Gfive$ and $B_5$ act within a site, so they commute with $\pi$
-and $\iota$. With Eq.~\eqref{eq:Sinv} and $\iota\dg=\pi$,
+\paragraph{On the even sites.} $\Gfive$ and $B_5$ act within a site, so they commute with $J\dg$
+and $J$. With Eq.~\eqref{eq:Sinv},
 \begin{align}
-(S\dg)^{-1}&=\big(\pi D^{-1}\iota\big)\dg=\pi(D\dg)^{-1}\iota\nonumber\\
-&=\pi\,\Gfive B_5D^{-1}B_5^{-1}\Gfive\,\iota\nonumber\\
-&=\Gfive B_5\,\pi D^{-1}\iota\,B_5^{-1}\Gfive=\Gfive B_5\,S^{-1}B_5^{-1}\Gfive ,
+(S\dg)^{-1}&=\big(J\dg D^{-1}J\big)\dg=J\dg(D\dg)^{-1}J\nonumber\\
+&=J\dg\,\Gfive B_5D^{-1}B_5^{-1}\Gfive\,J\nonumber\\
+&=\Gfive B_5\,J\dg D^{-1}J\,B_5^{-1}\Gfive=\Gfive B_5\,S^{-1}B_5^{-1}\Gfive ,
 \end{align}
 with $B_5$ on the even sites. The solve with $D\dg$ of HMC is one even-site solve with $D$, with
 the same cycle and Krylov method.
@@ -1347,10 +1347,10 @@ iteration counts are the test. On $16^4$ at $m=0.01$ it needs \textcolor{red}{Ne
 Table~\ref{N-tab:b5}); on $12^4$ at $m=0.001$ in setup~S (stout links with $\rho=0.1$ and three steps, $M_5=1$; note Table~\ref{N-tab:setups}), GCR(2) stalls on the residual right-hand side of HMC (note, Sec.~V.B.2).
 
 \subsection{On the even sites (note Sec.~IV.C)}
-The solves of HMC are on the even sites. Since $\Gfive$ acts within a site it commutes with $\pi$
-and $\iota$, and with Eq.~\eqref{eq:Sinv}
+The solves of HMC are on the even sites. Since $\Gfive$ acts within a site it commutes with $J\dg$
+and $J$, and with Eq.~\eqref{eq:Sinv}
 \begin{equation}
-S^{-\dagger}=\pi D^{-\dagger}\iota\approx\pi\Gfive D^{-1}\Gfive\iota=\Gfive\,\pi D^{-1}\iota\,\Gfive
+S^{-\dagger}=J\dg D^{-\dagger}J\approx J\dg\Gfive D^{-1}\Gfive J=\Gfive\,J\dg D^{-1}J\,\Gfive
 =\Gfive S^{-1}\Gfive .
 \end{equation}
 The solve of $D\dg|w\rangle=|r\rangle$ is Algorithm~\ref{alg:dag}.
@@ -1372,7 +1372,7 @@ Line~2 follows from line~6: with $|w_e\rangle=(\Ce\dg)^{-1}|z\rangle$,
 $S\dg|w_e\rangle=S\dg(\Ce\dg)^{-1}|z\rangle=\mathcal K\dg|z\rangle$, since $\mathcal K=\Ce^{-1}S$. The
 approximation for $S^{-1}$ in lines 3--4 comes from Eq.~\eqref{eq:ARinv}:
 $S^{-1}=\Ce^{-1}\AR^{-1}(\Spv\Cpve^{-1})\dg$. In line~3, $(\Spv\Cpve^{-1})\dg\Gfive|t\rangle$ is the
-right-hand side of $\AR$ for the source $\iota\Gfive|t\rangle$ (no odd part), so it is applied directly as one adjoint Schur factor of $\Dpv$. Each GCR step costs
+right-hand side of $\AR$ for the source $J\Gfive|t\rangle$ (no odd part), so it is applied directly as one adjoint Schur factor of $\Dpv$. Each GCR step costs
 one cycle, as for $D$.
 
 % ======================================================================
