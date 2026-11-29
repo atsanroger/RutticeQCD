@@ -1427,7 +1427,7 @@ none). Logs: ruttice_20261016/therm16/regcheck_20261106/REPORT.md. Left:
     adding v0 alone to the coarse space, makes GCR(2) converge (15, 14 its); u0..u3 and random
     vectors do not. The modes needed are those with a large gain and weight in the right-hand
     side (one on 000602, four on v2), not |Q| of them (its "second sweep" there starts from the stalled first sweep). Not
-    measured: how much of these modes P holds; |π P P† ι v|²/|v|² (H6, H9 "holds", 32-41% for
+    measured: how much of these modes P holds; |J† P P† J v|²/|v|² (H6, H9 "holds", 32-41% for
     every mode alike) is a block of the projector, not a projection (review 2026-11-10); the
     projection of the lift of v is the right measure. The gains times σ are about constant
     (2.5-6 × 10⁻³ on both configurations): a fixed error of M amplified by 1/σ fits as well. P

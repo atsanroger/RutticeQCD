@@ -658,18 +658,18 @@ on every site (Sec.~\ref{sec:C}), $\Ce$ and $\Co$ are also the same matrix, appl
 different sites. The same holds for $\Dpv$ with $\Cpve$, $\Cpvo$.
 
 With these blocks the Schur complement on the even sites is $S=\Ce-D_{eo}\Co^{-1}D_{oe}$, and
-$\Spv$ is that of $\Dpv$. The injection $\iota$ puts a field on the even sites onto the whole
-lattice, with zero on the odd sites, and the projection $\pi=\iota\dg$ takes the even sites:
+$\Spv$ is that of $\Dpv$. The injection $J$ puts a field on the even sites onto the whole
+lattice, with zero on the odd sites, and its adjoint, the projection $J\dg$, takes the even sites:
 \begin{equation}
-\iota y=\begin{pmatrix}y\\0\end{pmatrix},\qquad
-\pi\begin{pmatrix}\psi_e\\\psi_o\end{pmatrix}=\psi_e,\qquad
-\iota\pi\begin{pmatrix}\psi_e\\\psi_o\end{pmatrix}=\begin{pmatrix}\psi_e\\0\end{pmatrix},
+J y=\begin{pmatrix}y\\0\end{pmatrix},\qquad
+J\dg\begin{pmatrix}\psi_e\\\psi_o\end{pmatrix}=\psi_e,\qquad
+JJ\dg\begin{pmatrix}\psi_e\\\psi_o\end{pmatrix}=\begin{pmatrix}\psi_e\\0\end{pmatrix},
 \label{eq:iotapi}
 \end{equation}
-Two identities are used throughout, $S^{-1}=\pi D^{-1}\iota$ and
-$(\Spv\dg)^{-1}=\pi(\Dpv\dg)^{-1}\iota$. To see them, solve $D\psi=\iota\eta_e=(\eta_e,0)^{\mathsf T}$. The odd rows give
+Two identities are used throughout, $S^{-1}=J\dg D^{-1}J$ and
+$(\Spv\dg)^{-1}=J\dg(\Dpv\dg)^{-1}J$. To see them, solve $D\psi=J\eta_e=(\eta_e,0)^{\mathsf T}$. The odd rows give
 $\psi_o=-\Co^{-1}D_{oe}\psi_e$, and the even rows then read $S\psi_e=\eta_e$. Hence
-$S^{-1}\eta_e=\pi D^{-1}\iota\eta_e$, and the same argument for $\Dpv\dg$ gives the second identity.
+$S^{-1}\eta_e=J\dg D^{-1}J\eta_e$, and the same argument for $\Dpv\dg$ gives the second identity.
 
 \paragraph{Two forms.} The site-diagonal factor can stand on either side of $S$. This gives the
 right and the left form,
@@ -799,23 +799,23 @@ The point counts follow from the hops. An operator that reaches $k$ hops on the 
 couples coarse sites whose coordinates differ by at most $1$ in at most $k$ directions. For $k=1$
 and $2$ this gives $1+8=9$ and $1+8+24=33$ points, and for $k\ge4$ all $3^4=81$.
 
-\paragraph{The correction.} By $S^{-1}=\pi D^{-1}\iota$, the inverse of the right form is
+\paragraph{The correction.} By $S^{-1}=J\dg D^{-1}J$, the inverse of the right form is
 \begin{equation}
 \AR^{-1}=\Ce\,S^{-1}\,(\Spv\dg)^{-1}\,\Cpve\dg
-=\Ce\,\pi D^{-1}\iota\;\pi(\Dpv\dg)^{-1}\iota\,\Cpve\dg ,
+=\Ce\,J\dg D^{-1}J\;J\dg(\Dpv\dg)^{-1}J\,\Cpve\dg ,
 \label{eq:ARinv}
 \end{equation}
 a product of two whole-lattice inverses and site-local factors. Coarsening $\AR$ itself would give
 an $81$-point stencil, because $S$ reaches two hops (through $D_{oe}$ and $D_{eo}$) and $\AR$
-reaches four. Writing $S^{-1}=\pi D^{-1}\iota$ and $(\Spv\dg)^{-1}=\pi(\Dpv\dg)^{-1}\iota$
+reaches four. Writing $S^{-1}=J\dg D^{-1}J$ and $(\Spv\dg)^{-1}=J\dg(\Dpv\dg)^{-1}J$
 reduces the two factors to one-hop whole-lattice operators.
 
 \New We consider two nine-point coarsenings of the quark factor in Eq.~\eqref{eq:ARinv}. In the
 \emph{shared-basis} variant, one prolongation $\Pro$ built from both lifts $\{s,\hat t\}$
 (Sec.~\ref{sec:basis}) serves both factors and coarsens $D$ directly as $\Dc=\Pro\dg D\Pro$, giving
 \begin{equation}
-e=O_L\;\pi\Pro\,(\Pro\dg D\Pro)^{-1}\Pro\dg\iota\;\;O_M\;\;
-  \pi\Pro\,(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg\iota\;\;O_R\,r .
+e=O_L\;J\dg\Pro\,(\Pro\dg D\Pro)^{-1}\Pro\dg J\;\;O_M\;\;
+  J\dg\Pro\,(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg J\;\;O_R\,r .
 \label{eq:corrplain}
 \end{equation}
 For M\"obius fermions with $c\neq0$, however, $D$ is not $\Gfive$-Hermitian (Eq.~\eqref{eq:g5herm}),
@@ -844,12 +844,12 @@ and a separate prolongation $\Pv$ for $\mathcal F=\Dpv\dg$ (built from $\hat t$)
 Sec.~\ref{sec:agg} derives why $c\neq0$ leads to separate chirality-split bases for the two
 factors, and Sec.~\ref{sec:coarseops} shows that $\Dc=\Pq\dg\Dsym\Pq$ inherits the chirality
 symmetry of Eq.~\eqref{eq:Dsymherm}. Sec.~\ref{sec:ls16comp} compares both variants numerically
-across $L_s=8$ and $L_s=16$. The outer system stays on the even sites, with $\iota$ and $\pi$
+across $L_s=8$ and $L_s=16$. The outer system stays on the even sites, with $J$ and $J\dg$
 transferring the residual to the whole lattice and back. For both forms and any $\alpha$, the
 split-basis correction of an even-site residual $r$ is
 \begin{equation}
-e=O_L\;\pi B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg\iota\;\;O_M\;\;
-  \pi\Pv\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg\iota\;\;O_R\,r,
+e=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg J\;\;O_M\;\;
+  J\dg\Pv\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg J\;\;O_R\,r,
 \qquad \Dc=\Pq\dg\Dsym\Pq .
 \label{eq:corr}
 \end{equation}
@@ -862,8 +862,8 @@ $\alpha$ in both operators, Eq.~\eqref{eq:ALalpha} gives
 \end{equation}
 so $O_R=Q_e^{-1}$, $O_M=\Ce Q_e^2\Cpve\dg$ and $O_L=Q_e^{-1}$. The two coarse inverses are those
 of \New $D$ (or $\Dsym$) and $\Dpv$ without $\alpha$; within the correction, $\alpha$ is in these
-factors only. \New In Eq.~\eqref{eq:corr}, $B_5$ and $\pi$ commute since $B_5$ is site-local, so
-$\pi B_5^{-1}=B_{5,e}^{-1}\pi$; $B_{5,e}^{-1}$ comes before $O_L$, since for $\alpha\neq1$ it does
+factors only. \New In Eq.~\eqref{eq:corr}, $B_5$ and $J\dg$ commute since $B_5$ is site-local, so
+$J\dg B_5^{-1}=B_{5,e}^{-1}J\dg$; $B_{5,e}^{-1}$ comes before $O_L$, since for $\alpha\neq1$ it does
 not commute with $O_L=Q_e^{-1}$. Figure~\ref{fig:correction} follows a residual through both
 corrections. The residual moves between the even sites, all lattice sites and
 the coarse lattice twice, and the result of the first coarse solve, taken on the even sites, is the
@@ -901,44 +901,44 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
   \foreach \y/\name in {0/even sites, -1/all sites, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]     (ar)  at (0,0)       {$r$\exactval{=\AR y}};
-  \node[val]     (aw1) at (1.8,-1)    {$\iota O_R r$\exactval{=\Dpv\dg\hat t}};
+  \node[val]     (aw1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
   \node[pvsolve] (ac1) at (3.6,-2)    {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
   \node[val]     (aw2) at (5.4,-1)    {$u$\exactval{=\hat t}};
-  \node[val]     (ae2) at (7.2,0)     {$\pi u$\exactval{=a=\pi Ds}};
-  \node[val]     (aw3) at (9.0,-1)    {$\iota O_M\pi u$\exactval{=Ds}};
+  \node[val]     (ae2) at (7.2,0)     {$J\dg u$\exactval{=a=J\dg Ds}};
+  \node[val]     (aw3) at (9.0,-1)    {$J O_MJ\dg u$\exactval{=Ds}};
   \node[qsolve]  (ac2) at (10.8,-2)   {$(\Pro\dg D\Pro)^{-1}$};
   \node[val]     (aw4) at (12.6,-1)   {$v$\exactval{=s}};
   \node[val]     (ae)  at (14.4,0)    {$e$\exactval{=y}};
-  \draw[->] (ar)  -- node[lab,sloped,above,pos=0.55] {$\iota O_R$} (aw1);
+  \draw[->] (ar)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (aw1);
   \draw[->] (aw1) -- node[lab,sloped,above] {$\Pro\dg$} (ac1);
   \draw[->] (ac1) -- node[lab,sloped,above] {$\Pro$} (aw2);
-  \draw[->] (aw2) -- node[lab,sloped,above,pos=0.45] {$\pi$} (ae2);
-  \draw[->] (ae2) -- node[lab,sloped,above,pos=0.62] {$\iota O_M$} (aw3);
+  \draw[->] (aw2) -- node[lab,sloped,above,pos=0.45] {$J\dg$} (ae2);
+  \draw[->] (ae2) -- node[lab,sloped,above,pos=0.62] {$J O_M$} (aw3);
   \draw[->] (aw3) -- node[lab,sloped,above] {$\Pro\dg$} (ac2);
   \draw[->] (ac2) -- node[lab,sloped,above] {$\Pro$} (aw4);
-  \draw[->] (aw4) -- node[lab,sloped,above,pos=0.42] {$O_L\pi$} (ae);
+  \draw[->] (aw4) -- node[lab,sloped,above,pos=0.42] {$O_LJ\dg$} (ae);
   % Panel (b): split basis
   \begin{scope}[yshift=-4.75cm]
   \node[panel] at (-0.9,0.58) {(b) Split basis, Eq.~\eqref{eq:corr}};
   \foreach \y/\name in {0/even sites, -1/all sites, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]     (r)  at (0,0)       {$r$\exactval{=\AR y}};
-  \node[val]     (w1) at (1.8,-1)    {$\iota O_R r$\exactval{=\Dpv\dg\hat t}};
+  \node[val]     (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
   \node[pvsolve] (c1) at (3.6,-2)    {$(\Pv\dg\Dpv\dg\Pv)^{-1}$};
   \node[val]     (w2) at (5.4,-1)    {$u$\exactval{=\hat t}};
-  \node[val]     (e2) at (7.2,0)     {$\pi u$\exactval{=a=\pi Ds}};
-  \node[val]     (w3) at (9.0,-1)    {$\iota O_M\pi u$\exactval{=Ds}};
+  \node[val]     (e2) at (7.2,0)     {$J\dg u$\exactval{=a=J\dg Ds}};
+  \node[val]     (w3) at (9.0,-1)    {$J O_MJ\dg u$\exactval{=Ds}};
   \node[qsolve]  (c2) at (10.8,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
   \node[val]     (w4) at (12.6,-1)   {$v$\exactval{=B_5s}};
   \node[val]     (e)  at (14.4,0)    {$e$\exactval{=y}};
-  \draw[->] (r)  -- node[lab,sloped,above,pos=0.55] {$\iota O_R$} (w1);
+  \draw[->] (r)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (w1);
   \draw[->] (w1) -- node[lab,sloped,above] {$\Pv\dg$} (c1);
   \draw[->] (c1) -- node[lab,sloped,above] {$\Pv$} (w2);
-  \draw[->] (w2) -- node[lab,sloped,above,pos=0.45] {$\pi$} (e2);
-  \draw[->] (e2) -- node[lab,sloped,above,pos=0.62] {$\iota O_M$} (w3);
+  \draw[->] (w2) -- node[lab,sloped,above,pos=0.45] {$J\dg$} (e2);
+  \draw[->] (e2) -- node[lab,sloped,above,pos=0.62] {$J O_M$} (w3);
   \draw[->] (w3) -- node[lab,sloped,above] {$\Pq\dg$} (c2);
   \draw[->] (c2) -- node[lab,sloped,above] {$\Pq$} (w4);
-  \draw[->] (w4) -- node[lab,sloped,above,pos=0.38] {$O_L\pi B_5^{-1}$} (e);
+  \draw[->] (w4) -- node[lab,sloped,above,pos=0.38] {$O_LJ\dg B_5^{-1}$} (e);
   \end{scope}
 \end{tikzpicture}
 \caption{One factorized coarse correction, from $r$ (left) to $e$ (right), on its three lattices
@@ -953,7 +953,7 @@ Sec.~\ref{sec:basis}.}
 \begin{table}[t]
 \centering
 \caption{Site-local factors of the corrections~\eqref{eq:corrplain} and~\eqref{eq:corr}. They
-follow from $\tilde A^{-1}$ with $S^{-1}=\pi D^{-1}\iota$; with $\alpha$ the site-diagonal blocks
+follow from $\tilde A^{-1}$ with $S^{-1}=J\dg D^{-1}J$; with $\alpha$ the site-diagonal blocks
 are $\Ce Q_e$ and $Q_e\Cpve\dg$.}
 \label{tab:factors}
 \renewcommand{\arraystretch}{1.25}
@@ -980,8 +980,8 @@ $\operatorname{range}\Pro$. If \New $\mathcal Fx=b$ and $x=\Pro c$, then
 \label{eq:galexact}
 \end{equation}
 Eqs.~\eqref{eq:corrplain} and~\eqref{eq:corr} are products of two such inverses (with shared
-$\Pro$ for $\Dpv\dg$ and $D$, or separate $\Pv$ for $\Dpv\dg$ and $\Pq$ for $\Dsym$) with $\pi$
-and $\iota$ between them. Sec.~\ref{sec:agg} makes the columns of each prolongation from chosen
+$\Pro$ for $\Dpv\dg$ and $D$, or separate $\Pv$ for $\Dpv\dg$ and $\Pq$ for $\Dsym$) with $J\dg$
+and $J$ between them. Sec.~\ref{sec:agg} makes the columns of each prolongation from chosen
 vectors on all lattice sites, and every chosen vector then lies in its range. So we follow
 $r=\AR y$ through the two solves, find the vector each solve must return, and choose these vectors.
 The right form has $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$ (Table~\ref{tab:factors}).
@@ -993,13 +993,13 @@ O_Rr&=\Cpve\dg(\Spv\Cpve^{-1})\dg S\Ce^{-1}y\\
 &=\Spv\dg a,\qquad a\equiv S\Ce^{-1}y .
 \end{align*}
 The first solve, with $\mathcal F=\Dpv\dg$ (and $\Pro$ or $\Pv$), gets the right-hand side
-$\iota\Spv\dg a$. By Eq.~\eqref{eq:galexact} it returns the solution $\hat t$ of
+$J\Spv\dg a$. By Eq.~\eqref{eq:galexact} it returns the solution $\hat t$ of
 \begin{equation*}
-\Dpv\dg\hat t=\iota\Spv\dg a=\begin{pmatrix}\Spv\dg a\\0\end{pmatrix}
+\Dpv\dg\hat t=J\Spv\dg a=\begin{pmatrix}\Spv\dg a\\0\end{pmatrix}
 \end{equation*}
 if $\hat t$ lies in the Pauli--Villars coarse space ($\operatorname{range}\Pro$ or
 $\operatorname{range}\Pv$). We solve for $\hat t$ by eliminating the odd sites, as
-in the proof of $(\Spv\dg)^{-1}=\pi(\Dpv\dg)^{-1}\iota$ (Sec.~\ref{sec:eo}). The block form of
+in the proof of $(\Spv\dg)^{-1}=J\dg(\Dpv\dg)^{-1}J$ (Sec.~\ref{sec:eo}). The block form of
 $\Dpv\dg$ is the conjugate transpose of Eq.~\eqref{eq:Dblocks} for $\Dpv$,
 \begin{equation*}
 \Dpv\dg=\begin{pmatrix}\Cpve\dg&(D_{\mathrm{PV},oe})\dg\\(D_{\mathrm{PV},eo})\dg&\Cpvo\dg\end{pmatrix}.
@@ -1020,11 +1020,11 @@ so $\hat t_e=a$.
 \paragraph{The second solve.} The first solve returned $\hat t$, and $O_M=1$, so the second solve
 gets
 \begin{equation*}
-\iota O_M\pi\hat t=\iota\hat t_e=\iota a=\begin{pmatrix}S\Ce^{-1}y\\0\end{pmatrix}.
+J O_MJ\dg\hat t=J\hat t_e=J a=\begin{pmatrix}S\Ce^{-1}y\\0\end{pmatrix}.
 \end{equation*}
 \New In the shared-basis variant ($\mathcal F=D$ with $\Pro$), Eq.~\eqref{eq:galexact} returns the
-solution $s$ of $Ds=\iota S\Ce^{-1}y$ if $s\in\operatorname{range}\Pro$. In the split-basis variant
-($\mathcal F=\Dsym$ with $\Pq$), it returns the solution $x$ of $\Dsym x=\iota S\Ce^{-1}y$ if
+solution $s$ of $Ds=J S\Ce^{-1}y$ if $s\in\operatorname{range}\Pro$. In the split-basis variant
+($\mathcal F=\Dsym$ with $\Pq$), it returns the solution $x$ of $\Dsym x=J S\Ce^{-1}y$ if
 $x\in\operatorname{range}\Pq$; since $\Dsym x=DB_5^{-1}x$, this is $x=B_5s$, and applying
 $B_5^{-1}$ recovers $s$. We find $s$ by eliminating the odd sites in the same way. With the blocks of
 Eq.~\eqref{eq:Dblocks}, the odd rows give
@@ -1039,7 +1039,7 @@ and the even rows then read
 \end{align*}
 so $s_e=\Ce^{-1}y$. The last factors give the correction,
 \begin{equation*}
-e=O_L\pi s=\Ce s_e=\Ce\Ce^{-1}y=y
+e=O_LJ\dg s=\Ce s_e=\Ce\Ce^{-1}y=y
 \end{equation*}
 (with $s=B_5^{-1}(B_5s)$ in the split-basis variant).
 
@@ -1047,11 +1047,11 @@ e=O_L\pi s=\Ce s_e=\Ce\Ce^{-1}y=y
 \begin{equation}
 \begin{aligned}
 s&=\big(\Ce^{-1}y,\;-\Co^{-1}D_{oe}\Ce^{-1}y\big),\\
-\hat t&=\big(a,\;-(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg a\big),\qquad a=S\Ce^{-1}y=\pi Ds ,
+\hat t&=\big(a,\;-(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg a\big),\qquad a=S\Ce^{-1}y=J\dg Ds ,
 \end{aligned}
 \label{eq:lifts}
 \end{equation}
-where $a=\pi Ds$ because $Ds=\iota S\Ce^{-1}y$. The setup uses this form, building $s$ from $y$,
+where $a=J\dg Ds$ because $Ds=J S\Ce^{-1}y$. The setup uses this form, building $s$ from $y$,
 applying $D$ once and taking the even sites to get $a$ without applying the two-hop $S$. We call $s$ and $\hat t$ the two \emph{lifts} of $y$.
 \New In the split-basis variant, the second solve returns $B_5s$, which the setup gets from $s$ by
 the site-local $B_5$. Each lift extends a field on the even sites to all lattice sites by solving
@@ -1105,8 +1105,8 @@ $v_\pm$ to a block is still an eigenvector of $\Gfive$. The $+$ and $-$ parts ar
 separately, and a linear combination of eigenvectors with one eigenvalue is again an eigenvector
 with that eigenvalue.} \New Since $\Gfive=\gamma_5R$, the condition $\Gfive v_\pm=\pm v_\pm$ reads
 $v_\pm(L_s-1-s)=\pm\gamma_5v_\pm(s)$. So each part is fixed by its values for $s<L_s/2$, and
-$\Pro$ is stored only there, at half the memory. On the even sites the transfer operators are $\Pro\dg\iota$ and
-$\pi\Pro$.
+$\Pro$ is stored only there, at half the memory. On the even sites the transfer operators are $\Pro\dg J$ and
+$J\dg\Pro$.
 
 \paragraph{\New Shared and separate bases.} The two variants construct the prolongation from the
 $n$ setup vectors $y_1,\dots,y_n$ as follows:
@@ -1178,8 +1178,8 @@ O_Rr=(\Cpve^{-1}\Spv)\dg\,\Ce^{-1}Sy'=\Spv\dg u,\qquad u\equiv(\Cpve\dg)^{-1}\Ce
 \end{equation*}
 The first coarse solve must therefore return the Pauli--Villars lift $\hat t'$ of $u$, constructed
 from $u$ in the same manner as $\hat t$ is constructed from $a$. Its even-site component is $u$, so
-the second solve receives $\iota O_Mu=\iota\Ce\Cpve\dg(\Cpve\dg)^{-1}\Ce^{-1}a=\iota a$, identical
-to the right-form case; it therefore returns $s$ (or $B_5s$), giving \New $e=O_L\pi s=\Ce^{-1}y=y'$.
+the second solve receives $J O_Mu=J\Ce\Cpve\dg(\Cpve\dg)^{-1}\Ce^{-1}a=J a$, identical
+to the right-form case; it therefore returns $s$ (or $B_5s$), giving \New $e=O_LJ\dg s=\Ce^{-1}y=y'$.
 Exactness for the left form thus requires $\hat t'$ to lie in the Pauli--Villars coarse space
 ($\operatorname{range}\Pro$ or $\operatorname{range}\Pv$). However, because $u$ differs from
 $a$ by the site-local matrix $(\Cpve\dg)^{-1}\Ce^{-1}$, which couples spin and the fifth dimension,
@@ -1602,9 +1602,9 @@ constant coefficients. For such operators the solve with $D\dg$
 needs the preconditioner of Sec.~\ref{sec:c4idea}.
 
 On the even sites the relation carries over directly. Because $\Gfive$ and $B_5$ act locally within
-each four-dimensional site, they commute with $\pi$ and $\iota$, yielding
+each four-dimensional site, they commute with $J\dg$ and $J$, yielding
 \begin{equation}
-S^{-\dagger}=\pi D^{-\dagger}\iota=\Gfive B_5\,S^{-1}B_5^{-1}\,\Gfive ,
+S^{-\dagger}=J\dg D^{-\dagger}J=\Gfive B_5\,S^{-1}B_5^{-1}\,\Gfive ,
 \end{equation}
 with $B_5$ restricted to the even sites. Since $B_5^{-1}\Gfive$ preserves support on the even
 sites, the $D\dg$ solve in HMC reduces to a single even-site solve with $D$, employing the
@@ -1652,10 +1652,10 @@ tests the resulting preconditioner directly; it does not measure $\|N^2\|$\fi.
 The solves of HMC are on the even sites, so we need the same idea for the Schur complement $S$.
 The blocks of $D\dg$ are $\Ce\dg$, $\Co\dg$ on the diagonal and $D_{oe}\dg$, $D_{eo}\dg$ off it, so
 its Schur complement is $S\dg$, and
-$S^{-1}=\pi D^{-1}\iota$. Because $\Gfive$ acts within a site, it commutes with $\pi$ and
-$\iota$, and
+$S^{-1}=J\dg D^{-1}J$. Because $\Gfive$ acts within a site, it commutes with $J\dg$ and
+$J$, and
 \begin{equation}
-S^{-\dagger}=\pi D^{-\dagger}\iota\approx\pi\,\Gfive D^{-1}\Gfive\,\iota=\Gfive S^{-1}\Gfive .
+S^{-\dagger}=J\dg D^{-\dagger}J\approx J\dg\,\Gfive D^{-1}\Gfive\,J=\Gfive S^{-1}\Gfive .
 \end{equation}
 \New The solve of $D\dg w=r$ eliminates the odd sites as in Sec.~\ref{sec:eo}, which
 leaves $S\dg w_e=r'_e$ on the even sites. HMC already uses $\mathcal K=\Ce^{-1}S$, so we write

@@ -1,4 +1,4 @@
-PWD /home/chen/test/RutticeQCD/docs/mg_background
+PWD /home/chen/test/RutticeQCD-split-note/docs/mg_background
 INPUT /home/chen/.TinyTeX/texmf.cnf
 INPUT /home/chen/.TinyTeX/texmf-dist/web2c/texmf.cnf
 INPUT /home/chen/.TinyTeX/texmf-var/web2c/pdftex/pdflatex.fmt
