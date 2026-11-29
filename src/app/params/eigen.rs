@@ -56,6 +56,9 @@ keyword_enum! {
         H => ["H", "Gamma5D", "g5D"],
         /// (D + D†)/2: its eigenvalues span the real part of the field of values of D.
         ReD => ["ReD", "HermitianPart"],
+        /// exp/hsym: Γ5 D B5⁻¹ (domain-wall, whole lattice, α = 1), Hermitian for any c since
+        /// D B5⁻¹ is Γ5-Hermitian; the eigenpairs of smallest |λ| come with how Γ5 pairs them.
+        Hsym => ["Hsym"],
     }
 }
 
@@ -304,6 +307,7 @@ impl EigensolverBlock {
             MultMode::DdagD | MultMode::DDdag | MultMode::ReD => true,
             MultMode::D | MultMode::Ddag => false,
             MultMode::H => !fopr.fermion_type.is_domain_wall() || fopr.coefficient_c == 0.0,
+            MultMode::Hsym => fopr.fermion_type.is_domain_wall(),
         }
     }
 }
@@ -407,6 +411,29 @@ impl EigenParams {
                 "Eigensolver: number_of_kept_vectors {keep} must be at least the {wanted} wanted and at most wanted + working − {room} = {}",
                 max_dim as isize - room as isize
             )));
+        }
+        if e.fermion_mult_mode == MultMode::Hsym {
+            // Γ5 D Q B5⁻¹ is not Hermitian for α ≠ 1: Γ5 Q Γ5 swaps α between the two walls.
+            if !dwf || e.operator() != OperatorType::Lexical || f.neff_alpha != 1.0 {
+                return Err(invalid(
+                    "Eigensolver: fermion_mult_mode Hsym is Γ5 D B5⁻¹ of a domain-wall operator on the whole lattice: operator_type Lexical and neff_alpha 1.0".into(),
+                ));
+            }
+            if self.main.backend != Backend::Cpu {
+                return Err(invalid(
+                    "Eigensolver: fermion_mult_mode Hsym runs on the cpu backend".into(),
+                ));
+            }
+            if e.eigensolver_type != EigensolverType::Lanczos
+                || !matches!(
+                    e.eigensolver_mode,
+                    EigensolverMode::AbsAscending | EigensolverMode::AbsDescending
+                )
+            {
+                return Err(invalid(
+                    "Eigensolver: fermion_mult_mode Hsym needs IRLanczos and eigensolver_mode abs_ascending (the modes of smallest |lambda|) or abs_descending (the top of the spectrum, for the Chebyshev bound)".into(),
+                ));
+            }
         }
         match e.operator() {
             OperatorType::Lexical => {}

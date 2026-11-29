@@ -13,7 +13,7 @@ use crate::kernel::Dirac;
 use crate::solver::preconditioner::multigrid::random_even;
 use crate::{
     random_fifth, random_spinor, Adjoint, Comm, Field, Gauge, Half, HermitianPart, Lattice,
-    LinearOp, Normal, Parity, Spinor, Vector, C64, ND,
+    LinearFn, LinearOp, Normal, Parity, Spinor, Vector, C64, ND,
 };
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,6 +37,7 @@ fn of_mode<'a, V: Vector + 'a>(
         MultMode::DDdag => Box::new(Normal::new(Adjoint(d), like)),
         MultMode::H => h.expect("H is refused where it is not defined"),
         MultMode::ReD => Box::new(HermitianPart::new(d, like)),
+        MultMode::Hsym => unreachable!("Hsym has its own run (`EigenBackend::hsym`)"),
     }
 }
 
@@ -57,6 +58,8 @@ struct Found {
     resolvents: Vec<Resolvent>,
     /// The seconds of the eigenpairs; those of the resolvents.
     seconds: [f64; 2],
+    /// Lines printed after the table (the pairing of `Hsym`).
+    notes: Vec<String>,
 }
 
 fn solve<V: Vector>(p: &EigenParams, a: &mut Dyn<'_, V>, start: &V) -> Found {
@@ -82,6 +85,7 @@ fn solve<V: Vector>(p: &EigenParams, a: &mut Dyn<'_, V>, start: &V) -> Found {
                 applications: r.applications,
                 resolvents: Vec::new(),
                 seconds: [0.0; 2],
+                notes: Vec::new(),
             }
         }
         EigensolverType::Arnoldi => {
@@ -102,6 +106,7 @@ fn solve<V: Vector>(p: &EigenParams, a: &mut Dyn<'_, V>, start: &V) -> Found {
                 applications: r.applications,
                 resolvents: Vec::new(),
                 seconds: [0.0; 2],
+                notes: Vec::new(),
             }
         }
     };
@@ -145,6 +150,8 @@ trait EigenBackend {
         form: EoForm,
         like: &Self::Half,
     ) -> Dyn<'a, Self::Half>;
+    /// exp/hsym: the eigenpairs of smallest |λ| of H = Γ5 D B5⁻¹ and how Γ5 pairs them.
+    fn hsym(&self, p: &EigenParams, d: &Self::Mdwf) -> Result<Found, CliError>;
 }
 
 /// The operator the file names, on the backend `b`, its eigenpairs.
@@ -156,6 +163,7 @@ fn found<B: EigenBackend>(p: &EigenParams, b: &B) -> Result<Found, CliError> {
         FermionType::DomainWall => {
             let d = b.mdwf(f.mdwf(f.mass()), f.neff_alpha)?;
             match e.operator() {
+                OperatorType::Lexical if mode == MultMode::Hsym => b.hsym(p, &d)?,
                 OperatorType::Lexical => {
                     let x0 = b.whole(random_fifth(b.lattice(), f.ls(), e.seed))?;
                     let h: Dyn<'_, _> = Box::new(Bound::new(&d, Variant::Gamma5D));
@@ -272,6 +280,143 @@ impl EigenBackend for OnCpu<'_> {
     ) -> Dyn<'a, Field<f64, Spinor, Half>> {
         Box::new(PvEvenOdd::new(d, pv, form, like))
     }
+
+    fn hsym(&self, p: &EigenParams, d: &Mdwf<f64, Dirac>) -> Result<Found, CliError> {
+        let e = &p.eigensolver;
+        let x0 = random_fifth(self.lat, d.params().ls, e.seed);
+        let mut h = HsymOp::new(d, &x0);
+        let start = Instant::now();
+        let r = lanczos(&mut h, &x0, e.lanczos());
+        let seconds = start.elapsed().as_secs_f64();
+        let notes = hsym_pairing(d, &mut h, &r.values, &r.vectors);
+        Ok(Found {
+            rows: r
+                .values
+                .iter()
+                .zip(&r.residuals)
+                .map(|(l, res)| Row {
+                    value: C64::new(*l, 0.0),
+                    residual: *res,
+                })
+                .collect(),
+            within: r.within_threshold,
+            converged: r.converged,
+            restarts: r.restarts,
+            applications: r.applications,
+            resolvents: Vec::new(),
+            seconds: [seconds, 0.0],
+            notes,
+        })
+    }
+}
+
+/// exp/hsym: H = Γ5 D B5⁻¹ on the whole lattice (α = 1). D B5⁻¹ is Γ5-Hermitian
+/// (Γ5 D† Γ5 = B5 D B5⁻¹, Γ5 B5† Γ5 = B5), so H is Hermitian for any c.
+struct HsymOp<'a> {
+    d: &'a Mdwf<f64, Dirac>,
+    g5d: Bound<'a, Mdwf<f64, Dirac>, Field<f64, Spinor>>,
+    tmp: Field<f64, Spinor>,
+}
+
+impl<'a> HsymOp<'a> {
+    fn new(d: &'a Mdwf<f64, Dirac>, like: &Field<f64, Spinor>) -> Self {
+        Self {
+            d,
+            g5d: Bound::new(d, Variant::Gamma5D),
+            tmp: like.zeros_like(),
+        }
+    }
+}
+
+impl LinearFn<Field<f64, Spinor>> for HsymOp<'_> {
+    fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+        crate::fit(&mut self.tmp, inp);
+        self.d.mult_b5(&mut self.tmp, inp, true);
+        self.g5d.mult(out, &self.tmp);
+    }
+}
+
+impl LinearOp<Field<f64, Spinor>> for HsymOp<'_> {
+    fn mult_dag(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+        self.mult(out, inp);
+    }
+}
+
+/// exp/hsym: for the eigenpairs H φ_i = λ_i φ_i, how Γ5 maps them. Γ5 φ_i is a unit vector.
+/// If the modes pair (Γ5 φ_i ≈ φ_j with λ_j ≈ −λ_i), its weight Σ_j |G_ij|² on the found modes,
+/// G_ij = <φ_j|Γ5 φ_i>, is near 1 on one mode and |H Γ5 φ_i| ≈ |λ_i|; if Γ5 φ_i lies outside the
+/// low spectrum, the weight is small and |H Γ5 φ_i| is of order one. Also |φ_i|² on each s.
+fn hsym_pairing(
+    d: &Mdwf<f64, Dirac>,
+    h: &mut HsymOp<'_>,
+    values: &[f64],
+    vectors: &[Field<f64, Spinor>],
+) -> Vec<String> {
+    let k = vectors.len();
+    let mut lines = vec![format!(
+        "# Hsym pairing: {} modes, {} with lambda > 0 and {} with lambda < 0",
+        k,
+        values.iter().filter(|l| **l > 0.0).count(),
+        values.iter().filter(|l| **l < 0.0).count()
+    )];
+    lines.push(
+        "#    i  lambda_i       partner j  lambda_j       |G_ij|^2  weight in span  |H G5 phi_i|  |phi_i|^2 on s < Ls/2, s >= Ls/2".into(),
+    );
+    let mut profiles = Vec::new();
+    for (i, phi) in vectors.iter().enumerate() {
+        let mut g = phi.zeros_like();
+        d.mult_gamma5_on(&mut g, phi);
+        let overlaps: Vec<f64> = vectors
+            .iter()
+            .map(|psi| {
+                let mut z = [C64::ZERO];
+                psi.dot(&g, &mut z);
+                z[0].norm_sqr()
+            })
+            .collect();
+        let weight: f64 = overlaps.iter().sum();
+        let (j, best) =
+            overlaps.iter().enumerate().fold(
+                (0, -1.0),
+                |(bj, b), (j, o)| if *o > b { (j, *o) } else { (bj, b) },
+            );
+        let mut hg = g.zeros_like();
+        h.mult(&mut hg, &g);
+        let mut n = [0.0];
+        hg.norm_sqr(&mut n);
+        let profile = by_s(phi);
+        let ls = profile.len();
+        let low: f64 = profile[..ls / 2].iter().sum();
+        let high: f64 = profile[ls / 2..].iter().sum();
+        lines.push(format!(
+            "  {i:4}  {:+.6e}  {j:9}  {:+.6e}  {best:.4}    {weight:.4}          {:.4e}    {low:.4} {high:.4}",
+            values[i],
+            values[j],
+            n[0].sqrt()
+        ));
+        profiles.push(profile);
+    }
+    lines.push("# |phi_i|^2 by s = 0 .. Ls-1".into());
+    for (i, p) in profiles.iter().enumerate() {
+        let s: Vec<String> = p.iter().map(|x| format!("{x:.4}")).collect();
+        lines.push(format!("  {i:4}  {}", s.join(" ")));
+    }
+    lines
+}
+
+/// |x|² of a single five-dimensional field on each s, summed over the processes.
+fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
+    assert_eq!(x.num_vectors(), 1);
+    let ls = x.ls();
+    let spinor = x.site_len() / ls;
+    let mut p = vec![0.0; ls];
+    for site in 0..x.num_sites() {
+        for (s, chunk) in x.site(0, site).chunks(spinor).enumerate() {
+            p[s] += chunk.iter().map(|v| v * v).sum::<f64>();
+        }
+    }
+    x.lattice().comm.sum(&mut p);
+    p
 }
 
 /// The device (`Main.backend : cuda_bridge`): every field on it, the Pauli-Villars operator made
@@ -352,6 +497,10 @@ mod device {
                 .expect("fields on the device");
             Box::new(PvRatio::new(d, pv, form, like, &odd))
         }
+
+        fn hsym(&self, _: &EigenParams, _: &CudaMdwf) -> Result<Found, CliError> {
+            Err(CliError::Run("Hsym runs on the cpu backend".into()))
+        }
     }
 }
 
@@ -420,6 +569,9 @@ pub fn run_on(
         }
     }
     write!(out, "{table}").map_err(run)?;
+    for line in &found.notes {
+        writeln!(out, "{line}").map_err(run)?;
+    }
     writeln!(
         out,
         "{} {} restarts, {} applications of the operator, {:.1} s{}",
