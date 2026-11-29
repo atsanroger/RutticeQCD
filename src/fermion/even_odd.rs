@@ -568,7 +568,7 @@ where
 /// a term that is large only on the low modes of D and takes them out of their span (the note,
 /// Sec. "Solving with D†"). On the even sites, with S the Schur complement of D: S† x_e = b′_e,
 /// b′_e = b_e − (M_oe)† C_o⁻† b_o; put x_e = C_e⁻† z, so that K† z = b′_e for the left Schur
-/// factor K = C_e⁻¹ S; precondition with C_e† Γ5 S⁻¹ Γ5, since S⁻† = π D⁻† ι ≈ Γ5 S⁻¹ Γ5 (Γ5
+/// factor K = C_e⁻¹ S; precondition with C_e† Γ5 S⁻¹ Γ5, since S⁻† = J† D⁻† J ≈ Γ5 S⁻¹ Γ5 (Γ5
 /// acts within a site). S⁻¹ c = C_e⁻¹ Ã⁻¹ X_PV† c (X_PV = S_PV C_PV,e⁻¹, the right-hand side of
 /// Ã for the source (c, 0)), with Ã⁻¹ one application of `m`. Then x_o = C_o⁻† (b_o −
 /// (M_eo)† x_e). `gamma5` is Γ5 on fields of one parity; `like` fields on the even and the odd

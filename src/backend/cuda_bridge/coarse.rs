@@ -784,7 +784,7 @@ impl DeviceBasis {
     /// The P of the even-odd Pauli-Villars multigrid from the vectors `y` on the even sites,
     /// kept on the host and brought to the device two at a time (P itself is the largest thing
     /// of the setup), as `pv_eo_basis` makes it on the CPU: for every y, s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y)
-    /// and t̂ = (π D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe π D s) (see the top of
+    /// and t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s) (see the top of
     /// `multigrid::mdwf_even_odd`); `op` and `pv` the plain operators.
     pub fn pv_eo<T: DeviceReal>(
         op: &CudaMdwf<T>,
@@ -1091,7 +1091,7 @@ impl DeviceBasis {
         assert_eq!(coarse.vectors, fine.vectors, "another number of vectors");
     }
 
-    /// `coarse = P† fine`, or `P† ι fine` for a field on the sites of one parity (ι puts it
+    /// `coarse = P† fine`, or `P† J fine` for a field on the sites of one parity (J puts it
     /// onto the whole lattice, zero on the other sites).
     pub fn restrict<T: DeviceReal>(&self, coarse: &mut DeviceCoarse<T>, fine: &DeviceSpinor<T>) {
         if let Some(pv) = self.pv_now() {
@@ -1177,7 +1177,7 @@ impl DeviceBasis {
         crate::meter::add(crate::meter::Work::Transfer, size, flops, bytes);
     }
 
-    /// `fine = P coarse`, or `π P coarse` on the sites of the parity `fine` is on.
+    /// `fine = P coarse`, or `J† P coarse` on the sites of the parity `fine` is on.
     pub fn prolong<T: DeviceReal>(&self, fine: &mut DeviceSpinor<T>, coarse: &DeviceCoarse<T>) {
         if let Some(pv) = self.pv_now() {
             return pv.prolong(fine, coarse);

@@ -367,7 +367,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
 
     /// exp/mr-coarse: from k singular triplets D_c v_j = σ_j u_j of the quark coarse operator
     /// (`vz`, `uz`: k vectors one after the other), makes G = P†A†Z with Z = A P V, (Z†Z)⁻¹ =
-    /// (V†G)⁻¹ and the map h ↦ P†A†ι h, one fine field and one of scratch at a time. Prints
+    /// (V†G)⁻¹ and the map h ↦ P†A†J h, one fine field and one of scratch at a time. Prints
     /// |D_c v_j| against σ_j and r_j = |Z_j|/σ_j.
     #[allow(clippy::type_complexity)]
     fn low_modes(

@@ -1706,12 +1706,12 @@ fn test_mg_multigrid_transfers_on_the_device() {
         let device_h = DeviceSpinor::from_host_half(&h, &index).unwrap();
         basis.restrict_half(&mut coarse, &h, &index);
         device.restrict(&mut device_coarse, &device_h);
-        same(&coarse, &device_coarse, "P† ι");
+        same(&coarse, &device_coarse, "P† J");
         let (mut back, mut device_back) = (h.zeros_like(), device_h.zeros_like());
         basis.prolong_half(&mut back, &coarse, &index);
         device.prolong(&mut device_back, &device_coarse);
         let d = worst(&device_back.to_host_half(&index).unwrap(), &back);
-        assert!(d < 1e-13, "π P differs by {d:e}");
+        assert!(d < 1e-13, "J† P differs by {d:e}");
     }
 
     // The coarse operator, its adjoint and its even-odd form.

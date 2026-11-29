@@ -136,7 +136,7 @@ fn diag_residual<C: Vector>(apply: impl FnOnce(&mut C, &C), x: &C, b: &C) -> f64
 }
 
 thread_local! {
-    /// exp/ls16-diag: when set, `correct` only stores |π P P† ι O_R r|²/|O_R r|² of its input.
+    /// exp/ls16-diag: when set, `correct` only stores |J† P P† J O_R r|²/|O_R r|² of its input.
     pub(crate) static DIAG_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(crate) static DIAG_SHARE: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NAN) };
     /// exp/ls16-diag: 0 the whole correction, 1 the quark factor alone (no PV solve), 2 the
@@ -233,9 +233,9 @@ pub fn solve_shared<C: Vector, D: CoarseOperator<C> + ?Sized>(
 pub trait Transfer<V, G> {
     /// A zero field on the coarse lattice.
     fn coarse_field(&self, vectors: usize) -> G;
-    /// `coarse = P† ι fine`, ι putting the even sites onto the whole lattice.
+    /// `coarse = P† J fine`, J putting the even sites onto the whole lattice.
     fn restrict(&self, coarse: &mut G, fine: &V);
-    /// `fine = π P coarse`, π taking the even sites.
+    /// `fine = J† P coarse`, J† taking the even sites.
     fn prolong(&self, fine: &mut V, coarse: &G);
 }
 
@@ -326,13 +326,13 @@ pub trait NeffQ<V>: EvenOdd<V> {
         false
     }
     /// exp/ls16-diag (RUTTICE_DL): `out = B5,e inp` for the quark operator, whose coarse
-    /// factor is then P (P† B5 D P)⁻¹ P† ι B5,e; false otherwise.
+    /// factor is then P (P† B5 D P)⁻¹ P† J B5,e; false otherwise.
     fn dl_left(&self, _out: &mut V, _inp: &V) -> bool {
         false
     }
 }
 
-/// e = O_L π P (P†DP)⁻¹ P† ι M π P (P†D_PV†P)⁻¹ P† ι O_R r, the coarse correction for the
+/// e = O_L J† P (P†DP)⁻¹ P† J M J† P (P†D_PV†P)⁻¹ P† J O_R r, the coarse correction for the
 /// operator `PvEvenOdd` of `outer` in the form `form` (the top of `mdwf_even_odd`):
 ///
 /// - fine fields `V` on the even sites, with the operators `O`: `plain` = (D, the second
@@ -384,9 +384,9 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D> {
 
 /// exp/mr-coarse: k singular triplets (u_j, σ_j, v_j) of the quark coarse operator D_c = P†AP
 /// and, with Z = A P V_k on the whole lattice, `g` = P†A†Z, `ztz_inv` = (Z†Z)⁻¹ (k × k,
-/// row-major; Z†Z = V†G) and `adj`, the map h ↦ P†A†ι h of a field h on the even sites. The
+/// row-major; Z†Z = V†G) and `adj`, the map h ↦ P†A†J h of a field h on the even sites. The
 /// quark solve then takes the left test space [P U_⊥, Z] in place of P: y_⊥ = D_c⁻¹ (1 −
-/// U_k U_k†) g on the other directions, and on these α = (Z†Z)⁻¹ (V† P†A†ι h − G† y_⊥), the
+/// U_k U_k†) g on the other directions, and on these α = (Z†Z)⁻¹ (V† P†A†J h − G† y_⊥), the
 /// minimal residual over span A P V_k. Z itself is not kept (on 24⁴ at L_s = 16 it is a GB).
 pub struct LowModes<'a, V, C> {
     pub v: C,
@@ -634,13 +634,13 @@ where
         let stop = Stop::simple(params.coarse_tolerance_sqr, params.coarse_max_iterations);
         let pv_stop = Stop::simple(params.pv_tolerance_sqr, params.pv_max_iterations);
 
-        // h = O_R r, g = P† ι h.
+        // h = O_R r, g = P† J h.
         match form {
             EoForm::Right => pv.diag(work, h, r, even, Dagger::Yes),
             EoForm::Left => pv_a.mult_q(h, r, true),
         }
         // exp/ls16-diag (RUTTICE_DSYM_PV): h = B_PV,e⁻† h first (site-local, so it commutes
-        // with ι); the coarse system is then σ3 B σ3 w = g, solved as B (σ3 w) = σ3 g.
+        // with J); the coarse system is then σ3 B σ3 w = g, solved as B (σ3 w) = σ3 g.
         let dsym_pv = pv.dsym_pv_left(e, h);
         if dsym_pv {
             h.copy_from(e);
@@ -670,7 +670,7 @@ where
 
         // RUTTICE_DIAG=1 (exp/ls16-diag): per correction, the coarse applications of each solve
         // and |b − A x|²/|b|² of its system, at the cost of one more application of each; and
-        // |π P P† ι h|²/|h|², the share of the residual (after O_R) that range P holds.
+        // |J† P P† J h|²/|h|², the share of the residual (after O_R) that range P holds.
         let diag = crate::env::switch("RUTTICE_DIAG");
         let in_range = diag.then(|| {
             let mut back = h.zeros_like();
@@ -736,8 +736,8 @@ where
             // exp/ls16-diag: the Pauli-Villars factor alone, c = w.
             c.copy_from(w);
         } else {
-            // g = P† ι M π P w; M = 1 (right form) or C_e^(α) C_PV,e^(α)† (left form); with
-            // RUTTICE_DSYM_PV π B⁻¹ P w = B_e⁻¹ π P w in place of π P w.
+            // g = P† J M J† P w; M = 1 (right form) or C_e^(α) C_PV,e^(α)† (left form); with
+            // RUTTICE_DSYM_PV J† B⁻¹ P w = B_e⁻¹ J† P w in place of J† P w.
             g_pv.convert_from(w);
             crate::env::PV_TRANSFER.with(|f| f.set(true));
             transfer.prolong(h, g_pv);
@@ -776,7 +776,7 @@ where
                 );
             }
         }
-        // exp/mr-coarse: c ← (1 − V_k V_k†) c + V_k α, α = (Z†Z)⁻¹ (Z† ι h − G† c), with h the
+        // exp/mr-coarse: c ← (1 − V_k V_k†) c + V_k α, α = (Z†Z)⁻¹ (Z† J h − G† c), with h the
         // field on the even sites that g was restricted from.
         if let (Some(lm), true) = (low.as_ref(), factor != 2) {
             low_project(c, &lm.v, &lm.v);
@@ -811,8 +811,8 @@ where
                 in_range.unwrap_or(f64::NAN)
             );
         }
-        // e = O_L π P c: C_e (right form) or Q_e⁻¹ (left form); with RUTTICE_DSYM
-        // e = O_L B_e⁻¹ π P c.
+        // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); with RUTTICE_DSYM
+        // e = O_L B_e⁻¹ J† P c.
         g.convert_from(c);
         transfer.prolong(h, g);
         if op.dsym_right(e, h) {
@@ -839,7 +839,7 @@ fn low_project<C: Vector>(x: &mut C, a: &C, b: &C) {
     }
 }
 
-/// exp/mr-coarse: c_r ← c_r + Σ_j α_j v_j, α = (Z†Z)⁻¹ (Z† ι h_r − G† c_r).
+/// exp/mr-coarse: c_r ← c_r + Σ_j α_j v_j, α = (Z†Z)⁻¹ (Z† J h_r − G† c_r).
 fn low_minres<V: Vector, C: Vector>(c: &mut C, h: &V, lm: &LowModes<'_, V, C>) {
     let k = lm.v.num_vectors();
     for r in 0..c.num_vectors() {
