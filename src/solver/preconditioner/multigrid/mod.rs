@@ -22,6 +22,7 @@ pub(crate) use coarse::coarse_neighbours;
 pub use coarse::CoarseOp;
 pub(crate) use correction::solve_shared;
 pub(crate) use correction::CoarseOperator;
+pub(crate) use correction::MiddleCache;
 pub use correction::{Adjoint, ApplyAdjoint, Levels, Transfer};
 
 pub use levels::{AbsMultilevel, BlockMap, LevelBootstrap, SignedMultilevel};

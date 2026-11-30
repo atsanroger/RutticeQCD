@@ -1930,6 +1930,30 @@ fn test_mg_multigrid_correction_on_the_device() {
             "{form:?}, {:?}: the correction differs by {d:e} of {size:e}",
             settings.pv_solver
         );
+        // The factors between the two coarse solves applied on the fine lattice
+        // (RUTTICE_OM_FINE) in place of M_c = P† J O_M J† P: the same correction to rounding.
+        std::env::set_var("RUTTICE_OM_FINE", "1");
+        let mut fine = DeviceCorrection::<f64, f64>::new(
+            DeviceBasis::from_pv_eo(&basis).unwrap(),
+            (&gpu, &gpu_pv),
+            gpu_outer,
+            form,
+            settings,
+            &even,
+        )
+        .unwrap();
+        std::env::remove_var("RUTTICE_OM_FINE");
+        let mut e_fine = even.zeros_like();
+        fine.correct(&mut e_fine, &device_r);
+        let d = worst(
+            &e_fine.to_host_half(&index).unwrap(),
+            &e.to_host_half(&index).unwrap(),
+        );
+        assert!(
+            d < 1e-11 * size,
+            "{form:?}, {:?}: M_c and the fine path differ by {d:e} of {size:e}",
+            settings.pv_solver
+        );
     }
 }
 

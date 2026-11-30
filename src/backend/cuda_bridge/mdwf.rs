@@ -1001,6 +1001,10 @@ impl<T: DeviceReal> NeffQ<DeviceSpinor<T>> for CudaMdwf<T> {
     fn mult_q(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, inverse: bool) {
         CudaMdwf::mult_q(self, out, inp, inverse);
     }
+    fn site_parameters(&self) -> [f64; 6] {
+        let p = &self.params;
+        [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
+    }
     fn dl_left(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) -> bool {
         if !self.dl() {
             return false;

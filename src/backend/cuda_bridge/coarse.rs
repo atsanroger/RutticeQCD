@@ -2159,6 +2159,46 @@ impl<T: DeviceReal> CoarseOperator<DeviceCoarse<T>> for DeviceCoarseOp<T> {
     fn even_block_inverse(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
         DeviceCoarseOp::even_block_inverse(self, out, inp);
     }
+    type SiteBlocks = DeviceBuffer<T>;
+    fn shape(&self) -> (usize, usize) {
+        (self.sites, self.dim)
+    }
+    fn field_from(
+        &self,
+        vectors: usize,
+        value: &dyn Fn(usize, usize, usize) -> C64,
+    ) -> Result<DeviceCoarse<T>, MultigridError> {
+        let (sites, dim) = (self.sites, self.dim);
+        let values: Vec<C64> = (0..vectors * sites * dim)
+            .map(|i| value(i / (sites * dim), i / dim % sites, i % dim))
+            .collect();
+        let f64s = DeviceCoarse::<f64>::from_complex(sites, dim, &values).map_err(backend)?;
+        let mut out = DeviceCoarse::<T>::zeros(sites, dim, vectors).map_err(backend)?;
+        out.convert_from(&f64s);
+        Ok(out)
+    }
+    fn values_of(&self, c: &DeviceCoarse<T>) -> Result<Vec<C64>, MultigridError> {
+        assert!((c.sites, c.dim) == (self.sites, self.dim));
+        let mut f64s = DeviceCoarse::<f64>::zeros(c.sites, c.dim, c.vectors).map_err(backend)?;
+        f64s.convert_from(c);
+        f64s.to_complex().map_err(backend)
+    }
+    fn site_blocks(&self, blocks: Vec<Vec<C64>>) -> Result<DeviceBuffer<T>, MultigridError> {
+        self.blocks(&blocks).map_err(backend)
+    }
+    fn apply_site_blocks(
+        &self,
+        out: &mut DeviceCoarse<T>,
+        inp: &DeviceCoarse<T>,
+        blocks: &DeviceBuffer<T>,
+    ) {
+        self.apply_blocks(out, inp, blocks);
+    }
+}
+
+/// A device error as an error of the multigrid.
+fn backend(e: CudaError) -> MultigridError {
+    MultigridError::Backend(e.to_string())
 }
 
 impl<T: DeviceReal> Transfer<DeviceSpinor<T>, DeviceCoarse<T>> for DeviceBasis {

@@ -7,7 +7,7 @@ use super::*;
 use crate::fermion::EoForm;
 use crate::solver::preconditioner::multigrid::{
     mr_start, Adjoint, ApplyAdjoint, CoarseKrylov, Correction, FnMap, LevelBootstrap, Levels,
-    PvEoParams,
+    MiddleCache, PvEoParams,
 };
 use crate::{LinearFn, Parity, Vector};
 use std::error::Error;
@@ -67,6 +67,8 @@ pub struct DeviceParts<CT: LevelReal> {
     /// The levels below the coarse lattice of either factor (`add_levels`, `add_pv_levels`).
     levels_d: Option<Rc<Levels<'static, DeviceCoarse<CT>>>>,
     levels_pv: Option<Rc<Levels<'static, DeviceCoarse<CT>>>>,
+    /// The matrices M_c of the corrections made of these parts (`Correction::use_middle`).
+    middles: MiddleCache<DeviceBuffer<CT>>,
 }
 
 impl<CT: LevelReal> Clone for DeviceParts<CT> {
@@ -80,6 +82,7 @@ impl<CT: LevelReal> Clone for DeviceParts<CT> {
             abs: self.abs.clone(),
             levels_d: self.levels_d.clone(),
             levels_pv: self.levels_pv.clone(),
+            middles: self.middles.clone(),
         }
     }
 }
@@ -183,6 +186,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             abs,
             levels_d: None,
             levels_pv: None,
+            middles: Default::default(),
         })
     }
 
@@ -260,6 +264,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             c.correction
                 .set_levels_pv(Box::new(move |out, inp| l(out, inp)));
         }
+        c.correction.use_middle(&c.parts.middles)?;
         Ok(c)
     }
 
