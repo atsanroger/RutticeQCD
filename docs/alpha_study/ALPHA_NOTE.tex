@@ -73,8 +73,11 @@ $\AL^{(\alpha)\,-1}=Q_e^{-1}S^{-1}\Ce Q_e\Cpve\dg(\Spv\dg)^{-1}$:
 \begin{equation}
 E=O_L\,J\dg P(P\dg DP)^{-1}P\dg J\;O_M\;J\dg P(P\dg\Dpv\dg P)^{-1}P\dg J\;O_R ,
 \end{equation}
-with $J$ and $J\dg$ the embedding of the even sites and the projection onto them. Every $\alpha$ therefore shares one
-setup. For the right form the correction is exact on the vectors $P$ is built from; for the
+with $J$ and $J\dg$ the embedding of the even sites and the projection onto them. The three
+factors between the two coarse solves are applied as one matrix on the coarse lattice,
+$M_c=P\dg J\,O_M\,J\dg P$, with one block per coarse site since $O_M$ acts within a site.
+The coarse operators $P\dg DP$ and $P\dg\Dpv\dg P$ do not contain $\alpha$, so every $\alpha$
+shares one setup; only $M_c$ is rebuilt for each $\alpha$. For the right form the correction is exact on the vectors $P$ is built from; for the
 left form it is not, already at $\alpha=1$.
 
 \paragraph{Setups.} M\"obius $(b,c)=(1.5,0.5)$, $L_s=8$, $m_{\rm PV}=1$, $\alpha_{\rm PV}=1$.

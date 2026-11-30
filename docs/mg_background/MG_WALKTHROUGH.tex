@@ -607,9 +607,7 @@ lattices.
 \item $|w\rangle:=J\,O_R|r\rangle$\Cm{to the whole lattice}
 \item $|w_c\rangle:=\Pro\dg|w\rangle$\Cm{restriction}
 \item $|u_c\rangle:=(\Pro\dg\Dpv\dg\Pro)^{-1}|w_c\rangle$\Cm{Pauli--Villars coarse solve}
-\item $|u\rangle:=\Pro|u_c\rangle$\Cm{prolongation}
-\item $|g\rangle:=J\,O_M\,J\dg|u\rangle$\Cm{even part, site factor, whole lattice}
-\item $|g_c\rangle:=\Pro\dg|g\rangle$\Cm{restriction}
+\item $|g_c\rangle:=M_c|u_c\rangle$\Cm{one block per coarse site, Eq.~\eqref{eq:Mc}}
 \item $|v_c\rangle:=\Dc^{-1}|g_c\rangle$\Cm{quark coarse solve}
 \item $|v\rangle:=\Pro|v_c\rangle$\Cm{prolongation}
 \item $|e\rangle:=O_L\,J\dg|v\rangle$\Cm{even part, site factor}
@@ -617,6 +615,30 @@ lattices.
 \end{algo}
 The coarse operators are always those of the plain
 $D$ and $\Dpv$, so one setup serves both forms and every $\alpha$.
+
+\paragraph{The coarse matrix $M_c$.} Between the two coarse solves the correction prolongs
+$|u_c\rangle$, applies $J O_M J\dg$ on the whole lattice and restricts again. We do these three
+steps as one matrix on the coarse lattice,
+\begin{equation}
+M_c=\Pro\dg J\,O_M\,J\dg\Pro .
+\label{eq:Mc}
+\end{equation}
+It has one block per coarse site. The argument uses one property of $\Pro$ built in
+Sec.~\ref{sec:agg}: the fine lattice is cut into disjoint blocks of sites, one per coarse site,
+and each column of $\Pro$ is zero outside its block. Take two coarse sites $x$ and $y$ with blocks
+$X$ and $Y$ of fine sites, and write $\Pro_x$ for the columns of $\Pro$ on block $X$. The block
+of $M_c$ that maps site $y$ to site $x$ is
+\begin{equation}
+(M_c)_{xy}=\Pro_x\dg\,J O_M J\dg\,\Pro_y .
+\end{equation}
+$\Pro_y$ is zero outside $Y$. $J O_M J\dg$ acts within one four-dimensional site, so
+$J O_M J\dg\Pro_y$ is still zero outside $Y$. $\Pro_x\dg$ reads only block $X$, and $X\cap Y$ is
+empty for $x\ne y$, so $(M_c)_{xy}=0$ for $x\ne y$. Each diagonal block $(M_c)_{xx}$ is an
+$n_c\times n_c$ matrix, with $n_c$ the number of columns of $\Pro$ on one block. We build it
+by applying the three steps to the $n_c$ unit vectors of one coarse site; since every block is
+diagonal, one unit vector placed on all coarse sites at once gives one column of every block.
+In the right form $O_M=1$ and $M_c=\Pro\dg JJ\dg\Pro$. $M_c$ contains no gauge links, so it
+changes only with $\Pro$, the form and $\alpha$.
 
 \begin{figure}[htbp]
 \centering
@@ -660,7 +682,8 @@ $v=\Pro\Dc^{-1}\Pro\dg J O_MJ\dg u$, and $e=O_LJ\dg v$. In blue, after ``$=$'', 
 $r=\AR y$ in the right form with exact coarse solves and $s,\hat t\in\operatorname{range}\Pro$
 (Sec.~\ref{sec:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$): the first solve returns the lift
 $\hat t$, whose even part is $a=J\dg Ds$, the second returns the lift $s$, and the correction
-returns $y$.}
+returns $y$. The three steps from $u$ to the restriction before the quark solve are computed as
+the coarse matrix $M_c$ of Eq.~\eqref{eq:Mc}.}
 \label{fig:correction}
 \end{figure}
 
@@ -724,7 +747,7 @@ Put this into the even rows:
 \end{align}
 so $|\hat t_e\rangle=|a\rangle$.
 
-\paragraph{The second solve.} Its right-hand side is $J O_MJ\dg|\hat t\rangle=J|a\rangle$, and
+\paragraph{The second solve.} Its right-hand side is $M_c|u_c\rangle=\Pro\dg J O_MJ\dg|\hat t\rangle=\Pro\dg J|a\rangle$, and
 $X=D$. By Eq.~\eqref{eq:galexact} it returns the solution $|s\rangle$ of
 $D|s\rangle=J|a\rangle=J S\Ce^{-1}|y\rangle$ if $|s\rangle\in\operatorname{range}\Pro$. The
 odd rows give
