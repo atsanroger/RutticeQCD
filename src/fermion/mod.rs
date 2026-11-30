@@ -16,6 +16,9 @@ pub use even_odd::{
     inverse_hops_twice_of, schur_factor, solve_even_odd, AfterQ, Dagger, EoForm, EvenOdd, OnParity,
     PvRatio, Schur, SchurFactor, SplitParity, Then,
 };
+// Used only by the D-dagger experiment of the device app.
+#[cfg(feature = "cuda-bridge")]
+pub(crate) use even_odd::{adjoint_by_gamma5_finish, adjoint_by_gamma5_rhs};
 pub use wilson::links_in_su3;
 
 pub use mdwf::{

@@ -250,7 +250,58 @@ pub(super) fn run(
                 }
             };
             let plain = ops.plain()?;
-            let (_, parts, _) = backend.rebuild(plain, &outers, lat, m, kept, true, &mut report)?;
+            let (mut vectors, mut parts, _) =
+                backend.rebuild(plain, &outers, lat, m, kept, true, &mut report)?;
+            // exp/ls16-diag, RUTTICE_REPAIR (with RUTTICE_DIAG=1, two grids): up to three rounds
+            // of the shifted power iteration on the cycle; while its λ_min is below 0.1, v = P c
+            // and w = D v of its last coarse correction replace the last two columns not yet
+            // replaced, and P with the coarse parts is made again from the same test vectors.
+            if crate::env::switch("RUTTICE_REPAIR") {
+                use crate::backend::cuda_bridge::correction::{REPAIR_COLUMNS, REPAIR_STASH};
+                if !crate::env::switch("RUTTICE_DIAG") || m.levels.count != 0 {
+                    return Err("RUTTICE_REPAIR needs RUTTICE_DIAG=1 and no levels".into());
+                }
+                for round in 0..=3 {
+                    let lambda = {
+                        let cycles = backend.cycles(plain, &outers, lat, m, &parts)?;
+                        let mut cycle = cycles.cycle(0);
+                        let b = DeviceSpinor::from_host(&random_fifth(lat, ls, 92))?;
+                        use crate::fermion::SplitParity;
+                        let mut half = DeviceParities.half_like(&b, Parity::Even);
+                        DeviceParities.extract(&mut half, &b, Parity::Even);
+                        let mut y = half.zeros_like();
+                        crate::env::DIAG_POWER.with(|p| p.set(true));
+                        cycle.mult(&mut y, &half);
+                        crate::env::REPAIR_LAMBDA.with(|l| l.get())
+                    };
+                    eprintln!("  repair round {round}: lambda_min {lambda:.4e}");
+                    // RUTTICE_REPAIR_FORCE: one round whatever λ_min (small test lattices).
+                    let forced = crate::env::switch("RUTTICE_REPAIR_FORCE");
+                    if (lambda > 0.1 && !(forced && round == 0))
+                        || round == 3
+                        || (forced && round == 1)
+                    {
+                        break;
+                    }
+                    let pair = REPAIR_STASH
+                        .with(|s| s.borrow_mut().take())
+                        .ok_or("RUTTICE_REPAIR: no coarse solution was kept")?;
+                    REPAIR_COLUMNS.with(|c| c.borrow_mut().push(pair));
+                    // The old P and coarse parts first: the device holds one set.
+                    drop(parts);
+                    let (v, p, _) = backend.rebuild(
+                        plain,
+                        &outers,
+                        lat,
+                        m,
+                        Some(vectors),
+                        false,
+                        &mut report,
+                    )?;
+                    vectors = v;
+                    parts = p;
+                }
+            }
             if let Some(e) = failed {
                 return Err(e.into());
             }
@@ -262,7 +313,9 @@ pub(super) fn run(
         Some((parts, m)) => Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?),
         None => None,
     };
-    let operator = || PvRatio::new(outer.0, outer.1, form, even, odd);
+    // Its work fields are made for each product: between products they would wait beside
+    // those of the cycle.
+    let operator = || PvRatio::new(outer.0, outer.1, form, even, odd).release_scratch();
     let mut pre: Option<Box<dyn LinearFn<DeviceSpinor> + '_>> = match s.preconditioner_type {
         PreconditionerType::Chebyshev => {
             let c = s.chebyshev_settings();
@@ -289,6 +342,17 @@ pub(super) fn run(
         start.elapsed().as_secs_f64(),
         memory()
     )?;
+    crate::env::DUMP_ARMED.with(|a| a.set(std::env::var_os("RUTTICE_DUMP_QUARK").is_some()));
+    crate::env::MR_ARMED.with(|a| {
+        a.set(
+            std::env::var_os("RUTTICE_MR").is_some() || std::env::var_os("RUTTICE_MR_K").is_some(),
+        )
+    });
+    writeln!(
+        out,
+        "  basis lifts: {:?}",
+        crate::solver::preconditioner::multigrid::Lifts::from_env()
+    )?;
 
     let op = &ops.op;
     let mut a = operator();
@@ -308,6 +372,206 @@ pub(super) fn run(
         }
         None => None,
     };
+    // RUTTICE_DAGGER_TEST: instead of the sources, the solves with D† of the note (Sec. IV) on
+    // this lattice, with the multigrid of D: a random b (seed 91) and the residual
+    // r = b − D†D x0 of one sweep of the normal equations (D† w0 = b and D x0 = w0 to 1e-10),
+    // each solved with D by GCR(k) on Ã with the cycle M, and with D† by GCR(k) on K† with
+    // Γ5 M Γ5 (`adjoint_by_gamma5`, as in HMC), one cycle per step, to 1e-10.
+    if crate::env::switch("RUTTICE_DAGGER_TEST") {
+        if form != crate::fermion::EoForm::Right || ops.op.alpha() != 1.0 {
+            return Err(
+                "RUTTICE_DAGGER_TEST needs operator_type PV_right and neff_alpha 1.0".into(),
+            );
+        }
+        let m = pre
+            .as_mut()
+            .ok_or("RUTTICE_DAGGER_TEST needs preconditioner_type MG")?
+            .as_mut();
+        let (d, pv) = outer;
+        let k = s.number_of_kept_directions;
+        let outcome = |info: Result<crate::solver::SolveInfo, crate::solver::SolveError>| match info
+        {
+            Ok(i) => (i.iterations, true),
+            Err(crate::solver::SolveError::NotConverged(i)) => (i.iterations, false),
+            Err(_) => (0, false),
+        };
+        let solve_d = |m: &mut dyn LinearFn<DeviceSpinor>,
+                       x: &mut DeviceSpinor,
+                       b: &DeviceSpinor,
+                       max: usize| {
+            let mut a = PvRatio::new(d, pv, crate::fermion::EoForm::Right, even, odd);
+            let mut rhs = even.zeros_with(b.num_vectors());
+            a.right_hand_side(&DeviceParities, &mut rhs, b);
+            let mut y = rhs.zeros_like();
+            // The true residual is recomputed and GCR restarted every 100 steps, as in the
+            // solves of the sources (`maximum_number_of_iteration` of the files).
+            let stop = Stop {
+                tolerance_sqr: 1e-10,
+                max_iterations: max.min(100),
+                max_restarts: max.div_ceil(100).saturating_sub(1),
+            };
+            let info = crate::solver::Solver::solve(
+                &mut crate::solver::Gcr::new(stop, k),
+                &mut a,
+                Some(m),
+                &mut y,
+                &rhs,
+            );
+            a.solution(&DeviceParities, x, &y, b);
+            outcome(info)
+        };
+        let gamma5 = |o: &mut DeviceSpinor, i: &DeviceSpinor| d.mult_gamma5_on(o, i);
+        // D† w = b in the three parts of `adjoint_by_gamma5`, b on the host while the even
+        // sites are solved (as the solves with D keep their fields of the whole lattice there).
+        let solve_dag = |m: &mut dyn LinearFn<DeviceSpinor>,
+                         w: &mut DeviceSpinor,
+                         b: DeviceSpinor,
+                         max: usize|
+         -> Result<(DeviceSpinor, (usize, bool)), Box<dyn Error>> {
+            let rhs = crate::fermion::adjoint_by_gamma5_rhs(d, &DeviceParities, &b);
+            let parked = b.stash()?;
+            let mut gcr = crate::solver::Gcr::new(Stop::simple(1e-10, max), k);
+            let (mut x_e, mut z) = (rhs.zeros_like(), rhs.zeros_like());
+            let info = crate::fermion::adjoint_by_gamma5_even(
+                (d, pv),
+                &gamma5,
+                m,
+                &mut gcr,
+                (even, odd),
+                &rhs,
+                (&mut x_e, &mut z),
+            );
+            drop((z, rhs));
+            let b = parked.restore()?;
+            crate::fermion::adjoint_by_gamma5_finish(d, &DeviceParities, &x_e, &b, w);
+            Ok((b, outcome(info)))
+        };
+        // B5 = b − cY: the site-local part C = d+ + d- Y of the operator with d+ = b, d- = −c
+        // (M5 = 3, b − 1, c + 1), so that Γ5 D† Γ5 = 1 + Y + B5 W = B5 D B5⁻¹ and
+        // D† w = b is D y = B5⁻¹ Γ5 b, w = Γ5 B5 y.
+        let b5 = {
+            let p = *d.params();
+            crate::backend::cuda_bridge::CudaMdwf::on_the_links_of(
+                d,
+                crate::fermion::MdwfParams {
+                    m5: 3.0,
+                    b: p.b - 1.0,
+                    c: p.c + 1.0,
+                    ..p
+                },
+            )?
+        };
+        let b5_apply = |x: &DeviceSpinor, inverse: bool| {
+            use crate::fermion::{Dagger, EvenOdd, SplitParity};
+            let mut out = x.zeros_like();
+            let mut work = b5.even_odd_work();
+            for parity in [Parity::Even, Parity::Odd] {
+                let mut h = DeviceParities.half_like(x, parity);
+                DeviceParities.extract(&mut h, x, parity);
+                let mut g = h.zeros_like();
+                match inverse {
+                    false => b5.diag(&mut work, &mut g, &h, parity, Dagger::No),
+                    true => b5.diag_inv(&mut work, &mut g, &h, parity, Dagger::No),
+                }
+                DeviceParities.insert(&mut out, &g);
+            }
+            out
+        };
+        let g5_of = |x: &DeviceSpinor| {
+            let mut out = x.zeros_like();
+            d.mult_gamma5_on(&mut out, x);
+            out
+        };
+        // |X x − b|²/|b|² with X = D or D†.
+        let relative = |variant: crate::fermion::Variant, x: &DeviceSpinor, b: &DeviceSpinor| {
+            let mut ax = b.zeros_like();
+            d.mult(&mut d.work(), &mut ax, x, variant);
+            ax.axpy(&[C64::new(-1.0, 0.0)], b);
+            let (mut n, mut nb) = ([0.0], [0.0]);
+            ax.norm_sqr(&mut n);
+            b.norm_sqr(&mut nb);
+            n[0] / nb[0]
+        };
+        let b = DeviceSpinor::from_host(&random_fifth(lat, ls, 91))?;
+        let b_host = b.stash()?;
+        // The sweep.
+        let b = b_host.restore()?;
+        let mut w0 = b.zeros_like();
+        let (b, (it_w, ok_w)) = solve_dag(m, &mut w0, b, 2000)?;
+        drop(b);
+        let mut x0 = w0.zeros_like();
+        let (it_x, ok_x) = solve_d(m, &mut x0, &w0, 2000);
+        drop(w0);
+        let mut dx = x0.zeros_like();
+        d.mult(&mut d.work(), &mut dx, &x0, crate::fermion::Variant::D);
+        drop(x0);
+        let b = b_host.restore()?;
+        let mut r = b.zeros_like();
+        d.mult(&mut d.work(), &mut r, &dx, crate::fermion::Variant::Dagger);
+        drop(dx);
+        r.aypx(&[C64::new(-1.0, 0.0)], &b);
+        let (mut nr, mut nb) = ([0.0], [0.0]);
+        r.norm_sqr(&mut nr);
+        b.norm_sqr(&mut nb);
+        drop(b);
+        let r_host = r.stash()?;
+        writeln!(
+            out,
+            "  sweep: D† w0 = b by GCR({k}) with Γ5 M Γ5 {it_w} its (converged {ok_w}), D x0 = w0 {it_x} its (converged {ok_x}); |b − D†D x0|²/|b|² = {:.1e}",
+            nr[0] / nb[0]
+        )?;
+        for (name, host) in [("random b", &b_host), ("sweep residual r", &r_host)] {
+            let rhs = host.restore()?;
+            let before = cycles.as_ref().map_or(0, |c| c.coarse_applications());
+            let t = Instant::now();
+            let mut x = rhs.zeros_like();
+            let (it, ok) = solve_d(m, &mut x, &rhs, 300);
+            let rel = relative(crate::fermion::Variant::D, &x, &rhs);
+            drop(x);
+            let after = cycles.as_ref().map_or(0, |c| c.coarse_applications());
+            writeln!(
+                out,
+                "  {name}: D  by GCR({k}) with M:      {it:4} its{}  |Dx − b|²/|b|² {rel:.1e}  {:.1} s  {} coarse applications",
+                if ok { "" } else { " (not converged)" },
+                t.elapsed().as_secs_f64(),
+                after - before
+            )?;
+            let t = Instant::now();
+            let mut w = rhs.zeros_like();
+            let (rhs, (it, ok)) = solve_dag(m, &mut w, rhs, 300)?;
+            let rel = relative(crate::fermion::Variant::Dagger, &w, &rhs);
+            drop(w);
+            let later = cycles.as_ref().map_or(0, |c| c.coarse_applications());
+            writeln!(
+                out,
+                "  {name}: D† by GCR({k}) with Γ5 M Γ5: {it:4} its{}  |D†w − b|²/|b|² {rel:.1e}  {:.1} s  {} coarse applications; {}",
+                if ok { "" } else { " (not converged)" },
+                t.elapsed().as_secs_f64(),
+                later - after,
+                memory()
+            )?;
+            // The same D† w = b by one solve with D.
+            let t = Instant::now();
+            let src = b5_apply(&g5_of(&rhs), true);
+            let mut y = src.zeros_like();
+            let (it, ok) = solve_d(m, &mut y, &src, 300);
+            drop(src);
+            let w = g5_of(&b5_apply(&y, false));
+            drop(y);
+            let rel = relative(crate::fermion::Variant::Dagger, &w, &rhs);
+            drop(w);
+            let last = cycles.as_ref().map_or(0, |c| c.coarse_applications());
+            writeln!(
+                out,
+                "  {name}: D† by D, Γ5 B5 D⁻¹ B5⁻¹ Γ5:  {it:4} its{}  |D†w − b|²/|b|² {rel:.1e}  {:.1} s  {} coarse applications",
+                if ok { "" } else { " (not converged)" },
+                t.elapsed().as_secs_f64(),
+                last - later
+            )?;
+        }
+        return Ok(());
+    }
+
     // Solves D ψ = b (any number of vectors) and reports it in one line, under `label`.
     let solve = |b: DeviceSpinor,
                  label: &str,
@@ -346,10 +610,12 @@ pub(super) fn run(
                     ..s.stop()
                 },
             };
+            crate::solver::preconditioner::multigrid::memdiag("solve start");
             let mut rhs = even.zeros_with(nv);
             a.right_hand_side(&DeviceParities, &mut rhs, &target);
             let target = target.park()?;
             let mut sol = rhs.zeros_like();
+            crate::solver::preconditioner::multigrid::memdiag("solve rhs and solution");
             let m = pre
                 .as_mut()
                 .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
@@ -359,9 +625,20 @@ pub(super) fn run(
                     let solved = sc.reliable_normal(&mut a, &mut sol, &rhs, stop, *drop_sqr);
                     (solved, None)
                 }
+                // exp/ls16-diag: GCR with its kept pairs in single precision.
+                (SolverType::Gcr, _) if crate::env::switch("RUTTICE_GCR_F32") => {
+                    let like = rhs.shape_in::<f32>()?;
+                    let mut g = crate::solver::GcrLow::new(stop, s.number_of_kept_directions, like);
+                    if detailed {
+                        g = g.recording();
+                    }
+                    let solved = g.solve(&mut a, m, &mut sol, &rhs);
+                    (solved, g.history.take())
+                }
                 _ => s.solve_with(stop, &mut a, m, &mut sol, &rhs, detailed),
             };
             solving += began.elapsed();
+            crate::solver::preconditioner::multigrid::memdiag("solve end");
             if history.is_none() {
                 history = recorded;
             }

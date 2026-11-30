@@ -1,9 +1,9 @@
 //! The multigrid for the even-odd Pauli-Villars operator of Möbius domain-wall fermions
 //! (`PvEvenOdd`; the working log (branch `notes`), section 0, "factorized coarse correction").
 //!
-//! With S the Schur complement of D on the even sites, S_PV that of D_PV, ι the injection
-//! of the even sites into the whole lattice and π its adjoint, S⁻¹ = π D⁻¹ ι and
-//! S_PV†⁻¹ = π D_PV†⁻¹ ι, so
+//! With S the Schur complement of D on the even sites, S_PV that of D_PV, J the injection
+//! of the even sites into the whole lattice and J† its adjoint, S⁻¹ = J† D⁻¹ J and
+//! S_PV†⁻¹ = J† D_PV†⁻¹ J, so
 //!
 //! ```text
 //!   Ã⁻¹   = C_e S⁻¹ S_PV†⁻¹ C_PV,e†                    (right form)
@@ -15,7 +15,7 @@
 //! D⁻¹ and D_PV†⁻¹ by their Galerkin inverses P (P†DP)⁻¹ P† and P (P†D_PV†P)⁻¹ P†:
 //!
 //! ```text
-//!   e = O_L π P (P†DP)⁻¹ P† ι M π P (P†D_PV†P)⁻¹ P† ι O_R r,
+//!   e = O_L J† P (P†DP)⁻¹ P† J M J† P (P†D_PV†P)⁻¹ P† J O_R r,
 //! ```
 //!
 //! with O_L = C_e, M = 1, O_R = C_PV,e† for the right form. P and the two coarse factors
@@ -23,7 +23,7 @@
 //!
 //! P is built from vectors y on the even sites (approximate low modes of Ã): for each,
 //! s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y), whose image D s lives on the even sites, and
-//! t̂ = (π D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe π D s), whose image under D_PV† does; with these
+//! t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s), whose image under D_PV† does; with these
 //! the correction is exact on the vectors it is built from. The aggregates keep the whole
 //! fifth dimension and are split by the chirality of Γ5 = γ5 R; P is stored folded and in
 //! single precision.
@@ -98,11 +98,11 @@ impl<F: Storage> PvEoBasis<F> {
     }
 
     pub fn coarse_field(&self, num_vectors: usize) -> CoarseField<F> {
-        on_basis!(self, b => b.coarse_field(num_vectors))
+        on_basis!(self, b => b.pv_now().coarse_field(num_vectors))
     }
 
     pub fn restrict(&self, coarse: &mut CoarseField<F>, fine: &Field<F, Spinor>) {
-        on_basis!(self, b => b.restrict(coarse, fine))
+        on_basis!(self, b => b.pv_now().restrict(coarse, fine))
     }
 
     pub fn restrict_half(
@@ -111,11 +111,11 @@ impl<F: Storage> PvEoBasis<F> {
         half: &HalfField<Aos, F>,
         index: &EvenOddIndex,
     ) {
-        on_basis!(self, b => b.restrict_half(coarse, half, index))
+        on_basis!(self, b => b.pv_now().restrict_half(coarse, half, index))
     }
 
     pub fn prolong(&self, fine: &mut Field<F, Spinor>, coarse: &CoarseField<F>) {
-        on_basis!(self, b => b.prolong(fine, coarse))
+        on_basis!(self, b => b.pv_now().prolong(fine, coarse))
     }
 
     pub fn prolong_half(
@@ -124,7 +124,7 @@ impl<F: Storage> PvEoBasis<F> {
         coarse: &CoarseField<F>,
         index: &EvenOddIndex,
     ) {
-        on_basis!(self, b => b.prolong_half(half, coarse, index))
+        on_basis!(self, b => b.pv_now().prolong_half(half, coarse, index))
     }
 
     /// P†AP for the operator `op` (`CoarseOp::build`).
@@ -135,6 +135,84 @@ impl<F: Storage> PvEoBasis<F> {
     ) -> CoarseOp<F> {
         on_basis!(self, b => CoarseOp::build(op, work, b))
     }
+
+    /// exp/ls16-diag (RUTTICE_SPLIT): P_v† D_PV P_v for the Pauli-Villars operator `op` (P† D_PV
+    /// P without a second basis).
+    pub fn coarse_op_pv<O: HopTerms<Field<F, Spinor>>>(
+        &self,
+        op: &O,
+        work: &mut O::Work,
+    ) -> CoarseOp<F> {
+        on_basis!(self, b => CoarseOp::build(op, work, b.pv_basis()))
+    }
+
+    /// exp/ls16-diag (RUTTICE_DSYM): P† D B5⁻¹ P for the quark operator `op`. D B5⁻¹ is
+    /// Γ5-Hermitian (Γ5 D† Γ5 = B5 D B5⁻¹), so its adjoint is Γ5 of it as for D itself.
+    pub fn coarse_op_dsym<G: GammaRepre>(
+        &self,
+        op: &Mdwf<F, G>,
+        work: &mut <Mdwf<F, G> as FermionOp<Field<F, Spinor>>>::Work,
+    ) -> Result<CoarseOp<F>, MultigridError> {
+        let mut b5_inv =
+            super::correction::FnMap(|out: &mut Field<F, Spinor>, inp: &Field<F, Spinor>| {
+                op.mult_b5(out, inp, true)
+            });
+        let built =
+            on_basis!(self, b => CoarseOp::build_with(op, work, b, Some(&mut b5_inv), false))?;
+        Ok(built.with_gamma5_adjoint())
+    }
+}
+
+/// exp/ls16-diag (RUTTICE_DSYM): whether `op` is the quark operator coarsened as D B5⁻¹ (the
+/// Pauli-Villars operator, at mass 1, keeps D).
+pub(crate) fn dsym<F: Storage, G: GammaRepre, L: MdwfLayout<F>>(op: &Mdwf<F, G, L>) -> bool {
+    crate::env::switch("RUTTICE_DSYM") && op.params().mass != 1.0
+}
+
+/// Which full-lattice vectors P is made of, for each y_j (`RUTTICE_BASIS_LIFTS`, for the
+/// basis-lift runs of the MG note): `st` {s_j, t̂_j} (the default), `sds` {s_j, D s_j}, where
+/// D s_j = J J† D s_j vanishes on the odd sites, or `s` {s_j} alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lifts {
+    ST,
+    SDs,
+    S,
+}
+
+impl Lifts {
+    pub fn from_env() -> Self {
+        match std::env::var("RUTTICE_BASIS_LIFTS").as_deref() {
+            Err(_) | Ok("st") => Lifts::ST,
+            Ok("sds") => Lifts::SDs,
+            Ok("s") => Lifts::S,
+            Ok(other) => panic!("RUTTICE_BASIS_LIFTS: {other} is not st, sds or s"),
+        }
+    }
+
+    /// The columns of P for n vectors y.
+    pub fn columns(self, n: usize) -> usize {
+        match self {
+            Lifts::S => n,
+            Lifts::ST | Lifts::SDs => 2 * n,
+        }
+    }
+}
+
+/// Where `lifted_vectors` takes the y_j from, `chunk` of them at a time: the fields themselves,
+/// or (on the device) the copy on the host, so that only a chunk is on the device.
+pub(crate) trait LiftSource<H> {
+    fn count(&self) -> usize;
+    /// The vectors `range`.
+    fn chunk(&self, range: std::ops::Range<usize>) -> H;
+}
+
+impl<H: Vector> LiftSource<H> for H {
+    fn count(&self) -> usize {
+        self.num_vectors()
+    }
+    fn chunk(&self, range: std::ops::Range<usize>) -> H {
+        self.select(&range.collect::<Vec<_>>())
+    }
 }
 
 /// The vectors s_j and t̂_j on the whole lattice of the vectors y_j on the even sites (see the
@@ -143,11 +221,11 @@ impl<F: Storage> PvEoBasis<F> {
 /// `unit_sites`, s is scaled to |s|² = `unit_sites` before t̂ is made of it, as P keeps its
 /// vectors (`BasisBuilder::add`): P is the same, and its parts stay far from the smallest
 /// numbers of half precision.
-pub(crate) fn lifted_vectors<O, V, H, S>(
+pub(crate) fn lifted_vectors<O, V, H, S, Y>(
     (op, pv): (&O, &O),
     split: &S,
     whole: &V,
-    y: &H,
+    y: &Y,
     chunk: usize,
     unit_sites: Option<f64>,
     mut visit: impl FnMut(usize, &V),
@@ -156,15 +234,17 @@ pub(crate) fn lifted_vectors<O, V, H, S>(
     V: Vector,
     H: Vector,
     S: SplitParity<V, H>,
+    Y: LiftSource<H> + ?Sized,
 {
-    let n = y.num_vectors();
+    let n = y.count();
     let (mut work, mut work_pv) = (op.even_odd_work(), pv.even_odd_work());
     let mut full_work = op.work();
+    let lifts = Lifts::from_env();
     let all: Vec<usize> = (0..n).collect();
     for which in all.chunks(chunk.max(1)) {
         let nv = which.len();
         let minus = vec![-1.0; nv];
-        let yj = y.select(which);
+        let yj = y.chunk(which[0]..which[0] + nv);
         let mut s = whole.zeros_with(nv);
         let mut x_e = split.half_like(&s, Parity::Even);
         let mut t = split.half_like(&s, Parity::Odd);
@@ -180,9 +260,20 @@ pub(crate) fn lifted_vectors<O, V, H, S>(
             to_unit_sites(&mut s, sites);
         }
         visit(which[0], &s);
-        // t̂ = (π D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe π D s), in the fields of s
+        // t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s), in the fields of s
         let mut ds = s.zeros_like();
         op.mult(&mut full_work, &mut ds, &s, Variant::D);
+        match lifts {
+            Lifts::S => continue,
+            Lifts::SDs => {
+                if let Some(sites) = unit_sites {
+                    to_unit_sites(&mut ds, sites);
+                }
+                visit(n + which[0], &ds);
+                continue;
+            }
+            Lifts::ST => {}
+        }
         split.extract(&mut x_e, &ds, Parity::Even);
         drop(ds);
         pv.hop(&mut work_pv, &mut t, &x_e, Parity::Odd, Dagger::Yes);
@@ -239,17 +330,59 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         y: &HalfField<Aos, F>,
     ) -> Result<Basis<F, S>, MultigridError> {
         let lat = agg.fine_lattice().clone();
-        let mut builder =
-            BasisBuilder::<F, S>::new(agg, 2 * y.num_vectors()).folded(Reflection(G::GAMMA5));
+        let n = y.num_vectors();
+        // exp/ls16-diag (RUTTICE_SPLIT, as `DeviceBasis::pv_eo`): P_q of the B5 s (n columns)
+        // and P_v of the t̂ (n columns). RUTTICE_DSYM alone: B5 s in place of the s lifts.
+        let split = crate::env::split();
+        if crate::env::split_qt() {
+            return Err(MultigridError::Backend(
+                "RUTTICE_SPLIT_QT acts only in the device multigrid".into(),
+            ));
+        }
+        if split && Lifts::from_env() != Lifts::ST {
+            return Err(MultigridError::Backend(
+                "RUTTICE_SPLIT needs the s and t-hat lifts (RUTTICE_BASIS_LIFTS=st)".into(),
+            ));
+        }
+        let columns = match split {
+            true => n,
+            false => Lifts::from_env().columns(n),
+        };
+        let new = |columns| BasisBuilder::<F, S>::new(agg, columns).folded(Reflection(G::GAMMA5));
+        let (mut builder, mut builder_v) = (new(columns), split.then(|| new(n)));
+        let dsym = dsym(op);
         let mut work = op.work();
         let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
-        let mut g5 = whole.zeros_like();
+        let (mut g5, mut bs) = (whole.zeros_like(), whole.zeros_like());
         let sites = Some(lat.num_global_sites() as f64);
-        lifted_vectors((op, pv), &**index_of(op), &whole, y, 1, sites, |i, v| {
-            op.mult_gamma5(&mut work, &mut g5, v);
-            builder.add(i, v, &g5);
-        });
-        builder.finish()
+        lifted_vectors(
+            (op, pv),
+            &**index_of(op),
+            &whole,
+            y,
+            1,
+            sites,
+            |i, v| match (&mut builder_v, i < n) {
+                (Some(bv), false) => {
+                    op.mult_gamma5(&mut work, &mut g5, v);
+                    bv.add(i - n, v, &g5);
+                }
+                (_, true) if dsym => {
+                    op.mult_b5(&mut bs, v, false);
+                    op.mult_gamma5(&mut work, &mut g5, &bs);
+                    builder.add(i, &bs, &g5);
+                }
+                _ => {
+                    op.mult_gamma5(&mut work, &mut g5, v);
+                    builder.add(i, v, &g5);
+                }
+            },
+        );
+        let mut basis = builder.finish()?;
+        if let Some(bv) = builder_v {
+            basis.pv = Some(Box::new(bv.finish()?));
+        }
+        Ok(basis)
     }
     Ok(match storage {
         BasisStorage::Half => PvEoBasis::Half(built(op, pv, agg, y)?),
@@ -266,11 +399,28 @@ pub fn pv_eo_coarse_vectors<F: Storage, G: GammaRepre>(
     y: &HalfField<Aos, F>,
 ) -> Vec<CoarseField> {
     let lat = basis.aggregation().fine_lattice().clone();
-    let mut restricted: Vec<Option<CoarseField>> = (0..2 * y.num_vectors()).map(|_| None).collect();
+    let n = y.num_vectors();
+    // exp/ls16-diag (RUTTICE_SPLIT, as `DeviceBasis::pv_eo_coarse_vectors`): the levels of the
+    // quark factor from P_q† B5 s alone.
+    let split = on_basis!(basis, b => b.pv.is_some());
+    let columns = match split {
+        true => n,
+        false => Lifts::from_env().columns(n),
+    };
+    let mut restricted: Vec<Option<CoarseField>> = (0..columns).map(|_| None).collect();
     let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
+    let mut bs = whole.zeros_like();
     lifted_vectors((op, pv), &**index_of(op), &whole, y, 1, None, |i, v| {
+        if split && i >= n {
+            return;
+        }
         let mut c = basis.coarse_field(1);
-        basis.restrict(&mut c, v);
+        if split {
+            op.mult_b5(&mut bs, v, false);
+            basis.restrict(&mut c, &bs);
+        } else {
+            basis.restrict(&mut c, v);
+        }
         let mut d = coarse_field::<f64, F>(basis, 1);
         d.convert_from(&c);
         restricted[i] = Some(d);

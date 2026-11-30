@@ -33,6 +33,11 @@ extern "C" {
     );
 }
 
+thread_local! {
+    /// exp/ls16-diag (RUTTICE_DSYM_PV): the quark mass of the last quark coarse operator built.
+    static QUARK_MASS: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NAN) };
+}
+
 /// An operator within a site that acts on the fifth dimension and the chirality:
 /// `Σ_s' (plus_ss' P+ + minus_ss' P−)`, the two Ls × Ls matrices row after row. P± are
 /// orthogonal projectors that commute with the fifth dimension, so such operators multiply,
@@ -588,6 +593,10 @@ impl<T: DeviceReal> CudaMdwf<T> {
     /// The coarse operator `P† D P` of this operator (plain: without Neff's α) on the host, as
     /// `CoarseOp::build` makes it on the CPU: `coarse_blocks`, brought to the host once.
     pub fn coarse_operator(&self, basis: &DeviceBasis) -> Result<CoarseOp<f64>, CudaError> {
+        let basis = match crate::env::split() && self.params.mass == 1.0 {
+            true => basis.pv_basis(),
+            false => basis,
+        };
         let (diag, links) = self.coarse_blocks::<f64>(basis)?;
         Ok(CoarseOp::from_parts(
             &basis.coarse,
@@ -605,6 +614,11 @@ impl<T: DeviceReal> CudaMdwf<T> {
         basis: &DeviceBasis,
         even_odd: bool,
     ) -> Result<DeviceCoarseOp<CT>, Box<dyn std::error::Error>> {
+        // exp/ls16-diag (RUTTICE_SPLIT): the Pauli-Villars operator on P_v, of its dimension.
+        let basis = match crate::env::split() && self.params.mass == 1.0 {
+            true => basis.pv_basis(),
+            false => basis,
+        };
         let (diag, links) = self.coarse_blocks::<CT>(basis)?;
         DeviceCoarseOp::on_lattice(&basis.coarse, diag, links, basis.coarse_dim(), even_odd)
     }
@@ -620,14 +634,67 @@ impl<T: DeviceReal> CudaMdwf<T> {
             self.alpha == 1.0,
             "the coarse operator is that of the plain operator"
         );
-        let MdwfParams { mass, b, c, .. } = self.params;
-        super::coarse::coarse_blocks(
+        let MdwfParams {
+            ls, m5, mass, b, c, ..
+        } = self.params;
+        // exp/ls16-diag (RUTTICE_SPLIT): the Pauli-Villars coarse operator on P_v.
+        let basis = match crate::env::split() && mass == 1.0 {
+            true => basis.pv_basis(),
+            false => basis,
+        };
+        if self.dsym() {
+            // D_sym = [(1 + Y) B⁻¹ + (4 − M5)] − ½ K: the hop with b = 1, c = 0.
+            let mut site = FifthMatrix::linear(ls, 1.0, 1.0, mass).times(&self.dsym_b().inverse());
+            for s in 0..ls {
+                site.plus[s * ls + s] += 4.0 - m5;
+                site.minus[s * ls + s] += 4.0 - m5;
+            }
+            let site = site.on_device::<T>()?;
+            QUARK_MASS.with(|m| m.set(mass));
+            return super::coarse::coarse_blocks(
+                basis,
+                (&*self.gauge, &self.geometry, self.halos.as_deref()),
+                [0.5, mass, 1.0, 0.0],
+                &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| {
+                    self.gemm(out, inp, &site, None)
+                },
+            );
+        }
+        // exp/ls16-diag (RUTTICE_DSYM_PV): for the Pauli-Villars operator B = P† D_PV R P with
+        // R = B_PV⁻¹ B⁻† (B of the quark mass), so that σ3 B σ3 = P† D_PV,sym† B⁻¹ P.
+        let pre = match self.dsym_pv() {
+            true => {
+                let quark = QUARK_MASS.with(|m| m.get());
+                assert!(
+                    quark.is_finite(),
+                    "the quark coarse operator is built first"
+                );
+                let r = FifthMatrix::linear(ls, b, -c, mass)
+                    .inverse()
+                    .times(&FifthMatrix::linear(ls, b, -c, quark).inverse().adjoint());
+                Some(r.on_device::<T>()?)
+            }
+            false => None,
+        };
+        // exp/ls16-diag (RUTTICE_DL): the quark coarse operator P† B5 D P.
+        let post = match self.dl() {
+            true => Some(self.dsym_b().on_device::<T>()?),
+            false => None,
+        };
+        let pre_fn = pre.as_ref().map(|r| {
+            move |out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| self.gemm(out, inp, r, None)
+        });
+        super::coarse::coarse_blocks_pre(
             basis,
             (&*self.gauge, &self.geometry, self.halos.as_deref()),
             [0.5, mass, b, c],
             &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| {
                 self.gemm(out, inp, &self.matrices.diag[0], None)
             },
+            pre_fn
+                .as_ref()
+                .map(|f| f as &dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>)),
+            post.as_ref(),
         )
     }
 
@@ -933,6 +1000,122 @@ impl<T: DeviceReal> FermionOp<DeviceSpinor<T>> for CudaMdwf<T> {
 impl<T: DeviceReal> NeffQ<DeviceSpinor<T>> for CudaMdwf<T> {
     fn mult_q(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, inverse: bool) {
         CudaMdwf::mult_q(self, out, inp, inverse);
+    }
+    fn site_parameters(&self) -> [f64; 6] {
+        let p = &self.params;
+        [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
+    }
+    fn dl_left(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) -> bool {
+        if !self.dl() {
+            return false;
+        }
+        let m = must(self.dsym_b().on_device::<T>());
+        self.gemm(out, inp, &m, None);
+        true
+    }
+    fn dsym_pv_left(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) -> bool {
+        if !self.dsym_pv() {
+            return false;
+        }
+        let MdwfParams { ls, mass, b, c, .. } = self.params;
+        let m = must(
+            FifthMatrix::linear(ls, b, -c, mass)
+                .inverse()
+                .adjoint()
+                .on_device::<T>(),
+        );
+        self.gemm(out, inp, &m, None);
+        true
+    }
+    fn dsym_right(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) -> bool {
+        if !self.dsym() {
+            return false;
+        }
+        let m = must(self.dsym_b().inverse().on_device::<T>());
+        self.gemm(out, inp, &m, None);
+        true
+    }
+}
+
+/// exp/ls16-diag (RUTTICE_DSYM): the quark operator's coarse operator is that of
+/// D_sym = D B⁻¹ = (1 + Y) B⁻¹ + W with B = b − cY, Γ5-Hermitian; P holds B s for the lifts s.
+impl<T: DeviceReal> CudaMdwf<T> {
+    /// Whether this operator is the quark operator under RUTTICE_DSYM (the Pauli-Villars
+    /// operator, mass 1, keeps D).
+    pub(crate) fn dsym(&self) -> bool {
+        crate::env::switch("RUTTICE_DSYM") && self.params.mass != 1.0
+    }
+    /// exp/ls16-diag (RUTTICE_DL, without RUTTICE_DSYM): the quark factor coarsened as
+    /// P† B5 D P on the plain P; the correction applies B5,e before the quark restriction.
+    pub(crate) fn dl(&self) -> bool {
+        crate::env::switch("RUTTICE_DL")
+            && !crate::env::switch("RUTTICE_DSYM")
+            && self.params.mass != 1.0
+    }
+    /// exp/ls16-diag (RUTTICE_DSYM_PV, with RUTTICE_DSYM): this is the Pauli-Villars operator,
+    /// whose factor is then B⁻¹P (P† D_PV,sym† B⁻¹ P)⁻¹ P† B_PV⁻†.
+    pub(crate) fn dsym_pv(&self) -> bool {
+        crate::env::switch("RUTTICE_DSYM")
+            && crate::env::switch("RUTTICE_DSYM_PV")
+            && self.params.mass == 1.0
+    }
+    /// B = b − cY at the quark mass.
+    fn dsym_b(&self) -> FifthMatrix {
+        let MdwfParams { ls, mass, b, c, .. } = self.params;
+        FifthMatrix::linear(ls, b, -c, mass)
+    }
+    /// `out = B inp`, on the whole lattice or one parity.
+    pub(crate) fn dsym_lift(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
+        let m = must(self.dsym_b().on_device::<T>());
+        self.gemm(out, inp, &m, None);
+    }
+    /// exp/mr-coarse: `out = A inp` on the whole lattice for the operator A that the quark
+    /// factor coarsens, D B⁻¹ with RUTTICE_DSYM, else D.
+    pub(crate) fn mult_coarsened(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
+        let mut w = inp.zeros_like();
+        if !self.dsym_right(&mut w, inp) {
+            w.copy_from(inp);
+        }
+        self.mult_plain(out, &w);
+    }
+    /// exp/mr-coarse: `out = A† inp` for the same A: Γ5 D B⁻¹ Γ5 for D B⁻¹ (Γ5-Hermitian), and
+    /// D† = Γ5 B D B⁻¹ Γ5 for D (from Γ5 D† Γ5 = B D B⁻¹).
+    pub(crate) fn mult_coarsened_dagger(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
+        let (mut t, mut u) = (inp.zeros_like(), inp.zeros_like());
+        super::wilson::gamma5(&mut t, inp, true);
+        let binv = must(self.dsym_b().inverse().on_device::<T>());
+        self.gemm(&mut u, &t, &binv, None);
+        self.mult_plain(&mut t, &u);
+        if !self.dsym() {
+            self.dsym_lift(&mut u, &t);
+            t.copy_from(&u);
+        }
+        super::wilson::gamma5(out, &t, true);
+    }
+    /// exp/mr-coarse: `x ← A x` with one field of scratch (two fine fields in all, not three).
+    pub(crate) fn mult_coarsened_in_place(&self, x: &mut DeviceSpinor<T>) {
+        let mut w = x.zeros_like();
+        if self.dsym_right(&mut w, x) {
+            self.mult_plain(x, &w);
+        } else {
+            self.mult_plain(&mut w, x);
+            x.copy_from(&w);
+        }
+    }
+    /// exp/mr-coarse: `x ← A† x` with one field of scratch, the steps of `mult_coarsened_dagger`.
+    pub(crate) fn mult_coarsened_dagger_in_place(&self, x: &mut DeviceSpinor<T>) {
+        let mut u = x.zeros_like();
+        super::wilson::gamma5(&mut u, x, true);
+        let binv = must(self.dsym_b().inverse().on_device::<T>());
+        self.gemm(x, &u, &binv, None);
+        self.mult_plain(&mut u, x);
+        if self.dsym() {
+            super::wilson::gamma5(x, &u, true);
+        } else {
+            self.dsym_lift(x, &u);
+            super::wilson::gamma5(&mut u, x, true);
+            x.copy_from(&u);
+        }
     }
 }
 

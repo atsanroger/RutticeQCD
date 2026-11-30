@@ -301,6 +301,8 @@ pub struct PvRatio<'a, F: EvenOdd<H>, H> {
     /// With `keep_true_residual`: b′_e = b_e − D_eo C_o⁻¹ b_o and |b|² of the last
     /// `right_hand_side`, for `true_residual`.
     kept: Option<Option<(H, Vec<f64>)>>,
+    /// With `release_scratch`: the work fields are given back after each product.
+    release: bool,
 }
 
 impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
@@ -315,7 +317,17 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
             odd: [like_odd.zeros_like(), like_odd.zeros_like()],
             even: [like_even.zeros_like(), like_even.zeros_like()],
             kept: None,
+            release: false,
         }
+    }
+
+    /// The work fields made for each product and given back after it, for an operator whose
+    /// fields would otherwise wait beside those of a preconditioner applied between its
+    /// products (on the device, from the memory pool, which gives them out again at once).
+    /// The results are the same.
+    pub fn release_scratch(mut self) -> Self {
+        self.release = true;
+        self
     }
 
     /// Keep b′_e of every `right_hand_side` (one field on the even sites more), so that the
@@ -347,6 +359,16 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
                 schur_factor(op, work, self.form, scratch, e1, inp, dagger);
             } else {
                 schur_factor(op, work, self.form, scratch, out, e1, dagger);
+            }
+        }
+        self.give_back();
+    }
+
+    /// With `release_scratch`, the work fields back to the memory: no vectors.
+    fn give_back(&mut self) {
+        if self.release {
+            for f in self.odd.iter_mut().chain(self.even.iter_mut()) {
+                *f = f.zeros_with(0);
             }
         }
     }
@@ -416,6 +438,7 @@ impl<F: EvenOdd<H>, H: Vector> PvRatio<'_, F, H> {
             &t_e,
             Dagger::Yes,
         );
+        self.give_back();
     }
 
     /// The solution x of `M x = b` from the solution y of `Ã y = rhs`, M the operator this was
@@ -545,7 +568,7 @@ where
 /// a term that is large only on the low modes of D and takes them out of their span (the note,
 /// Sec. "Solving with D†"). On the even sites, with S the Schur complement of D: S† x_e = b′_e,
 /// b′_e = b_e − (M_oe)† C_o⁻† b_o; put x_e = C_e⁻† z, so that K† z = b′_e for the left Schur
-/// factor K = C_e⁻¹ S; precondition with C_e† Γ5 S⁻¹ Γ5, since S⁻† = π D⁻† ι ≈ Γ5 S⁻¹ Γ5 (Γ5
+/// factor K = C_e⁻¹ S; precondition with C_e† Γ5 S⁻¹ Γ5, since S⁻† = J† D⁻† J ≈ Γ5 S⁻¹ Γ5 (Γ5
 /// acts within a site). S⁻¹ c = C_e⁻¹ Ã⁻¹ X_PV† c (X_PV = S_PV C_PV,e⁻¹, the right-hand side of
 /// Ã for the source (c, 0)), with Ã⁻¹ one application of `m`. Then x_o = C_o⁻† (b_o −
 /// (M_eo)† x_e). `gamma5` is Γ5 on fields of one parity; `like` fields on the even and the odd
@@ -784,12 +807,13 @@ impl<F: EvenOdd<H>, H: Vector> LinearFn<H> for PvRatio<'_, F, H> {
         e1.axpy(&vec![C64::new(-1.0, 0.0); nv], b_prime);
         let mut rr = vec![0.0; nv];
         e1.norm_sqr(&mut rr);
-        Some(
-            rr.iter()
-                .zip(b_norm)
-                .map(|(r, b)| r / b.max(f64::MIN_POSITIVE))
-                .collect(),
-        )
+        let out = rr
+            .iter()
+            .zip(b_norm)
+            .map(|(r, b)| r / b.max(f64::MIN_POSITIVE))
+            .collect();
+        self.give_back();
+        Some(out)
     }
 }
 

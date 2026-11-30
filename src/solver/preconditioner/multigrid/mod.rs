@@ -22,6 +22,7 @@ pub(crate) use coarse::coarse_neighbours;
 pub use coarse::CoarseOp;
 pub(crate) use correction::solve_shared;
 pub(crate) use correction::CoarseOperator;
+pub(crate) use correction::MiddleCache;
 pub use correction::{Adjoint, ApplyAdjoint, Levels, Transfer};
 
 pub use levels::{AbsMultilevel, BlockMap, LevelBootstrap, SignedMultilevel};
@@ -31,7 +32,7 @@ pub(crate) use mdwf_backend::{CoarseLevels, Cycles, MdwfBackend, OnCpu, SetupSta
 pub(crate) use mdwf_vectors::LevelLists;
 // What only the device backend uses.
 #[cfg(feature = "cuda-bridge")]
-pub(crate) use correction::{Correction, FnMap, NeffQ};
+pub(crate) use correction::{mr_start, Correction, FnMap, LowModes, NeffQ};
 #[cfg(feature = "cuda-bridge")]
 pub(crate) use cycle::TwoGrid;
 #[cfg(feature = "cuda-bridge")]
@@ -39,15 +40,15 @@ pub(crate) use mdwf_backend::Outer;
 pub use mdwf_cycle::PvEoCycle;
 pub(crate) use mdwf_cycle::{CoarseParts, CycleLayout};
 #[cfg(feature = "cuda-bridge")]
-pub(crate) use mdwf_even_odd::lifted_vectors;
+pub(crate) use mdwf_even_odd::{lifted_vectors, LiftSource};
 pub use mdwf_even_odd::{
-    pv_eo_basis, pv_eo_coarse_vectors, CoarseKrylov, FactorSolve, PvEoBasis, PvEoParams,
+    pv_eo_basis, pv_eo_coarse_vectors, CoarseKrylov, FactorSolve, Lifts, PvEoBasis, PvEoParams,
 };
 pub(crate) use mdwf_even_odd::{pv_eo_basis_stored, BasisStorage, SharedOperator};
 pub use mdwf_lexical::{mdwf_multigrid, MdwfCoarse, MdwfMultigridParams, MdwfSmoother};
 pub(crate) use mdwf_vectors::pv_eo_bootstrap_stored;
 #[cfg(feature = "cuda-bridge")]
-pub(crate) use mdwf_vectors::{bootstrap_rounds, low_modes, lowest_ritz_pair, Waiting};
+pub(crate) use mdwf_vectors::{bootstrap_rounds, low_modes, lowest_ritz_pair, memdiag, Waiting};
 pub use mdwf_vectors::{
     pv_eo_bootstrap, pv_eo_low_modes, random_even, BootstrapParams, LowModeParams,
 };

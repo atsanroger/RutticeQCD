@@ -1226,7 +1226,7 @@ fn test_eo_even_odd_pv_operator_is_made_of_the_blocks() {
     assert!(diff(&g_half, &g_whole) < 1e-15, "Γ5 on the even sites");
 }
 
-/// P† ι and π P on the sites of one parity give what restricting the field put onto the
+/// P† J and J† P on the sites of one parity give what restricting the field put onto the
 /// whole lattice and taking the sites of the prolongation give, folded or not.
 #[test]
 fn test_mg_restriction_and_prolongation_on_one_parity() {

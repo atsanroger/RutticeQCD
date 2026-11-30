@@ -5,7 +5,8 @@ use super::halo::{Faces, Halos};
 use super::*;
 use crate::kernel::{Dirac, Gamma, GammaRepre, Number, Real, Unit};
 use crate::solver::preconditioner::multigrid::{
-    lifted_vectors, Aggregation, Basis, CoarseOp, CoarseOperator, MultigridError, Transfer,
+    lifted_vectors, Aggregation, Basis, CoarseOp, CoarseOperator, LiftSource, Lifts,
+    MultigridError, Transfer,
 };
 use crate::Parity;
 use crate::{Coarse, ConvertFrom, Storage, Vector, C64, F16};
@@ -202,6 +203,43 @@ impl<T: DeviceReal> DeviceCoarse<T> {
             vectors,
             comm: None,
         })
+    }
+
+    /// exp/ls16-diag (RUTTICE_DUMP_QUARK): `values.len() / (sites dim)` vectors from the host,
+    /// vector v at `values[v sites dim + q]`, q = site · dim + component.
+    pub(crate) fn from_complex(
+        sites: usize,
+        dim: usize,
+        values: &[C64],
+    ) -> Result<Self, CudaError> {
+        let n = sites * dim;
+        assert!(n > 0 && values.len() % n == 0);
+        let (vectors, one) = (values.len() / n, Self::reals_of(sites, dim));
+        let mut host = vec![0.0; vectors * one];
+        for (i, z) in values.iter().enumerate() {
+            let (v, q) = (i / n, i % n);
+            host[v * one + at(0, q, 2)] = z.re;
+            host[v * one + at(1, q, 2)] = z.im;
+        }
+        Ok(Self {
+            data: DeviceBuffer::from_host(&host)?,
+            sites,
+            dim,
+            vectors,
+            comm: None,
+        })
+    }
+
+    /// exp/ls16-diag: the vectors on the host in the order of `from_complex`.
+    pub(crate) fn to_complex(&self) -> Result<Vec<C64>, CudaError> {
+        let (n, one) = (self.sites * self.dim, Self::reals_of(self.sites, self.dim));
+        let host = self.data.download()?;
+        Ok((0..self.vectors * n)
+            .map(|i| {
+                let (v, q) = (i / n, i % n);
+                C64::new(host[v * one + at(0, q, 2)], host[v * one + at(1, q, 2)])
+            })
+            .collect())
     }
 
     /// Vectors that are 1 in component `first + v` of every site (vector v) and zero elsewhere.
@@ -492,6 +530,9 @@ pub struct DeviceBasis {
     /// γ5 of the fold: the column and the sign of the entry of every row; then whether P is
     /// in half precision.
     gamma: [i32; 9],
+    /// exp/ls16-diag (RUTTICE_SPLIT): P_v, the basis of the Pauli-Villars factor; this one
+    /// is then P_q. Restrict and prolong use P_v while `env::PV_TRANSFER` is set.
+    pub(super) pv: Option<Box<DeviceBasis>>,
 }
 
 impl DeviceBasis {
@@ -626,6 +667,7 @@ impl DeviceBasis {
             dims: lat.local.map(|l| l as i32),
             lat,
             gamma,
+            pv: None,
         })
     }
 
@@ -717,6 +759,11 @@ impl DeviceBasis {
                 gram_schmidt = fail.download(2 * sites)?.contains(&u32::MAX);
             }
             if gram_schmidt {
+                if crate::env::switch("RUTTICE_REPAIR") && n <= 48 {
+                    eprintln!(
+                        "repair: CholeskyQR fell back to Gram-Schmidt at coarse sites from {first}"
+                    );
+                }
                 run(bridge_cuda_fold_orthonormalise);
             }
             if let Some((k, vector)) = fail
@@ -735,8 +782,9 @@ impl DeviceBasis {
     }
 
     /// The P of the even-odd Pauli-Villars multigrid from the vectors `y` on the even sites,
-    /// as `pv_eo_basis` makes it on the CPU: for every y, s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y)
-    /// and t̂ = (π D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe π D s) (see the top of
+    /// kept on the host and brought to the device two at a time (P itself is the largest thing
+    /// of the setup), as `pv_eo_basis` makes it on the CPU: for every y, s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y)
+    /// and t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s) (see the top of
     /// `multigrid::mdwf_even_odd`); `op` and `pv` the plain operators.
     pub fn pv_eo<T: DeviceReal>(
         op: &CudaMdwf<T>,
@@ -746,15 +794,174 @@ impl DeviceBasis {
         half: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         assert_eq!(y.parity, Some(Parity::Even));
-        let (n, ls, lat) = (y.vectors, y.ls, &y.lat);
-        let mut basis = Self::empty(agg, ls, 2 * n, half)?;
+        Self::pv_eo_of(op, pv, agg, y, (y.ls, &y.lat), half)
+    }
+
+    /// `pv_eo` of the vectors waiting on the host (`DeviceSpinor::stash`): two of them on the
+    /// device at a time.
+    pub(crate) fn pv_eo_stashed<T: DeviceReal>(
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        agg: &Arc<Aggregation>,
+        y: &Stashed<T>,
+        half: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        assert_eq!(y.parity(), Some(Parity::Even));
+        Self::pv_eo_of(op, pv, agg, y, (y.ls(), y.lattice()), half)
+    }
+
+    fn pv_eo_of<T: DeviceReal, Y: LiftSource<DeviceSpinor<T>>>(
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        agg: &Arc<Aggregation>,
+        y: &Y,
+        (ls, lat): (usize, &Arc<Lattice>),
+        half: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let n = y.count();
+        let split = crate::env::split();
+        let columns = match split && !crate::env::split_qt() {
+            true => n,
+            false => Lifts::from_env().columns(n),
+        };
+        let mut basis = Self::empty(agg, ls, columns, half)?;
+        crate::solver::preconditioner::multigrid::memdiag(&format!(
+            "device P allocated ({columns} columns, half {half}; y {n} vectors of {} bytes, {:.2} GB on the host)",
+            std::mem::size_of::<T>(),
+            (n * lat.num_sites() / 2 * 24 * ls * std::mem::size_of::<T>()) as f64 / (1u64 << 30) as f64
+        ));
+        // exp/ls16-diag (RUTTICE_SPLIT): P_v of the t̂ lifts.
+        let mut basis_v = match split {
+            true => Some(Self::empty(agg, ls, n, half)?),
+            false => None,
+        };
         let whole = DeviceSpinor::<T>::zeros_fifth(lat, ls)?.zeros_with(0);
         let sites = Some(lat.num_global_sites() as f64);
         // Two vectors at a time: the fields on the whole lattice are large.
+        // exp/ls16-diag (RUTTICE_REPAIR): the k-th pair (v, w) replaces, on the (block,
+        // chirality) pieces that hold the fraction 0.99 of |w|², column 2n − 1 − k (the t̂ lift
+        // of test vector n − 1 − k); elsewhere that column keeps its lift.
+        let pairs =
+            super::correction::REPAIR_COLUMNS.with(|c| std::mem::take(&mut *c.borrow_mut()));
+        let cols = basis.n;
+        // RUTTICE_REPAIR_COL=slift: the s lift of test vector n − 1 − k (column n − 1 − k)
+        // in place of its t̂ lift, so that with one test vector more than before P keeps every
+        // column it had and gains w.
+        let first_half = std::env::var("RUTTICE_REPAIR_COL").as_deref() == Ok("slift");
+        let targets: Vec<usize> = (0..pairs.len())
+            .map(|k| {
+                if first_half {
+                    cols / 2 - 1 - k
+                } else {
+                    cols - 1 - k
+                }
+            })
+            .collect();
+        let mut originals: Vec<Option<Field<f64, crate::Spinor>>> =
+            (0..pairs.len()).map(|_| None).collect();
+        let mut failed: Option<CudaError> = None;
         lifted_vectors((op, pv), &DeviceParities, &whole, y, 2, sites, |i, s| {
-            basis.add(i, s)
+            // RUTTICE_DSYM: B s in place of the s lifts (columns 0 .. n); with RUTTICE_DSYM_T=1
+            // also B t̂ in place of the t̂ lifts (diagnostic: then B⁻¹P holds t̂ itself).
+            let t_too = crate::env::switch("RUTTICE_DSYM_T");
+            if let Some(bv) = basis_v.as_mut() {
+                assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
+                if i < n || crate::env::split_qt() {
+                    let mut bs = s.zeros_like();
+                    op.dsym_lift(&mut bs, s);
+                    basis.add(i, &bs);
+                }
+                if i >= n {
+                    bv.add(i - n, s);
+                }
+            } else if op.dsym() && (i < n || t_too) {
+                assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
+                let mut bs = s.zeros_like();
+                op.dsym_lift(&mut bs, s);
+                basis.add(i, &bs);
+            } else {
+                basis.add(i, s);
+            }
+            for (k, &col) in targets.iter().enumerate() {
+                if (i..i + s.vectors).contains(&col) {
+                    match s.to_host() {
+                        Ok(h) => originals[k] = Some(one_vector(&h, col - i, ls)),
+                        Err(e) => {
+                            failed.get_or_insert(e);
+                        }
+                    }
+                }
+            }
         });
+        if let Some(e) = failed {
+            return Err(e.into());
+        }
+        // RUTTICE_REPAIR_F: the fraction of |w|² (0: nothing replaced, P as before bit for
+        // bit); RUTTICE_REPAIR_PIECES: at most that many pieces; RUTTICE_REPAIR_KIND=slift:
+        // in place of w the s lift of its even part, (w_e, −C_o⁻¹ D_oe w_e).
+        let env_f = |k: &str, d: f64| {
+            std::env::var(k)
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(d)
+        };
+        let fraction = env_f("RUTTICE_REPAIR_F", 0.99);
+        let pieces = env_f("RUTTICE_REPAIR_PIECES", f64::INFINITY);
+        let slift = std::env::var("RUTTICE_REPAIR_KIND").as_deref() == Ok("slift");
+        for (k, (_, w)) in pairs.iter().enumerate() {
+            let orig = originals[k]
+                .as_ref()
+                .expect("the lift of the replaced column");
+            let lifted;
+            let w = match slift {
+                false => w,
+                true => {
+                    use crate::fermion::{Dagger, EvenOdd, SplitParity};
+                    let mut wt = DeviceSpinor::<T>::zeros_fifth(lat, ls)?.zeros_with(1);
+                    ConvertFrom::convert_from(&mut wt, &DeviceSpinor::<f64>::from_host(w)?);
+                    let mut x_e = DeviceParities.half_like(&wt, Parity::Even);
+                    DeviceParities.extract(&mut x_e, &wt, Parity::Even);
+                    let mut t = DeviceParities.half_like(&wt, Parity::Odd);
+                    let mut x_o = t.zeros_like();
+                    let mut work = op.even_odd_work();
+                    op.hop(&mut work, &mut t, &x_e, Parity::Odd, Dagger::No);
+                    op.diag_inv(&mut work, &mut x_o, &t, Parity::Odd, Dagger::No);
+                    x_o.scale(&[-1.0]);
+                    let mut s = wt.zeros_like();
+                    DeviceParities.insert(&mut s, &x_e);
+                    DeviceParities.insert(&mut s, &x_o);
+                    lifted = s.to_host()?;
+                    &lifted
+                }
+            };
+            let mixed = repair_mix(agg, ls, orig, w, fraction, pieces, k);
+            let mut g = DeviceSpinor::<T>::zeros_fifth(lat, ls)?.zeros_with(1);
+            ConvertFrom::convert_from(&mut g, &DeviceSpinor::<f64>::from_host(&mixed)?);
+            basis.add(targets[k], &g);
+        }
         basis.finish()?;
+        if let Some(mut bv) = basis_v {
+            bv.finish()?;
+            basis.pv = Some(Box::new(bv));
+        }
+        if crate::env::switch("RUTTICE_REPAIR") {
+            eprintln!("repair P checksum {:016x}", basis.checksum()?);
+        }
+        for (k, (v, w)) in pairs.iter().enumerate() {
+            for (name, f) in [("w", w), ("v", v)] {
+                let f = DeviceSpinor::<f64>::from_host(f)?;
+                let mut c = basis.coarse_field::<f64>(1);
+                basis.restrict(&mut c, &f);
+                let (mut a, mut b) = (vec![0.0], vec![0.0]);
+                c.norm_sqr(&mut a);
+                f.norm_sqr(&mut b);
+                eprintln!(
+                    "repair check {k}: |P†{name}|/|{name}| {:.6e}",
+                    (a[0] / b[0]).sqrt()
+                );
+            }
+        }
+        super::correction::REPAIR_COLUMNS.with(|c| *c.borrow_mut() = pairs);
         trace_checksum("P made on the device", || basis.checksum());
         Ok(basis)
     }
@@ -769,13 +976,52 @@ impl DeviceBasis {
         y: &DeviceSpinor<T>,
     ) -> Result<DeviceCoarse<T>, CudaError> {
         assert_eq!(y.parity, Some(Parity::Even));
-        let (n, ls, lat) = (y.vectors, y.ls, &y.lat);
-        let mut out =
-            DeviceCoarse::<T>::zeros(self.coarse_sites, self.coarse_dim(), 2 * n)?.on(&self.coarse);
+        self.pv_eo_coarse_vectors_of(op, pv, y, (y.ls, &y.lat))
+    }
+
+    /// `pv_eo_coarse_vectors` of the vectors waiting on the host, two on the device at a time.
+    pub(crate) fn pv_eo_coarse_vectors_stashed<T: DeviceReal>(
+        &self,
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        y: &Stashed<T>,
+    ) -> Result<DeviceCoarse<T>, CudaError> {
+        assert_eq!(y.parity(), Some(Parity::Even));
+        self.pv_eo_coarse_vectors_of(op, pv, y, (y.ls(), y.lattice()))
+    }
+
+    fn pv_eo_coarse_vectors_of<T: DeviceReal, Y: LiftSource<DeviceSpinor<T>>>(
+        &self,
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        y: &Y,
+        (ls, lat): (usize, &Arc<Lattice>),
+    ) -> Result<DeviceCoarse<T>, CudaError> {
+        let n = y.count();
+        let split = self.pv.is_some() && !crate::env::split_qt();
+        let qt = self.pv.is_some() && crate::env::split_qt();
+        let columns = match split {
+            true => n,
+            false => Lifts::from_env().columns(n),
+        };
+        let mut out = DeviceCoarse::<T>::zeros(self.coarse_sites, self.coarse_dim(), columns)?
+            .on(&self.coarse);
         let whole = DeviceSpinor::<T>::zeros_fifth(lat, ls)?.zeros_with(0);
+        let both = op.dsym() && crate::env::switch("RUTTICE_DSYM_T");
         lifted_vectors((op, pv), &DeviceParities, &whole, y, 2, None, |i, s| {
+            if split && i >= n {
+                // exp/ls16-diag (RUTTICE_SPLIT): the levels of the quark factor from P_q† B s.
+                return;
+            }
             let mut c = self.coarse_field::<T>(s.vectors);
-            self.restrict(&mut c, s);
+            if both || split || qt {
+                // exp/ls16-diag (RUTTICE_DSYM_T): P† B s and P† B t̂, as P holds B s and B t̂.
+                let mut bs = s.zeros_like();
+                op.dsym_lift(&mut bs, s);
+                self.restrict(&mut c, &bs);
+            } else {
+                self.restrict(&mut c, s);
+            }
             out.assign(&(i..i + s.vectors).collect::<Vec<_>>(), &c);
         });
         Ok(out)
@@ -807,6 +1053,18 @@ impl DeviceBasis {
         self.n
     }
 
+    /// exp/ls16-diag (RUTTICE_SPLIT): P_v while the correction is in its Pauli-Villars step.
+    fn pv_now(&self) -> Option<&DeviceBasis> {
+        self.pv
+            .as_deref()
+            .filter(|_| crate::env::PV_TRANSFER.with(|f| f.get()))
+    }
+
+    /// exp/ls16-diag (RUTTICE_SPLIT): the basis the Pauli-Villars coarse operator is built on.
+    pub(super) fn pv_basis(&self) -> &DeviceBasis {
+        self.pv.as_deref().unwrap_or(self)
+    }
+
     pub fn coarse_dim(&self) -> usize {
         2 * self.n
     }
@@ -821,6 +1079,9 @@ impl DeviceBasis {
 
     /// A zero field on the coarse lattice.
     pub fn coarse_field<T: DeviceReal>(&self, vectors: usize) -> DeviceCoarse<T> {
+        if let Some(pv) = self.pv_now() {
+            return pv.coarse_field(vectors);
+        }
         must(DeviceCoarse::zeros(self.coarse_sites, 2 * self.n, vectors)).on(&self.coarse)
     }
 
@@ -830,9 +1091,12 @@ impl DeviceBasis {
         assert_eq!(coarse.vectors, fine.vectors, "another number of vectors");
     }
 
-    /// `coarse = P† fine`, or `P† ι fine` for a field on the sites of one parity (ι puts it
+    /// `coarse = P† fine`, or `P† J fine` for a field on the sites of one parity (J puts it
     /// onto the whole lattice, zero on the other sites).
     pub fn restrict<T: DeviceReal>(&self, coarse: &mut DeviceCoarse<T>, fine: &DeviceSpinor<T>) {
+        if let Some(pv) = self.pv_now() {
+            return pv.restrict(coarse, fine);
+        }
         self.check(coarse, fine);
         let sites = fine.sites();
         self.count(coarse, sites, fine.vectors, fine.data.len, 1.0);
@@ -913,8 +1177,11 @@ impl DeviceBasis {
         crate::meter::add(crate::meter::Work::Transfer, size, flops, bytes);
     }
 
-    /// `fine = P coarse`, or `π P coarse` on the sites of the parity `fine` is on.
+    /// `fine = P coarse`, or `J† P coarse` on the sites of the parity `fine` is on.
     pub fn prolong<T: DeviceReal>(&self, fine: &mut DeviceSpinor<T>, coarse: &DeviceCoarse<T>) {
+        if let Some(pv) = self.pv_now() {
+            return pv.prolong(fine, coarse);
+        }
         self.check(coarse, fine);
         self.count(coarse, fine.sites(), fine.vectors, fine.data.len, 1.0);
         // SAFETY: as in `restrict`.
@@ -997,10 +1264,26 @@ impl<T: DeviceReal> AggregateFaces<T> {
 /// of the unit vectors.
 pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
     basis: &DeviceBasis,
+    links3: (&DeviceGauge<T>, &Geometry, Option<&Halos<T>>),
+    coefficients: [f64; 4],
+    site: &dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>),
+) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
+    coarse_blocks_pre(basis, links3, coefficients, site, None, None)
+}
+
+/// exp/ls16-diag (RUTTICE_DSYM_PV): `coarse_blocks` of the operator times `pre` on the right,
+/// a matrix within a site: P† F R P, R applied to each prolonged unit vector.
+pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
+    basis: &DeviceBasis,
     (gauge, geometry, halos): (&DeviceGauge<T>, &Geometry, Option<&Halos<T>>),
     [kappa, mass, b, c]: [f64; 4],
     site: &dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>),
+    pre: Option<&dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>)>,
+    post: Option<&DeviceBuffer<T>>,
 ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
+    // exp/ls16-diag (RUTTICE_DL): `post`, a padded Ls × Ls matrix within a site (B5), applied
+    // to the operator's image before P†: P† B5 D P. The faces have the layout of a field on
+    // their sites, so the fifth-dimension gemm runs on them leg by leg.
     let (sites, dim) = (basis.coarse_sites, basis.coarse_dim());
     let matrix = 2 * dim * dim;
     let diag = DeviceBuffer::<f64>::zeros(sites * matrix)?;
@@ -1013,7 +1296,8 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
     // Whole groups of the vectors P is read once for, if that is several.
     let mut phi: DeviceSpinor<T> = basis.fine_field(1)?;
     let budget = (super::device_room() / 4 * 3).clamp(1 << 29, 8 << 30);
-    let per_component = 2 * phi.data.bytes() + AggregateFaces::<T>::bytes_per_vector(basis);
+    let per_component = (2 + usize::from(post.is_some())) * phi.data.bytes()
+        + (1 + usize::from(post.is_some())) * AggregateFaces::<T>::bytes_per_vector(basis);
     let fit = (budget / per_component).clamp(1, dim);
     let batch = if fit >= 8 { fit / 8 * 8 } else { fit };
     // Columns `first ..` of the matrices from `target` on (f32 with `single`, else f64) from
@@ -1035,6 +1319,7 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
         }
     };
     let mut faces: Option<AggregateFaces<T>> = None;
+    let mut faces_post: Option<AggregateFaces<T>> = None;
     for first in (0..dim).step_by(batch) {
         let nv = batch.min(dim - first);
         let unit = DeviceCoarse::<T>::units(sites, dim, first, nv)?;
@@ -1050,6 +1335,11 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
         let mut inside = phi.zeros_like();
         let mut restricted = unit.zeros_like();
         basis.prolong(&mut phi, &unit);
+        if let Some(pre) = pre {
+            let mut t = phi.zeros_like();
+            pre(&mut t, &phi);
+            phi = t;
+        }
         site(&mut inside, &phi);
         // The 8 legs of the hops H (b − c Y) in one pass: inside += those within an aggregate,
         // the others into their faces. On several processes the legs across a cut read the
@@ -1089,6 +1379,46 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
                 );
             },
         }
+        let faces: &AggregateFaces<T> = match post {
+            Some(m) => {
+                if faces_post.as_ref().is_none_or(|f| f.vectors != nv) {
+                    drop(faces_post.take());
+                    faces_post = Some(AggregateFaces::new(basis, nv)?);
+                }
+                let out = faces_post.as_mut().expect("made above");
+                for leg in 0..8 {
+                    // SAFETY: leg `leg` of both buffers from `offsets[leg]` on holds `nv`
+                    // fields of `sites[leg]` sites (padded) with `ls` spinors each; the two
+                    // buffers are distinct; the matrix is padded for this `ls`.
+                    unsafe {
+                        T::fifth_gemm(
+                            out.data.ptr.add(out.offsets[leg]),
+                            faces.data.ptr.add(faces.offsets[leg]).cast_const(),
+                            std::ptr::null(),
+                            m.ptr.cast_const(),
+                            (nv * super::padded(faces.sites[leg])) as i32,
+                            basis.ls as i32,
+                        );
+                    }
+                }
+                let t = inside.zeros_like();
+                // SAFETY: inside and t are fields of the whole lattice, `nv` vectors, `ls`
+                // spinors per site; distinct.
+                unsafe {
+                    T::fifth_gemm(
+                        t.data.ptr,
+                        inside.data.ptr.cast_const(),
+                        std::ptr::null(),
+                        m.ptr.cast_const(),
+                        (nv * super::padded(inside.sites())) as i32,
+                        basis.ls as i32,
+                    );
+                }
+                inside = t;
+                faces_post.as_ref().expect("made above")
+            }
+            None => faces,
+        };
         for leg in 0..8 {
             basis.restrict_face(&mut restricted, faces, leg);
             // SAFETY: the links of `leg` are those from `leg sites matrix` on.
@@ -1468,6 +1798,26 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                 coarse_site,
             }));
         }
+        // exp/ls16-diag (RUTTICE_REPAIR): the largest |A_xx|_F |A_xx⁻¹|_F over the coarse
+        // sites (a bound on the condition number of a block) and the largest |A_xx⁻¹|_F.
+        // RUTTICE_BLOCKCOND: the same numbers without the repair.
+        if crate::env::switch("RUTTICE_REPAIR") || crate::env::switch("RUTTICE_BLOCKCOND") {
+            let (a, b) = (diag_f64.download_raw()?, inverse.download_raw()?);
+            let block = 2 * dim * dim;
+            let fro = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let (mut worst, mut at, mut inv_max) = (0.0f64, 0, 0.0f64);
+            for x in 0..sites {
+                let (na, nb) = (
+                    fro(&a[x * block..(x + 1) * block]),
+                    fro(&b[x * block..(x + 1) * block]),
+                );
+                if na * nb > worst {
+                    (worst, at) = (na * nb, x);
+                }
+                inv_max = inv_max.max(nb);
+            }
+            eprintln!("repair blocks: {sites} sites of dimension {dim}; largest |A_xx| |A_xx^-1| {worst:.3e} at {at}; largest |A_xx^-1| {inv_max:.3e}");
+        }
         Ok(Self {
             diag: in_precision(&diag_f64)?,
             links,
@@ -1809,6 +2159,46 @@ impl<T: DeviceReal> CoarseOperator<DeviceCoarse<T>> for DeviceCoarseOp<T> {
     fn even_block_inverse(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
         DeviceCoarseOp::even_block_inverse(self, out, inp);
     }
+    type SiteBlocks = DeviceBuffer<T>;
+    fn shape(&self) -> (usize, usize) {
+        (self.sites, self.dim)
+    }
+    fn field_from(
+        &self,
+        vectors: usize,
+        value: &dyn Fn(usize, usize, usize) -> C64,
+    ) -> Result<DeviceCoarse<T>, MultigridError> {
+        let (sites, dim) = (self.sites, self.dim);
+        let values: Vec<C64> = (0..vectors * sites * dim)
+            .map(|i| value(i / (sites * dim), i / dim % sites, i % dim))
+            .collect();
+        let f64s = DeviceCoarse::<f64>::from_complex(sites, dim, &values).map_err(backend)?;
+        let mut out = DeviceCoarse::<T>::zeros(sites, dim, vectors).map_err(backend)?;
+        out.convert_from(&f64s);
+        Ok(out)
+    }
+    fn values_of(&self, c: &DeviceCoarse<T>) -> Result<Vec<C64>, MultigridError> {
+        assert!((c.sites, c.dim) == (self.sites, self.dim));
+        let mut f64s = DeviceCoarse::<f64>::zeros(c.sites, c.dim, c.vectors).map_err(backend)?;
+        f64s.convert_from(c);
+        f64s.to_complex().map_err(backend)
+    }
+    fn site_blocks(&self, blocks: Vec<Vec<C64>>) -> Result<DeviceBuffer<T>, MultigridError> {
+        self.blocks(&blocks).map_err(backend)
+    }
+    fn apply_site_blocks(
+        &self,
+        out: &mut DeviceCoarse<T>,
+        inp: &DeviceCoarse<T>,
+        blocks: &DeviceBuffer<T>,
+    ) {
+        self.apply_blocks(out, inp, blocks);
+    }
+}
+
+/// A device error as an error of the multigrid.
+fn backend(e: CudaError) -> MultigridError {
+    MultigridError::Backend(e.to_string())
 }
 
 impl<T: DeviceReal> Transfer<DeviceSpinor<T>, DeviceCoarse<T>> for DeviceBasis {
@@ -1821,4 +2211,97 @@ impl<T: DeviceReal> Transfer<DeviceSpinor<T>, DeviceCoarse<T>> for DeviceBasis {
     fn prolong(&self, fine: &mut DeviceSpinor<T>, coarse: &DeviceCoarse<T>) {
         DeviceBasis::prolong(self, fine, coarse);
     }
+}
+
+/// exp/ls16-diag: vector `v` of a host field of several, as a field of one.
+fn one_vector(h: &Field<f64, crate::Spinor>, v: usize, ls: usize) -> Field<f64, crate::Spinor> {
+    let mut out = Field::<f64, crate::Spinor>::with_shape(h.lattice(), SPINOR, ls, 1, 1);
+    let len = SPINOR * ls;
+    for x in 0..h.num_sites() {
+        out.site_mut(0, x)
+            .copy_from_slice(&h.site(0, x)[v * len..(v + 1) * len]);
+    }
+    out
+}
+
+/// exp/ls16-diag: `orig` with its (block, chirality) pieces replaced by those of `w` on the
+/// pieces that hold the fraction `f` of |w|², the largest first; chirality by Γ5 = R ⊗ γ5.
+fn repair_mix(
+    agg: &Aggregation,
+    ls: usize,
+    orig: &Field<f64, crate::Spinor>,
+    w: &Field<f64, crate::Spinor>,
+    f: f64,
+    pieces: f64,
+    k: usize,
+) -> Field<f64, crate::Spinor> {
+    let g5 = Dirac::GAMMA5;
+    // The ± chirality part of the spinor at (x, s): ½ (ψ(s) ± γ5 ψ(Ls − 1 − s)).
+    let part = |h: &Field<f64, crate::Spinor>, x: usize, s: usize, sign: f64| -> [f64; SPINOR] {
+        let site = h.site(0, x);
+        let (a, b) = (
+            &site[s * SPINOR..(s + 1) * SPINOR],
+            &site[(ls - 1 - s) * SPINOR..(ls - s) * SPINOR],
+        );
+        let mut out = [0.0; SPINOR];
+        for spin in 0..4 {
+            for c in 0..3 {
+                let kk = 2 * (c + 3 * g5.col[spin]);
+                let z = g5.val[spin].times(crate::kernel::Cplx::new(b[kk], b[kk + 1]));
+                let o = 2 * (c + 3 * spin);
+                out[o] = 0.5 * (a[o] + sign * z.re);
+                out[o + 1] = 0.5 * (a[o + 1] + sign * z.im);
+            }
+        }
+        out
+    };
+    let blocks = agg.coarse_lattice().num_sites();
+    let mut energy = vec![0.0f64; 2 * blocks];
+    for x in 0..w.num_sites() {
+        let b = agg.coarse_site(x);
+        for s in 0..ls {
+            for (ci, sign) in [(0, 1.0), (1, -1.0)] {
+                energy[2 * b + ci] += part(w, x, s, sign).iter().map(|v| v * v).sum::<f64>();
+            }
+        }
+    }
+    let total: f64 = energy.iter().sum();
+    let mut order: Vec<usize> = (0..energy.len()).collect();
+    order.sort_by(|&a, &b| energy[b].total_cmp(&energy[a]).then(a.cmp(&b)));
+    let mut chosen = vec![false; energy.len()];
+    let (mut acc, mut count) = (0.0, 0);
+    for &p in &order {
+        if acc >= f * total || count as f64 >= pieces {
+            break;
+        }
+        chosen[p] = true;
+        acc += energy[p];
+        count += 1;
+    }
+    let last = match count {
+        0 => 0.0,
+        _ => energy[order[count - 1]],
+    };
+    eprintln!(
+        "repair mix {k}: {count} of {} (block, chirality) pieces replaced; their |w|² from {:.3e} to {:.3e} of the total",
+        energy.len(),
+        last / total,
+        energy[order[0]] / total
+    );
+    let mut out = one_vector(orig, 0, ls);
+    for x in 0..w.num_sites() {
+        let b = agg.coarse_site(x);
+        for s in 0..ls {
+            let mut spinor = [0.0; SPINOR];
+            for (ci, sign) in [(0, 1.0), (1, -1.0)] {
+                let from = if chosen[2 * b + ci] { w } else { orig };
+                let p = part(from, x, s, sign);
+                for (o, v) in spinor.iter_mut().zip(p) {
+                    *o += v;
+                }
+            }
+            out.site_mut(0, x)[s * SPINOR..(s + 1) * SPINOR].copy_from_slice(&spinor);
+        }
+    }
+    out
 }
