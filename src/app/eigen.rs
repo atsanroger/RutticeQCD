@@ -150,8 +150,15 @@ trait EigenBackend {
         form: EoForm,
         like: &Self::Half,
     ) -> Dyn<'a, Self::Half>;
-    /// exp/hsym: the eigenpairs of smallest |λ| of H = Γ5 D B5⁻¹ and how Γ5 pairs them.
-    fn hsym(&self, p: &EigenParams, d: &Self::Mdwf) -> Result<Found, CliError>;
+    /// exp/hsym: B5⁻¹ of `d` (B5 = b − cY at its mass) on fields of all sites.
+    fn b5_inv<'a>(
+        &self,
+        d: &'a Self::Mdwf,
+    ) -> Result<Box<dyn LinearFn<Self::Whole> + 'a>, CliError>;
+    /// exp/hsym: `out = Γ5 inp`.
+    fn gamma5(d: &Self::Mdwf, out: &mut Self::Whole, inp: &Self::Whole);
+    /// exp/hsym: |x|² of a single field on each s, summed over the processes.
+    fn by_s(x: &Self::Whole) -> Vec<f64>;
 }
 
 /// The operator the file names, on the backend `b`, its eigenpairs.
@@ -163,7 +170,7 @@ fn found<B: EigenBackend>(p: &EigenParams, b: &B) -> Result<Found, CliError> {
         FermionType::DomainWall => {
             let d = b.mdwf(f.mdwf(f.mass()), f.neff_alpha)?;
             match e.operator() {
-                OperatorType::Lexical if mode == MultMode::Hsym => b.hsym(p, &d)?,
+                OperatorType::Lexical if mode == MultMode::Hsym => hsym(p, b, &d)?,
                 OperatorType::Lexical => {
                     let x0 = b.whole(random_fifth(b.lattice(), f.ls(), e.seed))?;
                     let h: Dyn<'_, _> = Box::new(Bound::new(&d, Variant::Gamma5D));
@@ -281,63 +288,83 @@ impl EigenBackend for OnCpu<'_> {
         Box::new(PvEvenOdd::new(d, pv, form, like))
     }
 
-    fn hsym(&self, p: &EigenParams, d: &Mdwf<f64, Dirac>) -> Result<Found, CliError> {
-        let e = &p.eigensolver;
-        let x0 = random_fifth(self.lat, d.params().ls, e.seed);
-        let mut h = HsymOp::new(d, &x0);
-        let start = Instant::now();
-        let r = lanczos(&mut h, &x0, e.lanczos());
-        let seconds = start.elapsed().as_secs_f64();
-        let notes = hsym_pairing(d, &mut h, &r.values, &r.vectors);
-        Ok(Found {
-            rows: r
-                .values
-                .iter()
-                .zip(&r.residuals)
-                .map(|(l, res)| Row {
-                    value: C64::new(*l, 0.0),
-                    residual: *res,
-                })
-                .collect(),
-            within: r.within_threshold,
-            converged: r.converged,
-            restarts: r.restarts,
-            applications: r.applications,
-            resolvents: Vec::new(),
-            seconds: [seconds, 0.0],
-            notes,
-        })
+    fn b5_inv<'a>(
+        &self,
+        d: &'a Mdwf<f64, Dirac>,
+    ) -> Result<Box<dyn LinearFn<Field<f64, Spinor>> + 'a>, CliError> {
+        Ok(Box::new(CpuB5Inv(d)))
     }
+
+    fn gamma5(d: &Mdwf<f64, Dirac>, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+        d.mult_gamma5_on(out, inp);
+    }
+
+    fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
+        by_s(x)
+    }
+}
+
+/// exp/hsym: B5⁻¹ of the CPU operator.
+struct CpuB5Inv<'a>(&'a Mdwf<f64, Dirac>);
+
+impl LinearFn<Field<f64, Spinor>> for CpuB5Inv<'_> {
+    fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+        crate::fit(out, inp);
+        self.0.mult_b5(out, inp, true);
+    }
+}
+
+/// exp/hsym: the eigenpairs of smallest (or largest) |λ| of H = Γ5 D B5⁻¹ and how Γ5 pairs
+/// them, on the backend `b`.
+fn hsym<B: EigenBackend>(p: &EigenParams, b: &B, d: &B::Mdwf) -> Result<Found, CliError> {
+    let e = &p.eigensolver;
+    let x0 = b.whole(random_fifth(b.lattice(), p.fopr.ls(), e.seed))?;
+    let mut h = HsymOp {
+        b5_inv: b.b5_inv(d)?,
+        g5d: Bound::new(d, Variant::Gamma5D),
+        tmp: x0.zeros_like(),
+    };
+    let start = Instant::now();
+    let r = lanczos(&mut h, &x0, e.lanczos());
+    let seconds = start.elapsed().as_secs_f64();
+    let notes = hsym_pairing::<B>(d, &mut h, &r.values, &r.vectors);
+    Ok(Found {
+        rows: r
+            .values
+            .iter()
+            .zip(&r.residuals)
+            .map(|(l, res)| Row {
+                value: C64::new(*l, 0.0),
+                residual: *res,
+            })
+            .collect(),
+        within: r.within_threshold,
+        converged: r.converged,
+        restarts: r.restarts,
+        applications: r.applications,
+        resolvents: Vec::new(),
+        seconds: [seconds, 0.0],
+        notes,
+    })
 }
 
 /// exp/hsym: H = Γ5 D B5⁻¹ on the whole lattice (α = 1). D B5⁻¹ is Γ5-Hermitian
 /// (Γ5 D† Γ5 = B5 D B5⁻¹, Γ5 B5† Γ5 = B5), so H is Hermitian for any c.
-struct HsymOp<'a> {
-    d: &'a Mdwf<f64, Dirac>,
-    g5d: Bound<'a, Mdwf<f64, Dirac>, Field<f64, Spinor>>,
-    tmp: Field<f64, Spinor>,
+struct HsymOp<'a, O: FermionOp<V>, V> {
+    b5_inv: Box<dyn LinearFn<V> + 'a>,
+    g5d: Bound<'a, O, V>,
+    tmp: V,
 }
 
-impl<'a> HsymOp<'a> {
-    fn new(d: &'a Mdwf<f64, Dirac>, like: &Field<f64, Spinor>) -> Self {
-        Self {
-            d,
-            g5d: Bound::new(d, Variant::Gamma5D),
-            tmp: like.zeros_like(),
-        }
-    }
-}
-
-impl LinearFn<Field<f64, Spinor>> for HsymOp<'_> {
-    fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
-        crate::fit(&mut self.tmp, inp);
-        self.d.mult_b5(&mut self.tmp, inp, true);
+impl<O: FermionOp<V>, V: Vector> LinearFn<V> for HsymOp<'_, O, V> {
+    fn mult(&mut self, out: &mut V, inp: &V) {
+        self.b5_inv.mult(&mut self.tmp, inp);
         self.g5d.mult(out, &self.tmp);
     }
 }
 
-impl LinearOp<Field<f64, Spinor>> for HsymOp<'_> {
-    fn mult_dag(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+impl<O: FermionOp<V>, V: Vector> LinearOp<V> for HsymOp<'_, O, V> {
+    fn mult_dag(&mut self, out: &mut V, inp: &V) {
         self.mult(out, inp);
     }
 }
@@ -346,11 +373,11 @@ impl LinearOp<Field<f64, Spinor>> for HsymOp<'_> {
 /// If the modes pair (Γ5 φ_i ≈ φ_j with λ_j ≈ −λ_i), its weight Σ_j |G_ij|² on the found modes,
 /// G_ij = <φ_j|Γ5 φ_i>, is near 1 on one mode and |H Γ5 φ_i| ≈ |λ_i|; if Γ5 φ_i lies outside the
 /// low spectrum, the weight is small and |H Γ5 φ_i| is of order one. Also |φ_i|² on each s.
-fn hsym_pairing(
-    d: &Mdwf<f64, Dirac>,
-    h: &mut HsymOp<'_>,
+fn hsym_pairing<B: EigenBackend>(
+    d: &B::Mdwf,
+    h: &mut HsymOp<'_, B::Mdwf, B::Whole>,
     values: &[f64],
-    vectors: &[Field<f64, Spinor>],
+    vectors: &[B::Whole],
 ) -> Vec<String> {
     let k = vectors.len();
     let mut lines = vec![format!(
@@ -365,7 +392,7 @@ fn hsym_pairing(
     let mut profiles = Vec::new();
     for (i, phi) in vectors.iter().enumerate() {
         let mut g = phi.zeros_like();
-        d.mult_gamma5_on(&mut g, phi);
+        B::gamma5(d, &mut g, phi);
         let overlaps: Vec<f64> = vectors
             .iter()
             .map(|psi| {
@@ -384,7 +411,7 @@ fn hsym_pairing(
         h.mult(&mut hg, &g);
         let mut n = [0.0];
         hg.norm_sqr(&mut n);
-        let profile = by_s(phi);
+        let profile = B::by_s(phi);
         let ls = profile.len();
         let low: f64 = profile[..ls / 2].iter().sum();
         let high: f64 = profile[ls / 2..].iter().sum();
@@ -424,9 +451,13 @@ fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
 #[cfg(feature = "cuda-bridge")]
 mod device {
     use super::{CliError, Dyn, EigenBackend};
-    use crate::backend::cuda_bridge::{CudaClover, CudaError, CudaMdwf, CudaWilson, DeviceSpinor};
+    use crate::backend::cuda_bridge::{
+        CudaClover, CudaError, CudaMdwf, CudaWilson, DeviceParities, DeviceSpinor,
+    };
     use crate::fermion::{CloverParams, EoForm, FermionOp, MdwfParams, PvRatio, WilsonParams};
+    use crate::fermion::{Dagger, EvenOdd, SplitParity};
     use crate::solver::preconditioner::multigrid::random_even;
+    use crate::LinearFn;
     use crate::{EvenOddIndex, Field, Gauge, Lattice, Parity, Spinor};
     use std::sync::Arc;
 
@@ -498,8 +529,53 @@ mod device {
             Box::new(PvRatio::new(d, pv, form, like, &odd))
         }
 
-        fn hsym(&self, _: &EigenParams, _: &CudaMdwf) -> Result<Found, CliError> {
-            Err(CliError::Run("Hsym runs on the cpu backend".into()))
+        fn b5_inv<'b>(
+            &self,
+            d: &'b CudaMdwf,
+        ) -> Result<Box<dyn LinearFn<DeviceSpinor> + 'b>, CliError> {
+            let b5 = CudaMdwf::on_the_links_of(d, d.params().b5_site()).map_err(device)?;
+            let half =
+                |parity| DeviceSpinor::zeros_half(self.lat, d.params().ls, parity).map_err(device);
+            Ok(Box::new(DeviceB5Inv {
+                work: b5.even_odd_work(),
+                b5,
+                halves: [half(Parity::Even)?, half(Parity::Odd)?],
+                out: [half(Parity::Even)?, half(Parity::Odd)?],
+            }))
+        }
+
+        fn gamma5(d: &CudaMdwf, out: &mut DeviceSpinor, inp: &DeviceSpinor) {
+            d.mult_gamma5_on(out, inp);
+        }
+
+        fn by_s(x: &DeviceSpinor) -> Vec<f64> {
+            super::by_s(&x.to_host().expect("a field from the device"))
+        }
+    }
+
+    /// exp/hsym: B5⁻¹ on the device, the site part of an operator whose C is B5, applied to
+    /// the two parities of a field in turn.
+    struct DeviceB5Inv {
+        b5: CudaMdwf,
+        work: <CudaMdwf as EvenOdd<DeviceSpinor>>::Work,
+        halves: [DeviceSpinor; 2],
+        out: [DeviceSpinor; 2],
+    }
+
+    impl LinearFn<DeviceSpinor> for DeviceB5Inv {
+        fn mult(&mut self, out: &mut DeviceSpinor, inp: &DeviceSpinor) {
+            crate::fit(out, inp);
+            for (k, parity) in [Parity::Even, Parity::Odd].into_iter().enumerate() {
+                DeviceParities.extract(&mut self.halves[k], inp, parity);
+                self.b5.diag_inv(
+                    &mut self.work,
+                    &mut self.out[k],
+                    &self.halves[k],
+                    parity,
+                    Dagger::No,
+                );
+                DeviceParities.insert(out, &self.out[k]);
+            }
         }
     }
 }

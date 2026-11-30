@@ -419,11 +419,6 @@ impl EigenParams {
                     "Eigensolver: fermion_mult_mode Hsym is Γ5 D B5⁻¹ of a domain-wall operator on the whole lattice: operator_type Lexical and neff_alpha 1.0".into(),
                 ));
             }
-            if self.main.backend != Backend::Cpu {
-                return Err(invalid(
-                    "Eigensolver: fermion_mult_mode Hsym runs on the cpu backend".into(),
-                ));
-            }
             if e.eigensolver_type != EigensolverType::Lanczos
                 || !matches!(
                     e.eigensolver_mode,
