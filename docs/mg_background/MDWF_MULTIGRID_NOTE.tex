@@ -865,7 +865,9 @@ e&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg J\;\;O_M\;\;
 \label{eq:corr}
 \end{equation}
 with $\Dc=\Pq\dg\Dsym\Pq$ and \New $M_c=\Pq\dg J\,O_M\,J\dg\Pv$, which maps a coarse vector of the
-Pauli--Villars basis to one of the quark basis.
+Pauli--Villars basis to one of the quark basis. \New In both variants we call the quark coarse
+operator $\Dc$ ($\Pro\dg D\Pro$ or $\Pq\dg\Dsym\Pq$) and the Pauli--Villars one $\Dcpv$
+($\Pro\dg\Dpv\Pro$ or $\Pv\dg\Dpv\Pv$).
 Sec.~\ref{sec:coarseops} shows that in both variants $M_c$ couples no two coarse sites.
 
 \New The site-local factors $O_R$, $O_M$, $O_L$ of Table~\ref{tab:factors} come from
@@ -1221,17 +1223,19 @@ substantially from including $\hat t$ in the basis (Sec.~\ref{sec:basischoice}).
 \subsubsection{The coarse operators}
 \label{sec:coarseops}
 We assemble the coarse operators from the hops of the fine operators between neighboring blocks and
-from their parts within a block. This gives $\Pro\dg D\Pro$ and $\Pro\dg\Dpv\Pro$ ($4n\times4n$
-blocks) in the shared-basis variant, or $\Dc=\Pq\dg\Dsym\Pq$ and $\Dcpv=\Pv\dg\Dpv\Pv$
-($2n\times2n$ blocks) in the split-basis variant. \New By Eq.~\eqref{eq:Dsym}, the
-hop of $\Dsym$ is $-\frac12K$, that of Shamir's operator, and its part within a site is the
-$L_s\times L_s$ matrix $CB_5^{-1}$ on each chirality. By
-Eq.~\eqref{eq:Pdef} the entries of $\Dc$ are $q_{X',k}\dg\Dsym q_{X,l}$ (with the columns of $\Pq$,
-and likewise with $\Pv$ for $\Dcpv$, or $\Pro$ in the shared-basis variant). Each fine operator moves a field by at most
+from their parts within a block. This gives $\Dc=\Pro\dg D\Pro$ and $\Dcpv=\Pro\dg\Dpv\Pro$
+($4n\times4n$ blocks) in the shared-basis variant, or $\Dc=\Pq\dg\Dsym\Pq$ and $\Dcpv=\Pv\dg\Dpv\Pv$
+($2n\times2n$ blocks) in the split-basis variant. \New By Eq.~\eqref{eq:D}, the hop of $D$ is
+$-\frac12KB_5$, the four-dimensional hop times the $L_s\times L_s$ matrix $B_5$, and its part
+within a site is $C$. By Eq.~\eqref{eq:Dsym}, the hop of $\Dsym$ is $-\frac12K$, that of Shamir's
+operator, and its part within a site is $CB_5^{-1}$. $\Dpv$ is $D$ at $m=1$. By
+Eq.~\eqref{eq:Pdef} the entries of $\Dc$ are $q_{X',k}\dg Dq_{X,l}$ with the columns of $\Pro$
+(shared basis) or $q_{X',k}\dg\Dsym q_{X,l}$ with the columns of $\Pq$ (split basis), and those
+of $\Dcpv$ are $q_{X',k}\dg\Dpv q_{X,l}$ with the columns of $\Pro$ or $\Pv$. Each fine operator moves a field by at most
 one site in four dimensions, so its image on $q_{X,l}$ vanishes outside $X$ and its neighbors, and the entry
 vanishes unless $X'=X$ or $X'$ is a neighbor of $X$. Each coarse site therefore has one diagonal
 block and one link block for each of its eight nearest neighbors, nine blocks in all. The adjoint
-factor $\Pv\dg\Dpv\dg\Pv=(\Dcpv)\dg$ (or $\Pro\dg\Dpv\dg\Pro$) is the conjugate transpose of these
+factor $(\Dcpv)\dg$, $\Pro\dg\Dpv\dg\Pro$ or $\Pv\dg\Dpv\dg\Pv$, is the conjugate transpose of these
 blocks. \New Every column of
 $\Pq$ is an eigenvector of $\Gfive$ (Sec.~\ref{sec:agg}), so $\Gfive\Pq=\Pq\sigma_3$, where
 $\sigma_3$, the coarse chirality matrix of Ref.~\cite{Babich}, is $+1$ on the first $n$ and $-1$ on
@@ -1239,7 +1243,8 @@ the last $n$ components of each coarse site. With Eq.~\eqref{eq:Dsymherm},
 \begin{equation}
 \Dc\dg=\Pq\dg\Dsym\dg\Pq=\Pq\dg\Gfive\Dsym\Gfive\Pq=\sigma_3\Dc\sigma_3 ,
 \end{equation}
-so $\sigma_3\Dc$ is Hermitian. The same steps do not apply to $\Pro\dg D\Pro$ at $c\neq0$ or to
+so $\sigma_3\Dc$ is Hermitian in the split-basis variant. The same steps do not apply to the
+shared-basis $\Dc=\Pro\dg D\Pro$ at $c\neq0$ or to
 $\Dcpv$, since neither $D$ nor $\Dpv$ is $\Gfive$-Hermitian (Eq.~\eqref{eq:g5herm}). When all
 extents of the coarse lattice are even, the coarse hops connect coarse sites of opposite parity,
 and both coarse operators have an even-odd form of their own.
