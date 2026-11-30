@@ -18,7 +18,7 @@
 
 \newcommand{\dg}{^{\dagger}}
 \newcommand{\Dpv}{D_{\mathrm{PV}}}
-\newcommand{\Cpv}{D_{\mathrm{PV},5}}
+\newcommand{\Cpv}{D_{\mathrm{PV},\mathrm{diag}}}
 \newcommand{\Spv}{S_{\mathrm{PV}}}
 \newcommand{\Pp}{P_{+}}
 \newcommand{\Pm}{P_{-}}
@@ -79,7 +79,7 @@ the following steps; each later section derives one of them.
 \item \emph{Even-odd reduction} (Sec.~\ref{sec:schur}). Eliminate the odd sites:
 $S|\psi_e\rangle=|\eta'_e\rangle$ on the even sites, then
 $|\psi_o\rangle=\Co^{-1}(|\eta_o\rangle-D_{oe}|\psi_e\rangle)$. This needs
-$D_5^{-1}$ exact and cheap (Sec.~\ref{sec:Cinv}).
+$D_{\mathrm{diag}}^{-1}$ exact and cheap (Sec.~\ref{sec:Cinv}).
 \item \emph{Pauli--Villars preconditioning} (Sec.~\ref{sec:pvforms}). With $|\psi_e\rangle=\Ce^{-1}|y\rangle$
 and the factor $(\Spv\Cpve^{-1})\dg$ from the left, solve $\AR|y\rangle=|\rho_R\rangle$. For the full-lattice form $A'$ the note
 shows the spectrum in the right half-plane (note Fig.~2).
@@ -117,11 +117,11 @@ symbol & meaning & defined & note\\
 $P_\pm$, $K$, $W$, $M_5$ & chiral projectors, Wilson hop, Wilson operator of mass $-M_5$ & \ref{sec:ingr} & \\
 $b$, $c$, $m$, $L_s$, $s$ & M\"obius parameters, quark mass, fifth extent and index & \ref{sec:bno} & \\
 $D_\pm$, $D$ & $1+bW$, $cW-1$; the domain-wall operator & \ref{sec:bno} & \\
-$Y$, $D_5$, $d_\pm$ & fifth-dimension hop; site-diagonal part $d_++d_-Y$ & \ref{sec:split} & \\
-$\Dpv$, $\Cpv$ & $D$, $D_5$ at $m=1$ & \ref{sec:split} & \\
+$Y$, $D_{\mathrm{diag}}$, $d_\pm$ & fifth-dimension hop; site-diagonal part $d_++d_-Y$ & \ref{sec:split} & \\
+$\Dpv$, $\Cpv$ & $D$, $D_{\mathrm{diag}}$ at $m=1$ & \ref{sec:split} & \\
 $R$, $\Gfive$ & reflection $s\to L_s-1-s$; $\gamma_5R$ & \ref{sec:g5} & \\
 $K_D$ & $D_-^{-1}D_+-Y$, $\Gfive$-Hermitian & \ref{sec:g5} & \\
-$A'$, $X$ & $(\Dpv\Cpv^{-1})\dg DD_5^{-1}$; $X=\Dpv\Cpv^{-1}$ & \ref{sec:Aprime} & \\
+$A'$, $X$ & $(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$; $X=\Dpv\Cpv^{-1}$ & \ref{sec:Aprime} & \\
 $Q$, $\alpha$ & Neff's rescaling and its parameter & \ref{sec:neff} & \\
 $\Ce,\Co,D_{eo},D_{oe}$ & even-odd blocks of $D$ & \ref{sec:eoblocks} & \\
 $S$ & Schur complement of $D$ on the even sites ($\Spv$: of $\Dpv$) & \ref{sec:schur} & \\
@@ -244,14 +244,14 @@ D&=(1+bW)-(cW-1)Y\nonumber\\
 &=1+Y+\Big[(4-M_5)-\tfrac12K\Big](b-cY)\nonumber\\
 &=\underbrace{\big[1+b(4-M_5)\big]}_{d_+}+\underbrace{\big[1-c(4-M_5)\big]}_{d_-}Y
 -\tfrac12K\,(b-cY)\nonumber\\
-&=D_5-\tfrac12K\,(b-cY),\qquad D_5\equiv d_++d_-Y .
+&=D_{\mathrm{diag}}-\tfrac12K\,(b-cY),\qquad D_{\mathrm{diag}}\equiv d_++d_-Y .
 \label{eq:Dsplit}
 \end{align}
-$D_5$ contains no four-dimensional hop: it acts within one site, as an $L_s\times L_s$ matrix in
+$D_{\mathrm{diag}}$ contains no four-dimensional hop: it acts within one site, as an $L_s\times L_s$ matrix in
 $s$. All the gauge field sits in $-\frac12K(b-cY)$. The Pauli--Villars operator is the same
 operator at unit mass,
 \begin{equation}
-\Dpv=D\big|_{m=1},\qquad \Cpv=D_5\big|_{m=1}.
+\Dpv=D\big|_{m=1},\qquad \Cpv=D_{\mathrm{diag}}\big|_{m=1}.
 \end{equation}
 
 
@@ -337,13 +337,13 @@ Wilson operator of mass $-M_5-1/c$ ($-3$ for $M_5=1$, $c=0.5$), whose spectrum s
 origin (Sec.~\ref{sec:dminus}).
 
 
-\subsection{The site-diagonal part $D_5$ and its inverse (note Sec.~II.B.3)}
+\subsection{The site-diagonal part $D_{\mathrm{diag}}$ and its inverse (note Sec.~II.B.3)}
 \label{sec:Cinv}
-\paragraph{Where $D_5^{-1}$ is used.} $D_5^{-1}$ and $(D_5\dg)^{-1}$ enter almost every step of the
+\paragraph{Where $D_{\mathrm{diag}}^{-1}$ is used.} $D_{\mathrm{diag}}^{-1}$ and $(D_{\mathrm{diag}}\dg)^{-1}$ enter almost every step of the
 method:
 \begin{itemize}
-\item the Pauli--Villars preconditioned operator $A'=(\Dpv\Cpv^{-1})\dg DD_5^{-1}$ and the
-substitution $|\psi\rangle=D_5^{-1}|y\rangle$ (Sec.~\ref{sec:Aprime});
+\item the Pauli--Villars preconditioned operator $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$ and the
+substitution $|\psi\rangle=D_{\mathrm{diag}}^{-1}|y\rangle$ (Sec.~\ref{sec:Aprime});
 \item the Schur complement $S=\Ce-D_{eo}\Co^{-1}D_{oe}$ (Eq.~\eqref{eq:schur}), so every
 application of $S$ contains one $\Co^{-1}$; one application of $\AR=(\Spv\Cpve^{-1})\dg(S\Ce^{-1})$
 (Sec.~\ref{sec:pvforms}) contains four site inversions, $\Co^{-1}$, $\Ce^{-1}$,
@@ -354,22 +354,22 @@ $\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$ (Sec.~\ref{sec:lifts});
 \item the solve with $D\dg$, through $(\Ce\dg)^{-1}$ and $(\Co\dg)^{-1}$ (Sec.~\ref{sec:dagger});
 \item in HMC, $\det\Ce\det\Co$ is a constant and drops out of the probability of the links.
 \end{itemize}
-\paragraph{Why it must be exact and cheap.} If $D_5^{-1}$ needed an iterative solve, each
+\paragraph{Why it must be exact and cheap.} If $D_{\mathrm{diag}}^{-1}$ needed an iterative solve, each
 application of $S$ would contain an inner solve, and the inner tolerance would enter every
-Krylov step and every cycle. The derivation below shows that $D_5^{-1}$ has a closed form: it is
+Krylov step and every cycle. The derivation below shows that $D_{\mathrm{diag}}^{-1}$ has a closed form: it is
 exact, costs $O(L_s)$ per site, is the same matrix on every site, and does not depend on the
 gauge field. These four properties are what the uses above assume.
 
-\paragraph{The blocks.} $Y$ maps $\Pp\psi$ to $\Pp\psi$ and $\Pm\psi$ to $\Pm\psi$, so $D_5$ splits into a block on
+\paragraph{The blocks.} $Y$ maps $\Pp\psi$ to $\Pp\psi$ and $\Pm\psi$ to $\Pm\psi$, so $D_{\mathrm{diag}}$ splits into a block on
 $\psi^+=\Pp\psi$ and one on $\psi^-=\Pm\psi$. On $\psi^+$, $Y$ brings $\psi^+_{s-1}$ to slice $s$
 with the factor $-1$, and across the wall the factor is $-(-m)=+m$:
 \begin{equation}
-(D_5\psi)^+_s=\begin{cases}
+(D_{\mathrm{diag}}\psi)^+_s=\begin{cases}
 d_+\psi^+_0+m\,d_-\psi^+_{L_s-1}, & s=0,\\[2pt]
 d_+\psi^+_s-d_-\psi^+_{s-1}, & s\ge1 .
 \end{cases}
 \end{equation}
-To solve $D_5^+x=r$, take the rows $s\ge1$ first:
+To solve $D_{\mathrm{diag}}^+x=r$, take the rows $s\ge1$ first:
 \begin{equation}
 d_+x_s-d_-x_{s-1}=r_s\quad\Longrightarrow\quad x_s=\frac{r_s+d_-x_{s-1}}{d_+}.
 \end{equation}
@@ -391,33 +391,33 @@ d_+x_0+m\,d_-\big(p_{L_s-1}+q^{L_s-1}x_0\big)&=r_0\nonumber\\
 \big(d_++m\,d_-q^{L_s-1}\big)x_0&=r_0-m\,d_-p_{L_s-1}\nonumber\\
 x_0&=\frac{r_0-m\,d_-p_{L_s-1}}{d_++m\,d_-q^{L_s-1}} .
 \end{align}
-The block on $\psi^-$ is the same with $s\to L_s-1-s$. So $D_5^{-1}$ costs $O(L_s)$ per site, is
-exact, and does not depend on the gauge field. It exists unless $d_++m\,d_-q^{L_s-1}=0$. $D_5\dg$
+The block on $\psi^-$ is the same with $s\to L_s-1-s$. So $D_{\mathrm{diag}}^{-1}$ costs $O(L_s)$ per site, is
+exact, and does not depend on the gauge field. It exists unless $d_++m\,d_-q^{L_s-1}=0$. $D_{\mathrm{diag}}\dg$
 has the transposed blocks and is inverted the same way from the other end.
 
 
 \subsection{The Pauli--Villars preconditioned operator (note Sec.~II.B.4)}
 \label{sec:Aprime}
 Kanamori, Chen and Matsufuru multiply $D|\psi\rangle=|\eta\rangle$ by $(\Dpv\Cpv^{-1})\dg$ from the
-left and set $|\psi\rangle=D_5^{-1}|y\rangle$:
+left and set $|\psi\rangle=D_{\mathrm{diag}}^{-1}|y\rangle$:
 \begin{align}
 D|\psi\rangle&=|\eta\rangle\nonumber\\
-DD_5^{-1}|y\rangle&=|\eta\rangle\nonumber\\
-(\Dpv\Cpv^{-1})\dg DD_5^{-1}|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle\nonumber\\
-A'|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle,\qquad A'\equiv(\Dpv\Cpv^{-1})\dg DD_5^{-1}.
+DD_{\mathrm{diag}}^{-1}|y\rangle&=|\eta\rangle\nonumber\\
+(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle\nonumber\\
+A'|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle,\qquad A'\equiv(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}.
 \end{align}
-\paragraph{At $m=1$ it is Hermitian positive.} Then $D=\Dpv$ and $D_5=\Cpv$, so with
+\paragraph{At $m=1$ it is Hermitian positive.} Then $D=\Dpv$ and $D_{\mathrm{diag}}=\Cpv$, so with
 $X=\Dpv\Cpv^{-1}$,
 \begin{equation}
 A'=X\dg X,\qquad \langle z|A'|z\rangle=\big\|X|z\rangle\big\|^2>0\ \ (|z\rangle\neq0,\ X\ \text{invertible}).
 \end{equation}
 \paragraph{At $m<1$.} $m$ enters $D$ only in the two corners of the matrix in $s$ ($-mD_-\Pp$
-and $-mD_-\Pm$), and $D_5$ only in its two corners $m\,d_-$:
+and $-mD_-\Pm$), and $D_{\mathrm{diag}}$ only in its two corners $m\,d_-$:
 \begin{equation}
 D-\Dpv=(1-m)\,D_-\,\big(\Pp\ \text{in corner }(0,L_s-1)+\Pm\ \text{in corner }(L_s-1,0)\big),
 \end{equation}
 a term at the walls. Its coefficient $1-m$ is close to $1$, so the change is not small, but it
-has low rank in $s$; after the factors $D_5^{-1}$, which are dense in $s$, the change of $A'$ is no
+has low rank in $s$; after the factors $D_{\mathrm{diag}}^{-1}$, which are dense in $s$, the change of $A'$ is no
 longer localized at the walls but keeps a low rank in $s$. That the eigenvalues of $A'$ stay in
 the right half-plane is an observation (note Fig.~2); it does not follow from this argument.
 
@@ -442,12 +442,12 @@ $Q$ leaves $\Pm\psi_0$ and $\Pp\psi_{L_s-1}$ alone, so the quark propagator is u
 \subsection{Blocks}
 \label{sec:eoblocks}
 Order the sites even first. $K$ connects nearest neighbors, which have opposite parity, so in
-Eq.~\eqref{eq:Dsplit} the diagonal blocks come from $D_5$ alone:
+Eq.~\eqref{eq:Dsplit} the diagonal blocks come from $D_{\mathrm{diag}}$ alone:
 \begin{equation}
 D=\begin{pmatrix}\Ce & D_{eo}\\ D_{oe} & \Co\end{pmatrix},\qquad
 D_{pq}=-\tfrac12K_{pq}(b-cY)\quad(p\neq q).
 \end{equation}
-$\Ce$ and $\Co$ are $D_5$ restricted to the even and to the odd sites; both are the same
+$\Ce$ and $\Co$ are $D_{\mathrm{diag}}$ restricted to the even and to the odd sites; both are the same
 $L_s\times L_s$ matrix on every site.
 
 \subsection{The Schur complement}
@@ -928,17 +928,17 @@ block holds the whole fifth dimension, so $(\Dc)(X,Y)$ vanishes unless $Y=X$ or 
 Each coarse site $X$ therefore has a $2n_v\times2n_v$ diagonal block $A(X)=\Dc(X,X)$ and one link
 block $B_\mu^\pm(X)=\Dc(X,X\pm\hat\mu)$ per direction: nine blocks. They are found column by column. For component $k$,
 put the unit vector of component $k$ on \emph{every} coarse site and prolong:
-$|\phi\rangle=\Pro\sum_Y|Y,k\rangle=\sum_Y|\phi_{Y,k}\rangle$. Split $D=D_5+H$ ($H$ the hops) and $H$
+$|\phi\rangle=\Pro\sum_Y|Y,k\rangle=\sum_Y|\phi_{Y,k}\rangle$. Split $D=D_{\mathrm{diag}}+H$ ($H$ the hops) and $H$
 by leg (direction and sign), and split each leg into the part that stays inside its block and the
 part that crosses to the neighbor block:
 \begin{align}
-D|\phi\rangle&=D_5|\phi\rangle+\sum_{\text{legs }l}H_l|\phi\rangle\nonumber\\
+D|\phi\rangle&=D_{\mathrm{diag}}|\phi\rangle+\sum_{\text{legs }l}H_l|\phi\rangle\nonumber\\
 &=\underbrace{C|\phi\rangle+\sum_lH_l^{\rm in}|\phi\rangle}_{\text{stays in }X}
 +\sum_l\underbrace{H_l^{\rm cross}|\phi\rangle}_{\text{comes from }X\pm\hat\mu} .
 \end{align}
 Restricting to block $X$,
 \begin{equation}
-\langle\phi_{X,j}|\Big(D_5+\sum_lH^{\rm in}_l\Big)|\phi\rangle=A_{jk}(X),\qquad
+\langle\phi_{X,j}|\Big(D_{\mathrm{diag}}+\sum_lH^{\rm in}_l\Big)|\phi\rangle=A_{jk}(X),\qquad
 \langle\phi_{X,j}|H^{\rm cross}_l|\phi\rangle=\big(B_l(X)\big)_{jk},
 \end{equation}
 column $k$ of the diagonal block and of the link block of leg $l$: every coarse site carries the
@@ -1272,8 +1272,8 @@ Solve $D|x\rangle=B_5^{-1}\Gfive|r\rangle$ with the multigrid of $D$, then
 $|w\rangle=\Gfive B_5|x\rangle$. The cost is that of one solve with $D$ and two site-local
 operations.
 
-\paragraph{Inverting $B_5$.} $B_5$ has the form $d_++d_-Y$ of $D_5$ (Sec.~\ref{sec:Cinv}) with
-$d_+=b$, $d_-=-c$, so the substitution that inverts $D_5$ inverts $B_5$. On each chirality $Y$ is a
+\paragraph{Inverting $B_5$.} $B_5$ has the form $d_++d_-Y$ of $D_{\mathrm{diag}}$ (Sec.~\ref{sec:Cinv}) with
+$d_+=b$, $d_-=-c$, so the substitution that inverts $D_{\mathrm{diag}}$ inverts $B_5$. On each chirality $Y$ is a
 shift in $s$ with entries $-1$ and one entry $m$ at the wrap, so $\|Y\|=1$ for $|m|\le1$. For $b>c$,
 \begin{align}
 \|B_5\|&\le b+c\|Y\|=b+c,\nonumber\\
@@ -1589,7 +1589,7 @@ parameter that selects them, and the section of the note that compares them wher
 \toprule
 step & where\\
 \midrule
-$D_5$, $D_5^{-1}$, hops, $\Gfive$, $Q$ on the device & \code{src/backend/cuda\_bridge/mdwf.rs};\newline \code{cuda\_bridge/include/fermion/}\\
+$D_{\mathrm{diag}}$, $D_{\mathrm{diag}}^{-1}$, hops, $\Gfive$, $Q$ on the device & \code{src/backend/cuda\_bridge/mdwf.rs};\newline \code{cuda\_bridge/include/fermion/}\\
 even-odd forms, $\AR$, $\AL$ (\code{PvRatio}, \code{SchurFactor}, \code{AfterQ}) & \code{src/fermion/even\_odd.rs}\\
 GCR, FGMRES, BiCGStab, MINRES, CG & \code{src/solver/}\\
 Chebyshev smoother & \code{src/solver/preconditioner/chebyshev.rs}\\

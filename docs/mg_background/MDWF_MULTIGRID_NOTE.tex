@@ -96,7 +96,7 @@
 % ===== Notation =====
 \newcommand{\dg}{^{\dagger}}
 \newcommand{\Dpv}{D_{\mathrm{PV}}}
-\newcommand{\Cpv}{D_{\mathrm{PV},5}}
+\newcommand{\Cpv}{D_{\mathrm{PV},\mathrm{diag}}}
 \newcommand{\Spv}{S_{\mathrm{PV}}}
 \newcommand{\Bpv}{B_{\mathrm{PV}}}
 \newcommand{\Pp}{P_{+}}
@@ -133,7 +133,7 @@ Domain-wall fermions preserve chiral symmetry up to residual violations that dec
 fifth-dimensional extent $L_s$, but solving the M\"obius domain-wall Dirac equation suffers from
 critical slowing down toward the physical light-quark mass. Kanamori, Chen, and Matsufuru showed
 that preconditioning with the Pauli--Villars operator and removing the site-diagonal part yields
-$(\Dpv\Cpv^{-1})\dg DD_5^{-1}$, whose eigenvalues all lie in the right half-plane with a compressed
+$(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$, whose eigenvalues all lie in the right half-plane with a compressed
 upper end, so that non-Hermitian Krylov solvers apply. Earlier four-dimensional Pauli--Villars
 multigrid methods, however, did not outperform even-odd conjugate gradient (CG), as Boyle and
 Yamaguchi found.
@@ -253,7 +253,7 @@ a Chebyshev filter of degree $150$--$300$.
 Kanamori, Chen and Matsufuru~\cite{KCM2024} looked for a preconditioned M\"obius operator local
 enough for a multigrid. Approximating $\Dpv$ by its block-diagonal part $\Bpv$ brings back
 eigenvalues with negative real part, so the Pauli--Villars factor has to be kept whole. Dividing out
-the site-diagonal part $D_5$ as well gives $A'=(\Dpv\Cpv^{-1})\dg DD_5^{-1}$, whose eigenvalues all lie
+the site-diagonal part $D_{\mathrm{diag}}$ as well gives $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$, whose eigenvalues all lie
 in the right half-plane, with the smallest condition number among the operators they studied.
 Neff's form of the domain-wall matrix~\cite{Neff,CKMN} rescales the fifth dimension by a site-local
 factor $Q$ and changes the conditioning of the even-odd system.
@@ -323,8 +323,8 @@ the spectrum on a $2+1$-flavor configuration at the physical point (\New Ref.~\c
 been CG on a positive definite squared operator.
 
 \paragraph{Site-diagonal preconditioning.}
-The site-diagonal part $D_5$ has an inverse that is the same matrix on every site
-(Sec.~\ref{sec:C}). With it the spectrum of $DD_5^{-1}$ shrinks, but it still lies on both sides of
+The site-diagonal part $D_{\mathrm{diag}}$ has an inverse that is the same matrix on every site
+(Sec.~\ref{sec:C}). With it the spectrum of $DD_{\mathrm{diag}}^{-1}$ shrinks, but it still lies on both sides of
 the origin.
 
 \paragraph{Pauli--Villars preconditioning.}
@@ -335,7 +335,7 @@ shifted by about the quark mass, as for an overlap operator. Its high end, howev
 beyond that of an overlap operator.
 
 \paragraph{Both together.}
-The operator $A'=(\Dpv\Cpv^{-1})\dg DD_5^{-1}$ has all its eigenvalues in the right half-plane
+The operator $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$ has all its eigenvalues in the right half-plane
 (Fig.~\ref{fig:A}, left), with the smallest condition number in Ref.~\cite{KCM2024}. With
 $\Dpv$ replaced by its block-diagonal approximation $\Bpv$, which drops the hops between $4^4$
 blocks, negative real parts come back (right). Our method therefore keeps the factor exact on the
@@ -345,7 +345,7 @@ fine lattice and approximates it only through its Galerkin coarse operator
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=\linewidth]{spectrum_fig4.png}
-\caption{Left: spectrum of $A'=(\Dpv\Cpv^{-1})\dg DD_5^{-1}$, Eq.~\eqref{eq:Aprime}, on a JLQCD
+\caption{Left: spectrum of $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$, Eq.~\eqref{eq:Aprime}, on a JLQCD
 $2+1$-flavor configuration at the physical point; all real parts are positive. Right: the same
 with $\Dpv$ replaced by its block-diagonal approximation $\Bpv$; negative real parts reappear.
 From Ref.~\cite{KCM2024}, Fig.~4.}
@@ -426,14 +426,14 @@ $D=D_+-D_-Y$. Here $D_-$ stands to the \emph{left} of $Y$, since in Eq.~\eqref{e
 acts on the shifted and projected field, and this order matters in Sec.~\ref{sec:g5}. Inserting
 Eqs.~\eqref{eq:W} and \eqref{eq:Dpm},
 \begin{equation}
-D=1+bW-(cW-1)Y=1+Y+W\,(b-cY)=D_5-\tfrac12K\,(b-cY),\qquad D_5=d_++d_-Y,
+D=1+bW-(cW-1)Y=1+Y+W\,(b-cY)=D_{\mathrm{diag}}-\tfrac12K\,(b-cY),\qquad D_{\mathrm{diag}}=d_++d_-Y,
 \label{eq:D}
 \end{equation}
 with $d_+=1+b(4-M_5)$ and $d_-=1-c(4-M_5)$. In the last step $W=(4-M_5)-\frac12K$ was split
-into its site-local constant and its hop; the constant parts form $D_5$. Note
+into its site-local constant and its hop; the constant parts form $D_{\mathrm{diag}}$. Note
 $d_-=-(c(4-M_5)-1)$ is \emph{minus} the site-local part of $D_-$, because $Y$ carries the
 sign. The Pauli--Villars operator is the same operator at unit mass, $\Dpv=D|_{m=1}$,
-$\Cpv=D_5|_{m=1}$; $D_\pm$ and $K$ do not depend on $m$.
+$\Cpv=D_{\mathrm{diag}}|_{m=1}$; $D_\pm$ and $K$ do not depend on $m$.
 
 \subsubsection{\texorpdfstring{$\Gfive$}{Gamma5}-transformation and the exact adjoint}
 \label{sec:g5}
@@ -498,7 +498,7 @@ is discussed in Sec.~\ref{sec:dagger}.
 
 \subsubsection{The site-diagonal part and its inverse}
 \label{sec:C}
-$D_5=d_++d_-Y$ of Eq.~\eqref{eq:D} is what remains of $D$ when the four-dimensional hops are
+$D_{\mathrm{diag}}=d_++d_-Y$ of Eq.~\eqref{eq:D} is what remains of $D$ when the four-dimensional hops are
 dropped. It acts within one four-dimensional site, as an $L_s\times L_s$ matrix in $s$ times
 the identity in color, and it commutes with $P_\pm$ (only $Y$ is involved, and $Y$ maps
 $\Pp\psi$ to $\Pp\psi$ and $\Pm\psi$ to $\Pm\psi$). So it splits into a block on
@@ -506,17 +506,17 @@ $\psi^+=\Pp\psi$ and one on $\psi^-=\Pm\psi$. From Eq.~\eqref{eq:Y}, $Y$ moves $
 $s-1$ to $s$ and $\psi^-$ from $s+1$ to $s$, with the factor $-1$, and the wrap-around gives
 $+m$:
 \begin{equation}
-(D_5\psi)^+_s=\begin{cases}d_+\psi^+_0+m\,d_-\psi^+_{L_s-1}, & s=0,\\
+(D_{\mathrm{diag}}\psi)^+_s=\begin{cases}d_+\psi^+_0+m\,d_-\psi^+_{L_s-1}, & s=0,\\
 d_+\psi^+_s-d_-\psi^+_{s-1}, & s\ge1,\end{cases}
 \label{eq:Cblocks}
 \end{equation}
 a lower bidiagonal matrix with one corner element; for $\psi^-$ the same with
 $s\to L_s-1-s$ (upper bidiagonal). For $L_s=4$ the block on $\psi^+$ is
 \begin{equation}
-D_5^+=\begin{pmatrix}d_+&0&0&m\,d_-\\-d_-&d_+&0&0\\0&-d_-&d_+&0\\0&0&-d_-&d_+\end{pmatrix}.
+D_{\mathrm{diag}}^+=\begin{pmatrix}d_+&0&0&m\,d_-\\-d_-&d_+&0&0\\0&-d_-&d_+&0\\0&0&-d_-&d_+\end{pmatrix}.
 \end{equation}
 
-\paragraph{The inverse.} To solve $D_5^+x=r$, write the rows $s\ge1$ as
+\paragraph{The inverse.} To solve $D_{\mathrm{diag}}^+x=r$, write the rows $s\ge1$ as
 $x_s=(r_s+d_-x_{s-1})/d_+$. Starting from an unknown $x_0$, each $x_s$ is affine in $x_0$.
 With $q=d_-/d_+$,
 \begin{equation}
@@ -528,8 +528,8 @@ $d_+x_0+m\,d_-x_{L_s-1}=r_0$, with $x_{L_s-1}=p_{L_s-1}+q^{L_s-1}x_0$, fixes $x_
 x_0=\frac{r_0-m\,d_-\,p_{L_s-1}}{d_++m\,d_-\,q^{L_s-1}},\qquad x_s=p_s+q^{s}x_0 .
 \label{eq:Cinv}
 \end{equation}
-For $D_5^-$ the substitution runs from $s=L_s-1$ downwards. $D_5\dg$ has the transposed blocks,
-an upper bidiagonal matrix on $\psi^+$ (solved like $D_5^-$) and a lower one on $\psi^-$. $D_5^{-1}$
+For $D_{\mathrm{diag}}^-$ the substitution runs from $s=L_s-1$ downwards. $D_{\mathrm{diag}}\dg$ has the transposed blocks,
+an upper bidiagonal matrix on $\psi^+$ (solved like $D_{\mathrm{diag}}^-$) and a lower one on $\psi^-$. $D_{\mathrm{diag}}^{-1}$
 is thus exact, costs $O(L_s)$ per site, and does not depend on the gauge field~\cite{KCM2024}.
 It exists unless $d_++m\,d_-q^{L_s-1}=0$.
 
@@ -553,8 +553,8 @@ c\Pp & b & c\Pm & 0\\
 \end{pmatrix}.
 \label{eq:B5matrix}
 \end{equation}
-$B_5$ acts within each four-dimensional site and has the form $d_++d_-Y$ of $D_5$ with $d_+=b$ and
-$d_-=-c$, so Eq.~\eqref{eq:Cinv} inverts it exactly. Like $D_5$, it depends on $m$ through the
+$B_5$ acts within each four-dimensional site and has the form $d_++d_-Y$ of $D_{\mathrm{diag}}$ with $d_+=b$ and
+$d_-=-c$, so Eq.~\eqref{eq:Cinv} inverts it exactly. Like $D_{\mathrm{diag}}$, it depends on $m$ through the
 corners. The properties of Sec.~\ref{sec:g5} give $\Gfive Y\dg\Gfive=Y$ and
 $\Gfive W\dg\Gfive=W$, hence $\Gfive B_5\dg\Gfive=B_5$ and $\Gfive D\dg\Gfive=1+Y+B_5W$. Because
 $B_5$ is a polynomial in $Y$, it commutes with $1+Y$, so $B_5DB_5^{-1}=1+Y+B_5W$ as well, and
@@ -567,19 +567,19 @@ through it.
 
 \subsubsection{The preconditioned operator}
 Ref.~\cite{KCM2024} multiplies $D\psi=\eta$
-from the left by $(\Dpv\Cpv^{-1})\dg$ and substitutes $\psi=D_5^{-1}y$:
+from the left by $(\Dpv\Cpv^{-1})\dg$ and substitutes $\psi=D_{\mathrm{diag}}^{-1}y$:
 \begin{equation}
-A'y=(\Dpv\Cpv^{-1})\dg\,\eta,\qquad A'=(\Dpv\Cpv^{-1})\dg\,D\,D_5^{-1},\qquad \psi=D_5^{-1}y .
+A'y=(\Dpv\Cpv^{-1})\dg\,\eta,\qquad A'=(\Dpv\Cpv^{-1})\dg\,D\,D_{\mathrm{diag}}^{-1},\qquad \psi=D_{\mathrm{diag}}^{-1}y .
 \label{eq:Aprime}
 \end{equation}
 The two factors are chosen for these reasons:
 \begin{itemize}
-\item For $m=1$, $DD_5^{-1}=\Dpv\Cpv^{-1}$ and $A'=(\Dpv\Cpv^{-1})\dg(\Dpv\Cpv^{-1})$, which is
+\item For $m=1$, $DD_{\mathrm{diag}}^{-1}=\Dpv\Cpv^{-1}$ and $A'=(\Dpv\Cpv^{-1})\dg(\Dpv\Cpv^{-1})$, which is
 Hermitian and positive definite. For $m<1$ the two factors differ only in the corners of
 Eq.~\eqref{eq:Dmatrix}, and $A'$ is a perturbation of a positive operator.
 \item $\Dpv^{-1}D$ approximates the overlap operator~\cite{BCHW}. \New With $\Dpv\dg$, which needs no inverse of $\Dpv$,
 one application of $A'$ costs two applications of $D$ plus the
-site-local $D_5^{-1}$ and $\Cpv^{-1}$.
+site-local $D_{\mathrm{diag}}^{-1}$ and $\Cpv^{-1}$.
 \end{itemize}
 
 \subsubsection{Link smearing}
@@ -598,7 +598,7 @@ U'_\mu(x)=\exp\!\Big(\big[C_\mu(x)U_\mu\dg(x)\big]_{\rm AT}\Big)\,U_\mu(x),
 \end{equation}
 where $[\cdots]_{\rm AT}$ is the anti-Hermitian traceless part and $\rho$ a tunable parameter.
 The step~\eqref{eq:stout} is applied repeatedly; ``stout $\rho\times n$'' means $n$ steps with
-the same $\rho$. Only $W$ (through $K$) sees the smeared links; \New $Y$ and $D_5$ do not depend
+the same $\rho$. Only $W$ (through $K$) sees the smeared links; \New $Y$ and $D_{\mathrm{diag}}$ do not depend
 on the gauge field.
 
 \paragraph{\New Two operator setups.}
@@ -626,8 +626,8 @@ The following properties, each read off Eq.~\eqref{eq:Q}, are used below:
 quark field $q$; so $D^{(\alpha)}$ and $D$ have the same four-dimensional propagator.
 \item The solution of $D\psi=\eta$ is $\psi=Q\psi^{(\alpha)}$ with
 $D^{(\alpha)}\psi^{(\alpha)}=\eta$, since $D^{(\alpha)}\psi^{(\alpha)}=DQ\psi^{(\alpha)}=D\psi$.
-\item $Q$ is site-local, so the site-diagonal part of $DQ$ is $D_5Q$, with
-$(D_5Q)^{-1}=Q^{-1}D_5^{-1}$ and $(D_5Q)\dg=QD_5\dg$.
+\item $Q$ is site-local, so the site-diagonal part of $DQ$ is $D_{\mathrm{diag}}Q$, with
+$(D_{\mathrm{diag}}Q)^{-1}=Q^{-1}D_{\mathrm{diag}}^{-1}$ and $(D_{\mathrm{diag}}Q)\dg=QD_{\mathrm{diag}}\dg$.
 \end{itemize}
 The factor may be applied to the quark operator alone or to the Pauli--Villars operator as
 well; we write $\Dpv^{(\alpha)}=\Dpv Q$ in the latter case. For $\alpha<1$ it improves the
@@ -637,21 +637,21 @@ conditioning of the even-odd operator~\cite{Neff,CKMN}.
 \subsection{Even-odd forms}
 \label{sec:eo}
 
-In the even-odd block form the diagonal blocks of $D$ are those of $D_5$. Order the sites so that the even ones come first.
+In the even-odd block form the diagonal blocks of $D$ are those of $D_{\mathrm{diag}}$. Order the sites so that the even ones come first.
 We write \New $\mathcal F_{pq}$ for the block of an operator $\mathcal F$ that maps the sites of parity $q$ to those of
 parity $p$, and $\psi_e$, $\psi_o$ for the even and odd parts of a field.
 The hopping term $K$ connects nearest neighbors, which always have opposite parity, so it has
-no even--even or odd--odd block. In $D=D_5-\tfrac12K(b-cY)$ (Eq.~\eqref{eq:D}) the diagonal
-blocks therefore come from $D_5$ alone and the off-diagonal ones from the hop alone:
+no even--even or odd--odd block. In $D=D_{\mathrm{diag}}-\tfrac12K(b-cY)$ (Eq.~\eqref{eq:D}) the diagonal
+blocks therefore come from $D_{\mathrm{diag}}$ alone and the off-diagonal ones from the hop alone:
 \begin{equation}
 D=\begin{pmatrix}\Ce & D_{eo}\\ D_{oe} & \Co\end{pmatrix},\qquad
 D_{pq}=-\tfrac12K_{pq}(b-cY)\ \ (p\neq q),\qquad
-D_5=\begin{pmatrix}\Ce&0\\0&\Co\end{pmatrix}.
+D_{\mathrm{diag}}=\begin{pmatrix}\Ce&0\\0&\Co\end{pmatrix}.
 \label{eq:Dblocks}
 \end{equation}
 So $\Ce$ and $\Co$, the diagonal blocks of the even-odd literature (Ref.~\cite{CKMN}, Eq.~(18);
-Ref.~\cite{KCM2024}, Eq.~(4)), are the site-diagonal part $D_5$ that appears in
-$A'=(\Dpv\Cpv^{-1})\dg DD_5^{-1}$, restricted to the even and to the odd sites. Since $D_5$ is the same $L_s\times L_s$ matrix
+Ref.~\cite{KCM2024}, Eq.~(4)), are the site-diagonal part $D_{\mathrm{diag}}$ that appears in
+$A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$, restricted to the even and to the odd sites. Since $D_{\mathrm{diag}}$ is the same $L_s\times L_s$ matrix
 on every site (Sec.~\ref{sec:C}), $\Ce$ and $\Co$ are also the same matrix, applied on
 different sites. The same holds for $\Dpv$ with $\Cpve$, $\Cpvo$.
 
@@ -831,7 +831,7 @@ so $\Pro\dg D\Pro$ does not inherit coarse chirality symmetry.
 In the \emph{split-basis} variant, we restore coarse chirality symmetry by factoring out the
 site-local matrix $B_5=b-cY$ of Eq.~\eqref{eq:DB5} and writing $D^{-1}=B_5^{-1}\Dsym^{-1}$, where
 \begin{equation}
-\Dsym=DB_5^{-1}=D_5B_5^{-1}-\tfrac12K
+\Dsym=DB_5^{-1}=D_{\mathrm{diag}}B_5^{-1}-\tfrac12K
 \label{eq:Dsym}
 \end{equation}
 by Eq.~\eqref{eq:D}. Because $B_5$ is site-local, $\Dsym$ remains one-hop, and by
@@ -1188,7 +1188,7 @@ differs from $\hat t$, the second solve receives a right-hand side other than $\
 $\Pq\dg Ds$), and $e\neq y$
 in general. The two lifts differ in the fifth dimension. Their odd parts are built
 with $\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$, and by Eq.~\eqref{eq:Cinv} and the transposed blocks
-of $D_5\dg$ these carry each chirality toward opposite ends of the fifth dimension. We therefore
+of $D_{\mathrm{diag}}\dg$ these carry each chirality toward opposite ends of the fifth dimension. We therefore
 expect $\hat t$ not to lie in that span.\ifresults{} Sec.~\ref{sec:basischoice} measures the
 effect of leaving $\hat t$ out.\fi
 
@@ -1225,8 +1225,8 @@ from their parts within a block. This gives $\Dc=\Pro\dg D\Pro$ and $\Dcpv=\Pro\
 ($4n\times4n$ blocks) in the shared-basis variant, or $\Dc=\Pq\dg\Dsym\Pq$ and $\Dcpv=\Pv\dg\Dpv\Pv$
 ($2n\times2n$ blocks) in the split-basis variant. \New By Eq.~\eqref{eq:D}, the hop of $D$ is
 $-\frac12KB_5$, the four-dimensional hop times the $L_s\times L_s$ matrix $B_5$, and its part
-within a site is $D_5$. By Eq.~\eqref{eq:Dsym}, the hop of $\Dsym$ is $-\frac12K$, that of Shamir's
-operator, and its part within a site is $D_5B_5^{-1}$. $\Dpv$ is $D$ at $m=1$. By
+within a site is $D_{\mathrm{diag}}$. By Eq.~\eqref{eq:Dsym}, the hop of $\Dsym$ is $-\frac12K$, that of Shamir's
+operator, and its part within a site is $D_{\mathrm{diag}}B_5^{-1}$. $\Dpv$ is $D$ at $m=1$. By
 Eq.~\eqref{eq:Pdef} the entries of $\Dc$ are $q_{X',k}\dg Dq_{X,l}$ with the columns of $\Pro$
 (shared basis) or $q_{X',k}\dg\Dsym q_{X,l}$ with the columns of $\Pq$ (split basis), and those
 of $\Dcpv$ are $q_{X',k}\dg\Dpv q_{X,l}$ with the columns of $\Pro$ or $\Pv$. Each fine operator moves a field by at most
@@ -2000,7 +2000,7 @@ code of Bridge++~\cite{Bridge} (\texttt{Fopr\_Domainwall}, \texttt{Fopr\_Domainw
 with Neff's $\alpha$ as \texttt{parameter\_alpha}). Eq.~\eqref{eq:Dslice} is the
 tridiagonal matrix of Ref.~\cite{BNO}, Eq.~(2.20), and of Ref.~\cite{KCM2024}, Eq.~(1), with
 $D_+=1+bW$ on the diagonal, $D_-\Pp$ below and $D_-\Pm$ above it, $-mD_-P_\pm$ in the corners,
-and $s$ shifted by one. The operators $D$, $D_5$ and $D^{(\alpha)}$ are thus the same in all four;
+and $s$ shifted by one. The operators $D$, $D_{\mathrm{diag}}$ and $D^{(\alpha)}$ are thus the same in all four;
 the differences are names and signs:
 \begin{itemize}
 \item $D_\pm$ are those of Refs.~\cite{BNO,KCM2024}, $D_-=cW-1$. The hop $Y$ of
@@ -2036,8 +2036,8 @@ Fifth dim. & $s=0,\dots,L_s-1$ & $s=1,\dots,L_s$ & $s=1,\dots,N_s$ & $0,\dots,N_
 Wilson part & $W=(4-M_5)-\tfrac12K$ & $D^{\mathrm{Wilson}}(M_5)$ (2.13) & $D_{\mathrm W}(-M_0)$ & $\frac1{2\kappa}D_{\mathrm W}$, $\kappa=1/(8-2M_0)$\\
 $D_\pm$ & $D_+=1+bW$, $D_-=cW-1$ (Eq.~\eqref{eq:Dpm}) & $D_+=bD^{\mathrm{W}}+1$, $D_-=cD^{\mathrm{W}}-1$ (2.18) & the same (2) & n/a\\
 $D$ & Eq.~\eqref{eq:D} & $D_{\mathrm{DW}}(m)$ (2.20) & $D(m)$ (1) & \texttt{Fopr\_Domainwall}, mode \texttt{D}\\
-$D_5$ & $d_++d_-Y$, Eq.~\eqref{eq:Cblocks} & n/a & $\mathrm{diag}(D_{ee},D_{oo})$ (4) & $D_{ee}$, $D_{oo}$ of \texttt{\_eo}; \texttt{m\_dp}${}=\alpha d_+$, \texttt{m\_dm}${}=\alpha d_-$\\
-Neff's $\alpha$ & $DQ$, Eq.~\eqref{eq:Q} & n/a (its $\alpha=\frac{b+c}{b-c}$) & n/a & \texttt{parameter\_alpha}: $DQ$, site part $D_5Q$\\
+$D_{\mathrm{diag}}$ & $d_++d_-Y$, Eq.~\eqref{eq:Cblocks} & n/a & $\mathrm{diag}(D_{ee},D_{oo})$ (4) & $D_{ee}$, $D_{oo}$ of \texttt{\_eo}; \texttt{m\_dp}${}=\alpha d_+$, \texttt{m\_dm}${}=\alpha d_-$\\
+Neff's $\alpha$ & $DQ$, Eq.~\eqref{eq:Q} & n/a (its $\alpha=\frac{b+c}{b-c}$) & n/a & \texttt{parameter\_alpha}: $DQ$, site part $D_{\mathrm{diag}}Q$\\
 $\Gamma_5$ & $\gamma_5R$ & $\gamma_5RD_-^{-1}$ (2.22) & n/a & n/a\\
 4d quark & $\Pm\psi_0+\Pp\psi_{L_s-1}$ & $P_-\Psi_1$, $P_+\Psi_{L_s}$ & n/a & the same\\
 \bottomrule
@@ -2165,10 +2165,10 @@ values of $c$; all other parameters are those of setups S and B.
 
 The two operators differ by a site-local factor on the left, $S=\Ce\mathcal K$, and with Neff's
 $\alpha$, $SQ_e=\Ce Q_e\mathcal K^{(\alpha)}$. Their condition numbers therefore differ at most by
-the condition number of that factor. Since $D_5=d_++d_-Y$ with $\|Y\|=1$ (Eq.~\eqref{eq:D}), the
-singular values of $D_5$ lie in $[d_+-|d_-|,\,d_++|d_-|]$ and
+the condition number of that factor. Since $D_{\mathrm{diag}}=d_++d_-Y$ with $\|Y\|=1$ (Eq.~\eqref{eq:D}), the
+singular values of $D_{\mathrm{diag}}$ lie in $[d_+-|d_-|,\,d_++|d_-|]$ and
 \begin{equation}
-\kappa(D_5)\le\frac{d_++|d_-|}{d_+-|d_-|},\qquad d_+=1+b(4-M_5),\quad d_-=1-c(4-M_5);
+\kappa(D_{\mathrm{diag}})\le\frac{d_++|d_-|}{d_+-|d_-|},\qquad d_+=1+b(4-M_5),\quad d_-=1-c(4-M_5);
 \label{eq:kappaC}
 \end{equation}
 for $\alpha<1$ the bound is $1/\alpha$ times larger, since $\kappa(Q)=1/\alpha$. The measured
