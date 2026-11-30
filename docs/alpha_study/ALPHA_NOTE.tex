@@ -244,15 +244,15 @@ $Q^{-1}y$ has not been tried.
 \item Is $\delta_E\approx1$ on the low eigenvectors expected for the left form, with only the
 smoothed cycle reducing them?
 \item For comparison, an earlier Bridge++ implementation uses the same $D^{(\alpha)}=DQ$, in
-the whole-lattice operator $(\Dpv D_{\rm PV,5}^{-1})\dg D_5^{-1}D$ with $D_5$ the site-local block,
+the whole-lattice operator $(\Dpv D_{\mathrm{PV},\mathrm{diag}}^{-1})\dg D_{\mathrm{diag}}^{-1}D$ with $D_{\mathrm{diag}}$ the site-local block,
 and forms the coarse operator from the operator with $\alpha$. On a $12^4$ cold configuration
 at $\beta=5.7$ and $m=0.005$, $\alpha=0.6$ raised $\lambda_{\max}$ there from $4.66$ to $10.6$,
 and its multigrid took 266 iterations against 210 at $\alpha=1$. Here $\lambda_{\max}$ of
 $\AL^{(\alpha)}$ does not change with $\alpha$. Would one expect the difference from the
 whole-lattice form against the even-odd left form, from the coarse space, or from the
 configuration? One candidate for the form: $\AL^{(\alpha)}$ is similar to
-$S_{\rm PV}\dg D_{\rm PV,5}^{\dagger\,-1}Q_e^{-1}C_e^{-1}S$, with the site-local factors between
-the two Schur complements, while in the whole-lattice operator $Q^{-1}$ multiplies $D_5^{-1}D$
+$S_{\rm PV}\dg D_{\mathrm{PV},\mathrm{diag}}^{\dagger\,-1}Q_e^{-1}C_e^{-1}S$, with the site-local factors between
+the two Schur complements, while in the whole-lattice operator $Q^{-1}$ multiplies $D_{\mathrm{diag}}^{-1}D$
 from one side only.
 \item With $\alpha$ in $D_{\rm PV}$ as well (the code of 2026-10-11, $12^4$, the same setup and
 coarse factors), the multigrid took 25 GCR(2) cycles at $\alpha=0.6$ (three right-hand sides)
