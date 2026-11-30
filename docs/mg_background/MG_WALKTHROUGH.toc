@@ -23,7 +23,7 @@
 \contentsline {section}{\numberline {2}Even-odd forms (note Sec.~II.C)}{9}{section.2}%
 \contentsline {subsection}{\numberline {2.1}Blocks}{9}{subsection.2.1}%
 \contentsline {subsection}{\numberline {2.2}The Schur complement}{9}{subsection.2.2}%
-\contentsline {subsection}{\numberline {2.3}$S^{-1}=\pi D^{-1}\iota $}{9}{subsection.2.3}%
+\contentsline {subsection}{\numberline {2.3}$S^{-1}=J^{\dagger }D^{-1}J$}{9}{subsection.2.3}%
 \contentsline {subsection}{\numberline {2.4}The Pauli--Villars preconditioned forms}{10}{subsection.2.4}%
 \contentsline {paragraph}{Right form.}{10}{section*.15}%
 \contentsline {paragraph}{Left form.}{10}{section*.16}%
