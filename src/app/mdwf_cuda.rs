@@ -377,15 +377,17 @@ pub(super) fn run(
     // r = b − D†D x0 of one sweep of the normal equations (D† w0 = b and D x0 = w0 to 1e-10),
     // each solved with D by GCR(k) on Ã with the cycle M, and with D† by GCR(k) on K† with
     // Γ5 M Γ5 (`adjoint_by_gamma5`, as in HMC), one cycle per step, to 1e-10.
-    if crate::env::switch("RUTTICE_DAGGER_TEST") {
+    let hsym_si = crate::env::parsed::<usize>("RUTTICE_HSYM_SI", "a number of eigenpairs");
+    if crate::env::switch("RUTTICE_DAGGER_TEST") || hsym_si.is_some() {
         if form != crate::fermion::EoForm::Right || ops.op.alpha() != 1.0 {
             return Err(
-                "RUTTICE_DAGGER_TEST needs operator_type PV_right and neff_alpha 1.0".into(),
+                "RUTTICE_DAGGER_TEST and RUTTICE_HSYM_SI need operator_type PV_right and neff_alpha 1.0"
+                    .into(),
             );
         }
         let m = pre
             .as_mut()
-            .ok_or("RUTTICE_DAGGER_TEST needs preconditioner_type MG")?
+            .ok_or("RUTTICE_DAGGER_TEST and RUTTICE_HSYM_SI need preconditioner_type MG")?
             .as_mut();
         let (d, pv) = outer;
         let k = s.number_of_kept_directions;
@@ -398,7 +400,8 @@ pub(super) fn run(
         let solve_d = |m: &mut dyn LinearFn<DeviceSpinor>,
                        x: &mut DeviceSpinor,
                        b: &DeviceSpinor,
-                       max: usize| {
+                       max: usize,
+                       tolerance_sqr: f64| {
             let mut a = PvRatio::new(d, pv, crate::fermion::EoForm::Right, even, odd);
             let mut rhs = even.zeros_with(b.num_vectors());
             a.right_hand_side(&DeviceParities, &mut rhs, b);
@@ -406,7 +409,7 @@ pub(super) fn run(
             // The true residual is recomputed and GCR restarted every 100 steps, as in the
             // solves of the sources (`maximum_number_of_iteration` of the files).
             let stop = Stop {
-                tolerance_sqr: 1e-10,
+                tolerance_sqr,
                 max_iterations: max.min(100),
                 max_restarts: max.div_ceil(100).saturating_sub(1),
             };
@@ -492,6 +495,117 @@ pub(super) fn run(
             b.norm_sqr(&mut nb);
             n[0] / nb[0]
         };
+        // RUTTICE_HSYM_SI=n (exp/hsym): instead of the sweep, the n eigenpairs of smallest |λ| of
+        // H = Γ5 D B5⁻¹ (`fermion_mult_mode Hsym` of the eigensolver) by Lanczos on
+        // H⁻¹ = B5 D⁻¹ Γ5, each D⁻¹ a solve with the multigrid to |D x − b|² < 1e-20 |b|²;
+        // λ = 1/μ, every pair checked on H itself, and how Γ5 pairs them.
+        if let Some(n) = hsym_si {
+            use crate::eigen::{lanczos, LanczosParams, Order, ShiftInvert, Tolerance};
+            let (mut solves, mut iterations, mut failed) = (0usize, 0usize, 0usize);
+            let started = Instant::now();
+            let r = {
+                let mut inv = ShiftInvert(|o: &mut DeviceSpinor, i: &DeviceSpinor| {
+                    let g = g5_of(i);
+                    let mut y = g.zeros_like();
+                    let (it, ok) = solve_d(&mut *m, &mut y, &g, 2000, 1e-20);
+                    solves += 1;
+                    iterations += it;
+                    failed += usize::from(!ok);
+                    o.copy_from(&b5_apply(&y, false));
+                });
+                let x0 = DeviceSpinor::from_host(&random_fifth(lat, ls, 93))?;
+                lanczos(
+                    &mut inv,
+                    &x0,
+                    LanczosParams {
+                        wanted: n,
+                        keep: n + 16,
+                        max_dim: n + 40,
+                        // |H⁻¹ x − μ x| ≤ 1e-7 |μ| gives |H x − λ x| ≤ |λ| |H| |H⁻¹ x − μ x|
+                        // ≤ 1e-7 |H| ≈ 1e-6.
+                        tolerance: Tolerance::Relative(1e-7),
+                        max_restarts: 100,
+                        chebyshev: None,
+                        order: Order::AbsDescending,
+                        threshold: None,
+                    },
+                )
+            };
+            writeln!(
+                out,
+                "# Hsym by shift-invert: {n} wanted, {} kept of {}; {}; {} restarts, {} applications of H^-1, {solves} solves ({:.1} GCR iterations each, {failed} not converged); {:.0} s",
+                n + 16,
+                n + 40,
+                if r.converged { "converged" } else { "NOT converged" },
+                r.restarts,
+                r.applications,
+                iterations as f64 / solves.max(1) as f64,
+                started.elapsed().as_secs_f64()
+            )?;
+            let h_of = |x: &DeviceSpinor| {
+                let y = b5_apply(x, true);
+                let mut hx = x.zeros_like();
+                d.mult(&mut d.work(), &mut hx, &y, crate::fermion::Variant::Gamma5D);
+                hx
+            };
+            let mut order: Vec<usize> = (0..r.values.len()).collect();
+            order.sort_by(|&i, &j| r.values[j].abs().total_cmp(&r.values[i].abs()));
+            writeln!(
+                out,
+                "#    k  lambda                  |H x - lambda x|  |H^-1 x - mu x|/|mu|"
+            )?;
+            for (k, &i) in order.iter().enumerate() {
+                let lambda = 1.0 / r.values[i];
+                let mut hx = h_of(&r.vectors[i]);
+                hx.axpy(&[C64::new(-lambda, 0.0)], &r.vectors[i]);
+                let mut nr = [0.0];
+                hx.norm_sqr(&mut nr);
+                writeln!(
+                    out,
+                    "  {k:4}  {lambda:+.16e}  {:.3e}         {:.3e}",
+                    nr[0].sqrt(),
+                    r.residuals[i] / r.values[i].abs()
+                )?;
+            }
+            writeln!(
+                out,
+                "# Hsym pairing: |G_ij|^2 = |<phi_j|G5 phi_i>|^2, its sum over the found modes, |H G5 phi_i|, |phi_i|^2 on s < Ls/2 and s >= Ls/2"
+            )?;
+            for (k, &i) in order.iter().enumerate() {
+                let g = g5_of(&r.vectors[i]);
+                let overlaps: Vec<f64> = order
+                    .iter()
+                    .map(|&j| {
+                        let mut z = [C64::ZERO];
+                        r.vectors[j].dot(&g, &mut z);
+                        z[0].norm_sqr()
+                    })
+                    .collect();
+                let (best_k, best) =
+                    overlaps
+                        .iter()
+                        .enumerate()
+                        .fold(
+                            (0, -1.0),
+                            |(bk, b), (k, o)| if *o > b { (k, *o) } else { (bk, b) },
+                        );
+                let hg = h_of(&g);
+                let mut nh = [0.0];
+                hg.norm_sqr(&mut nh);
+                let profile = super::eigen::by_s(&r.vectors[i].to_host()?);
+                let low: f64 = profile[..ls / 2].iter().sum();
+                writeln!(
+                    out,
+                    "  {k:4}  {:+.6e}  partner {best_k:3} {:+.6e}  {best:.4}  {:.4}  {:.4e}  {low:.4} {:.4}",
+                    1.0 / r.values[i],
+                    1.0 / r.values[order[best_k]],
+                    overlaps.iter().sum::<f64>(),
+                    nh[0].sqrt(),
+                    1.0 - low
+                )?;
+            }
+            return Ok(());
+        }
         let b = DeviceSpinor::from_host(&random_fifth(lat, ls, 91))?;
         let b_host = b.stash()?;
         // The sweep.
@@ -500,7 +614,7 @@ pub(super) fn run(
         let (b, (it_w, ok_w)) = solve_dag(m, &mut w0, b, 2000)?;
         drop(b);
         let mut x0 = w0.zeros_like();
-        let (it_x, ok_x) = solve_d(m, &mut x0, &w0, 2000);
+        let (it_x, ok_x) = solve_d(m, &mut x0, &w0, 2000, 1e-10);
         drop(w0);
         let mut dx = x0.zeros_like();
         d.mult(&mut d.work(), &mut dx, &x0, crate::fermion::Variant::D);
@@ -525,7 +639,7 @@ pub(super) fn run(
             let before = cycles.as_ref().map_or(0, |c| c.coarse_applications());
             let t = Instant::now();
             let mut x = rhs.zeros_like();
-            let (it, ok) = solve_d(m, &mut x, &rhs, 300);
+            let (it, ok) = solve_d(m, &mut x, &rhs, 300, 1e-10);
             let rel = relative(crate::fermion::Variant::D, &x, &rhs);
             drop(x);
             let after = cycles.as_ref().map_or(0, |c| c.coarse_applications());
@@ -554,7 +668,7 @@ pub(super) fn run(
             let t = Instant::now();
             let src = b5_apply(&g5_of(&rhs), true);
             let mut y = src.zeros_like();
-            let (it, ok) = solve_d(m, &mut y, &src, 300);
+            let (it, ok) = solve_d(m, &mut y, &src, 300, 1e-10);
             drop(src);
             let w = g5_of(&b5_apply(&y, false));
             drop(y);

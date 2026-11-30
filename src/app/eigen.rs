@@ -683,7 +683,7 @@ fn sign_basis_check<B: EigenBackend>(
 }
 
 /// |x|² of a single five-dimensional field on each s, summed over the processes.
-fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
+pub(super) fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
     assert_eq!(x.num_vectors(), 1);
     let ls = x.ls();
     let spinor = x.site_len() / ls;
