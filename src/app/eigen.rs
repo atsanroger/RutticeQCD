@@ -10,6 +10,7 @@ use crate::fermion::{
     WilsonParams,
 };
 use crate::kernel::Dirac;
+use crate::numerics::hermitian_eigen;
 use crate::solver::preconditioner::multigrid::random_even;
 use crate::{
     random_fifth, random_spinor, Adjoint, Comm, Field, Gauge, Half, HermitianPart, Lattice,
@@ -159,6 +160,8 @@ trait EigenBackend {
     fn gamma5(d: &Self::Mdwf, out: &mut Self::Whole, inp: &Self::Whole);
     /// exp/hsym: |x|² of a single field on each s, summed over the processes.
     fn by_s(x: &Self::Whole) -> Vec<f64>;
+    /// exp/hsym: a copy of `x` on the host.
+    fn host(x: &Self::Whole) -> Field<f64, Spinor>;
 }
 
 /// The operator the file names, on the backend `b`, its eigenpairs.
@@ -302,6 +305,12 @@ impl EigenBackend for OnCpu<'_> {
     fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
         by_s(x)
     }
+
+    fn host(x: &Field<f64, Spinor>) -> Field<f64, Spinor> {
+        let mut y = x.zeros_like();
+        y.copy_from(x);
+        y
+    }
 }
 
 /// exp/hsym: B5⁻¹ of the CPU operator.
@@ -327,7 +336,16 @@ fn hsym<B: EigenBackend>(p: &EigenParams, b: &B, d: &B::Mdwf) -> Result<Found, C
     let start = Instant::now();
     let r = lanczos(&mut h, &x0, e.lanczos());
     let seconds = start.elapsed().as_secs_f64();
-    let notes = hsym_pairing::<B>(d, &mut h, &r.values, &r.vectors);
+    let mut notes = hsym_pairing::<B>(d, &mut h, &r.values, &r.vectors);
+    if let Ok(s) = std::env::var("RUTTICE_SIGN_BLOCKS") {
+        let blocks: Vec<usize> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        let blocks: [usize; 4] = blocks.try_into().map_err(|_| {
+            CliError::Invalid("RUTTICE_SIGN_BLOCKS: four block sizes, e.g. 2,2,2,2".into())
+        })?;
+        notes.extend(sign_basis_check::<B>(
+            b, d, &mut h, &r.values, &r.vectors, blocks,
+        )?);
+    }
     Ok(Found {
         rows: r
             .values
@@ -429,6 +447,239 @@ fn hsym_pairing<B: EigenBackend>(
         lines.push(format!("  {i:4}  {}", s.join(" ")));
     }
     lines
+}
+
+/// exp/hsym (test C1 of the sign basis): the coarse matrices of the found modes restricted to
+/// blocks of `blocks` sites (all s). The sign basis: on each block, the restricted modes of
+/// λ > 0 orthonormalized (P₊) and those of λ < 0 (P₋). The chirality basis, for comparison: on
+/// each block, (1 ± Γ5)/2 of the restricted modes of smallest |λ|, half as many modes, the
+/// same number of columns. For each, H_c = P† H P and its smallest |μ|. For the sign basis also
+/// a₊ = λ_min(P₊† H P₊) and a₋ = λ_max(P₋† H P₋): if a₊ > 0 > a₋, the Schur complement of
+/// either block shows that H_c has no eigenvalue in (−a, a), a = min(a₊, −a₋).
+fn sign_basis_check<B: EigenBackend>(
+    b: &B,
+    d: &B::Mdwf,
+    h: &mut HsymOp<'_, B::Mdwf, B::Whole>,
+    values: &[f64],
+    vectors: &[B::Whole],
+    blocks: [usize; 4],
+) -> Result<Vec<String>, CliError> {
+    let lat = b.lattice().clone();
+    for mu in 0..4 {
+        if blocks[mu] == 0 || !lat.local[mu].is_multiple_of(blocks[mu]) {
+            return Err(CliError::Invalid(format!(
+                "RUTTICE_SIGN_BLOCKS: {blocks:?} does not divide the local lattice {:?}",
+                lat.local
+            )));
+        }
+    }
+    let per: [usize; 4] = core::array::from_fn(|mu| lat.global[mu] / blocks[mu]);
+    let block_coords = |site: usize| -> [usize; 4] {
+        let x = lat.global_coords(site);
+        core::array::from_fn(|mu| x[mu] / blocks[mu])
+    };
+    let index = |c: [usize; 4]| c[0] + per[0] * (c[1] + per[1] * (c[2] + per[2] * c[3]));
+    let n_blocks: usize = per.iter().product();
+    let site_block: Vec<usize> = (0..lat.num_sites())
+        .map(|s| index(block_coords(s)))
+        .collect();
+    let coords_of = |mut i: usize| -> [usize; 4] {
+        core::array::from_fn(|mu| {
+            let c = i % per[mu];
+            i /= per[mu];
+            c
+        })
+    };
+    // Blocks whose sites H can connect: at most one block apart in every direction.
+    let near = |p: usize, q: usize| -> bool {
+        let (a, c) = (coords_of(p), coords_of(q));
+        (0..4).all(|mu| {
+            let dist = a[mu].abs_diff(c[mu]);
+            dist.min(per[mu] - dist) <= 1
+        })
+    };
+    let hosts: Vec<Field<f64, Spinor>> = vectors.iter().map(|v| B::host(v)).collect();
+    let restrict = |x: &Field<f64, Spinor>, blk: usize| -> Result<B::Whole, CliError> {
+        let mut y = x.zeros_like();
+        y.copy_from(x);
+        for (site, &sb) in site_block.iter().enumerate() {
+            if sb != blk {
+                y.site_mut(0, site).fill(0.0);
+            }
+        }
+        b.whole(y)
+    };
+    // Gram-Schmidt twice; a column whose norm falls below 1e-8 of its own is dropped.
+    let orthonormalize = |cols: Vec<B::Whole>| -> Vec<B::Whole> {
+        let mut q: Vec<B::Whole> = Vec::new();
+        for mut c in cols {
+            let mut n0 = [0.0];
+            c.norm_sqr(&mut n0);
+            for _ in 0..2 {
+                for e in &q {
+                    let mut z = [C64::ZERO];
+                    e.dot(&c, &mut z);
+                    c.axpy(&[-z[0]], e);
+                }
+            }
+            let mut n = [0.0];
+            c.norm_sqr(&mut n);
+            if n[0] > 1e-16 * n0[0] && n[0] > 0.0 {
+                let mut u = c.zeros_like();
+                u.axpy(&[C64::new(1.0 / n[0].sqrt(), 0.0)], &c);
+                q.push(u);
+            }
+        }
+        q
+    };
+    // H_c = P† H P on the columns `cols` (block of each in `owner`), zero between far blocks.
+    let mut coarse = |cols: &[B::Whole], owner: &[usize]| -> (Vec<C64>, f64) {
+        let n = cols.len();
+        let mut hc = vec![C64::ZERO; n * n];
+        let mut hx = cols[0].zeros_like();
+        for j in 0..n {
+            h.mult(&mut hx, &cols[j]);
+            for i in 0..n {
+                if near(owner[i], owner[j]) {
+                    let mut z = [C64::ZERO];
+                    cols[i].dot(&hx, &mut z);
+                    hc[i * n + j] = z[0];
+                }
+            }
+        }
+        let mut asym: f64 = 0.0;
+        for i in 0..n {
+            for j in 0..n {
+                asym = asym.max((hc[i * n + j] - hc[j * n + i].conj()).norm_sqr().sqrt());
+            }
+        }
+        (hc, asym)
+    };
+    let sub = |hc: &[C64], n: usize, idx: &[usize]| -> Vec<C64> {
+        let m = idx.len();
+        let mut s = vec![C64::ZERO; m * m];
+        for (a, &i) in idx.iter().enumerate() {
+            for (c, &j) in idx.iter().enumerate() {
+                s[a * m + c] = hc[i * n + j];
+            }
+        }
+        s
+    };
+    let lowest_abs = |mu: &[f64]| -> Vec<f64> {
+        let mut a: Vec<f64> = mu.to_vec();
+        a.sort_by(|x, y| x.abs().total_cmp(&y.abs()));
+        a.truncate(8);
+        a
+    };
+    let fmt = |v: &[f64]| -> String {
+        v.iter()
+            .map(|x| format!("{x:+.4e}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let lambda_min = values.iter().map(|l| l.abs()).fold(f64::INFINITY, f64::min);
+    let mut lines = vec![format!(
+        "# sign basis check (C1): blocks {blocks:?} of all s, {n_blocks} blocks; fine min |lambda| = {lambda_min:.4e}"
+    )];
+
+    // The sign basis, columns ordered P₊ (all blocks) then P₋.
+    let (mut cols, mut owner, mut plus) = (Vec::new(), Vec::new(), Vec::new());
+    for sign in [1.0, -1.0] {
+        for blk in 0..n_blocks {
+            let cand: Vec<B::Whole> = hosts
+                .iter()
+                .zip(values)
+                .filter(|(_, l)| **l * sign > 0.0)
+                .map(|(x, _)| restrict(x, blk))
+                .collect::<Result<_, _>>()?;
+            for c in orthonormalize(cand) {
+                cols.push(c);
+                owner.push(blk);
+                plus.push(sign > 0.0);
+            }
+        }
+    }
+    let n = cols.len();
+    let (hc, asym) = coarse(&cols, &owner);
+    let ip: Vec<usize> = (0..n).filter(|&i| plus[i]).collect();
+    let im: Vec<usize> = (0..n).filter(|&i| !plus[i]).collect();
+    let (ev_p, _) = hermitian_eigen(ip.len(), &sub(&hc, n, &ip));
+    let (ev_m, _) = hermitian_eigen(im.len(), &sub(&hc, n, &im));
+    let (ev, _) = hermitian_eigen(n, &hc);
+    let a_plus = ev_p.iter().copied().fold(f64::INFINITY, f64::min);
+    let a_minus = ev_m.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let a = a_plus.min(-a_minus);
+    let mut gram = vec![C64::ZERO; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            if near(owner[i], owner[j]) {
+                let mut z = [C64::ZERO];
+                cols[i].dot(&cols[j], &mut z);
+                gram[i * n + j] = z[0];
+            }
+        }
+    }
+    let (ev_g, _) = hermitian_eigen(n, &gram);
+    let inside = ev.iter().filter(|m| m.abs() < a).count();
+    lines.push(format!(
+        "# sign basis: {} + {} columns; a+ = {a_plus:+.4e}, a- = {a_minus:+.4e}, a = {a:+.4e}; eigenvalues of H_c with |mu| < a: {inside}; max |H_c - H_c^dag| = {asym:.1e}; min eigenvalue of P^dag P = {:.3e}",
+        ip.len(),
+        im.len(),
+        ev_g.iter().copied().fold(f64::INFINITY, f64::min)
+    ));
+    lines.push(format!("#   H_c, smallest |mu|: {}", fmt(&lowest_abs(&ev))));
+    lines.push(format!(
+        "#   P+^dag H P+, lowest: {}",
+        fmt(&{
+            let mut v = ev_p.clone();
+            v.sort_by(f64::total_cmp);
+            v.truncate(8);
+            v
+        })
+    ));
+    lines.push(format!(
+        "#   P-^dag H P-, highest: {}",
+        fmt(&{
+            let mut v = ev_m.clone();
+            v.sort_by(|x, y| y.total_cmp(x));
+            v.truncate(8);
+            v
+        })
+    ));
+
+    // The chirality basis from the modes of smallest |λ|, as many columns per block.
+    let mut order: Vec<usize> = (0..values.len()).collect();
+    order.sort_by(|&i, &j| values[i].abs().total_cmp(&values[j].abs()));
+    order.truncate(values.len() / 2);
+    let (mut cols, mut owner) = (Vec::new(), Vec::new());
+    for chir in [1.0, -1.0] {
+        for blk in 0..n_blocks {
+            let mut cand = Vec::new();
+            for &i in &order {
+                let r = restrict(&hosts[i], blk)?;
+                let mut g = r.zeros_like();
+                B::gamma5(d, &mut g, &r);
+                let mut c = r.zeros_like();
+                c.axpy(&[C64::new(0.5, 0.0)], &r);
+                c.axpy(&[C64::new(0.5 * chir, 0.0)], &g);
+                cand.push(c);
+            }
+            for c in orthonormalize(cand) {
+                cols.push(c);
+                owner.push(blk);
+            }
+        }
+    }
+    let (hc, asym) = coarse(&cols, &owner);
+    let (ev, _) = hermitian_eigen(cols.len(), &hc);
+    lines.push(format!(
+        "# chirality basis: {} columns from the {} modes of smallest |lambda|; eigenvalues of H_c with |mu| < fine min |lambda|: {}; max |H_c - H_c^dag| = {asym:.1e}",
+        cols.len(),
+        order.len(),
+        ev.iter().filter(|m| m.abs() < lambda_min).count()
+    ));
+    lines.push(format!("#   H_c, smallest |mu|: {}", fmt(&lowest_abs(&ev))));
+    Ok(lines)
 }
 
 /// |x|² of a single five-dimensional field on each s, summed over the processes.
@@ -550,6 +801,10 @@ mod device {
 
         fn by_s(x: &DeviceSpinor) -> Vec<f64> {
             super::by_s(&x.to_host().expect("a field from the device"))
+        }
+
+        fn host(x: &DeviceSpinor) -> Field<f64, Spinor> {
+            x.to_host().expect("a field from the device")
         }
     }
 
