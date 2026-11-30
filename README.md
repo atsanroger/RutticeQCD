@@ -1,5 +1,7 @@
 # RutticeQCD
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23627792.svg)](https://doi.org/10.5281/zenodo.23627792)
+
 ```text
  ____          _    _    _               ___    ____  ____
 |  _ \  _   _ | |_ | |_ (_)  ___   ___  / _ \  / ___||  _ \
