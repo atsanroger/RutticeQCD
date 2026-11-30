@@ -749,8 +749,8 @@ $\Pro\dg \mathcal F\Pro$. Because the low modes are locally coherent~\cite{Lusch
 suffice; the \emph{setup} cost of computing them is paid once per gauge field. Since the setup uses
 only the unmodified operators $D$ and $\Dpv$, while Neff's $\alpha$ enters only the outer operator
 $\AL^{(\alpha)}$, its smoother, and \New the site-local factors of the coarse
-correction (Sec.~\ref{sec:correction}), one setup applies to both even-odd forms and to every value
-of $\alpha$.
+correction with the one-site coarse matrix $M_c$ built from them (Sec.~\ref{sec:correction}), one setup applies to both even-odd forms and to every value
+of $\alpha$; only $M_c$ is rebuilt when the form or $\alpha$ changes.
 
 \New In Secs.~\ref{sec:correction}--\ref{sec:smoother}, we formulate the
 prolongation, coarse operators, coarse solvers, and two-grid cycle for an arbitrary set of
@@ -790,7 +790,7 @@ HDCG~\cite{HDCG,BoyleMRHS} & even sites, $S\dg S$ & $S\dg S$ (four hops) & $81$ 
 HDCR~\cite{HDCR} & all sites, $\gamma_5RD$ & $\gamma_5RD$, $c=0$ (one hop) & $9$ points\\
 MG-PV~\cite{BCHW,BY} & all sites, $\Dpv\dg D$ & $D$ and $\Dpv$ separately, $c=0$ & $9$ points per slice\\
 Boyle and Oare~\cite{BoyleOare} & all sites, $\Dpv\dg D$ & $\Dpv\dg D$ (two hops) & $33$ points\\
-this work & even sites, $\AR$ or $\AL$ & \New $D$ or $DB_5^{-1}$, and $\Dpv$ (one hop) & $9$ points each\\
+this work & even sites, $\AR$ or $\AL$ & \New $D$ or $DB_5^{-1}$, and $\Dpv$ (one hop) & $9$ points each, $M_c$ one\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -814,10 +814,19 @@ reduces the two factors to one-hop whole-lattice operators.
 \emph{shared-basis} variant, one prolongation $\Pro$ built from both lifts $\{s,\hat t\}$
 (Sec.~\ref{sec:basis}) serves both factors and coarsens $D$ directly as $\Dc=\Pro\dg D\Pro$, giving
 \begin{equation}
-e=O_L\;J\dg\Pro\,(\Pro\dg D\Pro)^{-1}\Pro\dg J\;\;O_M\;\;
-  J\dg\Pro\,(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg J\;\;O_R\,r .
+\begin{aligned}
+e&=O_L\;J\dg\Pro\,(\Pro\dg D\Pro)^{-1}\Pro\dg J\;\;O_M\;\;
+  J\dg\Pro\,(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg J\;\;O_R\,r\\
+&=O_L\;J\dg\Pro\,(\Pro\dg D\Pro)^{-1}\,M_c\,(\Pro\dg\Dpv\dg\Pro)^{-1}\,\Pro\dg J\;O_R\,r .
+\end{aligned}
 \label{eq:corrplain}
 \end{equation}
+\New The second line groups the three factors $\Pro\dg J$, $O_M$ and $J\dg\Pro$ between the two
+coarse inverses into the coarse matrix
+\begin{equation*}
+M_c=\Pro\dg J\,O_M\,J\dg\Pro ,
+\end{equation*}
+which maps a coarse vector to a coarse vector; the two lines differ only in rounding.
 For M\"obius fermions with $c\neq0$, however, $D$ is not $\Gfive$-Hermitian (Eq.~\eqref{eq:g5herm}),
 so $\Pro\dg D\Pro$ does not inherit coarse chirality symmetry.
 
@@ -848,11 +857,16 @@ across $L_s=8$ and $L_s=16$. The outer system stays on the even sites, with $J$ 
 transferring the residual to the whole lattice and back. For both forms and any $\alpha$, the
 split-basis correction of an even-site residual $r$ is
 \begin{equation}
-e=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg J\;\;O_M\;\;
-  J\dg\Pv\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg J\;\;O_R\,r,
-\qquad \Dc=\Pq\dg\Dsym\Pq .
+\begin{aligned}
+e&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg J\;\;O_M\;\;
+  J\dg\Pv\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg J\;\;O_R\,r\\
+&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\,M_c\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\,\Pv\dg J\;O_R\,r,
+\end{aligned}
 \label{eq:corr}
 \end{equation}
+with $\Dc=\Pq\dg\Dsym\Pq$ and \New $M_c=\Pq\dg J\,O_M\,J\dg\Pv$, which maps a coarse vector of the
+Pauli--Villars basis to one of the quark basis.
+Sec.~\ref{sec:coarseops} shows that in both variants $M_c$ couples no two coarse sites.
 
 \New The site-local factors $O_R$, $O_M$, $O_L$ of Table~\ref{tab:factors} come from
 writing each $\tilde A^{-1}$ as in Eq.~\eqref{eq:ARinv}. For example, for the left form with
@@ -865,9 +879,9 @@ of \New $D$ (or $\Dsym$) and $\Dpv$ without $\alpha$; within the correction, $\a
 factors only. \New In Eq.~\eqref{eq:corr}, $B_5$ and $J\dg$ commute since $B_5$ is site-local, so
 $J\dg B_5^{-1}=B_{5,e}^{-1}J\dg$; $B_{5,e}^{-1}$ comes before $O_L$, since for $\alpha\neq1$ it does
 not commute with $O_L=Q_e^{-1}$. Figure~\ref{fig:correction} follows a residual through both
-corrections. The residual moves between the even sites, all lattice sites and
-the coarse lattice twice, and the result of the first coarse solve, taken on the even sites, is the
-right-hand side of the second.
+corrections. \New The residual moves from the even sites to the coarse lattice once and back
+once. Between the two coarse solves it stays on the coarse lattice, where $M_c$ maps the result of
+the first solve to the right-hand side of the second.
 
 \paragraph{\New Cost of factorized coarsening.} Coarsening the product
 $\Dpv\dg D$ directly produces a $33$-point coarse stencil~\cite{BoyleOare}, whereas truncating
@@ -875,7 +889,12 @@ either $\Dpv\dg D$ or $\AR$ to nearest neighbors destroys the Galerkin property.
 factors separately avoids these wider stencils at two expenses. Each cycle performs two coarse
 solves (one for $\Dpv\dg$ and one for \New $D$ or $\Dsym$), and the product of the two Galerkin
 inverses in Eqs.~\eqref{eq:corrplain} and~\eqref{eq:corr} differs in general from the Galerkin
-inverse of the product. \New Incorporating both lifts of each setup vector (Sec.~\ref{sec:basis})
+inverse of the product. \New Compared with the first lines of Eqs.~\eqref{eq:corrplain}
+and~\eqref{eq:corr}, the second lines save one prolongation, one restriction and one
+fine-lattice application of $O_M$ per cycle. $M_c$ is built for each prolongation and each set of
+factors by applying $JO_MJ\dg$ to every column of $\Pro$ (or $\Pv$) and restricting the results
+with $\Pro\dg$ (or $\Pq\dg$). It is stored as one block per coarse site, against nine for each
+coarse operator (Sec.~\ref{sec:coarseops}). Incorporating both lifts of each setup vector (Sec.~\ref{sec:basis})
 restores exactness of the correction on the test vectors (Sec.~\ref{sec:exactness}), either in one
 shared basis $\Pro$ of $2n$ test vectors ($4n$ columns per coarse site) or in separate bases $\Pq$
 and $\Pv$ of $n$ test vectors each ($2n$ columns per coarse site, using the same prolongation
@@ -887,12 +906,14 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
 \definecolor{oiBlue}{HTML}{0072B2}
 \definecolor{oiOrange}{HTML}{E69F00}
 \definecolor{oiGreen}{HTML}{009E73}
+\definecolor{oiPurple}{HTML}{CC79A7}
 \newcommand{\exactval}[1]{\\[-1pt]{\footnotesize\color{oiBlue}$#1$}}
 \begin{tikzpicture}[x=0.88cm,y=1.45cm,>={Latex[length=2mm]},
   val/.style={font=\small,align=center,inner sep=2pt,fill=white},
   solve/.style={draw,rounded corners=2pt,line width=0.6pt,inner sep=3pt,font=\small},
   pvsolve/.style={solve,draw=oiOrange,fill=oiOrange!18},
   qsolve/.style={solve,draw=oiGreen,fill=oiGreen!15},
+  mcmat/.style={solve,draw=oiPurple,fill=oiPurple!18},
   lab/.style={font=\footnotesize,fill=white,inner sep=0.5pt},
   lane/.style={font=\footnotesize\itshape,text=black!60,anchor=east},
   panel/.style={font=\small\bfseries,anchor=west}]
@@ -902,19 +923,19 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]     (ar)  at (0,0)       {$r$\exactval{=\AR y}};
   \node[val]     (aw1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
-  \node[pvsolve] (ac1) at (3.6,-2)    {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
-  \node[val]     (aw2) at (5.4,-1)    {$u$\exactval{=\hat t}};
-  \node[val]     (ae2) at (7.2,0)     {$J\dg u$\exactval{=a=J\dg Ds}};
-  \node[val]     (aw3) at (9.0,-1)    {$J O_MJ\dg u$\exactval{=Ds}};
-  \node[qsolve]  (ac2) at (10.8,-2)   {$(\Pro\dg D\Pro)^{-1}$};
-  \node[val]     (aw4) at (12.6,-1)   {$v$\exactval{=s}};
+  \node[pvsolve] (ac1) at (3.4,-2)    {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
+  \node[val]     (ak1) at (5.9,-2)    {$c_1$\exactval{\Pro c_1=\hat t}};
+  \node[mcmat]   (amc) at (7.6,-2)    {$M_c$};
+  \node[val]     (ak2) at (9.1,-2)    {$c_2$\exactval{=\Pro\dg Ds}};
+  \node[qsolve]  (ac2) at (11.3,-2)   {$(\Pro\dg D\Pro)^{-1}$};
+  \node[val]     (aw4) at (12.9,-1)   {$v$\exactval{=s}};
   \node[val]     (ae)  at (14.4,0)    {$e$\exactval{=y}};
   \draw[->] (ar)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (aw1);
   \draw[->] (aw1) -- node[lab,sloped,above] {$\Pro\dg$} (ac1);
-  \draw[->] (ac1) -- node[lab,sloped,above] {$\Pro$} (aw2);
-  \draw[->] (aw2) -- node[lab,sloped,above,pos=0.45] {$J\dg$} (ae2);
-  \draw[->] (ae2) -- node[lab,sloped,above,pos=0.62] {$J O_M$} (aw3);
-  \draw[->] (aw3) -- node[lab,sloped,above] {$\Pro\dg$} (ac2);
+  \draw[->] (ac1) -- (ak1);
+  \draw[->] (ak1) -- (amc);
+  \draw[->] (amc) -- (ak2);
+  \draw[->] (ak2) -- (ac2);
   \draw[->] (ac2) -- node[lab,sloped,above] {$\Pro$} (aw4);
   \draw[->] (aw4) -- node[lab,sloped,above,pos=0.42] {$O_LJ\dg$} (ae);
   % Panel (b): split basis
@@ -924,36 +945,38 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]     (r)  at (0,0)       {$r$\exactval{=\AR y}};
   \node[val]     (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
-  \node[pvsolve] (c1) at (3.6,-2)    {$(\Pv\dg\Dpv\dg\Pv)^{-1}$};
-  \node[val]     (w2) at (5.4,-1)    {$u$\exactval{=\hat t}};
-  \node[val]     (e2) at (7.2,0)     {$J\dg u$\exactval{=a=J\dg Ds}};
-  \node[val]     (w3) at (9.0,-1)    {$J O_MJ\dg u$\exactval{=Ds}};
-  \node[qsolve]  (c2) at (10.8,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
-  \node[val]     (w4) at (12.6,-1)   {$v$\exactval{=B_5s}};
+  \node[pvsolve] (c1) at (3.4,-2)    {$(\Pv\dg\Dpv\dg\Pv)^{-1}$};
+  \node[val]     (k1) at (5.9,-2)    {$c_1$\exactval{\Pv c_1=\hat t}};
+  \node[mcmat]   (mc) at (7.6,-2)    {$M_c$};
+  \node[val]     (k2) at (8.95,-2)    {$c_2$\exactval{=\Pq\dg Ds}};
+  \node[qsolve]  (c2) at (11.55,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
+  \node[val]     (w4) at (13.1,-1)   {$v$\exactval{=B_5s}};
   \node[val]     (e)  at (14.4,0)    {$e$\exactval{=y}};
   \draw[->] (r)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (w1);
   \draw[->] (w1) -- node[lab,sloped,above] {$\Pv\dg$} (c1);
-  \draw[->] (c1) -- node[lab,sloped,above] {$\Pv$} (w2);
-  \draw[->] (w2) -- node[lab,sloped,above,pos=0.45] {$J\dg$} (e2);
-  \draw[->] (e2) -- node[lab,sloped,above,pos=0.62] {$J O_M$} (w3);
-  \draw[->] (w3) -- node[lab,sloped,above] {$\Pq\dg$} (c2);
+  \draw[->] (c1) -- (k1);
+  \draw[->] (k1) -- (mc);
+  \draw[->] (mc) -- (k2);
+  \draw[->] (k2) -- (c2);
   \draw[->] (c2) -- node[lab,sloped,above] {$\Pq$} (w4);
   \draw[->] (w4) -- node[lab,sloped,above,pos=0.38] {$O_LJ\dg B_5^{-1}$} (e);
   \end{scope}
 \end{tikzpicture}
 \caption{One factorized coarse correction, from $r$ (left) to $e$ (right), on its three lattices
-(the Pauli--Villars coarse solve in orange, the quark solve in green) for (a) the shared-basis
-variant of Eq.~\eqref{eq:corrplain} and (b) the split-basis variant of Eq.~\eqref{eq:corr}. In blue,
-after ``$=$'', are the values for $r=\AR y$ in the right form with exact coarse solves
-(Eq.~\eqref{eq:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$), with $s$, $\hat t$, and $a$ from
+(the Pauli--Villars coarse solve in orange, the quark solve in green, the coarse matrix $M_c$ in
+purple) for (a) the shared-basis variant of Eq.~\eqref{eq:corrplain} and (b) the split-basis
+variant of Eq.~\eqref{eq:corr}, both in their second lines. $c_1$ is the result of the first coarse
+solve, $c_2=M_cc_1$ the right-hand side of the second, and $v$ its result on all lattice sites. In
+blue, after ``$=$'', are the values for $r=\AR y$ in the right form with exact coarse solves
+(Eq.~\eqref{eq:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$), with $s$ and $\hat t$ from
 Sec.~\ref{sec:basis}.}
 \label{fig:correction}
 \end{figure}
 
 \begin{table}[t]
 \centering
-\caption{Site-local factors of the corrections~\eqref{eq:corrplain} and~\eqref{eq:corr}. They
-follow from $\tilde A^{-1}$ with $S^{-1}=J\dg D^{-1}J$; with $\alpha$ the site-diagonal blocks
+\caption{Site-local factors of the corrections~\eqref{eq:corrplain} and~\eqref{eq:corr}; $O_M$
+enters through $M_c$. They follow from $\tilde A^{-1}$ with $S^{-1}=J\dg D^{-1}J$; with $\alpha$ the site-diagonal blocks
 are $\Ce Q_e$ and $Q_e\Cpve\dg$.}
 \label{tab:factors}
 \renewcommand{\arraystretch}{1.25}
@@ -980,8 +1003,8 @@ $\operatorname{range}\Pro$. If \New $\mathcal Fx=b$ and $x=\Pro c$, then
 \label{eq:galexact}
 \end{equation}
 Eqs.~\eqref{eq:corrplain} and~\eqref{eq:corr} are products of two such inverses (with shared
-$\Pro$ for $\Dpv\dg$ and $D$, or separate $\Pv$ for $\Dpv\dg$ and $\Pq$ for $\Dsym$) with $J\dg$
-and $J$ between them. Sec.~\ref{sec:agg} makes the columns of each prolongation from chosen
+$\Pro$ for $\Dpv\dg$ and $D$, or separate $\Pv$ for $\Dpv\dg$ and $\Pq$ for $\Dsym$) with $M_c$
+between them. Sec.~\ref{sec:agg} makes the columns of each prolongation from chosen
 vectors on all lattice sites, and every chosen vector then lies in its range. So we follow
 $r=\AR y$ through the two solves, find the vector each solve must return, and choose these vectors.
 The right form has $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$ (Table~\ref{tab:factors}).
@@ -1017,12 +1040,14 @@ With this $\hat t_o$ the even rows read
 \end{align*}
 so $\hat t_e=a$.
 
-\paragraph{The second solve.} The first solve returned $\hat t$, and $O_M=1$, so the second solve
-gets
+\paragraph{The second solve.} The first solve returned $\hat t=\Pro c_1$ (or $\Pv c_1$) for a
+coarse vector $c_1$, and $O_M=1$, so the second solve gets the coarse right-hand side
 \begin{equation*}
-J O_MJ\dg\hat t=J\hat t_e=J a=\begin{pmatrix}S\Ce^{-1}y\\0\end{pmatrix}.
+M_cc_1=\Pro\dg JO_MJ\dg\hat t=\Pro\dg J\hat t_e=\Pro\dg Ja,\qquad
+Ja=\begin{pmatrix}S\Ce^{-1}y\\0\end{pmatrix},
 \end{equation*}
-\New In the shared-basis variant ($\mathcal F=D$ with $\Pro$), Eq.~\eqref{eq:galexact} returns the
+with $\Pq\dg$ in place of $\Pro\dg$ in the split-basis variant. \New This is $\Pro\dg b$ (or
+$\Pq\dg b$) with $b=Ja$. In the shared-basis variant ($\mathcal F=D$ with $\Pro$), Eq.~\eqref{eq:galexact} returns the
 solution $s$ of $Ds=J S\Ce^{-1}y$ if $s\in\operatorname{range}\Pro$. In the split-basis variant
 ($\mathcal F=\Dsym$ with $\Pq$), it returns the solution $x$ of $\Dsym x=J S\Ce^{-1}y$ if
 $x\in\operatorname{range}\Pq$; since $\Dsym x=DB_5^{-1}x$, this is $x=B_5s$, and applying
@@ -1159,7 +1184,8 @@ variants, the correction then returns $y$.
 lifts alone ($s_j$ in Eq.~\eqref{eq:corrplain}, or $B_5s_j$ in $\Pq$ for Eq.~\eqref{eq:corr}), the
 first solve would return $\hat t$ only if $\hat t$ lay in that span.
 Otherwise its result
-differs from $\hat t$, the second solve receives a right-hand side other than $Ds$, and $e\neq y$
+differs from $\hat t$, the second solve receives a right-hand side other than $\Pro\dg Ds$ (or
+$\Pq\dg Ds$), and $e\neq y$
 in general. The two lifts differ in the fifth dimension. Their odd parts are built
 with $\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$, and by Eq.~\eqref{eq:Cinv} and the transposed blocks
 of $C\dg$ these carry each chirality toward opposite ends of the fifth dimension. We therefore
@@ -1177,8 +1203,10 @@ $r=\AL y'$ with $y'=\Ce^{-1}y$. By Eq.~\eqref{eq:AR}, with $a=S\Ce^{-1}y=Sy'$ as
 O_Rr=(\Cpve^{-1}\Spv)\dg\,\Ce^{-1}Sy'=\Spv\dg u,\qquad u\equiv(\Cpve\dg)^{-1}\Ce^{-1}a .
 \end{equation*}
 The first coarse solve must therefore return the Pauli--Villars lift $\hat t'$ of $u$, constructed
-from $u$ in the same manner as $\hat t$ is constructed from $a$. Its even-site component is $u$, so
-the second solve receives $J O_Mu=J\Ce\Cpve\dg(\Cpve\dg)^{-1}\Ce^{-1}a=J a$, identical
+from $u$ in the same manner as $\hat t$ is constructed from $a$. If $\hat t'=\Pro c_1'$ (or
+$\Pv c_1'$), its even-site component is $u$, so the second solve receives
+$M_cc_1'=\Pro\dg JO_Mu=\Pro\dg J\Ce\Cpve\dg(\Cpve\dg)^{-1}\Ce^{-1}a=\Pro\dg Ja$ (or the same
+with $\Pq\dg$), identical
 to the right-form case; it therefore returns $s$ (or $B_5s$), giving \New $e=O_LJ\dg s=\Ce^{-1}y=y'$.
 Exactness for the left form thus requires $\hat t'$ to lie in the Pauli--Villars coarse space
 ($\operatorname{range}\Pro$ or $\operatorname{range}\Pv$). However, because $u$ differs from
@@ -1215,6 +1243,23 @@ so $\sigma_3\Dc$ is Hermitian. The same steps do not apply to $\Pro\dg D\Pro$ at
 $\Dcpv$, since neither $D$ nor $\Dpv$ is $\Gfive$-Hermitian (Eq.~\eqref{eq:g5herm}). When all
 extents of the coarse lattice are even, the coarse hops connect coarse sites of opposite parity,
 and both coarse operators have an even-odd form of their own.
+
+\paragraph{\New The coarse matrix $M_c$.} The entries of $M_c$ are $q_{X',k}\dg JO_MJ\dg q_{X,l}$,
+with $q_{X,l}$ a column of $\Pro$ (or $\Pv$) and $q_{X',k}$ one of $\Pro$ (or $\Pq$). $J\dg$ keeps
+the even sites of a field, $O_M$ acts within one four-dimensional site and $J$ puts the result back
+on the even sites, so $JO_MJ\dg q_{X,l}$ vanishes outside $X$, and the entry vanishes unless
+$X'=X$. $M_c$ is therefore one block per coarse site, $4n\times4n$ in the shared-basis and
+$2n\times2n$ in the split-basis variant, with no link blocks. In the right form $O_M=1$, and $JJ\dg$
+sets the odd sites of a field to zero. In the shared-basis variant the columns of $\Pro$ are
+orthonormal over whole blocks, $\Pro\dg\Pro=1$, so
+\begin{equation*}
+M_c=\Pro\dg JJ\dg\Pro=1-\Pro\dg\big(1-JJ\dg\big)\Pro .
+\end{equation*}
+$M_c$ is the Gram matrix of the even-site parts of the columns, and the last term is that of their
+odd-site parts. Both are Hermitian and positive semidefinite, so $0\le M_c\le1$, and $M_c=1$ only
+if every column vanishes on the odd sites; the correction therefore keeps $M_c$ in the right form
+too. In the split-basis variant $M_c=\Pq\dg JJ\dg\Pv$ holds the even-site overlaps between the
+columns of the two bases.
 
 % ============================================================
 \subsection{The coarse solvers}
@@ -1506,7 +1551,7 @@ the filter, the rounds and the probe together.
 \begin{algorithmic}
 \State $y\gets\textsc{LowModes}(H)$;\quad $(\theta,\phi)\gets$ lowest Ritz pair of $H$ on $y$
 \For{$r=0,\dots,7$}
-  \State \New from $y$, build the prolongation(s) ($\Pro$ from $\{s_j,\hat t_j\}$, or $\Pq$ from $B_5s_j$ and $\Pv$ from $\hat t_j$ of Eq.~\eqref{eq:lifts}), split by $\Gfive$ and orthonormalized per block, $\Dc$ and $\Dcpv$ with the inverses of their diagonal blocks and their even-odd forms, optionally the levels below, and the cycle $\mathcal M$
+  \State \New from $y$, build the prolongation(s) ($\Pro$ from $\{s_j,\hat t_j\}$, or $\Pq$ from $B_5s_j$ and $\Pv$ from $\hat t_j$ of Eq.~\eqref{eq:lifts}), split by $\Gfive$ and orthonormalized per block, $\Dc$ and $\Dcpv$ with the inverses of their diagonal blocks and their even-odd forms, $M_c$, optionally the levels below, and the cycle $\mathcal M$
   \If{$r\ge r_{\min}$ and $\theta<g_{\min}\,\tilde\theta$ for $\tilde\theta$ of Eq.~\eqref{eq:probe}} \textbf{break} \Comment{\New keep prolongations and $\mathcal M$}
   \EndIf
   \For{$j=1,\dots,n$}
