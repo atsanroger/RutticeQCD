@@ -401,14 +401,14 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             )
             .into());
         }
-        let v = DeviceCoarse::<CT>::from_complex(sites, dim, vz)?;
-        let u = DeviceCoarse::<CT>::from_complex(sites, dim, uz)?;
+        let v = DeviceCoarse::<CT>::from_complex(sites, dim, vz)?.on(&self.coarse);
+        let u = DeviceCoarse::<CT>::from_complex(sites, dim, uz)?.on(&self.coarse);
         // |D_c v_j| against σ_j: the setup is the one the vectors were made for.
         let mut dv = v.zeros_like();
         coarse_d.mult(&mut dv, &v);
         let mut ndv = vec![0.0; k];
         dv.norm_sqr(&mut ndv);
-        let vf = DeviceCoarse::<F>::from_complex(sites, dim, vz)?;
+        let vf = DeviceCoarse::<F>::from_complex(sites, dim, vz)?.on(&self.coarse);
         let mut nz = vec![0.0; k];
         let mut gf = vf.zeros_like();
         for j in 0..k {
@@ -515,7 +515,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         if k == 0 || vz.len() != k * n {
             return Err(format!("{} values for vectors of {n}", vz.len()).into());
         }
-        let v = DeviceCoarse::<CT>::from_complex(sites, dim, vz)?;
+        let v = DeviceCoarse::<CT>::from_complex(sites, dim, vz)?.on(&self.coarse);
         let all: Vec<usize> = (0..k).collect();
         let gram = |a: &DeviceCoarse<CT>, b: &DeviceCoarse<CT>| -> Vec<C64> {
             let mut out = vec![C64::new(0.0, 0.0); k * k];
@@ -535,7 +535,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         let mut sv = v.select(&all);
         coarse_d.gamma5(&mut sv);
         // P†A†A P V, one fine field at a time.
-        let vf = DeviceCoarse::<F>::from_complex(sites, dim, vz)?;
+        let vf = DeviceCoarse::<F>::from_complex(sites, dim, vz)?.on(&self.coarse);
         let mut gf = vf.zeros_like();
         for j in 0..k {
             let mut x = basis.fine_field::<F>(1)?;
@@ -646,7 +646,8 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             (coarse_d.sites(), coarse_d.dim())
         };
         let m = 2 * k;
-        let x = DeviceCoarse::<CT>::from_complex(sites, dim, &mr_start(sites * dim, m))?;
+        let x = DeviceCoarse::<CT>::from_complex(sites, dim, &mr_start(sites * dim, m))?
+            .on(&self.coarse);
         eprintln!(
             "mr memory search start: {:.2} GB",
             super::device_memory().0 as f64 / 1e9
@@ -690,7 +691,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             for j in 0..count {
                 units[j * n + start + j] = C64::new(1.0, 0.0);
             }
-            let mut x = DeviceCoarse::<CT>::from_complex(sites, dim, &units)?;
+            let mut x = DeviceCoarse::<CT>::from_complex(sites, dim, &units)?.on(&self.coarse);
             let mut y = x.zeros_like();
             coarse_d.mult(&mut y, &x);
             for z in y.to_complex()? {
@@ -734,10 +735,10 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             v(&mut s);
             s.iter().map(|x| x.sqrt()).collect::<Vec<f64>>()
         };
-        let xc = DeviceCoarse::<CT>::from_complex(sites, dim, &cz)?;
+        let xc = DeviceCoarse::<CT>::from_complex(sites, dim, &cz)?.on(&self.coarse);
         let mut yc = xc.zeros_like();
         coarse_d.mult(&mut yc, &xc);
-        let xf = DeviceCoarse::<F>::from_complex(sites, dim, &cz)?;
+        let xf = DeviceCoarse::<F>::from_complex(sites, dim, &cz)?.on(&self.coarse);
         let mut v = basis.fine_field::<F>(k)?;
         basis.prolong(&mut v, &xf);
         let mut w = v.zeros_like();

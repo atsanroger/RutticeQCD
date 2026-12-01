@@ -522,6 +522,7 @@ mod nccl {
                         return nccl.clone();
                     }
                 }
+                *made = None;
                 let nccl = Self::new(comm).map(Rc::new);
                 *made = Some((key, nccl.clone()));
                 nccl
@@ -704,6 +705,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &HaloSpec) -> Transport<T> 
         exchange: T::host_exchange(lat.comm.as_ref(), spec),
         send: spec.len.iter().map(|&n| must(PinnedHost::new(n))).collect(),
         recv: spec.len.iter().map(|&n| must(PinnedHost::new(n))).collect(),
+        h2d_pending: false,
     })
 }
 
@@ -715,6 +717,21 @@ struct HostPath<T> {
     exchange: Box<dyn HaloExchange<T>>,
     send: Vec<PinnedHost<T>>,
     recv: Vec<PinnedHost<T>>,
+    /// Whether an asynchronous H2D copy from `recv` may still be in flight on `STREAM`.
+    h2d_pending: bool,
+}
+
+impl<T> Drop for HostPath<T> {
+    fn drop(&mut self) {
+        if self.h2d_pending {
+            // The device must finish reading `recv` before `PinnedHost::drop` returns its blocks
+            // to the shared cache.
+            // SAFETY: `STREAM` is the default stream on which the H2D copies were launched.
+            unsafe {
+                cudaStreamSynchronize(STREAM);
+            }
+        }
+    }
 }
 
 /// The faces `send` to the neighbours and `recv` from them, `between` launched while they
@@ -734,7 +751,6 @@ fn travel<T: DeviceReal>(
             nccl.wait();
         }
         Transport::Host(host) => {
-            let null = std::ptr::null_mut();
             for (face, buf) in send.iter().enumerate() {
                 if let Some(send) = buf {
                     let to = &mut host.send[face];
@@ -748,7 +764,7 @@ fn travel<T: DeviceReal>(
                             send.ptr.cast_const().cast(),
                             send.bytes(),
                             DEVICE_TO_HOST,
-                            null,
+                            STREAM,
                         )
                     }));
                 }
@@ -756,8 +772,9 @@ fn travel<T: DeviceReal>(
             // The one wait for the device: the faces are on the host. It also orders the
             // copies to the device of the exchange before, which read `host.recv`, ahead of
             // the writes into `host.recv` below.
-            // SAFETY: the null stream is the default stream.
-            must(check(unsafe { cudaStreamSynchronize(null) }));
+            // SAFETY: `STREAM` is the default stream.
+            must(check(unsafe { cudaStreamSynchronize(STREAM) }));
+            host.h2d_pending = false;
             for (face, buf) in send.iter().enumerate() {
                 if buf.is_some() {
                     host.exchange
@@ -775,16 +792,17 @@ fn travel<T: DeviceReal>(
                     from.copy_from_slice(host.exchange.recv_buffer(face));
                     // SAFETY: as above, the other way; in the order of the default stream,
                     // after what `between` launched. `from` stays untouched until the next
-                    // exchange has synchronized the stream (above).
+                    // exchange has synchronized the stream (above) or `HostPath::drop` syncs.
                     must(check(unsafe {
                         cudaMemcpyAsync(
                             recv.ptr.cast(),
                             from.as_ptr().cast(),
                             recv.bytes(),
                             HOST_TO_DEVICE,
-                            null,
+                            STREAM,
                         )
                     }));
+                    host.h2d_pending = true;
                 }
             }
         }

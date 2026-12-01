@@ -1606,6 +1606,7 @@ fn test_mg_clover_multigrid_files_on_the_device() {
 /// the CPU, on the whole lattice and on the sites of either parity, for several vectors.
 #[test]
 fn test_mg_multigrid_transfers_on_the_device() {
+    let _env = env_read();
     use ruttice::backend::cuda_bridge::{DeviceBasis, DeviceCoarse};
     use ruttice::solver::preconditioner::multigrid::{pv_eo_basis, Aggregation};
     use ruttice::{extract_parity, Coarse, ConvertFrom};
@@ -1823,6 +1824,7 @@ fn test_mg_multigrid_transfers_on_the_device() {
 /// precision the two agree to that.
 #[test]
 fn test_mg_multigrid_correction_on_the_device() {
+    let _env = ENV_LOCK.write().unwrap_or_else(|e| e.into_inner());
     use ruttice::backend::cuda_bridge::{DeviceBasis, DeviceCorrection};
     use ruttice::fermion::EoForm;
     use ruttice::kernel::Dirac;
@@ -1932,17 +1934,18 @@ fn test_mg_multigrid_correction_on_the_device() {
         );
         // The factors between the two coarse solves applied on the fine lattice
         // (RUTTICE_OM_FINE) in place of M_c = P† J O_M J† P: the same correction to rounding.
-        std::env::set_var("RUTTICE_OM_FINE", "1");
-        let mut fine = DeviceCorrection::<f64, f64>::new(
-            DeviceBasis::from_pv_eo(&basis).unwrap(),
-            (&gpu, &gpu_pv),
-            gpu_outer,
-            form,
-            settings,
-            &even,
-        )
-        .unwrap();
-        std::env::remove_var("RUTTICE_OM_FINE");
+        let mut fine = {
+            let _om = EnvVars::set(&["RUTTICE_OM_FINE"]);
+            DeviceCorrection::<f64, f64>::new(
+                DeviceBasis::from_pv_eo(&basis).unwrap(),
+                (&gpu, &gpu_pv),
+                gpu_outer,
+                form,
+                settings,
+                &even,
+            )
+            .unwrap()
+        };
         let mut e_fine = even.zeros_like();
         fine.correct(&mut e_fine, &device_r);
         let d = worst(
@@ -1964,6 +1967,7 @@ fn test_mg_multigrid_correction_on_the_device() {
 /// (1536 complex numbers); and the setups take as many applications of the coarse operators.
 #[test]
 fn test_mg_multigrid_levels_on_the_device() {
+    let _env = env_read();
     use ruttice::backend::cuda_bridge::{
         DeviceAbsMultilevel, DeviceBasis, DeviceCoarse, DeviceCoarseOp, DeviceMultilevel,
     };
@@ -2992,7 +2996,7 @@ fn test_comm_mdwf_on_several_processes_is_mdwf_on_one() {
         };
         let psi = random_fifth(&whole, params.ls, 412);
         let (one, norm) = mdwf_results(&whole, &u, &psi, params, alpha);
-        for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [2, 2, 2, 2]] {
+        for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [1, 1, 1, 4], [2, 2, 2, 2]] {
             let parts = ruttice::LocalComm::run(global, grid, |lat| {
                 let u = ruttice::local_part(&u, &lat);
                 let psi = ruttice::local_part(&psi, &lat);
@@ -3139,7 +3143,7 @@ fn test_comm_wilson_and_clover_on_several_processes_are_those_on_one() {
     let fields: Vec<Psi> = (0..4).map(|k| random_spinor(&whole, 1, 502 + k)).collect();
     for boundary in [ANTIPERIODIC_T, MIXED] {
         let (spinors, links, sums) = wilson_clover_results(&whole, &u, &fields, boundary);
-        for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [2, 2, 2, 2]] {
+        for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [1, 1, 1, 4], [2, 2, 2, 2]] {
             let parts = ruttice::LocalComm::run(global, grid, |lat| {
                 let u = ruttice::local_part(&u, &lat);
                 let f: Vec<Psi> = fields
@@ -3368,7 +3372,7 @@ fn test_comm_hmc_on_several_processes_is_hmc_on_one() {
     };
     let (zeta, eta) = (random_fifth(&whole, 4, 433), random_fifth(&whole, 4, 434));
     let (one, sums) = hmc_parts(&whole, &u, &m, &zeta, &eta, params);
-    for grid in [[1, 1, 1, 2], [2, 1, 1, 2]] {
+    for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [1, 1, 1, 4]] {
         let parts = ruttice::LocalComm::run(global, grid, |lat| {
             let local = |f: &Field<f64, Gauge>| ruttice::local_part(f, &lat);
             let (fields, s) = hmc_parts(
@@ -3486,6 +3490,7 @@ fn coarse_results(
 /// ghosts of the coarse lattice give what one process gives, bit for bit.
 #[test]
 fn test_comm_coarse_lattice_on_several_processes_is_that_on_one() {
+    let _env = env_read();
     let global = [4, 4, 4, 8];
     let whole = Lattice::single_node(global);
     let u = random_gauge(&whole, 441);
@@ -3500,7 +3505,7 @@ fn test_comm_coarse_lattice_on_several_processes_is_that_on_one() {
     let vectors: Vec<Psi> = (0..4).map(|k| random_fifth(&whole, 4, 442 + k)).collect();
     let psi = random_fifth(&whole, 4, 450);
     let one = coarse_results(&whole, &u, &vectors, &psi, params);
-    for grid in [[1, 1, 1, 2], [2, 1, 1, 2]] {
+    for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [1, 1, 1, 4]] {
         let parts = ruttice::LocalComm::run(global, grid, |lat| {
             let local: Vec<Psi> = vectors
                 .iter()
@@ -3540,20 +3545,28 @@ fn test_comm_coarse_lattice_on_several_processes_is_that_on_one() {
     }
 }
 
-/// Sets environment variables for the life of the guard and removes them when it drops, also
-/// when a test fails while they are set.
-struct EnvGuard(&'static [&'static str]);
+/// Serializes tests that mutate process-wide `RUTTICE_*` environment variables against tests
+/// that read them.
+static ENV_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
-impl EnvGuard {
+fn env_read() -> std::sync::RwLockReadGuard<'static, ()> {
+    ENV_LOCK.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Sets environment variables while `ENV_LOCK` is already held for writing, and removes them
+/// when dropped (including on panic).
+struct EnvVars(&'static [&'static str]);
+
+impl EnvVars {
     fn set(names: &'static [&'static str]) -> Self {
         for n in names {
             std::env::set_var(n, "1");
         }
-        EnvGuard(names)
+        EnvVars(names)
     }
 }
 
-impl Drop for EnvGuard {
+impl Drop for EnvVars {
     fn drop(&mut self) {
         for n in self.0 {
             std::env::remove_var(n);
@@ -3561,23 +3574,40 @@ impl Drop for EnvGuard {
     }
 }
 
+/// Holds `ENV_LOCK` exclusively while setting environment variables, removing them before the
+/// lock is released (including on panic).
+struct EnvGuard {
+    _vars: EnvVars,
+    _lock: std::sync::RwLockWriteGuard<'static, ()>,
+}
+
+impl EnvGuard {
+    fn set(names: &'static [&'static str]) -> Self {
+        let lock = ENV_LOCK.write().unwrap_or_else(|e| e.into_inner());
+        let vars = EnvVars::set(names);
+        EnvGuard {
+            _vars: vars,
+            _lock: lock,
+        }
+    }
+}
+
 /// The split basis of the note (RUTTICE_SPLIT=1 with RUTTICE_DSYM=1) on the device for the lattice
 /// of `lat`: P_q from the B5 s lifts and P_v from the t̂ lifts of four test vectors, the quark
-/// operator P_q† D_sym P_q and the Pauli-Villars operator P_v† D_PV P_v probed, and fine fields of
-/// what they do to P_q† of the even part of `psi`: of the quark operator D_c, σ3 D_c σ3, D_c† and
-/// the Schur complement, of the Pauli-Villars operator D_c and D_c†, each prolonged back with
-/// P_q. The entries of the Pauli-Villars operator are inner products with the columns of P_v, so
-/// a wrong P_v changes its results.
+/// operator P_q† D_sym P_q and the Pauli-Villars operator P_v† D_PV P_v probed, fine fields of
+/// what they do to P_q† of the even part of `psi` (quark D_c, σ3 D_c σ3, D_c†, Schur; Pauli-Villars
+/// D_c, D_c†), and the full left-form α = 0.6 coarse correction (`DeviceCorrection`, which probes
+/// M_c = P_q† J O_M J† P_v and transfers through both P_v and P_q).
 fn split_coarse_results(
     lat: &Arc<Lattice>,
     u: &Field<f64, Gauge>,
     vectors: &[Psi],
     psi: &Psi,
     params: MdwfParams,
-) -> Vec<Psi> {
-    use ruttice::backend::cuda_bridge::DeviceBasis;
-    use ruttice::fermion::SplitParity;
-    use ruttice::solver::preconditioner::multigrid::Aggregation;
+) -> (Vec<Psi>, Psi) {
+    use ruttice::backend::cuda_bridge::{DeviceBasis, DeviceCorrection};
+    use ruttice::fermion::{EoForm, SplitParity};
+    use ruttice::solver::preconditioner::multigrid::{Aggregation, PvEoParams};
     let mut d = CudaMdwf::<f64>::new(lat, params).unwrap();
     d.set_gauge(u).unwrap();
     let mut pv = CudaMdwf::<f64>::new(
@@ -3631,12 +3661,35 @@ fn split_coarse_results(
         DeviceParities.insert(&mut whole, &fine);
         outs.push(whole.to_host().unwrap());
     }
-    outs
+    let mut d_a = CudaMdwf::<f64>::on_the_links_of(&d, params).unwrap();
+    d_a.set_alpha(0.6);
+    let settings = PvEoParams {
+        coarse_tolerance_sqr: 1e-26,
+        pv_tolerance_sqr: 1e-26,
+        coarse_max_iterations: 400,
+        pv_max_iterations: 400,
+        ..PvEoParams::default()
+    };
+    let mut corr = DeviceCorrection::<f64, f64>::new(
+        basis,
+        (&d, &pv),
+        (&d_a, &pv),
+        EoForm::Left,
+        settings,
+        &x_e,
+    )
+    .unwrap();
+    let mut e = x_e.zeros_like();
+    corr.correct(&mut e, &x_e);
+    let mut whole_e = x.zeros_like();
+    DeviceParities.insert(&mut whole_e, &e);
+    (outs, whole_e.to_host().unwrap())
 }
 
 /// The split basis on several processes, each with its device: P_q, P_v, the quark operator
-/// P_q† D_sym P_q and the Pauli-Villars operator on P_v give what one process gives, bit for bit.
-/// The environment variables are read on every thread of the `LocalComm`.
+/// P_q† D_sym P_q and the Pauli-Villars operator on P_v give what one process gives, bit for bit,
+/// and the full left-form α = 0.6 coarse correction (with P_v transfer and M_c) agrees to
+/// tolerance across grids including a 4-way cut in t.
 #[test]
 fn test_comm_split_basis_on_several_processes_is_that_on_one() {
     let _split = EnvGuard::set(&["RUTTICE_SPLIT", "RUTTICE_DSYM"]);
@@ -3653,7 +3706,7 @@ fn test_comm_split_basis_on_several_processes_is_that_on_one() {
     };
     let vectors: Vec<Psi> = (0..4).map(|k| random_fifth(&whole, 4, 462 + k)).collect();
     let psi = random_fifth(&whole, 4, 470);
-    let one = split_coarse_results(&whole, &u, &vectors, &psi, params);
+    let (one, one_corr) = split_coarse_results(&whole, &u, &vectors, &psi, params);
     // The split basis is not the shared one: otherwise the test would repeat the one above.
     let shared = {
         std::env::remove_var("RUTTICE_SPLIT");
@@ -3667,13 +3720,13 @@ fn test_comm_split_basis_on_several_processes_is_that_on_one() {
         one[0].as_slice() != shared[0].as_slice(),
         "the split basis was not used"
     );
-    for grid in [[1, 1, 1, 2], [2, 1, 1, 2]] {
+    for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [1, 1, 1, 4]] {
         let parts = ruttice::LocalComm::run(global, grid, |lat| {
             let local: Vec<Psi> = vectors
                 .iter()
                 .map(|v| ruttice::local_part(v, &lat))
                 .collect();
-            let fields = split_coarse_results(
+            let (fields, corr) = split_coarse_results(
                 &lat,
                 &ruttice::local_part(&u, &lat),
                 &local,
@@ -3685,13 +3738,14 @@ fn test_comm_split_basis_on_several_processes_is_that_on_one() {
                     .iter()
                     .map(|f| f.as_slice().to_vec())
                     .collect::<Vec<_>>(),
+                corr.as_slice().to_vec(),
                 lat,
             )
         });
         for (k, single) in one.iter().enumerate() {
             let pieces: Vec<Psi> = parts
                 .iter()
-                .map(|(fields, lat)| {
+                .map(|(fields, _, lat)| {
                     let mut f = Field::<f64, Spinor>::with_shape(lat, 24, params.ls, 1, 1);
                     f.as_mut_slice().copy_from_slice(&fields[k]);
                     f
@@ -3704,6 +3758,24 @@ fn test_comm_split_basis_on_several_processes_is_that_on_one() {
                 worst(&several, single)
             );
         }
+        let corr_pieces: Vec<Psi> = parts
+            .iter()
+            .map(|(_, corr, lat)| {
+                let mut f = Field::<f64, Spinor>::with_shape(lat, 24, params.ls, 1, 1);
+                f.as_mut_slice().copy_from_slice(corr);
+                f
+            })
+            .collect();
+        let several_corr = ruttice::assemble(&whole, &corr_pieces);
+        let scale = one_corr
+            .as_slice()
+            .iter()
+            .fold(0.0f64, |m, v| m.max(v.abs()));
+        let diff = worst(&several_corr, &one_corr);
+        assert!(
+            diff < 1e-10 * scale,
+            "split correction on the grid {grid:?}: differs by {diff:e} of {scale:e}"
+        );
     }
 }
 
@@ -3771,6 +3843,7 @@ fn level_results(
 /// dense over all of them: what one process gives, bit for bit.
 #[test]
 fn test_comm_levels_on_several_processes_are_those_on_one() {
+    let _env = env_read();
     let global = [8, 4, 4, 8];
     let whole = Lattice::single_node(global);
     let u = random_gauge(&whole, 461);
@@ -3992,6 +4065,7 @@ fn test_mg_coarse_adjoint_from_the_blocks_matches_the_explicit_adjoint() {
     use ruttice::solver::preconditioner::multigrid::Aggregation;
     use ruttice::ConvertFrom;
     use std::rc::Rc;
+    let _env = env_read();
     let lat = Lattice::single_node([4, 4, 4, 8]);
     let u = random_gauge(&lat, 461);
     let params = MdwfParams {

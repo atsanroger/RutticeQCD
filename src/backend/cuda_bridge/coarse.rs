@@ -1299,7 +1299,21 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
     let per_component = (2 + usize::from(post.is_some())) * phi.data.bytes()
         + (1 + usize::from(post.is_some())) * AggregateFaces::<T>::bytes_per_vector(basis);
     let fit = (budget / per_component).clamp(1, dim);
-    let batch = if fit >= 8 { fit / 8 * 8 } else { fit };
+    let mut batch = if fit >= 8 { fit / 8 * 8 } else { fit };
+    // Every rank must exchange the same number of vectors per halo step.
+    if basis.lat.comm.size() > 1 {
+        let all = basis.lat.comm.gather(&[batch as f64]);
+        let mut shared = [if basis.lat.comm.rank() == 0 {
+            all.iter()
+                .map(|v| v[0] as usize)
+                .min()
+                .unwrap_or(batch) as f64
+        } else {
+            0.0
+        }];
+        basis.lat.comm.sum(&mut shared);
+        batch = shared[0] as usize;
+    }
     // Columns `first ..` of the matrices from `target` on (f32 with `single`, else f64) from
     // the vectors of a coarse field.
     let columns = |to: *mut c_void, single: bool, first: usize, v: &DeviceCoarse<T>| {
@@ -2175,6 +2189,9 @@ impl<T: DeviceReal> CoarseOperator<DeviceCoarse<T>> for DeviceCoarseOp<T> {
         let f64s = DeviceCoarse::<f64>::from_complex(sites, dim, &values).map_err(backend)?;
         let mut out = DeviceCoarse::<T>::zeros(sites, dim, vectors).map_err(backend)?;
         out.convert_from(&f64s);
+        if let Some(ghosts) = &self.ghosts {
+            out = out.on(&ghosts.lat);
+        }
         Ok(out)
     }
     fn values_of(&self, c: &DeviceCoarse<T>) -> Result<Vec<C64>, MultigridError> {
