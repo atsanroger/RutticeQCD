@@ -844,10 +844,6 @@ def _():
     its = {s: [solves(f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log")[0]["it"] for c in cfgs("2448")] for s in "SB"}
     if (rng(its["S"]), rng(its["B"])) != ("18-22", "16-18"):
         out.append(f"m=0.001 iterations {its}")
-    two = []
-    for p in glob.glob(f"{MC}/rerunT/T_ms_*_m0.001_*.log"):
-        two += [x["it"] for x in solves(p)]
-    out.append(f"INFO: two rounds (multiconf/rerunT, 0a124d0, old stopping rule): max {max(two)} (tex 44)")
     return out
 
 

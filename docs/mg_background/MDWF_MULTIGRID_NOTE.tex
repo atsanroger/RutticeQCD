@@ -271,7 +271,7 @@ setup vector and coarsens $D$ directly as $\Pro\dg D\Pro$. The \emph{split-basis
 out the site-local $B_5=b-cY$ to form the $\Gfive$-Hermitian operator $\Dsym=DB_5^{-1}$
 (Eq.~\eqref{eq:Dsymherm}) and assigns separate chirality-split bases $\Pq$ and $\Pv$ to the quark
 and Pauli--Villars factors, keeping $\sigma_3\Dc$ Hermitian (Sec.~\ref{sec:coarseops}) and halving
-each coarse block dimension. Both variants keep the coarse correction exact on the test vectors for
+each coarse block dimension at equal $n$. Both variants keep the coarse correction exact on the test vectors for
 the right-preconditioned form (Eq.~\eqref{eq:exact}). Every aggregate contains the entire fifth dimension, so the coarse lattice
 is four-dimensional and both coarse operators remain nearest-neighbor. To treat the remaining low
 modes of the quark factor without explicit coarse-grid deflation, we add further aggregation levels
@@ -725,7 +725,7 @@ singular values differ because $Q_e$ is non-unitary. Since the convergence rate 
 by the singular-value spectrum of $\mathcal K^{(\alpha)}$, varying $\alpha$ directly affects CG at
 every quark mass. \New In the multigrid solver, by contrast, $\alpha$ enters
 only the outer operator, the smoother, and the site-local factors of the coarse correction; both
-the setup and the coarse operators are constructed from the unmodified $D$ and $\Dpv$
+the setup and the nine-point coarse operators are constructed from the unmodified $D$ and $\Dpv$
 (Sec.~\ref{sec:method}), leaving the coarse subspace independent of $\alpha$. Because the low modes
 are handled by this coarse subspace rather than through the singular values of
 $\mathcal K^{(\alpha)}$, one expects $\alpha$ to provide a smaller gain for multigrid than for
@@ -947,9 +947,9 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
   \node[val]     (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
   \node[pvsolve] (c1) at (3.4,-2)    {$(\Pv\dg\Dpv\dg\Pv)^{-1}$};
   \node[val]     (k1) at (5.9,-2)    {$c_1$\exactval{\Pv c_1=\hat t}};
-  \node[mcmat]   (mc) at (7.6,-2)    {$M_c$};
-  \node[val]     (k2) at (8.95,-2)    {$c_2$\exactval{=\Pq\dg Ds}};
-  \node[qsolve]  (c2) at (11.55,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
+  \node[mcmat]   (mc) at (7.45,-2)   {$M_c$};
+  \node[val]     (k2) at (9.0,-2)    {$c_2$\exactval{=\Pq\dg Ds}};
+  \node[qsolve]  (c2) at (11.8,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
   \node[val]     (w4) at (13.1,-1)   {$v$\exactval{=B_5s}};
   \node[val]     (e)  at (14.4,0)    {$e$\exactval{=y}};
   \draw[->] (r)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (w1);
@@ -967,7 +967,7 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
 purple) for (a) the shared-basis variant of Eq.~\eqref{eq:corrplain} and (b) the split-basis
 variant of Eq.~\eqref{eq:corr}, both in their second lines. $c_1$ is the result of the first coarse
 solve, $c_2=M_cc_1$ the right-hand side of the second, and $v$ its result on all lattice sites. In
-blue, after ``$=$'', are the values for $r=\AR y$ in the right form with exact coarse solves
+blue are the values for $r=\AR y$ in the right form with exact coarse solves
 (Eq.~\eqref{eq:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$), with $s$ and $\hat t$ from
 Sec.~\ref{sec:basis}.}
 \label{fig:correction}
@@ -1563,7 +1563,7 @@ the filter, the rounds and the probe together.
   \State orthonormalize $y$;\quad $(\theta,\phi)\gets$ lowest Ritz pair of $H$ on $y$
 \EndFor
 \If{the loop did not end by the test} \Comment{\New the last round changed $y$}
-  \State build the prolongations, the coarse operators and $\mathcal M$ from the final $y$, as at the top of the loop
+  \State build the prolongations, the coarse operators, $M_c$ and $\mathcal M$ from the final $y$, as at the top of the loop
 \EndIf
 \end{algorithmic}
 \end{algorithm}
@@ -1830,8 +1830,8 @@ right-preconditioned form, omitting the Pauli--Villars lift $\hat t$ from the sh
 GCR(2) to stagnate or increase its iteration count by several times on configurations in setup~S,
 and also degrades convergence in setup~B. Replacing $\{s,\hat t\}$ with twice as many vectors $y$
 lifted via $s$ alone lowers the iteration count on $24^3\times48$, but increases the setup time by
-a factor of $1.2$--$1.7$. Because $\alpha$ does not enter the setup or coarse operators, one setup
-applies to every value of Neff's $\alpha$.
+a factor of $1.2$--$1.7$. Because $\alpha$ does not enter the setup or the nine-point coarse
+operators, one setup applies to every value of Neff's $\alpha$, and only $M_c$ is rebuilt.
 
 Spectral analysis shows that the field of values of $\AR\mathcal M$ crosses into the left
 half-plane in both setups, so the sufficient condition of Eisenstat, Elman, and Schultz~\cite{ESS}

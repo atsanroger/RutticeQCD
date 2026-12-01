@@ -419,8 +419,8 @@ far from $\theta_i$, producing spectral pollution inside the gap of $H$~\cite{Le
 \caption{\New Shared-basis ($A=D$, $n=16$, $32$ test vectors, $64$ columns per coarse site) and
 split-basis ($A=\Dsym$, $n=20$ per factor, $40$ columns per coarse site) nine-point coarsening
 across $L_s$ and volume at $m=0.001$ on $4^4$ blocks unless noted. At $L_s=8$, shared-basis GCR(2)
-counts repeat the automatic-bootstrap runs of Table~\ref{tab:volume}; all $r_{\mathrm{med}}$ and
-$r_{\max}$ entries and all $L_s\ge12$ runs use three fixed bootstrap rounds. GCR(2) gives the range
+counts repeat the automatic-bootstrap runs of Table~\ref{tab:volume}; all other entries use three
+fixed bootstrap rounds. GCR(2) gives the range
 over four configurations (or the listed configuration); ``stall'' marks runs that do not reach
 $|r|^2/|b|^2<10^{-18}$ within the iteration limit ($300$ or $2000$). The last two columns list the
 median and maximum of $r_i$ (Eq.~\eqref{eq:ratio_r}) over the $16$ smallest singular directions of
@@ -532,7 +532,8 @@ variant across the four $24^3\times48$ configurations stay below $r=100$
 $\eta_{\mathrm{med}}=0.211$--$0.224$ across all four split~B configurations). To
 separate true low modes from mixed singular directions in the split basis, we diagonalize the
 $16\times16$ Gram matrix $V_k\dg\Pq\dg\Dsym\dg\Dsym\Pq V_k$ on the lowest $k=16$ singular subspace
-$V_k$, giving unit eigenvectors $y_j$ with fine residual norms $\tilde\eta_j=\|\Dsym\Pq y_j\|$.
+$V_k$, giving unit eigenvectors $u_j\in\mathbb C^{k}$. The coarse vectors $z_j=V_ku_j$ have the fine
+residual norms $\tilde\eta_j=\|\Dsym\Pq z_j\|$.
 With three fixed bootstrap rounds at $L_s=16$, the smallest residual $\tilde\eta_1$ increases from
 $16^4$ (configuration~4) to $24^4$ in both setups, from $0.0021$ to $0.010$--$0.048$ across the
 four configurations in setup~S and from $0.017$ to $0.11$--$0.21$ (configurations~1 and~4) in
