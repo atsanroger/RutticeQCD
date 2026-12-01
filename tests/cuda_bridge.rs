@@ -3540,6 +3540,173 @@ fn test_comm_coarse_lattice_on_several_processes_is_that_on_one() {
     }
 }
 
+/// Sets environment variables for the life of the guard and removes them when it drops, also
+/// when a test fails while they are set.
+struct EnvGuard(&'static [&'static str]);
+
+impl EnvGuard {
+    fn set(names: &'static [&'static str]) -> Self {
+        for n in names {
+            std::env::set_var(n, "1");
+        }
+        EnvGuard(names)
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for n in self.0 {
+            std::env::remove_var(n);
+        }
+    }
+}
+
+/// The split basis of the note (RUTTICE_SPLIT=1 with RUTTICE_DSYM=1) on the device for the lattice
+/// of `lat`: P_q from the B5 s lifts and P_v from the t̂ lifts of four test vectors, the quark
+/// operator P_q† D_sym P_q and the Pauli-Villars operator P_v† D_PV P_v probed, and fine fields of
+/// what they do to P_q† of the even part of `psi`: of the quark operator D_c, σ3 D_c σ3, D_c† and
+/// the Schur complement, of the Pauli-Villars operator D_c and D_c†, each prolonged back with
+/// P_q. The entries of the Pauli-Villars operator are inner products with the columns of P_v, so
+/// a wrong P_v changes its results.
+fn split_coarse_results(
+    lat: &Arc<Lattice>,
+    u: &Field<f64, Gauge>,
+    vectors: &[Psi],
+    psi: &Psi,
+    params: MdwfParams,
+) -> Vec<Psi> {
+    use ruttice::backend::cuda_bridge::DeviceBasis;
+    use ruttice::fermion::SplitParity;
+    use ruttice::solver::preconditioner::multigrid::Aggregation;
+    let mut d = CudaMdwf::<f64>::new(lat, params).unwrap();
+    d.set_gauge(u).unwrap();
+    let mut pv = CudaMdwf::<f64>::new(
+        lat,
+        MdwfParams {
+            mass: 1.0,
+            ..params
+        },
+    )
+    .unwrap();
+    pv.set_gauge(u).unwrap();
+    let first = DeviceSpinor::from_host(&vectors[0]).unwrap();
+    let mut y = first.zeros_with(vectors.len());
+    for (k, v) in vectors.iter().enumerate() {
+        y.assign(&[k], &DeviceSpinor::from_host(v).unwrap());
+    }
+    let mut y_e = DeviceParities.half_like(&y, Parity::Even);
+    DeviceParities.extract(&mut y_e, &y, Parity::Even);
+    let agg = Aggregation::new(lat, [2, 2, 2, 2]);
+    let basis = DeviceBasis::pv_eo(&d, &pv, &agg, &y_e, false).unwrap();
+    assert_eq!(
+        basis.num_test_vectors(),
+        vectors.len(),
+        "n columns per factor"
+    );
+    let quark = d.coarse_operator_on_device::<f64>(&basis, true).unwrap();
+    let pauli = pv.coarse_operator_on_device::<f64>(&basis, true).unwrap();
+    let x = DeviceSpinor::from_host(psi).unwrap();
+    let mut x_e = DeviceParities.half_like(&x, Parity::Even);
+    DeviceParities.extract(&mut x_e, &x, Parity::Even);
+    let mut c = basis.coarse_field::<f64>(1);
+    basis.restrict(&mut c, &x_e);
+    let (quark_dag, pauli_dag) = (quark.adjoint().unwrap(), pauli.adjoint().unwrap());
+    let mut outs = Vec::new();
+    for k in 0..6 {
+        let mut out = c.zeros_like();
+        match k {
+            0 => quark.apply(&mut out, &c, false),
+            1 => quark.apply(&mut out, &c, true),
+            2 => quark_dag.apply(&mut out, &c, false),
+            3 => {
+                let mut odd = c.zeros_like();
+                quark.schur(&mut out, &c, &mut odd);
+            }
+            4 => pauli.apply(&mut out, &c, false),
+            _ => pauli_dag.apply(&mut out, &c, false),
+        }
+        let mut fine = x_e.zeros_like();
+        basis.prolong(&mut fine, &out);
+        let mut whole = x.zeros_like();
+        DeviceParities.insert(&mut whole, &fine);
+        outs.push(whole.to_host().unwrap());
+    }
+    outs
+}
+
+/// The split basis on several processes, each with its device: P_q, P_v, the quark operator
+/// P_q† D_sym P_q and the Pauli-Villars operator on P_v give what one process gives, bit for bit.
+/// The environment variables are read on every thread of the `LocalComm`.
+#[test]
+fn test_comm_split_basis_on_several_processes_is_that_on_one() {
+    let _split = EnvGuard::set(&["RUTTICE_SPLIT", "RUTTICE_DSYM"]);
+    let global = [4, 4, 4, 8];
+    let whole = Lattice::single_node(global);
+    let u = random_gauge(&whole, 461);
+    let params = MdwfParams {
+        ls: 4,
+        m5: 1.8,
+        mass: 0.05,
+        b: 1.5,
+        c: 0.5,
+        boundary: ANTIPERIODIC_T,
+    };
+    let vectors: Vec<Psi> = (0..4).map(|k| random_fifth(&whole, 4, 462 + k)).collect();
+    let psi = random_fifth(&whole, 4, 470);
+    let one = split_coarse_results(&whole, &u, &vectors, &psi, params);
+    // The split basis is not the shared one: otherwise the test would repeat the one above.
+    let shared = {
+        std::env::remove_var("RUTTICE_SPLIT");
+        std::env::remove_var("RUTTICE_DSYM");
+        let r = coarse_results(&whole, &u, &vectors, &psi, params);
+        std::env::set_var("RUTTICE_SPLIT", "1");
+        std::env::set_var("RUTTICE_DSYM", "1");
+        r
+    };
+    assert!(
+        one[0].as_slice() != shared[0].as_slice(),
+        "the split basis was not used"
+    );
+    for grid in [[1, 1, 1, 2], [2, 1, 1, 2]] {
+        let parts = ruttice::LocalComm::run(global, grid, |lat| {
+            let local: Vec<Psi> = vectors
+                .iter()
+                .map(|v| ruttice::local_part(v, &lat))
+                .collect();
+            let fields = split_coarse_results(
+                &lat,
+                &ruttice::local_part(&u, &lat),
+                &local,
+                &ruttice::local_part(&psi, &lat),
+                params,
+            );
+            (
+                fields
+                    .iter()
+                    .map(|f| f.as_slice().to_vec())
+                    .collect::<Vec<_>>(),
+                lat,
+            )
+        });
+        for (k, single) in one.iter().enumerate() {
+            let pieces: Vec<Psi> = parts
+                .iter()
+                .map(|(fields, lat)| {
+                    let mut f = Field::<f64, Spinor>::with_shape(lat, 24, params.ls, 1, 1);
+                    f.as_mut_slice().copy_from_slice(&fields[k]);
+                    f
+                })
+                .collect();
+            let several = ruttice::assemble(&whole, &pieces);
+            assert!(
+                several.as_slice() == single.as_slice(),
+                "split result {k} on the grid {grid:?}: differs by {}",
+                worst(&several, single)
+            );
+        }
+    }
+}
+
 /// The levels below the coarse lattice on the device for the lattice of `lat`: the V-cycle of
 /// the quark factor (super-blocks of 2, then the last level dense) and the |H|⁻¹ levels of the
 /// Pauli-Villars factor, applied to P† of the even part of `psi` and prolonged back.
