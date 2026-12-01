@@ -397,6 +397,8 @@ pub(super) fn run(
             Err(crate::solver::SolveError::NotConverged(i)) => (i.iterations, false),
             Err(_) => (0, false),
         };
+        // |r|²/|b|² at the end of the last solve with D, for the progress lines of RUTTICE_HSYM_SI.
+        let last_residual = std::cell::Cell::new(0.0f64);
         let solve_d = |m: &mut dyn LinearFn<DeviceSpinor>,
                        x: &mut DeviceSpinor,
                        b: &DeviceSpinor,
@@ -421,6 +423,13 @@ pub(super) fn run(
                 &rhs,
             );
             a.solution(&DeviceParities, x, &y, b);
+            let res = match &info {
+                Ok(i) | Err(crate::solver::SolveError::NotConverged(i)) => {
+                    i.residual_sqr.iter().copied().fold(0.0, f64::max)
+                }
+                Err(_) => f64::NAN,
+            };
+            last_residual.set(res);
             outcome(info)
         };
         let gamma5 = |o: &mut DeviceSpinor, i: &DeviceSpinor| d.mult_gamma5_on(o, i);
@@ -503,14 +512,28 @@ pub(super) fn run(
             use crate::eigen::{lanczos, LanczosParams, Order, ShiftInvert, Tolerance};
             let (mut solves, mut iterations, mut failed) = (0usize, 0usize, 0usize);
             let started = Instant::now();
+            // |r|²/|b|² of each solve. 1e-16 (|r|/|b| = 1e-8) is below the Lanczos tolerance 1e-7;
+            // 1e-20 is not reached in double when b leans on a mode with |x|/|b| ~ 1/λ_min.
+            let si_tolerance =
+                crate::env::parsed::<f64>("RUTTICE_HSYM_SI_TOL", "a tolerance").unwrap_or(1e-16);
             let r = {
                 let mut inv = ShiftInvert(|o: &mut DeviceSpinor, i: &DeviceSpinor| {
                     let g = g5_of(i);
                     let mut y = g.zeros_like();
-                    let (it, ok) = solve_d(&mut *m, &mut y, &g, 2000, 1e-20);
+                    let (it, ok) = solve_d(&mut *m, &mut y, &g, 2000, si_tolerance);
                     solves += 1;
                     iterations += it;
                     failed += usize::from(!ok);
+                    // Progress: Lanczos prints nothing until it ends, and a run may hit its time limit.
+                    if solves <= 10 || solves % 40 == 0 {
+                        eprintln!(
+                            "  si: {solves} solves (this one {it}{}, |r|²/|b|² {:.1e}), {:.1} GCR iterations each, {failed} not converged; {:.0} s",
+                            if ok { "" } else { "!" },
+                            last_residual.get(),
+                            iterations as f64 / solves as f64,
+                            started.elapsed().as_secs_f64()
+                        );
+                    }
                     o.copy_from(&b5_apply(&y, false));
                 });
                 let x0 = DeviceSpinor::from_host(&random_fifth(lat, ls, 93))?;
