@@ -74,6 +74,14 @@ extern "C" {
     ) -> i32;
     pub(super) fn cudaMemPoolTrimTo(pool: *mut c_void, keep: usize) -> i32;
     pub(super) fn cudaMemcpy(dst: *mut c_void, src: *const c_void, bytes: usize, kind: i32) -> i32;
+    pub(super) fn cudaMemcpyAsync(
+        dst: *mut c_void,
+        src: *const c_void,
+        bytes: usize,
+        kind: i32,
+        stream: *mut c_void,
+    ) -> i32;
+    pub(super) fn cudaStreamSynchronize(stream: *mut c_void) -> i32;
     pub(super) fn cudaMemset(ptr: *mut c_void, value: i32, bytes: usize) -> i32;
     pub(super) fn cudaDeviceSynchronize() -> i32;
     pub(super) fn cudaGetLastError() -> i32;

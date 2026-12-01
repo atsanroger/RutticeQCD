@@ -659,7 +659,7 @@ mod nccl {
 /// How the faces travel.
 enum Transport<T> {
     /// Through the host, by `Comm`.
-    Host(Box<dyn HaloExchange<T>>),
+    Host(HostPath<T>),
     /// From device to device.
     #[cfg(feature = "nccl")]
     Nccl(Rc<nccl::Nccl>),
@@ -700,7 +700,21 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &HaloSpec) -> Transport<T> 
         wanted != "nccl" || cfg!(feature = "nccl"),
         "RUTTICE_HALO=nccl needs a program built with the feature nccl"
     );
-    Transport::Host(T::host_exchange(lat.comm.as_ref(), spec))
+    Transport::Host(HostPath {
+        exchange: T::host_exchange(lat.comm.as_ref(), spec),
+        send: spec.len.iter().map(|&n| must(PinnedHost::new(n))).collect(),
+        recv: spec.len.iter().map(|&n| must(PinnedHost::new(n))).collect(),
+    })
+}
+
+/// The exchange through the host and its pinned staging buffers, one per face of the length of
+/// that face: the faces cross the bus by asynchronous copies into and out of pinned memory, so
+/// an exchange waits for the device once (before the faces are sent), not once per copy, and
+/// the copies run at the speed of pinned memory.
+struct HostPath<T> {
+    exchange: Box<dyn HaloExchange<T>>,
+    send: Vec<PinnedHost<T>>,
+    recv: Vec<PinnedHost<T>>,
 }
 
 /// The faces `send` to the neighbours and `recv` from them, `between` launched while they
@@ -720,37 +734,55 @@ fn travel<T: DeviceReal>(
             nccl.wait();
         }
         Transport::Host(host) => {
+            let null = std::ptr::null_mut();
             for (face, buf) in send.iter().enumerate() {
                 if let Some(send) = buf {
-                    let to = host.send_buffer(face);
+                    let to = &mut host.send[face];
                     assert_eq!(to.len(), send.len);
-                    // SAFETY: both ranges hold `len` reals of T; the copy waits for what was
-                    // launched before (the packing).
+                    // SAFETY: both ranges hold `len` reals of T, `to` pinned; on the default
+                    // stream the copy follows what was launched before (the packing). `to` is
+                    // read only after the synchronization below.
                     must(check(unsafe {
-                        cudaMemcpy(
+                        cudaMemcpyAsync(
                             to.as_mut_ptr().cast(),
                             send.ptr.cast_const().cast(),
                             send.bytes(),
                             DEVICE_TO_HOST,
+                            null,
                         )
                     }));
                 }
             }
-            host.start();
+            // The one wait for the device: the faces are on the host. It also orders the
+            // copies to the device of the exchange before, which read `host.recv`, ahead of
+            // the writes into `host.recv` below.
+            // SAFETY: the null stream is the default stream.
+            must(check(unsafe { cudaStreamSynchronize(null) }));
+            for (face, buf) in send.iter().enumerate() {
+                if buf.is_some() {
+                    host.exchange
+                        .send_buffer(face)
+                        .copy_from_slice(&host.send[face]);
+                }
+            }
+            host.exchange.start();
             between();
-            host.wait();
+            host.exchange.wait();
             for (face, buf) in recv.iter().enumerate() {
                 if let Some(recv) = buf {
-                    let from = host.recv_buffer(face);
+                    let from = &mut host.recv[face];
                     assert_eq!(from.len(), recv.len);
+                    from.copy_from_slice(host.exchange.recv_buffer(face));
                     // SAFETY: as above, the other way; in the order of the default stream,
-                    // after what `between` launched.
+                    // after what `between` launched. `from` stays untouched until the next
+                    // exchange has synchronized the stream (above).
                     must(check(unsafe {
-                        cudaMemcpy(
+                        cudaMemcpyAsync(
                             recv.ptr.cast(),
                             from.as_ptr().cast(),
                             recv.bytes(),
                             HOST_TO_DEVICE,
+                            null,
                         )
                     }));
                 }
