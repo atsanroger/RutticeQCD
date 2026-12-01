@@ -239,10 +239,14 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
         // solve makes its correction) and the smoother of that operator, b random from seed 4242,
         // at most k steps, |r|²/|b|² of every step printed. A diagnostic: the vectors and the
         // rounds are those of a run without it.
+        let mut y = y;
         if let (Some(((oa, ob, form), odd, lat, double)), Some(k)) = (
             probe,
             crate::env::parsed::<usize>("RUTTICE_ROUND_PROBE_OUTER", "a number of steps"),
         ) {
+            // The vectors wait on the host while the probe runs, as they do during the round:
+            // on the device they would leave no room for it. The copy back is exact.
+            let parked = y.stash()?;
             let mut outer = DeviceCorrection::<T, f32>::from_parts(
                 c.parts(),
                 (d, pv),
@@ -290,6 +294,7 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
                 }
                 None => round_probe(&mut a(), &mut two_grid, lat, even, r, k, 1e-18)?,
             }
+            y = parked.restore()?;
         }
         let (y, ends) = round(Box::new(|e, r| c.correct(e, r)), None, y)?;
         // The first round's cycle has no levels: the solve's would differ.
