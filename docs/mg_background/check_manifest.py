@@ -65,6 +65,7 @@ def norm(s):
     """A printed cell or value to a comparable string."""
     s = str(s)
     s = re.sub(r"\\textcolor\{red\}\{New!!!\}", "", s)
+    s = re.sub(r"\\New\b\s*", "", s)  # the marker of new text in the draft
     s = s.replace("\\,", "").replace("~", " ").replace("$", "").replace("{", "").replace("}", "")
     s = s.replace("--", "-").replace("\\times10^", "e").replace("\\ge", ">=").replace("\\le", "<=")
     s = s.replace("\\", "").replace("n.c.", "nc").replace("  ", " ")
@@ -87,6 +88,85 @@ def cells(f, line):
     t = tex_lines(f)[line - 1].strip()
     t = re.sub(r"\\\\\s*$", "", t)
     return [norm(c) for c in t.split("&")]
+
+
+# Rows are found by the table's \label and by the text they hold, never by fixed line numbers, so
+# that edits elsewhere in the note do not move them.
+TEX_FILES = ("MDWF_MULTIGRID_NOTE.tex", "results.tex", "results_tables.tex")
+
+
+def float_span(kind, label):
+    """(file, first line, last line) of the table or figure environment holding \\label{kind:label}."""
+    env = {"tab": "table", "fig": "figure"}[kind]
+    for f in TEX_FILES:
+        L = tex_lines(f)
+        for i, l in enumerate(L, 1):
+            if f"\\label{{{kind}:{label}}}" in l:
+                lo = max(j for j in range(1, i + 1) if re.search(r"\\begin\{" + env, L[j - 1]))
+                hi = min(j for j in range(i, len(L) + 1) if re.search(r"\\end\{" + env, L[j - 1]))
+                return f, lo, hi
+    raise KeyError(f"no {env} {kind}:{label}")
+
+
+def table_span(label):
+    return float_span("tab", label)
+
+
+def table_blocks(label):
+    """The data rows of a table as blocks separated by \\midrule: [[(line, cells), ...], ...]. Rows
+    before the first \\midrule (the header) and lines that are only a \\multicolumn label are left out."""
+    f, lo, hi = table_span(label)
+    blocks, cur, started = [], [], False
+    for i in range(lo, hi + 1):
+        l = tex_lines(f)[i - 1].strip()
+        if l.startswith("\\midrule"):
+            if started and cur:
+                blocks.append(cur)
+            cur, started = [], True
+        elif l.startswith("\\bottomrule"):
+            break
+        elif started and "&" in l and l.rstrip().endswith("\\\\"):
+            cur.append((i, cells(f, i)))
+    if cur:
+        blocks.append(cur)
+    return blocks
+
+
+def table_rows_of(label, block=0):
+    return [c for _, c in table_blocks(label)[block]]
+
+
+def paragraph_span(f, phrase):
+    """(first line, last line) of the paragraph of file f holding `phrase` (matched after norm)."""
+    L = tex_lines(f)
+    want = norm(phrase)
+    hits = [i for i in range(1, len(L) + 1) if want in norm(L[i - 1])]
+    if len(hits) != 1:
+        raise KeyError(f"{f}: phrase {phrase!r} found {len(hits)} times")
+    i = hits[0]
+    lo = i
+    while lo > 1 and L[lo - 2].strip():
+        lo -= 1
+    hi = i
+    while hi < len(L) and L[hi].strip():
+        hi += 1
+    return lo, hi
+
+
+def locate(where):
+    """file:where of the manifest -> (file, first line, last line). `where` is a line range (a-b), a
+    table or figure (tab:label, fig:label) or a phrase in quotes ("...") naming the paragraph."""
+    f, w = where.split(":", 1)
+    if w.startswith(("tab:", "fig:")):
+        ft, lo, hi = float_span(w[:3], w[4:])
+        if ft != f:
+            raise KeyError(f"{w} is in {ft}, not {f}")
+        return f, lo, hi
+    if w.startswith('"') and w.endswith('"'):
+        lo, hi = paragraph_span(f, w[1:-1])
+        return f, lo, hi
+    a = [int(x) for x in w.split("-")]
+    return f, a[0], a[-1]
 
 
 # ---------------------------------------------------------------- data files
@@ -181,6 +261,9 @@ MASSES = ["0.1", "0.05", "0.02", "0.01", "0.005", "0.002", "0.001"]
 
 
 def nrhs_fmt(x):
+    """N_rhs, or --- where the multigrid solve is not faster (setup never recovered)."""
+    if x < 0:
+        return "-"
     return hu(x, 0) if x >= 10 else hu(x, 1)
 
 
@@ -213,8 +296,7 @@ def cols_cmp(tex, comp, cols):
 
 
 def ms_check(setup, cols):
-    first = 144 if setup == "S" else 153
-    return cols_cmp(table_rows("results.tex", first, 7), ms_table(setup), cols)
+    return cols_cmp(table_rows_of("massscan", 0 if setup == "S" else 1), ms_table(setup), cols)
 
 
 for s in "SB":
@@ -225,7 +307,7 @@ for s in "SB":
 
 @check("massscan.logs")
 def _():
-    """massscan_24_configs.tsv against the logs: MG rows (autoR/rerunT/T_ms_*), CGNE rows (cgneT)."""
+    """massscan_24_configs.tsv against the logs: MG rows (autoR/rerunT/T_ms_*), CGNE rows (autoR/final)."""
     bad = []
     for r in ms_rows():
         c = cfgs("2448")[int(r["config"]) - 1]
@@ -236,7 +318,7 @@ def _():
             want = (int(r["iterations"]), hu(float(r["solve_s"]), 1), int(r["setup_s"]), int(r["coarse_apps"]))
         else:
             kind = "mixed" if r["solver"] == "CGNE_mixed" else "double"
-            p = f"{MC}/cgneT/C_2448_{r['setup']}_{r['mass']}_{kind}__{r['config']}.log"
+            p = f"{AR}/final/C_2448_{r['setup']}_{r['mass']}_{kind}__{r['config']}.log"
             s = solves(p)[0]
             got, want = (s["it"], hu(s["s"], 1)), (int(r["iterations"]), hu(float(r["solve_s"]), 1))
         if got != want:
@@ -271,7 +353,7 @@ def _():
     for s in "SB":
         cg, mg = ms_sel(s, "CGNE_mixed", "0.6", "0.001"), ms_sel(s, "MG", "0.6", "0.001")
         v += [float(c["solve_s"]) / float(x["solve_s"]) for c in cg for x in mg if c["config"] == x["config"]]
-    return [] if rng(v, 1) == "6.6-11.1" else [f"speed-up {rng(v, 1)}"]
+    return [] if rng(v, 1) == "6.4-10.9" else [f"speed-up {rng(v, 1)}"]
 
 
 @check("text.payback")
@@ -281,7 +363,7 @@ def _():
         cg, mg = ms_sel(s, "CGNE_mixed", "0.6", "0.001"), ms_sel(s, "MG", "0.6", "0.001")
         v += [float(x["setup_s"]) / (float(c["solve_s"]) - float(x["solve_s"])) for c in cg for x in mg
               if c["config"] == x["config"]]
-    return [] if rng(v, 1) == "2.5-4.6" else [f"payback {rng(v, 1)}"]
+    return [] if rng(v, 1) == "2.5-4.8" else [f"payback {rng(v, 1)}"]
 
 
 @check("text.payback.ps")
@@ -308,7 +390,8 @@ def _():
     bad = []
     for s in "SB":
         for t in ms_table(s):
-            if float(t[9].split("-")[0]) <= 1:
+            # the text states the one exception: setup S at m=0.1 (3.4 vs 3.2 s)
+            if float(t[9].split("-")[0]) <= 1 and not (s == "S" and t[0] == "0.1"):
                 bad.append(f"{s} m={t[0]} speed-up {t[9]}")
     return bad
 
@@ -327,8 +410,8 @@ def _():
 
 @check("text.memory.cg")
 def _():
-    v = [peak(p) for p in glob.glob(f"{MC}/cgneT/C_2448_*_mixed__*.log")]
-    d = [peak(p) for p in glob.glob(f"{MC}/cgneT/C_2448_*_double__*.log")]
+    v = [peak(p) for p in glob.glob(f"{AR}/final/C_2448_*_mixed__*.log")]
+    d = [peak(p) for p in glob.glob(f"{AR}/final/C_2448_*_double__*.log")]
     out = []
     if hu(max(v), 1) != "7.7":
         out.append(f"mixed peak {min(v)}-{max(v)}")
@@ -394,12 +477,17 @@ def _():
     out = []
     if max(dev) >= 0.05:
         out.append(f"iterations differ up to {max(dev):.3f}")
-    if rng(rat, 2) != "1.46-1.54":
+    if rng(rat, 2) != "1.56-1.84":
         out.append(f"ratio {rng(rat, 2)}")
     return out
 
 
 # ---- point source
+def ps_row(s, m):
+    """The cells of the row (setup s, mass m) of Table pointsource."""
+    return [c for c in table_rows_of("pointsource") if c[0] == s and c[1] == m][0]
+
+
 def ps_rows():
     return tsv("pointsource_24_configs.tsv") + [dict(r, config="1") for r in tsv("pointsource_24.tsv")]
 
@@ -407,8 +495,8 @@ def ps_rows():
 @check("ps.mg.0001")
 def _():
     bad = []
-    for s, line in (("S", 184), ("B", 185)):
-        t = cells("results.tex", line)
+    for s in "SB":
+        t = ps_row(s, "0.001")
         su, it, sec = [], [], []
         for c in cfgs("2448"):
             p = f"{AR}/rerunT/T_ps_{s}__{c}.log"
@@ -426,8 +514,8 @@ def _():
 @check("ps.mg.001")
 def _():
     bad = []
-    for s, line in (("S", 186), ("B", 187)):
-        t = cells("results.tex", line)
+    for s in "SB":
+        t = ps_row(s, "0.01")
         p = f"{AR}/psT/T_ps_{s}_m0.01__v2.log"
         sv = solves(p)
         comp = [str(setup_s(p)), rng([x["it"] for x in sv]), rng([x["s"] for x in sv], 1)]
@@ -447,8 +535,8 @@ def ps_cg_logs(s, m):
 @check("ps.cg")
 def _():
     bad = []
-    for s, m, line in (("S", "0.001", 184), ("B", "0.001", 185), ("S", "0.01", 186), ("B", "0.01", 187)):
-        t = cells("results.tex", line)
+    for s, m in (("S", "0.001"), ("B", "0.001"), ("S", "0.01"), ("B", "0.01")):
+        t = ps_row(s, m)
         sv = [x for p in ps_cg_logs(s, m) for x in solves(p)]
         comp = [rng([x["it"] for x in sv]), rng([x["s"] for x in sv], 1)]
         for j, v in zip((5, 6), comp):
@@ -468,8 +556,8 @@ def ps_wall(s, m):
 @check("ps.wall")
 def _():
     bad = []
-    for s, m, line in (("S", "0.001", 184), ("B", "0.001", 185), ("S", "0.01", 186), ("B", "0.01", 187)):
-        t = cells("results.tex", line)
+    for s, m in (("S", "0.001"), ("B", "0.001"), ("S", "0.01"), ("B", "0.01")):
+        t = ps_row(s, m)
         mg, cg = ps_wall(s, m)
         comp = [rng(list(mg.values())), rng(list(cg.values()))]
         for j, v in zip((7, 8), comp):
@@ -539,15 +627,15 @@ def vol_cells(setup):
     return out
 
 
-def vol_check(setup, key, line):
-    t = cells("results_tables.tex", line)[3:]
+def vol_check(setup, key, row):
+    t = table_rows_of("volume", 0 if setup == "S" else 1)[row][3:]
     c = vol_cells(setup)[key]
     return [f"{setup} {key} col {j}: tex {a} vs {b}" for j, (a, b) in enumerate(zip(t, c)) if norm(a) != norm(b)]
 
 
-for s, base in (("S", 15), ("B", 22)):
-    for k, off in (("cgit", 0), ("cgs", 1), ("bit", 2), ("bs", 3), ("mgit", 4), ("mgs", 5)):
-        CHECKS[f"volume.{s}.{k}"] = (lambda s=s, k=k, l=base + off: vol_check(s, k, l))
+for s in "SB":
+    for k, row in (("cgit", 0), ("cgs", 1), ("bit", 2), ("bs", 3), ("mgit", 4), ("mgs", 5)):
+        CHECKS[f"volume.{s}.{k}"] = (lambda s=s, k=k, row=row: vol_check(s, k, row))
 
 
 @check("volume.logs")
@@ -561,7 +649,7 @@ def _():
             p = f"{AR}/rerunT/T_vol_{r['setup']}_{r['volume']}__{c}.log"
         else:
             kind = "mixed" if r["method"] == "cgm" else "double"
-            p = f"{MC}/cgneT/C_{r['volume']}_{r['setup']}_0.001_{kind}__{r['config']}.log"
+            p = f"{AR}/final/C_{r['volume']}_{r['setup']}_0.001_{kind}__{r['config']}.log"
         s = solves(p)[0]
         if (s["it"], hu(s["s"], 1)) != (int(r["iterations"].strip("!")), hu(float(r["solve_s"]), 1)):
             bad.append(f"{hide(p)}: log {s['it']} {s['s']} tsv {r['iterations']} {r['solve_s']}")
@@ -570,14 +658,18 @@ def _():
 
 @check("text.volume.growth")
 def _():
-    out = []
-    for s in "SB":
-        a = med([float(r["iterations"]) for r in vol_sel(s, "12", "cgm")])
-        b = med([float(r["iterations"]) for r in vol_sel(s, "2448", "cgm")])
-        c = med([float(r["iterations"]) for r in vol_sel(s, "12", "mg")])
-        d = med([float(r["iterations"]) for r in vol_sel(s, "2448", "mg")])
-        out.append(f"{s}: CGNE median x{b/a:.1f}, MG median x{d/c:.2f}")
-    return out
+    """Growth 12^4 -> 24^3x48 per configuration (configuration i of one volume against i of the other)."""
+    bad = []
+    for s, w_mg in (("S", "0.95-1.83"), ("B", "1.31-1.38")):
+        mg = [float(b["iterations"].strip("!")) / float(a["iterations"].strip("!"))
+              for a, b in zip(vol_sel(s, "12", "mg"), vol_sel(s, "2448", "mg"))]
+        if rng(mg, 2) != w_mg:
+            bad.append(f"{s} MG growth {rng(mg, 2)} (text {w_mg})")
+    cg = [float(b["iterations"]) / float(a["iterations"]) for s in "SB"
+          for a, b in zip(vol_sel(s, "12", "cgm"), vol_sel(s, "2448", "cgm"))]
+    if rng(cg) != "7-25":
+        bad.append(f"CGNE growth {rng(cg)} (text 7-25)")
+    return bad
 
 
 @check("text.volume.order")
@@ -682,7 +774,7 @@ def costs_cell(setup, change):
 def _():
     bad = []
     for i, (_, ch) in enumerate(COSTS):
-        t = cells("results_tables.tex", 92 + i)
+        t = table_rows_of("costs")[i]
         for j, s in ((1, "S"), (2, "B")):
             c = costs_cell(s, ch)
             if c is None:
@@ -818,13 +910,101 @@ def _():
     return bad
 
 
+
+# The numbers of the removed tables gcrk, tvscan, fov, spectrum and pseudo now stand in the text;
+# these checks recompute them and compare with the printed values.
+@check("text.gcrk")
+def _():
+    rows = tsv("gcrk12_configs.tsv")
+    m = lambda case, k: hu(med([int(r["iterations"]) for r in rows if r["case"] == f"{case}_k{k}"]))
+    got = {c: (m(c + "_1.0e-2", 2), m(c + "_1.0e-2", 32)) for c in ("S_L", "S_R", "B_L", "B_R")}
+    want = {"S_L": ("12", "11"), "S_R": ("12", "11"), "B_L": ("13", "12"), "B_R": ("15", "14")}
+    bad = [f"{c} GCR(2) vs GCR(32): {got[c]} (text {want[c]})" for c in want if got[c] != want[c]]
+    tight = (m("S_L_1.0e-8", 2), m("S_L_1.0e-8", 8), m("S_L_1.0e-8", 16), m("S_L_1.0e-8", 32), m("S_L_1.0e-8", 64))
+    if tight != ("20", "16", "15", "15", "15"):
+        bad.append(f"S_L 1e-8, GCR(2, 8, 16, 32, 64): {tight} (text 20, 16, 15 for k>=16)")
+    return bad
+
+
+def tv_cell(s, nv, vol):
+    if nv == 32:
+        ps = ([f"{AR}/rerunT/T_vol_{s}_24__{c}.log" for c in cfgs("24")] if vol == "24" else
+              [f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log" for c in cfgs("2448")])
+    else:
+        ps = [f"{AR}/tvscanT/T_tv{vol}_{s}_nv{nv}__{c}.log" for c in cfgs(vol)]
+    sv = [solves(p)[0] for p in ps if has(p)]
+    return [x["it"] for x in sv if x["ok"]], sum(not x["ok"] for x in sv), len(sv)
+
+
+@check("text.tv")
+def _():
+    out = []
+    for s in "SB":
+        for nv in (16, 24, 32, 48):
+            for vol in ("24", "2448"):
+                ok, nc, n = tv_cell(s, nv, vol)
+                out.append(f"{s} n_v={nv} {vol}: " + (f"{rng(ok)}" if ok else "-") + (f", {nc} of {n} not converged" if nc else "") + ("" if n else " not run"))
+    b32 = tv_cell("B", 32, "24")[0] + tv_cell("B", 32, "2448")[0]
+    s32 = tv_cell("S", 32, "24")[0] + tv_cell("S", 32, "2448")[0]
+    bad = []
+    if rng(b32) != "15-18":
+        bad.append(f"B n_v=32 on 24^4 and 24^3x48: {rng(b32)} (text 15-18)")
+    if rng(s32) != "13-22":
+        bad.append(f"S n_v=32 on 24^4 and 24^3x48: {rng(s32)} (text 13-22)")
+    return bad + ["INFO: " + x for x in out]
+
+
+@check("text.fov")
+def _():
+    bad = []
+    want = {"parts12_S": ("2.2-3.1e3", "6.8-10.4", "-2.85 to -1.73"), "parts12_B": ("1.7-2.0e3", "3.7-4.2", "-0.86 to -0.63"),
+            "parts12_S0": (None, None, "0.23 to 0.33")}
+    for pre, (e_w, m_w, w_w) in want.items():
+        P = [parts(f"{pre}__{c}") for c in ("v2", "502", "602", "702")]
+        e = [p["E"][2] for p in P]
+        got = (f"{hu(min(e)/1e3,1)}-{hu(max(e)/1e3,1)}e3", rng([p["M"][2] for p in P], 1),
+               f"{hu(min(p['M'][0] for p in P), 2)} to {hu(max(p['M'][0] for p in P), 2)}")
+        for name, g, w in zip(("||I-AE||", "||I-AM||", "min Re W(AM)"), got, (e_w, m_w, w_w)):
+            if w is not None and g != w:
+                bad.append(f"{pre} {name}: logs {g} (text {w})")
+    return bad
+
+
+@check("text.spectrum")
+def _():
+    bad = []
+    for tag, w in (("far12_S_R__v2", "0.869"), ("far12_B_R__v2", "0.837"), ("far12_S_L__v2", "0.862"), ("far12_B_L__v2", "0.834")):
+        arn, fr = far(tag)
+        g = hu(min(float(a) for a, b, k in arn), 3)
+        if g != w:
+            bad.append(f"{tag} min Re {g} (text {w})")
+    for s, w in (("S", "0.728-0.806"), ("B", "0.752-0.804")):
+        mins = [min(float(a) for a, b, k in far(f"far16_{s}__{c}")[0]) for c in ("v2", "502", "602", "702")]
+        if rng(mins, 3) != w:
+            bad.append(f"16^4 {s} min Re {rng(mins, 3)} (text {w})")
+    return bad
+
+
+@check("text.pseudo")
+def _():
+    bad = []
+    pz = re.compile(r"pseudo z = ([+-][\d.]+) ([+-][\d.]+)i: sigma_min\(z - A~ M\) = (\S+)")
+    for s, c, r, n, w in (("S", 1.0, 0.6, 160, ("0.0180", "0.0062")), ("B", 1.4, 0.93, 96, ("0.1144", "0.0840"))):
+        pts = [(float(a), float(b), float(x)) for a, b, x in pz.findall(log(f"{AR}/pseudoT/ps12_{s}__v2.log"))]
+        circ = [x for a, b, x in pts if abs(math.hypot(a - c, b) - r) < 2e-3]
+        mn = min(circ)
+        g = (f"{mn:.4f}", f"{mn - math.pi * r / n:.4f}")
+        if len(circ) != n or g != w:
+            bad.append(f"{s}: {len(circ)} points (text {n}), min sigma, eps {g} (text {w})")
+    return bad
+
 # ---- basis lifts
 @check("basis.table")
 def _():
     rows = tsv("basis_configs.tsv")
     bad = []
     for i, (lift, y) in enumerate([("st", "16"), ("sds", "16"), ("s", "16"), ("s", "32")]):
-        t = cells("results.tex", 276 + i)
+        t = table_rows_of("basischoice")[i]
         comp = []
         for lat in ("12", "16"):
             for s in "SB":
@@ -883,7 +1063,7 @@ def it_str(p):
 def _():
     bad = []
     for i, (row, ns, tk) in enumerate(TK_ROWS):
-        t = cells("results.tex", 317 + i)
+        t = table_rows_of("tikhonov", 0)[i]
         comp = [it_str(f"{AR}/noshift16/{ns}.log") if ns else it_str(f"{AR}/tikhonov/{tk}_none.log")]
         for tau in TAUS:
             if ns and tk is None:
@@ -897,8 +1077,7 @@ def _():
                 bad.append(f"row {row} col {j}: tex {t[j]} vs log {c}")
     for i, (sm, pre) in enumerate([("16", "NS16_S"), ("12none", "NS12_S0")]):
         for k, c in enumerate(cfgs("12")):
-            line = (329 if sm == "16" else 335) + k
-            t = cells("results.tex", line)
+            t = table_rows_of("tikhonov", 1 if sm == "16" else 2)[k]
             comp = [it_str(f"{AR}/noshift16/{pre}__{c}.log")] + [it_str(f"{AR}/tikhonov2/{pre}__{c}_{tau}.log") for tau in TAUS]
             for j, cc in zip(range(1, 8), comp):
                 if norm(t[j]) != cc:
@@ -917,10 +1096,9 @@ def _():
 @check("text.tikhonov.tau")
 def _():
     v = []
-    for i in range(10):
-        v += cells("results.tex", 317 + i)[2:8]
-    for i in range(4):
-        v += cells("results.tex", 329 + i)[2:8] + cells("results.tex", 335 + i)[2:8]
+    for b in range(3):
+        for t in table_rows_of("tikhonov", b):
+            v += t[2:8]
     n = [int(x) for x in v]
     out = [x for x in n if not 11 <= x <= 23]
     return [] if len(out) == 2 else [f"outside 11-23: {out}"]
@@ -932,9 +1110,9 @@ def _():
     bad = []
     sv = re.compile(r"P\^dag D_PV P: singular vector 0: sigma = ([\d.e+-]+)")
     lam = re.compile(r"^\s+0\s+\+([\d.e+-]+)", re.M)
-    for line, coarse, fine in ((73, "pvsvD12_sm1", "fs_sm1_m1.0"), (74, "pvsvD12_sm0", "fs_sm0_m1.0"),
-                               (75, "pvsvD16_sm1", "fs16_sm1_m1.0")):
-        t = cells("results_tables.tex", line)[2:]
+    for line, coarse, fine in ((0, "pvsvD12_sm1", "fs_sm1_m1.0"), (1, "pvsvD12_sm0", "fs_sm0_m1.0"),
+                               (2, "pvsvD16_sm1", "fs16_sm1_m1.0")):
+        t = table_rows_of("pvsv")[line][2:]
         for j, c in enumerate(["v2", "502", "602", "702"]):
             cc = "v2" if c == "v2" else "000" + c
             a = float(sv.search(log(f"{AR}/pvsvD/{coarse}__{cc}.log")).group(1))
@@ -949,12 +1127,12 @@ def _():
 @check("text.pvsv.ratio")
 def _():
     r = []
-    for line in (73, 74, 75):
-        for c in cells("results_tables.tex", line)[2:]:
+    for line in (0, 1, 2):
+        for c in table_rows_of("pvsv")[line][2:]:
             a, b = [float(x) for x in norm(c).split(" / ")]
             r.append((line, b / a))
-    st = [x for l, x in r if l != 74]
-    no = [x for l, x in r if l == 74]
+    st = [x for l, x in r if l != 1]
+    no = [x for l, x in r if l == 1]
     return [] if rng(st) == "9-106" else [f"stout ratio {rng(st)}, no smearing {rng(no, 1)}"]
 
 
@@ -1191,11 +1369,10 @@ def b5(tag):
 @check("b5.table")
 def _():
     bad = []
-    line = 1528
+    rows = iter(table_rows_of("b5"))
     for lat in ("12", "16", "24", "2448"):
         for s in "SB":
-            t = cells("MDWF_MULTIGRID_NOTE.tex", line)
-            line += 1
+            t = next(rows)
             j = 2
             for key in ("D", "G", "B5"):
                 for rhs in ("rand", "res"):
@@ -1264,8 +1441,8 @@ def _():
 @check("configs.cfg1")
 def _():
     bad = []
-    for lat, f, line in (("12", "q12", 1875), ("16", "q16", 1879), ("24", "q24", 1883), ("2448", "q2448", 1887)):
-        t = cells("MDWF_MULTIGRID_NOTE.tex", line)
+    for i, (lat, f) in enumerate((("12", "q12"), ("16", "q16"), ("24", "q24"), ("2448", "q2448"))):
+        t = table_rows_of("configs")[4 * i]
         m = re.search(r"_v2\.bin\s+([\d.]+)\s+([\d.]+)\s+[\d.]+\s+([-+\d.]+)\s+([-+\d.]+)", log(f"{G}/topo/{f}.log"))
         comp = [hu(float(m.group(1)), 6), hu(float(m.group(2)), 2), "%+.2f" % float(m.group(3)), "%+.2f" % float(m.group(4))]
         for j, c in zip((2, 3, 4, 5), comp):
@@ -1279,10 +1456,10 @@ def _():
     """The plaquettes of configurations 2-4 against the plaquette printed by the run logs."""
     bad = []
     pl = re.compile(r"plaquette ([\d.]+) →")
-    line = {"12": 1875, "16": 1879, "24": 1883, "2448": 1887}
+    line = {"12": 0, "16": 4, "24": 8, "2448": 12}
     for lat, tag in (("12", "T_vol_S_12"), ("16", "T_vol_S_16"), ("24", "T_vol_S_24"), ("2448", "T_ms_S_m0.001_a0.6")):
         for k, c in enumerate(cfgs(lat)):
-            t = cells("MDWF_MULTIGRID_NOTE.tex", line[lat] + k)
+            t = table_rows_of("configs")[line[lat] + k]
             v = float(pl.search(log(f"{AR}/rerunT/{tag}__{c}.log")).group(1))
             if norm(t[2]) != hu(v, 6):
                 bad.append(f"{lat} config {k+1}: tex {t[2]} vs log {v}")
@@ -1298,8 +1475,7 @@ def _():
 @check("text.configs.Qdiff")
 def _():
     d = []
-    for line in range(1875, 1891):
-        t = cells("MDWF_MULTIGRID_NOTE.tex", line)
+    for t in table_rows_of("configs"):
         d.append(abs(float(t[5]) - float(t[4])))
     return [f"largest |Q_imp - Q_clover| in Table configs: {max(d):.2f} (text: 'up to 1')"]
 
@@ -1355,15 +1531,244 @@ def _():
     return out
 
 
+# ---- Sec. V.G (Table ls16comp, wrong-wall ghosts, ablation, volume dependence)
+LS16_DIRS = ("ls16paper", "ls16", "lsweep2448")
+P_SEED91 = re.compile(r"seed 91: GCR (\d+)(!?) iterations")
+P_MRV = re.compile(r"^mr v\d+: sigma (\S+) \|D_c v\| \S+ r ([\d.e+]+)", re.M)
+P_GHOST_W = re.compile(r"^ghost w\d+: theta (\S+) eta (\S+) r \S+ <s3> \S+ \|\(H_c-theta\)w\| \S+ \| s3 w: in V \S+ "
+                       r"eta \S+ ratio (\S+) nearest w\d+ \((\S+)\)", re.M)
+P_GHOST_Y = re.compile(r"^ghost y\d+: eta (\S+)", re.M)
+
+
+def ls16(name):
+    for d in LS16_DIRS:
+        p = f"{AR}/{d}/{name}"
+        if os.path.exists(p):
+            return p
+    raise FileNotFoundError(name)
+
+
+def it91(name):
+    m = P_SEED91.search(log(ls16(name)))
+    return (int(m.group(1)), m.group(2) != "!") if m else None
+
+
+def mrv(name):
+    """(sigma_i, r_i) of the 16 measured low directions of a run with RUTTICE_MR_K."""
+    return [(float(a), float(b)) for a, b in P_MRV.findall(log(ls16(name)))]
+
+
+def ghost_w(name):
+    """(theta, eta, rho, overlap with the nearest w) of every Ritz vector of a RUTTICE_GHOST_DIAG run."""
+    return [tuple(float(x) for x in g) for g in P_GHOST_W.findall(log(ls16(name)))]
+
+
+def ghost_y(name):
+    return sorted(float(x) for x in P_GHOST_Y.findall(log(ls16(name))))
+
+
+def r_fmt(x):
+    """As the table prints r: one decimal below 100, whole numbers above, rounded half up."""
+    return hu(x, 1) if x < 100 else hu(x, 0)
+
+
+def span(v, fmt):
+    a, b = fmt(min(v)), fmt(max(v))
+    return a if a == b else f"{a}-{b}"
+
+
+def ls16_sources(field):
+    return [(m.group(1), m.group(2)) for m in re.finditer(r"([^;\[]+)\[c(\d)", field)]
+
+
+@check("tab.ls16comp")
+def _():
+    """Every cell of Table ls16comp from the logs named in data/ls16comp.tsv."""
+    out, table = [], {}
+    lat_of = {"12^4": "12", "16^4": "16", "24^4": "24", "24^3times48": "2448"}
+    for b, blk in enumerate(table_blocks("ls16comp")):
+        lat = ls = None
+        for _, c in blk:
+            if c[0].strip():
+                m = re.match(r"(\S+), L_s=(\d+)", c[0].strip())
+                lat, ls = lat_of[m.group(1)], m.group(2)
+            table[(lat, ls, c[1].strip(), c[2].strip().split(" ")[0].replace("^a", ""))] = [
+                re.sub(r"\s*\(c\.\s*\d\)", "", x) for x in c[3:]]
+    for r in tsv("ls16comp.tsv"):
+        key = (r["lattice"], r["L_s"], r["setup"], r["basis"].split(" ")[0])
+        cell = table.get(key)
+        if cell is None:
+            out.append(f"{key}: no table row"); continue
+        src = ls16_sources(r["sources"])
+        if r["column"] == "it":
+            if not src:
+                continue
+            its = [it91(n) for n, _ in src]
+            ok = [i for i, c in its if c]
+            if r["basis"].startswith("shared (4^3x2)"):
+                got = f"{span(ok, str)} / stall" if len(ok) < len(its) else span(ok, str)
+            elif not ok:
+                nc = len({c for _, c in src})
+                got = "stall" + (f" ({nc}/{nc})" if nc > 1 else "")
+            else:
+                got = span(ok, str) if len(ok) == len(its) else f"{span(ok, str)} + {len(its) - len(ok)} stall"
+            want = cell[0].replace("^a", "").strip()
+        else:
+            meds = [med([x for _, x in mrv(n)]) for n, _ in src]
+            maxs = [max(x for _, x in mrv(n)) for n, _ in src]
+            fx = (lambda x: f"{x:.1e}".replace("e+0", "e")) if "e" in cell[2] else r_fmt
+            got = f"{span(meds, r_fmt)} / {span(maxs, fx)}"
+            want = f"{cell[1].replace('^a', '').strip()} / {cell[2].replace('^a', '').strip()}"
+        if got != want:
+            out.append(f"{'/'.join(key)} {r['column']}: logs {got}, table {want}")
+    return out
+
+
+@check("text.ls16.ghosts")
+def _():
+    """Wrong-wall ghosts on 16^4 configuration 4 (T54/T55, RUTTICE_GHOST_DIAG)."""
+    out = []
+    S = {8: "T55_S_L8", 10: "T55_S_L10", 12: "T54_S_L12", 14: "T55_S_L14", 16: "T55_S_L16", 20: "T55_S_L20"}
+    B = {8: "T55_B_L8", 12: "T55_B_L12", 16: "T54_B_L16", 20: "T55_B_L20"}
+    for name, runs, want in (("S", S, dict(count={8: 3, 10: 3, 12: 3, 14: 3, 16: 2, 20: 3}, rho="24-214",
+                                               eta="0.005-0.045", geta="1.06-1.12", gth="4.4e-04-1.7e-02")),
+                             ("B", B, dict(count={8: 4, 12: 4, 16: 4, 20: 4}, rho="13-63", eta="0.024-0.12",
+                                           geta="1.50-1.53", gth="8.1e-03-6.1e-02"))):
+        true, gh, cnt, net = [], [], {}, {}
+        for ls, f in runs.items():
+            w = ghost_w(f + ".log")
+            t = [x for x in w if x[2] > 10]
+            true += t; gh += [x for x in w if x[2] < 0.2]
+            cnt[ls] = len(t); net[ls] = sum(1 if x[0] > 0 else -1 for x in t)
+        if cnt != want["count"]:
+            out.append(f"{name}: true modes per L_s {cnt}, text {want['count']}")
+        if net != want["count"]:
+            out.append(f"{name}: #(theta>0)-#(theta<0) {net}, text = count")
+        for lab, v, fmt in (("rho", [x[2] for x in true], lambda x: f"{x:.0f}"),
+                            ("eta", [x[1] for x in true], lambda x: f"{x:.3f}" if x < 0.1 else f"{x:.2f}"),
+                            ("geta", [x[1] for x in gh], lambda x: f"{x:.2f}"),
+                            ("gth", [abs(x[0]) for x in gh], lambda x: f"{x:.1e}")):
+            if span(v, fmt) != want[lab]:
+                out.append(f"{name} {lab}: logs {span(v, fmt)}, text {want[lab]}")
+    w8 = ghost_w("T55_S_L8.log")
+    if [f"{x[3]:.2f}" for x in w8[:2]] != ["0.98", "0.91"]:
+        out.append(f"L_s=8 overlaps {[x[3] for x in w8[:2]]}, text 0.98 0.91")
+    if not any(f"{x[0]:.1e}" == "-4.4e-04" and x[2] < 0.2 for x in ghost_w("T54_S_L12.log")):
+        out.append("L_s=12: no ghost at theta -4.4e-4")
+    if it91("T54_S_L12.log")[1]:
+        out.append("L_s=12 S converged; text: stalls")
+    for f in ("T55_S24L16__v2", "T55_S24L16__000502", "T55_S24L16__000602", "T55_S24L16__000702",
+              "T55_B24L16__v2", "T55_B24L16__000702"):
+        n = sum(x[2] > 10 for x in ghost_w(f + ".log"))
+        if n > 1:
+            out.append(f"{f}: {n} Ritz vectors with rho > 10, text at most one")
+    return out
+
+
+@check("text.ls16.ablation")
+def _():
+    out = []
+    want = {"T52_qt_S_L12.log": (16, True), "T52_qt_S_L16.log": (22, True), "T52_qt_B_L16.log": (300, False),
+            "T54_B_L16.log": (20, True), "T43_split_B24L16_k0__v2.log": (28, True),
+            "T43_plain_B24L16_k0__v2.log": (300, False)}
+    for f, w in want.items():
+        if it91(f) != w:
+            out.append(f"{f}: GCR {it91(f)}, text {w}")
+    for f, w in (("T43_plain_B24L16_k16__v2.log", "264 / 704"), ("T45_split_B24L16_r150__v2.log", "123 / 316")):
+        r = [x for _, x in mrv(f)]
+        if f"{med(r):.0f} / {max(r):.0f}" != w:
+            out.append(f"{f}: r_med/r_max {med(r):.0f} / {max(r):.0f}, text {w}")
+    return out
+
+
+@check("text.ls16.volume")
+def _():
+    out = []
+    S = ["T50_plain_S_2448_L8__v2", "T50b_plain_S_2448_L8__000802", "T50b_plain_S_2448_L8__000902",
+         "T50_plain_S_2448_L8__000702"]
+    B = ["T45_split_B2448_r150__v2", "T50b_split_B_2448_L8__000802", "T50b_split_B_2448_L8__000902",
+         "T50_split_B_2448_L8__000702"]
+    for lab, runs, w in (("shared S", S, "25.3-35.5"), ("split B", B, "30.2-39.6")):
+        v = [mrv(f + ".log") for f in runs]
+        if span([med([x for _, x in m]) for m in v], r_fmt) != w:
+            out.append(f"{lab} r_med {span([med([x for _, x in m]) for m in v], r_fmt)}, text {w}")
+        if max(x for m in v for _, x in m) >= 100 or sum(len(m) for m in v) != 64:
+            out.append(f"{lab}: not all 64 measured r below 100")
+    em = [med([s * x for s, x in mrv(f + ".log")]) for f in B]
+    if span(em, lambda x: f"{x:.3f}") != "0.211-0.224":
+        out.append(f"split B eta_med {span(em, lambda x: f'{x:.3f}')}, text 0.211-0.224")
+    y = lambda f: ghost_y(f + ".log")[0]
+    checks = (("S 16^4", [y("T55_S_L16")], "0.0021", lambda x: f"{x:.4f}"),
+              ("S 24^4", [y(f"T55_S24L16__{c}") for c in ("v2", "000502", "000602", "000702")], "0.010-0.048",
+               lambda x: f"{x:.3f}"),
+              ("B 16^4", [y("T54_B_L16")], "0.017", lambda x: f"{x:.3f}"),
+              ("B 24^4", [y(f"T55_B24L16__{c}") for c in ("v2", "000702")], "0.11-0.21", lambda x: f"{x:.2f}"),
+              ("B 3 rounds, lowest three", [e for c in ("v2", "000702") for e in ghost_y(f"T55_B24L16__{c}.log")[:3]],
+               "0.11-0.30", lambda x: f"{x:.2f}"),
+              ("B 5 rounds, lowest three", [e for c in ("v2", "000702") for e in ghost_y(f"T56_B24L16_b5__{c}.log")[:3]],
+               "0.006-0.039", lambda x: f"{x:.3f}"))
+    for lab, v, w, fmt in checks:
+        if span(v, fmt) != w:
+            out.append(f"eta-tilde {lab}: logs {span(v, fmt)}, text {w}")
+    for c in ("v2", "000702"):
+        if any(x[2] < 0.2 for x in ghost_w(f"T55_B24L16__{c}.log")):
+            out.append(f"split B 24^4 {c}: a Ritz vector with rho < 0.2")
+    return out
+
+
+@check("text.ls16comp.rounds")
+def _():
+    out = []
+    want = {"T56_B24L16_b5__v2.log": False, "T56_B24L16_b5__000702.log": False,
+            "T59_split_B_24L16_r6probe__000702.log": False, "T57_shared_S_24L16_auto__000502.log": False,
+            "T57_split_B_24L16_auto__000602.log": False}
+    for f, w in want.items():
+        if it91(f)[1] != w:
+            out.append(f"{f}: converged {it91(f)[1]}, text {w}")
+    for f, n in (("T57_shared_S_24L16_auto__000502.log", 2), ("T57_split_B_24L16_auto__000602.log", 4)):
+        if len(rounds(ls16(f))) != n:
+            out.append(f"{f}: {len(rounds(ls16(f)))} rounds, text {n}")
+    for v in ("shared_S", "split_B"):
+        bad = [c for c in ("v2", "000502", "000602", "000702") if not it91(f"T60_{v}_24L16_r3__{c}.log")[1]]
+        if bad:
+            out.append(f"three rounds {v}: stalls on {bad}")
+    return out
+
+
+@check("text.abs.ls16")
+def _():
+    """Abstract and Summary: 18-29 (shared S), 23-29 (split B), shared B stalls on two of three configurations."""
+    out = []
+    for v, w in (("shared_S", "18-29"), ("split_B", "23-29")):
+        it = [it91(f"T60_{v}_24L16_r3__{c}.log")[0] for c in ("v2", "000502", "000602", "000702")]
+        if span(it, str) != w:
+            out.append(f"{v}: {span(it, str)}, text {w}")
+    sh = [it91(f)[1] for f in ("K_24_B_L16_b4442_r3__v2.log", "A_24_B_L16_b4442_r3__000502_it50.log",
+                               "Q_24_B_L16_b4442_r3__000602.log")]
+    if sh.count(False) != 2:
+        out.append(f"shared B 4^3x2, configurations 1-3 converged {sh}; text: two of three stall")
+    return out
+
+
+CHECKS["text.summary.ls16"] = CHECKS["text.abs.ls16"]
+CHECKS["tab.ls16comp.24L16.fixed3"] = CHECKS["text.abs.ls16"]
+
+
 def main():
     rows = list(csv.DictReader(open(os.path.join(DATA, "manifest.tsv")), delimiter="\t"))
     count = {}
     for r in rows:
         status, notes = "NOCHECK", []
+        if r["action"] == "removed":
+            count["REMOVED"] = count.get("REMOVED", 0) + 1
+            continue
         # the printed value still at file:line
-        f, ln = r["file:line"].split(":")
-        lines = ln.split("-")
-        lo, hi = int(lines[0]), int(lines[-1])
+        try:
+            f, lo, hi = locate(r["file:line"])
+        except (KeyError, ValueError) as e:
+            print(f"{'TEX-CHANGED':11s} {r['id']:24s} {r['file:line']:28s} {r['quantity']}\n            {e}")
+            count["TEX-CHANGED"] = count.get("TEX-CHANGED", 0) + 1
+            continue
         text = norm(" ".join(tex_lines(f)[lo - 1:hi]))
         miss = [tok for tok in re.findall(r"[-+]?\d+(?:\.\d+)?", norm(r["value(s)"])) if tok.lstrip("+-") not in text]
         tex_ok = not miss
@@ -1390,7 +1795,7 @@ def main():
 
 
 # Checks that print what the logs give instead of an automatic comparison (claims, loose numbers).
-INFO_ONLY = {"text.bandwidth", "ps.correlator", "text.volume.growth", "text.volume.order", "sens.cap", "text.probe",
+INFO_ONLY = {"text.bandwidth", "ps.correlator", "text.volume.order", "sens.cap", "text.probe",
              "text.theta", "text.fov.regulator", "text.adjoint", "spectrum.table", "pseudo.table", "text.dual",
              "text.b5", "text.dagger.tworounds", "text.g5check", "configs.q2to4", "text.configs.Qdiff", "cgform.claims",
              "params.setups", "text.borici"}

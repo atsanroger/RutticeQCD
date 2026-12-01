@@ -35,10 +35,10 @@
 \contentsline {subsubsection}{\numberline {1}Why factorize}{12}{subsubsection.3.1.1}%
 \contentsline {paragraph}{The correction.}{12}{section*.23}%
 \contentsline {paragraph}{\New Cost of factorized coarsening.}{13}{section*.24}%
-\contentsline {subsubsection}{\numberline {2}The lifts $s$, $B_5s$, and $\hat t$}{13}{subsubsection.3.1.2}%
-\contentsline {paragraph}{The first solve.}{14}{section*.25}%
+\contentsline {subsubsection}{\numberline {2}The lifts $s$, $B_5s$, and $\hat t$}{14}{subsubsection.3.1.2}%
+\contentsline {paragraph}{The first solve.}{15}{section*.25}%
 \contentsline {paragraph}{The second solve.}{15}{section*.26}%
-\contentsline {paragraph}{The two lifts.}{15}{section*.27}%
+\contentsline {paragraph}{The two lifts.}{16}{section*.27}%
 \contentsline {subsubsection}{\numberline {3}Aggregation and prolongation}{16}{subsubsection.3.1.3}%
 \contentsline {paragraph}{\New Shared and separate bases.}{16}{section*.28}%
 \contentsline {paragraph}{\New CholeskyQR2.}{17}{section*.29}%
@@ -48,62 +48,63 @@
 \contentsline {paragraph}{In practice.}{17}{section*.32}%
 \contentsline {paragraph}{The left form.}{17}{section*.33}%
 \contentsline {subsubsection}{\numberline {5}The coarse operators}{18}{subsubsection.3.1.5}%
+\contentsline {paragraph}{\New The coarse matrix $M_c$.}{18}{section*.34}%
 \contentsline {subsection}{\numberline {B}The coarse solvers}{18}{subsection.3.2}%
-\contentsline {subsubsection}{\numberline {1}The quark factor}{18}{subsubsection.3.2.1}%
-\contentsline {subsubsection}{\numberline {2}The Pauli--Villars factor}{18}{subsubsection.3.2.2}%
-\contentsline {subsubsection}{\numberline {3}Levels below the coarse lattice}{19}{subsubsection.3.2.3}%
-\contentsline {subsection}{\numberline {C}The Chebyshev smoother and the cycle}{19}{subsection.3.3}%
-\contentsline {subsubsection}{\numberline {1}Smoother}{19}{subsubsection.3.3.1}%
-\contentsline {subsubsection}{\numberline {2}Cycle}{20}{subsubsection.3.3.2}%
-\contentsline {subsection}{\numberline {D}Setup}{20}{subsection.3.4}%
+\contentsline {subsubsection}{\numberline {1}The quark factor}{19}{subsubsection.3.2.1}%
+\contentsline {subsubsection}{\numberline {2}The Pauli--Villars factor}{19}{subsubsection.3.2.2}%
+\contentsline {subsubsection}{\numberline {3}Levels below the coarse lattice}{20}{subsubsection.3.2.3}%
+\contentsline {subsection}{\numberline {C}The Chebyshev smoother and the cycle}{20}{subsection.3.3}%
+\contentsline {subsubsection}{\numberline {1}Smoother}{20}{subsubsection.3.3.1}%
+\contentsline {subsubsection}{\numberline {2}Cycle}{21}{subsubsection.3.3.2}%
+\contentsline {subsection}{\numberline {D}Setup}{21}{subsection.3.4}%
 \contentsline {subsubsection}{\numberline {1}Chebyshev-filtered subspace iteration}{21}{subsubsection.3.4.1}%
-\contentsline {subsubsection}{\numberline {2}Bootstrap}{21}{subsubsection.3.4.2}%
-\contentsline {paragraph}{\New Number of rounds.}{22}{section*.34}%
+\contentsline {subsubsection}{\numberline {2}Bootstrap}{22}{subsubsection.3.4.2}%
+\contentsline {paragraph}{\New Number of rounds.}{22}{section*.35}%
 \contentsline {subsection}{\numberline {E}The outer solver}{23}{subsection.3.5}%
 \contentsline {section}{\numberline {IV}Solving with $D^{\dagger }$}{24}{section.4}%
 \contentsline {subsection}{\numberline {A}\New $D^{\dagger }$ through $D$ itself}{24}{subsection.4.1}%
-\contentsline {subsection}{\numberline {B}\New A preconditioner for any coefficients}{24}{subsection.4.2}%
+\contentsline {subsection}{\numberline {B}\New A preconditioner for any coefficients}{25}{subsection.4.2}%
 \contentsline {subsection}{\numberline {C}On the even sites}{25}{subsection.4.3}%
-\contentsline {subsection}{\numberline {D}\New Why we do not invert $D_-$}{25}{subsection.4.4}%
-\contentsline {section}{\numberline {V}Numerical results}{26}{section.5}%
-\contentsline {subsection}{\numberline {A}Setups}{26}{subsection.5.1}%
-\contentsline {paragraph}{Numerical setup.}{26}{section*.35}%
-\contentsline {subsection}{\numberline {B}Performance}{26}{subsection.5.2}%
-\contentsline {subsubsection}{\numberline {1}Comparison with CGNE}{26}{subsubsection.5.2.1}%
-\contentsline {paragraph}{The reference solver.}{27}{section*.36}%
-\contentsline {paragraph}{Mass dependence.}{27}{section*.37}%
-\contentsline {paragraph}{A point-source propagator.}{27}{section*.38}%
-\contentsline {paragraph}{Volume.}{27}{section*.39}%
-\contentsline {subsubsection}{\numberline {2}Solves with $D^{\dagger }$}{27}{subsubsection.5.2.2}%
-\contentsline {paragraph}{Single solves.}{27}{section*.40}%
-\contentsline {subsection}{\numberline {C}What each part contributes}{28}{subsection.5.3}%
-\contentsline {subsubsection}{\numberline {1}Krylov on $\tilde A_{L}$ without the multigrid}{29}{subsubsection.5.3.1}%
-\contentsline {subsubsection}{\numberline {2}Choice of the prolongation basis}{29}{subsubsection.5.3.2}%
-\contentsline {subsubsection}{\numberline {3}The regularized Pauli--Villars solve}{30}{subsubsection.5.3.3}%
-\contentsline {subsubsection}{\numberline {4}Sensitivity to the parameters}{30}{subsubsection.5.3.4}%
-\contentsline {paragraph}{\New Automatic number of rounds.}{31}{section*.41}%
-\contentsline {subsection}{\numberline {D}Why the method converges}{32}{subsection.5.4}%
-\contentsline {paragraph}{Truncated GCR and inexact coarse solves.}{33}{section*.42}%
-\contentsline {subsection}{\numberline {E}\New Shared-basis and split-basis coarsening across $L_s$ and volume}{33}{subsection.5.5}%
-\contentsline {paragraph}{Spurious coarse directions and the ratio $r_i$.}{33}{section*.43}%
-\contentsline {paragraph}{Wrong-wall ghosts.}{33}{section*.44}%
-\contentsline {paragraph}{Volume dependence of $r_i$ and $\eta _i$.}{34}{section*.45}%
-\contentsline {section}{\numberline {VI}Summary}{36}{section.6}%
-\contentsline {paragraph}{Code.}{36}{section*.46}%
-\contentsline {section}{\numberline {VII}\New Future work}{37}{section.7}%
-\contentsline {section}{Acknowledgments}{37}{section*.47}%
-\contentsline {section}{Appendices}{39}{section*.47}%
-\contentsline {section}{\numberline {A}The notation of other references}{39}{appendix.A}%
-\contentsline {section}{\numberline {B}Gauge configurations}{39}{appendix.B}%
-\contentsline {section}{\numberline {C}Krylov solvers and Chebyshev iteration}{40}{appendix.C}%
-\contentsline {paragraph}{Flexible GCR($k$).}{40}{section*.48}%
-\contentsline {paragraph}{FGMRES.}{40}{section*.49}%
-\contentsline {paragraph}{CGNE.}{40}{section*.50}%
-\contentsline {paragraph}{Mixed precision.}{41}{section*.51}%
-\contentsline {paragraph}{BiCGStab.}{41}{section*.52}%
-\contentsline {paragraph}{Chebyshev iteration.}{41}{section*.53}%
-\contentsline {paragraph}{Two even-odd forms.}{41}{section*.54}%
-\contentsline {section}{\numberline {D}\New Spectrum and pseudospectra of the cycle}{43}{appendix.D}%
-\contentsline {subsection}{\numberline {1}Spectrum}{43}{subsection.D.1}%
-\contentsline {subsection}{\numberline {2}Pseudospectra and a bound for GMRES}{43}{subsection.D.2}%
-\contentsline {section}{\numberline {E}Tables of the numerical results}{45}{appendix.E}%
+\contentsline {subsection}{\numberline {D}\New Why we do not invert $D_-$}{26}{subsection.4.4}%
+\contentsline {section}{\numberline {V}Numerical results}{28}{section.5}%
+\contentsline {subsection}{\numberline {A}Setups}{28}{subsection.5.1}%
+\contentsline {paragraph}{Numerical setup.}{28}{section*.36}%
+\contentsline {subsection}{\numberline {B}Performance}{28}{subsection.5.2}%
+\contentsline {subsubsection}{\numberline {1}Comparison with CGNE}{28}{subsubsection.5.2.1}%
+\contentsline {paragraph}{The reference solver.}{28}{section*.37}%
+\contentsline {paragraph}{Mass dependence.}{28}{section*.38}%
+\contentsline {paragraph}{A point-source propagator.}{29}{section*.39}%
+\contentsline {paragraph}{Volume.}{29}{section*.40}%
+\contentsline {subsubsection}{\numberline {2}Solves with $D^{\dagger }$}{29}{subsubsection.5.2.2}%
+\contentsline {paragraph}{Single solves.}{29}{section*.41}%
+\contentsline {subsection}{\numberline {C}What each part contributes}{30}{subsection.5.3}%
+\contentsline {subsubsection}{\numberline {1}Krylov on $\tilde A_{L}$ without the multigrid}{30}{subsubsection.5.3.1}%
+\contentsline {subsubsection}{\numberline {2}Choice of the prolongation basis}{31}{subsubsection.5.3.2}%
+\contentsline {subsubsection}{\numberline {3}The regularized Pauli--Villars solve}{31}{subsubsection.5.3.3}%
+\contentsline {subsubsection}{\numberline {4}Sensitivity to the parameters}{32}{subsubsection.5.3.4}%
+\contentsline {paragraph}{\New Automatic number of rounds.}{33}{section*.42}%
+\contentsline {subsection}{\numberline {D}Why the method converges}{33}{subsection.5.4}%
+\contentsline {paragraph}{Truncated GCR and inexact coarse solves.}{34}{section*.43}%
+\contentsline {subsection}{\numberline {E}\New Shared-basis and split-basis coarsening across $L_s$ and volume}{34}{subsection.5.5}%
+\contentsline {paragraph}{Spurious coarse directions and the ratio $r_i$.}{34}{section*.44}%
+\contentsline {paragraph}{Wrong-wall ghosts.}{35}{section*.45}%
+\contentsline {paragraph}{Volume dependence of $r_i$ and $\eta _i$.}{35}{section*.46}%
+\contentsline {section}{\numberline {VI}Summary}{38}{section.6}%
+\contentsline {paragraph}{Code.}{38}{section*.47}%
+\contentsline {section}{\numberline {VII}\New Future work}{39}{section.7}%
+\contentsline {section}{Acknowledgments}{39}{section*.48}%
+\contentsline {section}{Appendices}{41}{section*.48}%
+\contentsline {section}{\numberline {A}The notation of other references}{41}{appendix.A}%
+\contentsline {section}{\numberline {B}Gauge configurations}{41}{appendix.B}%
+\contentsline {section}{\numberline {C}Krylov solvers and Chebyshev iteration}{42}{appendix.C}%
+\contentsline {paragraph}{Flexible GCR($k$).}{42}{section*.49}%
+\contentsline {paragraph}{FGMRES.}{42}{section*.50}%
+\contentsline {paragraph}{CGNE.}{42}{section*.51}%
+\contentsline {paragraph}{Mixed precision.}{43}{section*.52}%
+\contentsline {paragraph}{BiCGStab.}{43}{section*.53}%
+\contentsline {paragraph}{Chebyshev iteration.}{43}{section*.54}%
+\contentsline {paragraph}{Two even-odd forms.}{43}{section*.55}%
+\contentsline {section}{\numberline {D}\New Spectrum and pseudospectra of the cycle}{45}{appendix.D}%
+\contentsline {subsection}{\numberline {1}Spectrum}{45}{subsection.D.1}%
+\contentsline {subsection}{\numberline {2}Pseudospectra and a bound for GMRES}{45}{subsection.D.2}%
+\contentsline {section}{\numberline {E}Tables of the numerical results}{47}{appendix.E}%

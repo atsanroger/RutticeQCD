@@ -160,8 +160,7 @@ B & $0.01$ & $204$ & $13$--$14$ & $6.0$--$6.5$ & \New $1887$--$1985$ & $27.2$--$
 \paragraph{Volume.} The advantage of the multigrid grows with the volume (Fig.~\ref{fig:volume},
 Table~\ref{tab:volume}). In solve time, setup excluded, it is slower than CGNE (S) or level with it
 (B) on $12^4$, faster on $16^4$ in setup~B while the ranges overlap in setup~S, and clearly faster
-from $24^4$ on. From $12^4$ to $24^3\times48$ its iterations grow by a factor of $0.95$--$1.83$ (S)
-and $1.31$--$1.38$ (B) across the four configurations, while those of CGNE grow $7$--$25$ times. Its setup grows with the
+from $24^4$ on. Its setup grows with the
 volume. Neff's $\alpha=0.6$ saves CG a larger share of its iterations (Fig.~\ref{fig:cgform}) than the
 multigrid (Table~\ref{tab:massscan}), as Sec.~\ref{sec:eo} expects.
 
@@ -425,7 +424,8 @@ $r_{\max}$ entries and all $L_s\ge12$ runs use three fixed bootstrap rounds. GCR
 over four configurations (or the listed configuration); ``stall'' marks runs that do not reach
 $|r|^2/|b|^2<10^{-18}$ within the iteration limit ($300$ or $2000$). The last two columns list the
 median and maximum of $r_i$ (Eq.~\eqref{eq:ratio_r}) over the $16$ smallest singular directions of
-$\Dc$ on configurations~1 and~4 (all four configurations on $24^3\times48$ at $L_s=8$).}
+$\Dc$ on configurations~1 and~4, or on the one configuration given in parentheses (all four
+configurations for shared~S and split~B on $24^3\times48$ at $L_s=8$).}
 \label{tab:ls16comp}
 \footnotesize
 \renewcommand{\arraystretch}{1.08}
@@ -436,22 +436,22 @@ lattice, $L_s$ & setup & basis & GCR(2) & $r_{\mathrm{med}}$ & $r_{\max}$\\
 \midrule
 $12^4$, $L_s=8$ & S & shared & $11$--$19$ & $6.6$--$8.6$ & $258$--$440$\\
  & S & split & $11$--$15$ & --- & ---\\
- & B & shared & $12$--$13$ & $20.8$ & $35.8$\\
+ & B & shared & $12$--$13$ & $20.8$ & $35.8$ (c.~1)\\
  & B & split & $13$--$14$ & $11.9$--$13.0$ & $20.5$--$21.9$\\
 \addlinespace[2pt]
 $16^4$, $L_s=8$ & S & shared & $11$ & $14.1$--$14.6$ & $62.5$--$172$\\
- & S & split & $11$--$14$ & $15.3$ & $219$\\
- & B & shared & $13$ & $26.8$ & $39.8$\\
+ & S & split & $11$--$14$ & $15.3$ & $219$ (c.~4)\\
+ & B & shared & $13$ & $26.8$ & $39.8$ (c.~1)\\
  & B & split & $14$--$15$ & $10.6$--$11.9$ & $22.6$--$24.2$\\
 \addlinespace[2pt]
 $24^4$, $L_s=8$ & S & shared & $13$--$16$ & $17.3$--$19.7$ & $50.9$--$74.7$\\
- & S & split & $14$--$21$ & $106$ & $341$\\
- & B & shared & $15$--$16$ & $35.7$ & $62.2$\\
+ & S & split & $14$--$21$ & $106$ & $341$ (c.~1)\\
+ & B & shared & $15$--$16$ & $35.7$ & $62.2$ (c.~1)\\
  & B & split & $17$--$19$ & $22.8$--$25.7$ & $36.7$--$44.8$\\
 \addlinespace[2pt]
 $24^3\times48$, $L_s=8$ & S & shared & $18$--$22$ & $25.3$--$35.5$ & $36.7$--$80.0$\\
- & S & split & $23$--$31$ & $64.7$ & $274$\\
- & B & shared & $16$--$18$ & $49.3$ & $63.4$\\
+ & S & split & $23$--$31$ & $64.7$ & $274$ (c.~1)\\
+ & B & shared & $16$--$18$ & $49.3$ & $63.4$ (c.~1)\\
  & B & split & $18$--$22$ & $30.2$--$39.6$ & $39.5$--$51.2$\\
 \midrule
 $16^4$, $L_s=12$ (c.~4) & S & shared & $16$ & $12.5$ & $93.6$\\
@@ -459,8 +459,8 @@ $16^4$, $L_s=12$ (c.~4) & S & shared & $16$ & $12.5$ & $93.6$\\
 $24^4$, $L_s=12$ & S & shared & $15$--$24$ & --- & ---\\
 \midrule
 $16^4$, $L_s=16$ & S & shared & $11$--$21$ & $14.1$--$17.5$ & $83.1$--$89.7$\\
- & S & split & $11$--$65$ & $23.8$ & $1197$\\
- & B & shared & $14$--$22$ & $50.5$ & $112$\\
+ & S & split & $11$--$65$ & $23.8$ & $1197$ (c.~4)\\
+ & B & shared & $14$--$22$ & $50.5$ & $112$ (c.~1)\\
  & B & split & $15$--$20$ & $43.1$--$54.9$ & $89.1$--$167$\\
 \addlinespace[2pt]
 $24^4$, $L_s=16$ & S & shared & $18$--$29$ & $50.7$--$53.9$ & $146$--$211$\\
@@ -529,9 +529,7 @@ At $L_s=8$, outer iterations grow slowly from $12^4$ to $24^3\times48$ ($32\time
 four-dimensional volume) for both adopted variants, and all $64$ measured low modes of each adopted
 variant across the four $24^3\times48$ configurations stay below $r=100$
 ($r_{\mathrm{med}}=25.3$--$35.5$ for shared~S and $30.2$--$39.6$ for split~B, with
-$\eta_{\mathrm{med}}=0.211$--$0.224$ across all four split~B configurations). At $L_s=16$ with
-$4^4$ blocks ($12^4$, $16^4$, and $24^4$), the singular-vector residual $\eta_i=\|A\Pro v_i\|$
-collapses onto a volume-independent plateau of $1.1$--$1.8$ for $\sigma_i\gtrsim10^{-2}$. To
+$\eta_{\mathrm{med}}=0.211$--$0.224$ across all four split~B configurations). To
 separate true low modes from mixed singular directions in the split basis, we diagonalize the
 $16\times16$ Gram matrix $V_k\dg\Pq\dg\Dsym\dg\Dsym\Pq V_k$ on the lowest $k=16$ singular subspace
 $V_k$, giving unit eigenvectors $y_j$ with fine residual norms $\tilde\eta_j=\|\Dsym\Pq y_j\|$.
