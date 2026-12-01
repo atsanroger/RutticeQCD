@@ -198,6 +198,19 @@ pub fn run_on(
     out: &mut dyn Write,
     comm: Arc<dyn Comm>,
 ) -> Result<(), Box<dyn Error>> {
+    // The search of RUTTICE_MR_K solves D_c v = g accurately at every step (subspace iteration),
+    // which the regularized quark solve ((A†A + ε) or (AA† + ε), solver_type CG) does not do;
+    // refuse the pair before the setup instead of failing at the first correction.
+    if std::env::var_os("RUTTICE_MR_K").is_some_and(|s| !s.is_empty())
+        && params.multigrid().is_some_and(|(cycle, _, _)| cycle.d_solver.krylov().is_none())
+    {
+        return Err(
+            "RUTTICE_MR_K needs a Krylov quark coarse solve, but \
+             MultiGrid_Level1.Coarse_Solver_D.solver_type is CG (regularized); \
+             unset RUTTICE_MR_K or use BiCGStab or GCR"
+                .into(),
+        );
+    }
     // The other experimental switches of the coarse correction exist only in the device multigrid; the
     // CPU multigrid would run the paper's correction instead, so a run asking for them is refused.
     if params.main.backend != Backend::CudaBridge {

@@ -97,7 +97,10 @@ pub type CoarseSolve<'a, C> =
 
 /// x = (A†A + ε)⁻¹ A† g by CG on all coarse sites, from x = 0: against A⁻¹ g, the component along
 /// a right singular vector of A is multiplied by σ²/(σ² + ε). `adj` applies A†; `n` counts the
-/// applications of either.
+/// applications of either. exp/hsym, `ne` (RUTTICE_CGNE for the quark factor): CGNE instead,
+/// x = A† y with (A A† + ε) y = g, whose CG residual is g − A x (ε = 0), the residual of a Krylov
+/// solve on A.
+#[allow(clippy::too_many_arguments)]
 fn regularized_solve<C: Vector, D: CoarseOperator<C> + ?Sized>(
     a: &D,
     adj: &dyn ApplyAdjoint<C>,
@@ -106,8 +109,24 @@ fn regularized_solve<C: Vector, D: CoarseOperator<C> + ?Sized>(
     n: &Cell<usize>,
     x: &mut C,
     g: &C,
+    ne: bool,
 ) {
     let nv = g.num_vectors();
+    if ne {
+        let mut y = g.zeros_like();
+        let mut t = g.zeros_like();
+        let mut normal = FnMap(|out: &mut C, inp: &C| {
+            fit(&mut t, inp);
+            adj.apply_adjoint(&mut t, inp);
+            a.mult(out, &t);
+            n.set(n.get() + 2 * inp.num_vectors());
+            out.axpy(&vec![C64::new(eps, 0.0); inp.num_vectors()], inp);
+        });
+        let _ = crate::solver::Cg::inner(stop).solve(&mut normal, None, &mut y, g);
+        adj.apply_adjoint(x, &y);
+        n.set(n.get() + nv);
+        return;
+    }
     let mut b = g.zeros_like();
     adj.apply_adjoint(&mut b, g);
     n.set(n.get() + nv);
@@ -697,7 +716,7 @@ where
             w.set_zero();
             if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.pv_solver, coarse_pv_adj)
             {
-                regularized_solve(coarse_pv, &**adj, eps, pv_stop, n, w, gc_pv);
+                regularized_solve(coarse_pv, &**adj, eps, pv_stop, n, w, gc_pv, false);
             } else if params.pv_solver == CoarseKrylov::Minres {
                 coarse_pv.gamma5(gc_pv);
                 minres_on_hermitian(
@@ -762,7 +781,16 @@ where
             // c = (P†DP)⁻¹ g, or regularized as the second factor.
             c.set_zero();
             if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.d_solver, coarse_d_adj) {
-                regularized_solve(&*coarse_d, &**adj, eps, stop, n, c, gc);
+                regularized_solve(
+                    &*coarse_d,
+                    &**adj,
+                    eps,
+                    stop,
+                    n,
+                    c,
+                    gc,
+                    crate::env::switch("RUTTICE_CGNE"),
+                );
             } else {
                 let d_solver = params.d_solver.krylov().expect("a Krylov solver");
                 solve_shared(
