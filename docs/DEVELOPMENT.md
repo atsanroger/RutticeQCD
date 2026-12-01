@@ -162,11 +162,12 @@ its commit; the commits behind the numbers of the multigrid note are listed in
 should come from a release of `main`.
 
 The domain-wall multigrid is still changing. The multigrid note
-(`docs/mg_background/MDWF_MULTIGRID_NOTE`, Sec. III) describes the method under study. It
-coarsens the quark factor as P† D B5⁻¹ P, with B5 = b − cY. On `main` this coarsening is
-switched on by `RUTTICE_DSYM=1`; without it the multigrid coarsens D itself, P† D P. The
-branch `exp/dsym` makes the first the default, under the key
-`MultiGrid.coarse_quark_operator`, and is not merged yet.
+(`docs/mg_background/MDWF_MULTIGRID_NOTE`, Sec. III) defines two coarse operators of the quark
+factor. The first is P† D P, the coarsening of D itself, which `main` runs by default and
+which gives the benchmarks at L_s = 8. The second is P† D B5⁻¹ P, with B5 = b − cY, which
+`RUTTICE_DSYM=1` switches on; the note compares the two at L_s = 8 and 16. The branch
+`exp/dsym` makes the second the default, under the key `MultiGrid.coarse_quark_operator`,
+and is not merged.
 
 The other `RUTTICE_*` variables of the multigrid, for example `RUTTICE_SPLIT`,
 `RUTTICE_MR_*`, `RUTTICE_GHOST_DIAG`, `RUTTICE_DUMP_QUARK`, `RUTTICE_REPAIR*`,
