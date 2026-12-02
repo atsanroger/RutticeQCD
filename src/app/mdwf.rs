@@ -697,7 +697,7 @@ where
                         &rhs,
                     );
                     stalled = g.stalled;
-                    drop(counted_pre);
+                    let _ = counted_pre;
                     coarse_own += coarse_applications(&pre_p, &single_p);
                     (solved, g.history.take())
                 } else {

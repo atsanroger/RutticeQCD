@@ -35,7 +35,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Whether `RUTTICE_CHECKSUM` asks for the checksums of the stages of a run.
-
 fn checksums() -> bool {
     crate::env::switch("RUTTICE_CHECKSUM")
 }

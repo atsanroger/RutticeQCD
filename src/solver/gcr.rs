@@ -352,7 +352,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fermion::{Bound, FermionOp, Variant, Wilson, WilsonParams};
+    use crate::fermion::{FermionOp, Variant, Wilson, WilsonParams};
     use crate::gauge::random_gauge;
     use crate::{random_spinor, Boundary, Field, Lattice, Spinor};
 
