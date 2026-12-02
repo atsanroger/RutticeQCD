@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Domain-wall propagator runs: `MultiGrid.Setup.bootstrap_maximum_number_of_rounds : n`. Where
+  GCR stalls (|r|²/|b|² falls by less than 10 over 10 steps), one more bootstrap round of the
+  kept test vectors, P and the coarse parts made again, and the solve goes on from its
+  solution, up to n rounds in all; on the CPU and the device. The added round is the round a
+  run with one round more does (`BootstrapParams::first_round`; equal Ritz values on 24⁴
+  L_s = 16). Refused with `auto` rounds or a gain, with another solver, and in HMC files.
 - The Γ-method no longer prints an error of 0 and a negative τ_int for a short series. When the
   variance of the mean it estimates, C_F(W)/N after the bias correction, is not positive (two
   or three anti-correlated measurements, as the flow of 24⁴ 602/702 gave), `gamma_method`

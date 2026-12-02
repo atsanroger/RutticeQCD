@@ -35,12 +35,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Whether `RUTTICE_CHECKSUM` asks for the checksums of the stages of a run.
-/// exp/stall-rounds: GCR has stalled when the largest |r|²/|b|² has fallen by less than
-/// `STALL_FACTOR` over the last `STALL_WINDOW` steps. At 24⁴ L_s = 16 (8 configurations, the
-/// cycle of 3 rounds) |r|²/|b|² falls by 1800 or more in every 10 steps to 1e-18; the cycles
-/// known to stall (2, 4, 5, 6 rounds) level off between 1e-6 and 1e-10 and fall by less than 2.
-const STALL_WINDOW: usize = 10;
-const STALL_FACTOR: f64 = 10.0;
 
 fn checksums() -> bool {
     crate::env::switch("RUTTICE_CHECKSUM")
@@ -654,7 +648,7 @@ pub(super) fn run(
                 let cycles = backend.cycles(ops.plain()?, &outers, lat, m, parts)?;
                 let mut cycle = cycles.cycle(0);
                 let mut g = crate::solver::Gcr::new(stop, s.number_of_kept_directions)
-                    .stalling(STALL_WINDOW, STALL_FACTOR);
+                    .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
                 if detailed {
                     g = g.recording();
                 }

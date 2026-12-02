@@ -115,6 +115,13 @@ impl std::error::Error for CliError {}
 /// the solution x so far, until |D x − b|²/|b|² is below the tolerance of the parameter file.
 pub(crate) const MAX_CORRECTIONS: usize = 5;
 
+/// `Setup.bootstrap_maximum_number_of_rounds`: GCR has stalled when the largest |r|²/|b|² has fallen by less than
+/// `STALL_FACTOR` over the last `STALL_WINDOW` steps. At 24⁴ L_s = 16 (8 configurations, the
+/// cycle of 3 rounds) |r|²/|b|² falls by 1800 or more in every 10 steps to 1e-18; the cycles
+/// known to stall (2, 4, 5, 6 rounds) level off between 1e-6 and 1e-10 and fall by less than 2.
+pub(crate) const STALL_WINDOW: usize = 10;
+pub(crate) const STALL_FACTOR: f64 = 10.0;
+
 /// The tolerance of the solver's own system for a correction on the residual r = b − D x, with
 /// |r_j|² (`rr`) and |b_j|² (`bb`) of every right-hand side: tolerance |b_j|²/|r_j|² at the
 /// smallest, which brings |D x − b|²/|b|² below `tolerance` if the solver's residual and that of
