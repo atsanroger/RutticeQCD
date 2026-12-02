@@ -14,6 +14,11 @@ pub struct Gcr<V> {
     /// With `recording`: |r|²/|b|² of every vector before every step (the residual of the
     /// recurrence), and after the last one, of every solve.
     pub(crate) history: Option<Vec<Vec<f64>>>,
+    /// With `stalling(w, f)`: the solve stops as not converged once the largest |r|²/|b|² of
+    /// the vectors has fallen by less than the factor f over the last w steps.
+    stall: Option<(usize, f64)>,
+    /// The last solve stopped for that.
+    pub(crate) stalled: bool,
 }
 
 impl<V: Vector> Gcr<V> {
@@ -24,12 +29,21 @@ impl<V: Vector> Gcr<V> {
             pairs: Vec::new(),
             r: None,
             history: None,
+            stall: None,
+            stalled: false,
         }
     }
 
     /// Keep the residual history (`history`).
     pub(crate) fn recording(mut self) -> Self {
         self.history = Some(Vec::new());
+        self
+    }
+
+    /// Stop as not converged when the largest |r|²/|b|² has fallen by less than `factor` over
+    /// the last `window` steps (`stalled` then says so).
+    pub(crate) fn stalling(mut self, window: usize, factor: f64) -> Self {
+        self.stall = Some((window, factor));
         self
     }
 }
@@ -62,6 +76,9 @@ impl<V: Vector> Solver<V> for Gcr<V> {
         let (mut rr, mut nq, mut residual) = (vec![0.0; nv], vec![0.0; nv], vec![0.0; nv]);
         let mut dots = vec![C64::ZERO; nv];
         let (mut iterations, mut cycles) = (0, 0);
+        // The largest |r|²/|b|² before every step, for `stall`.
+        let mut largest: Vec<f64> = Vec::new();
+        self.stalled = false;
         loop {
             a.mult_xpay(r, x, &minus_one, b);
             // `next`: the slot of the pair made in the coming step; the kept ones are the
@@ -104,6 +121,17 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                             .map(|j| rr[j] / b_norm[j].max(f64::MIN_POSITIVE))
                             .collect(),
                     );
+                }
+                if let Some((window, factor)) = self.stall {
+                    let now = (0..nv)
+                        .map(|j| rr[j] / b_norm[j].max(f64::MIN_POSITIVE))
+                        .fold(0.0_f64, f64::max);
+                    largest.push(now);
+                    let n = largest.len();
+                    if n > window && now * factor > largest[n - 1 - window] {
+                        self.stalled = true;
+                        break;
+                    }
                 }
                 let mut active: Vec<bool> = (0..nv).map(|j| rr[j] > tols[j] * b_norm[j]).collect();
                 if !active.iter().any(|a| *a) {
@@ -177,7 +205,7 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                     what: "the solution is not finite",
                 });
             }
-            if cycles >= self.stop.max_restarts || iterations >= limit {
+            if self.stalled || cycles >= self.stop.max_restarts || iterations >= limit {
                 return Err(SolveError::NotConverged(info));
             }
             cycles += 1;

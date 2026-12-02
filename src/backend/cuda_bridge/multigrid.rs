@@ -255,7 +255,7 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
                 cycle,
                 even,
             )?;
-            let mut a = || PvRatio::new(oa, ob, form, even, odd);
+            let a = || PvRatio::new(oa, ob, form, even, odd);
             let hi = match probe_top.get() {
                 Some(hi) => hi,
                 None => top_of(&mut a(), lat, even, cycle.seed, cycle.power_steps)?,

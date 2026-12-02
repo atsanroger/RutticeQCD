@@ -615,6 +615,7 @@ impl MultigridBlock {
             rounds,
             min_gain,
             min_rounds: BootstrapParams::automatic().min_rounds,
+            first_round: 0,
             steps: self.setup.bootstrap_number_of_steps,
             cycle,
         };

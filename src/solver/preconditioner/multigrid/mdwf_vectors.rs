@@ -255,6 +255,10 @@ pub struct BootstrapParams {
     /// stalled solve: the stall shows that the vectors are not good enough, whatever the probe
     /// on the lowest Ritz vector says.
     pub min_rounds: usize,
+    /// Rounds the vectors have had already: the bootstrap goes on with round `first_round`
+    /// (counted from 0) up to `rounds`, as the run that did those rounds would have. A round's
+    /// cycle has the levels below the coarse lattice from round 1 on.
+    pub first_round: usize,
     /// Steps of FGMRES on Ã x = y with the cycle, per vector and round.
     pub steps: usize,
     /// Settings of the cycle used (its coarse tolerance, smoother).
@@ -268,6 +272,7 @@ impl Default for BootstrapParams {
             rounds: 2,
             min_gain: None,
             min_rounds: 0,
+            first_round: 0,
             steps: 4,
             cycle: PvEoParams::default(),
         }
@@ -427,7 +432,7 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
     on_end: &mut dyn FnMut(usize, f64, f64),
 ) -> Result<H, E> {
     let (mut value, mut vector) = lowest(&y);
-    for round in 0..params.rounds {
+    for round in params.first_round..params.rounds {
         let mut ended = None;
         {
             let mut work = |a: &mut dyn LinearFn<H>, cycle: &mut dyn LinearFn<H>, vectors: H| {

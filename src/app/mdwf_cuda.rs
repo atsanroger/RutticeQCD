@@ -24,8 +24,10 @@ use crate::backend::cuda_bridge::{
 use crate::fermion::{FermionOp, PvRatio};
 use crate::field::park::{Park, Parked};
 use crate::solver::preconditioner::multigrid::{MdwfBackend, SetupStage};
+use crate::solver::SolveError;
 use crate::solver::{Chebyshev, Stop};
 use crate::{random_fifth, Field, Gauge, Half, Lattice, LinearFn, Parity, Spinor, Vector, C64};
+use std::cell::RefCell;
 use std::error::Error;
 use std::io::Write;
 use std::path::Path;
@@ -33,6 +35,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Whether `RUTTICE_CHECKSUM` asks for the checksums of the stages of a run.
+/// exp/stall-rounds: GCR has stalled when the largest |r|²/|b|² has fallen by less than
+/// `STALL_FACTOR` over the last `STALL_WINDOW` steps. At 24⁴ L_s = 16 (8 configurations, the
+/// cycle of 3 rounds) |r|²/|b|² falls by 1800 or more in every 10 steps to 1e-18; the cycles
+/// known to stall (2, 4, 5, 6 rounds) level off between 1e-6 and 1e-10 and fall by less than 2.
+const STALL_WINDOW: usize = 10;
+const STALL_FACTOR: f64 = 10.0;
+
 fn checksums() -> bool {
     crate::env::switch("RUTTICE_CHECKSUM")
 }
@@ -305,13 +314,37 @@ pub(super) fn run(
             if let Some(e) = failed {
                 return Err(e.into());
             }
-            Some((parts, *m))
+            Some((vectors, parts, *m))
         }
         _ => None,
     };
-    let cycles = match &built {
-        Some((parts, m)) => Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?),
-        None => None,
+    // exp/stall-rounds (RUTTICE_STALL_ROUNDS=n): where GCR stalls, one more bootstrap round of
+    // the kept test vectors, P and the coarse parts made again, and the solve goes on from the
+    // solution so far, until n rounds in all. The cycle is then made for every solve from the
+    // parts of now.
+    let stall_rounds = crate::env::parsed::<usize>("RUTTICE_STALL_ROUNDS", "a number of rounds");
+    if stall_rounds.is_some() {
+        let fixed = built
+            .as_ref()
+            .is_some_and(|(_, _, m)| m.bootstrap.min_gain.is_none());
+        if !fixed
+            || s.preconditioner_type != PreconditionerType::Multigrid
+            || s.solver_type != SolverType::Gcr
+            || s.mixed().is_some()
+            || crate::env::switch("RUTTICE_GCR_F32")
+            || crate::env::switch("RUTTICE_DAGGER_TEST")
+        {
+            return Err("RUTTICE_STALL_ROUNDS needs GCR with the multigrid and a number of bootstrap rounds (not auto); not with RUTTICE_GCR_F32 or RUTTICE_DAGGER_TEST".into());
+        }
+    }
+    let built = RefCell::new(built);
+    let held = match stall_rounds {
+        None => Some(built.borrow()),
+        Some(_) => None,
+    };
+    let cycles = match held.as_deref() {
+        Some(Some((_, parts, m))) => Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?),
+        _ => None,
     };
     let operator = || PvRatio::new(outer.0, outer.1, form, even, odd);
     let mut pre: Option<Box<dyn LinearFn<DeviceSpinor> + '_>> = match s.preconditioner_type {
@@ -327,6 +360,7 @@ pub(super) fn run(
             )))
         }
         PreconditionerType::None => None,
+        PreconditionerType::Multigrid if stall_rounds.is_some() => None,
         PreconditionerType::Multigrid => Some(
             cycles
                 .as_ref()
@@ -589,6 +623,9 @@ pub(super) fn run(
         ) = (None, None);
         let mut rr = vec![0.0; nv];
         let coarse_before = cycles.as_ref().map(|c| c.coarse_applications());
+        // With `stall_rounds`: the coarse applications of the cycles made per solve, the rounds
+        // added and their seconds.
+        let (mut coarse_own, mut added, mut adding) = (0, 0, 0.0);
         let counted = crate::meter::Counts::now();
         let start = Instant::now();
         // The seconds of the solves themselves, as without corrections: not the right-hand
@@ -612,30 +649,58 @@ pub(super) fn run(
             a.right_hand_side(&DeviceParities, &mut rhs, &target);
             let target = target.park()?;
             let mut sol = rhs.zeros_like();
-            let m = pre
-                .as_mut()
-                .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
             let began = Instant::now();
-            let (result, recorded) = match (s.solver_type, single.as_mut()) {
-                (SolverType::Cg, Some((sc, drop_sqr))) => {
-                    let solved = sc.reliable_normal(&mut a, &mut sol, &rhs, stop, *drop_sqr);
-                    (solved, None)
+            let mut stalled = false;
+            let (result, recorded) = if stall_rounds.is_some() {
+                let now = built.borrow();
+                let (_, parts, m) = now.as_ref().expect("checked above");
+                let cycles = backend.cycles(ops.plain()?, &outers, lat, m, parts)?;
+                let mut cycle = cycles.cycle(0);
+                let mut g = crate::solver::Gcr::new(stop, s.number_of_kept_directions)
+                    .stalling(STALL_WINDOW, STALL_FACTOR);
+                if detailed {
+                    g = g.recording();
                 }
-                // exp/ls16-diag: GCR with its kept pairs in single precision.
-                (SolverType::Gcr, _) if crate::env::switch("RUTTICE_GCR_F32") => {
-                    let like = rhs.shape_in::<f32>()?;
-                    let mut g = crate::solver::GcrLow::new(stop, s.number_of_kept_directions, like);
-                    if detailed {
-                        g = g.recording();
+                let solved = crate::solver::Solver::solve(
+                    &mut g,
+                    &mut a,
+                    Some(cycle.as_mut()),
+                    &mut sol,
+                    &rhs,
+                );
+                stalled = g.stalled;
+                drop(cycle);
+                coarse_own += cycles.coarse_applications();
+                (solved, g.history.take())
+            } else {
+                let m = pre
+                    .as_mut()
+                    .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
+                match (s.solver_type, single.as_mut()) {
+                    (SolverType::Cg, Some((sc, drop_sqr))) => {
+                        let solved = sc.reliable_normal(&mut a, &mut sol, &rhs, stop, *drop_sqr);
+                        (solved, None)
                     }
-                    let solved = g.solve(&mut a, m, &mut sol, &rhs);
-                    (solved, g.history.take())
+                    // exp/ls16-diag: GCR with its kept pairs in single precision.
+                    (SolverType::Gcr, _) if crate::env::switch("RUTTICE_GCR_F32") => {
+                        let like = rhs.shape_in::<f32>()?;
+                        let mut g =
+                            crate::solver::GcrLow::new(stop, s.number_of_kept_directions, like);
+                        if detailed {
+                            g = g.recording();
+                        }
+                        let solved = g.solve(&mut a, m, &mut sol, &rhs);
+                        (solved, g.history.take())
+                    }
+                    _ => s.solve_with(stop, &mut a, m, &mut sol, &rhs, detailed),
                 }
-                _ => s.solve_with(stop, &mut a, m, &mut sol, &rhs, detailed),
             };
             solving += began.elapsed();
-            if history.is_none() {
-                history = recorded;
+            match (&mut history, recorded) {
+                (None, r) => history = r,
+                // After an added round: the steps of the solve that goes on, after those before.
+                (Some(h), Some(r)) if added > 0 => h.extend(r),
+                _ => {}
             }
             if results.is_empty() {
                 checksum_line(out, &format!("the solution of {label}"), || sol.checksum())?;
@@ -668,12 +733,61 @@ pub(super) fn run(
             r.norm_sqr(&mut rr);
             worst = rr.iter().zip(&bb).fold(0.0_f64, |m, (r, b)| m.max(r / b));
             let failed = result.is_err();
+            let steps = match &result {
+                Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
+                _ => 0,
+            };
             results.push(result);
-            if failed || worst <= tolerance || results.len() > super::MAX_CORRECTIONS {
+            let done = built
+                .borrow()
+                .as_ref()
+                .map_or(0, |(_, _, m)| m.bootstrap.rounds);
+            let more = stalled && worst > tolerance && stall_rounds.is_some_and(|n| done < n);
+            if !more
+                && (failed || worst <= tolerance || results.len() - added > super::MAX_CORRECTIONS)
+            {
                 break x;
             }
             x_host = Some(x.park()?);
             target_host = Some(r.park()?);
+            if more {
+                // One more round of the kept vectors, as the run with `done + 1` rounds would
+                // do it; P and the coarse parts made again of them (the old ones first gone:
+                // the device holds one set).
+                let t = Instant::now();
+                let mut now = built.borrow_mut();
+                let (vectors, parts, m) = now.take().expect("checked above");
+                drop(parts);
+                let mut next = m;
+                next.bootstrap.first_round = done;
+                next.bootstrap.rounds = done + 1;
+                let mut lowest = None;
+                let mut report = |stage: SetupStage<'_>| {
+                    if let SetupStage::Round { lowest: l, .. } = stage {
+                        lowest = Some(l);
+                    }
+                };
+                let (vectors, parts, _) = backend.rebuild(
+                    ops.plain()?,
+                    &outers,
+                    lat,
+                    &next,
+                    Some(vectors),
+                    true,
+                    &mut report,
+                )?;
+                *now = Some((vectors, parts, next));
+                added += 1;
+                adding += t.elapsed().as_secs_f64();
+                writeln!(
+                    out,
+                    "  {label}: GCR stalled after {steps} iterations at |Dx−b|²/|b|² {worst:.1e}: bootstrap round {}, lowest Ritz value of Ã†Ã {:.3e}; {:.0} s; {}",
+                    done + 1,
+                    lowest.unwrap_or(f64::NAN),
+                    t.elapsed().as_secs_f64(),
+                    memory()
+                )?;
+            }
         };
         let (seconds, all) = (solving.as_secs_f64(), start.elapsed().as_secs_f64());
         let work = crate::meter::Counts::now().since(&counted);
@@ -681,6 +795,9 @@ pub(super) fn run(
             (Some(c), Some(before)) => {
                 format!("; {} coarse applications", c.coarse_applications() - before)
             }
+            _ if stall_rounds.is_some() => format!(
+                "; {coarse_own} coarse applications; bootstrap rounds added {added} ({adding:.0} s)"
+            ),
             _ => String::new(),
         };
         writeln!(
