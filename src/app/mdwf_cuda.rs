@@ -318,24 +318,21 @@ pub(super) fn run(
         }
         _ => None,
     };
-    // exp/stall-rounds (RUTTICE_STALL_ROUNDS=n): where GCR stalls, one more bootstrap round of
-    // the kept test vectors, P and the coarse parts made again, and the solve goes on from the
-    // solution so far, until n rounds in all. The cycle is then made for every solve from the
-    // parts of now.
-    let stall_rounds = crate::env::parsed::<usize>("RUTTICE_STALL_ROUNDS", "a number of rounds");
-    if stall_rounds.is_some() {
-        let fixed = built
-            .as_ref()
-            .is_some_and(|(_, _, m)| m.bootstrap.min_gain.is_none());
-        if !fixed
-            || s.preconditioner_type != PreconditionerType::Multigrid
-            || s.solver_type != SolverType::Gcr
-            || s.mixed().is_some()
-            || crate::env::switch("RUTTICE_GCR_F32")
-            || crate::env::switch("RUTTICE_DAGGER_TEST")
-        {
-            return Err("RUTTICE_STALL_ROUNDS needs GCR with the multigrid and a number of bootstrap rounds (not auto); not with RUTTICE_GCR_F32 or RUTTICE_DAGGER_TEST".into());
-        }
+    // `Setup.bootstrap_maximum_number_of_rounds`: where GCR stalls, one more bootstrap round
+    // of the kept test vectors, P and the coarse parts made again, and the solve goes on from
+    // the solution so far, up to that many rounds in all. The cycle is then made for every
+    // solve from the parts of now.
+    let stall_rounds = built
+        .as_ref()
+        .and_then(|(_, _, m)| m.bootstrap.max_rounds)
+        .filter(|_| {
+            s.preconditioner_type == PreconditionerType::Multigrid
+                && s.solver_type == SolverType::Gcr
+        });
+    if stall_rounds.is_some()
+        && (crate::env::switch("RUTTICE_GCR_F32") || crate::env::switch("RUTTICE_DAGGER_TEST"))
+    {
+        return Err("MultiGrid.Setup.bootstrap_maximum_number_of_rounds: not with the diagnostics RUTTICE_GCR_F32 and RUTTICE_DAGGER_TEST".into());
     }
     let built = RefCell::new(built);
     let held = match stall_rounds {

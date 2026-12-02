@@ -348,3 +348,54 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fermion::{Bound, FermionOp, Variant, Wilson, WilsonParams};
+    use crate::gauge::random_gauge;
+    use crate::{random_spinor, Boundary, Field, Lattice, Spinor};
+
+    /// D of Wilson as a linear map.
+    struct Plain(Wilson<f64>);
+
+    impl LinearFn<Field<f64, Spinor>> for Plain {
+        fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+            self.0.mult(&mut self.0.work(), out, inp, Variant::D);
+        }
+    }
+
+    fn wilson(lat: &std::sync::Arc<Lattice>, kappa: f64) -> Plain {
+        let mut op = Wilson::<f64>::new(
+            lat,
+            WilsonParams {
+                kappa,
+                boundary: [Boundary::Periodic; 4],
+            },
+        );
+        op.set_gauge(&random_gauge(lat, 11)).unwrap();
+        Plain(op)
+    }
+
+    /// Near the critical κ (0.26 on this random gauge field), GCR(2) without a preconditioner falls by less than 10 in 10 steps:
+    /// `stalling(10, 10)` stops it as not converged; at κ = 0.11 it converges and has not
+    /// stalled.
+    #[test]
+    fn stalling_stops_where_the_residual_levels_off() {
+        let lat = Lattice::single_node([4, 4, 4, 4]);
+        let b = random_spinor(&lat, 1, 13);
+        let stop = Stop::simple(1e-20, 4000);
+        let mut x = b.zeros_like();
+        let mut g = Gcr::new(stop, 2).stalling(10, 10.0);
+        let r = g.solve(&mut wilson(&lat, 0.26), None, &mut x, &b);
+        assert!(g.stalled, "{r:?}");
+        match r {
+            Err(SolveError::NotConverged(info)) => assert!(info.iterations < 4000),
+            other => panic!("{other:?}"),
+        }
+        let mut x = b.zeros_like();
+        let mut g = Gcr::new(stop, 2).stalling(10, 10.0);
+        assert!(g.solve(&mut wilson(&lat, 0.11), None, &mut x, &b).is_ok());
+        assert!(!g.stalled);
+    }
+}

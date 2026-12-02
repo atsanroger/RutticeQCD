@@ -259,6 +259,9 @@ pub struct BootstrapParams {
     /// (counted from 0) up to `rounds`, as the run that did those rounds would have. A round's
     /// cycle has the levels below the coarse lattice from round 1 on.
     pub first_round: usize,
+    /// The propagator solves add a round where GCR stalls, up to this many rounds in all
+    /// (`Setup.bootstrap_maximum_number_of_rounds`); `None`: they add none.
+    pub max_rounds: Option<usize>,
     /// Steps of FGMRES on Ã x = y with the cycle, per vector and round.
     pub steps: usize,
     /// Settings of the cycle used (its coarse tolerance, smoother).
@@ -273,6 +276,7 @@ impl Default for BootstrapParams {
             min_gain: None,
             min_rounds: 0,
             first_round: 0,
+            max_rounds: None,
             steps: 4,
             cycle: PvEoParams::default(),
         }
