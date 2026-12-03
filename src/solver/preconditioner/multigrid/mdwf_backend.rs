@@ -5,7 +5,7 @@
 //! device is another (`backend::cuda_bridge::multigrid::OnDevice`).
 
 use super::{
-    pv_eo_basis_stored, pv_eo_bootstrap_stored, pv_eo_coarse_vectors, pv_eo_low_modes, random_even,
+    pv_eo_basis_stored, pv_eo_bootstrap_rounds, pv_eo_coarse_vectors, pv_eo_low_modes, random_even,
     Aggregation, BasisStorage, BootstrapParams, CoarseParts, LevelBootstrap, LowModeParams,
     PvEoBasis, PvEoCycle, PvEoParams,
 };
@@ -17,6 +17,7 @@ use crate::{
 };
 use std::cell::Cell;
 use std::error::Error;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// The levels below the coarse lattice, as the parameter files give them:
@@ -208,6 +209,11 @@ pub trait MdwfBackend {
     /// improved by a bootstrap when `due`, else as they are), and from them P, the coarse parts
     /// with the levels the settings ask for, and the tops of the smoothers of `outers`; with the
     /// seconds the vectors took.
+    ///
+    /// `from`: the parts an earlier `rebuild` made of `kept` on the same links and operators
+    /// (more rounds after a stalled solve). Their tops are kept, and when the bootstrap's cycle
+    /// is the solve's, their P and coarse parts are the cycle of the first round, which would
+    /// make the same of the same vectors.
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn rebuild(
         &self,
@@ -217,6 +223,7 @@ pub trait MdwfBackend {
         settings: &MdwfMultigridSettings,
         kept: Option<Self::Vectors>,
         due: bool,
+        from: Option<Self::Parts>,
         report: &mut dyn FnMut(SetupStage<'_>),
     ) -> Result<(Self::Vectors, Self::Parts, f64), Box<dyn Error>>;
     /// The cycles of `outers` (those `rebuild` made the parts for), made of `parts` for the
@@ -227,7 +234,7 @@ pub trait MdwfBackend {
         outers: &[Outer<'a, Self::Op>],
         lat: &Arc<Lattice>,
         settings: &MdwfMultigridSettings,
-        parts: &'a Self::Parts,
+        parts: &Self::Parts,
     ) -> Result<Box<dyn Cycles<Self::Half> + 'a>, Box<dyn Error>>;
 }
 
@@ -265,6 +272,7 @@ pub enum CpuVectors {
 }
 
 /// The coarse parts in the precision of the coarse solves.
+#[derive(Clone)]
 pub enum AnyParts {
     Single(CoarseParts<f32>),
     Double(CoarseParts<f64>),
@@ -272,24 +280,39 @@ pub enum AnyParts {
 
 /// What the cycles of the CPU are made of, in the precision `F` of the cycle.
 pub struct PartsIn<F: Storage> {
-    pub basis: PvEoBasis<F>,
+    pub basis: Rc<PvEoBasis<F>>,
     pub coarse: AnyParts,
     /// The tops of the smoothers of the outer operators.
     pub(crate) tops: Vec<f64>,
 }
 
+impl<F: Storage> Clone for PartsIn<F> {
+    fn clone(&self) -> Self {
+        Self {
+            basis: self.basis.clone(),
+            coarse: self.coarse.clone(),
+            tops: self.tops.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub enum CpuParts {
     Double(PartsIn<f64>),
     Single(PartsIn<f32>),
 }
 
-/// The test vectors for `ops` stored as `F` (`MdwfBackend::rebuild`).
+/// The test vectors for `ops` stored as `F` (`MdwfBackend::rebuild`); `bootstrap_top` holds
+/// the top of the bootstrap's smoother from round to round.
+#[allow(clippy::too_many_arguments)]
 fn vectors_in<F: Storage, G: GammaRepre>(
     (op, pv): (&Mdwf<F, G>, &Mdwf<F, G>),
     lat: &Arc<Lattice>,
     settings: &MdwfMultigridSettings,
     kept: Option<HalfOf<F>>,
     due: bool,
+    starting: Option<(Rc<PvEoBasis<F>>, CoarseParts<f32>)>,
+    bootstrap_top: &mut Option<f64>,
     report: &mut dyn FnMut(SetupStage<'_>),
 ) -> Result<HalfOf<F>, Box<dyn Error>> {
     let agg = Aggregation::new(lat, settings.block);
@@ -298,7 +321,7 @@ fn vectors_in<F: Storage, G: GammaRepre>(
             let (y, theta) = pv_eo_low_modes(op, pv, lat, settings.low_modes);
             report(SetupStage::Filtered(&theta));
             let mut y = y.select(&(0..settings.test_vectors).collect::<Vec<_>>());
-            pv_eo_bootstrap_stored(
+            pv_eo_bootstrap_rounds(
                 op,
                 pv,
                 &agg,
@@ -306,11 +329,13 @@ fn vectors_in<F: Storage, G: GammaRepre>(
                 settings.bootstrap,
                 settings.storage(),
                 settings.levels(),
+                starting,
+                bootstrap_top,
             )?;
             y
         }
         Some(mut y) if due => {
-            pv_eo_bootstrap_stored(
+            pv_eo_bootstrap_rounds(
                 op,
                 pv,
                 &agg,
@@ -318,6 +343,8 @@ fn vectors_in<F: Storage, G: GammaRepre>(
                 settings.bootstrap,
                 settings.storage(),
                 settings.levels(),
+                starting,
+                bootstrap_top,
             )?;
             y
         }
@@ -350,6 +377,7 @@ fn parts_in<F: Storage, G: GammaRepre>(
     settings: &MdwfMultigridSettings,
     y: &HalfOf<F>,
     tops: Vec<f64>,
+    plain_top: Option<f64>,
     report: &mut dyn FnMut(SetupStage<'_>),
 ) -> Result<PartsIn<F>, Box<dyn Error>> {
     if settings.levels.for_pauli_villars && settings.cycle.pv_solver != super::CoarseKrylov::Minres
@@ -357,18 +385,19 @@ fn parts_in<F: Storage, G: GammaRepre>(
         return Err("MultiGrid.levels_for_pauli_villars needs MINRES for the Pauli-Villars factor (Coarse_Solver_PV)".into());
     }
     let agg = Aggregation::new(lat, settings.block);
-    let basis = pv_eo_basis_stored(op, pv, &agg, y, settings.storage())?;
+    let basis = Rc::new(pv_eo_basis_stored(op, pv, &agg, y, settings.storage())?);
     let (super_blocks, refine) = settings.level_lists();
     let vectors = (!super_blocks.is_empty()).then(|| pv_eo_coarse_vectors(op, pv, &basis, y));
     let outer = (op, pv, EoForm::Right);
     macro_rules! made {
         ($ct:ty, $variant:ident) => {{
-            let mut c = PvEoCycle::<G, $ct, crate::Aos, F>::with_coarse_storage(
+            let mut c = PvEoCycle::<G, $ct, crate::Aos, F>::with_coarse_storage_top(
                 op,
                 pv,
                 outer,
                 &basis,
                 settings.cycle,
+                plain_top,
             )?;
             if let Some(v) = &vectors {
                 let start = std::time::Instant::now();
@@ -460,7 +489,7 @@ struct CpuCycles<'a, G: GammaRepre> {
     plain: (&'a Mdwf<f64, G>, &'a Mdwf<f64, G>),
     outers: Vec<Outer<'a, Mdwf<f64, G>>>,
     single: Option<SingleOps<G>>,
-    parts: &'a CpuParts,
+    parts: CpuParts,
     params: PvEoParams,
     like: HalfOf<f32>,
     count: Cell<usize>,
@@ -468,7 +497,7 @@ struct CpuCycles<'a, G: GammaRepre> {
 
 impl<G: GammaRepre> Cycles<HalfOf<f64>> for CpuCycles<'_, G> {
     fn cycle(&self, which: usize) -> Box<dyn LinearFn<HalfOf<f64>> + '_> {
-        match (self.parts, &self.single) {
+        match (&self.parts, &self.single) {
             (CpuParts::Double(p), _) => {
                 let hi = p.tops[which];
                 cycle_in(
@@ -564,43 +593,100 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
         settings: &MdwfMultigridSettings,
         kept: Option<CpuVectors>,
         due: bool,
+        from: Option<CpuParts>,
         report: &mut dyn FnMut(SetupStage<'_>),
     ) -> Result<(CpuVectors, CpuParts, f64), Box<dyn Error>> {
+        assert!(
+            from.is_none() || (kept.is_some() && due),
+            "parts to start from are those of kept vectors, for more rounds"
+        );
         let start = std::time::Instant::now();
         let index = &self.index;
-        // The tops of the smoothers in the precision of the cycle.
-        let tops = |outers: &[Outer<'_, Mdwf<_, G>>]| {
+        let reuse = settings.bootstrap.cycle == settings.cycle && !settings.coarse_double;
+        // The tops of the smoothers of `outers`, in double precision for either cycle.
+        let tops = || -> Vec<f64> {
             outers
                 .iter()
                 .map(|o| top_of(*o, lat, index, settings.cycle))
-                .collect::<Vec<_>>()
+                .collect()
         };
+        // The vectors and the parts in the precision of the cycle; `$tops` (the power
+        // iterations) is evaluated only when the tops are not kept.
+        macro_rules! made {
+            ($ops:expr, $tops:expr, $kept:expr, $from:expr, $vectors:path, $parts:path) => {{
+                let ops = $ops;
+                // The tops of the smoothers, the top of the bootstrap's operator (that of the
+                // plain right form, as the final parts have it) and the cycle of the first round.
+                let (tops, mut plain_top, starting) = match $from {
+                    Some(p) => {
+                        let top = match &p.coarse {
+                            AnyParts::Single(c) => c.top(),
+                            AnyParts::Double(c) => c.top(),
+                        };
+                        let starting = match (reuse, p.coarse) {
+                            (true, AnyParts::Single(c)) => Some((p.basis, c)),
+                            _ => None,
+                        };
+                        (Some(p.tops), Some(top), starting)
+                    }
+                    None => (None, None, None),
+                };
+                let y = vectors_in(
+                    ops,
+                    lat,
+                    settings,
+                    $kept,
+                    due,
+                    starting,
+                    &mut plain_top,
+                    report,
+                )?;
+                let seconds = start.elapsed().as_secs_f64();
+                let tops = match tops {
+                    Some(t) => t,
+                    None => $tops,
+                };
+                let parts = parts_in(ops, lat, settings, &y, tops, plain_top, report)?;
+                ($vectors(y), $parts(parts), seconds)
+            }};
+        }
         Ok(match settings.fine_single {
             false => {
                 let kept = match kept {
                     Some(CpuVectors::Double(y)) => Some(y),
                     _ => None,
                 };
-                let y = vectors_in((d, pv), lat, settings, kept, due, report)?;
-                let seconds = start.elapsed().as_secs_f64();
-                let parts = parts_in((d, pv), lat, settings, &y, tops(outers), report)?;
-                (CpuVectors::Double(y), CpuParts::Double(parts), seconds)
+                let from = match from {
+                    Some(CpuParts::Double(p)) => Some(p),
+                    _ => None,
+                };
+                made!(
+                    (d, pv),
+                    tops(),
+                    kept,
+                    from,
+                    CpuVectors::Double,
+                    CpuParts::Double
+                )
             }
             true => {
                 let ops = (Mdwf::converted_from(d), Mdwf::converted_from(pv));
-                let outers32: Vec<_> = outers
-                    .iter()
-                    .map(|(a, b, form)| (Mdwf::converted_from(*a), Mdwf::converted_from(*b), *form))
-                    .collect();
-                let outers32: Vec<_> = outers32.iter().map(|(a, b, f)| (a, b, *f)).collect();
                 let kept = match kept {
                     Some(CpuVectors::Single(y)) => Some(y),
                     _ => None,
                 };
-                let y = vectors_in((&ops.0, &ops.1), lat, settings, kept, due, report)?;
-                let seconds = start.elapsed().as_secs_f64();
-                let parts = parts_in((&ops.0, &ops.1), lat, settings, &y, tops(&outers32), report)?;
-                (CpuVectors::Single(y), CpuParts::Single(parts), seconds)
+                let from = match from {
+                    Some(CpuParts::Single(p)) => Some(p),
+                    _ => None,
+                };
+                made!(
+                    (&ops.0, &ops.1),
+                    tops(),
+                    kept,
+                    from,
+                    CpuVectors::Single,
+                    CpuParts::Single
+                )
             }
         })
     }
@@ -611,7 +697,7 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
         outers: &[Outer<'a, Mdwf<f64, G>>],
         lat: &Arc<Lattice>,
         settings: &MdwfMultigridSettings,
-        parts: &'a CpuParts,
+        parts: &CpuParts,
     ) -> Result<Box<dyn Cycles<HalfOf<f64>> + 'a>, Box<dyn Error>> {
         let single = match parts {
             CpuParts::Single(_) => Some((
@@ -630,7 +716,7 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
             plain,
             outers: outers.to_vec(),
             single,
-            parts,
+            parts: parts.clone(),
             params: settings.cycle,
             like,
             count: Cell::new(0),

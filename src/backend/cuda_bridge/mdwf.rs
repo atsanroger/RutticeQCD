@@ -338,9 +338,17 @@ impl<T: DeviceReal> CudaMdwf<T> {
         gauge.set_on_device(u, &mut self.geometry)
     }
 
+    /// Whether `self` and `other` share the same gauge links on the device.
+    pub(super) fn shares_links(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.gauge, &other.gauge)
+    }
+
     /// Neff's form D^(α) = D Q; 1 is the plain operator.
     pub fn set_alpha(&mut self, alpha: f64) {
         assert!(alpha > 0.0, "α must be positive");
+        if self.alpha == alpha {
+            return;
+        }
         self.alpha = alpha;
         self.matrices = must(Matrices::new(&self.params, alpha));
     }

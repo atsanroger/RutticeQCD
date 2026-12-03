@@ -27,7 +27,6 @@ use crate::solver::preconditioner::multigrid::{MdwfBackend, SetupStage};
 use crate::solver::SolveError;
 use crate::solver::{Chebyshev, Stop};
 use crate::{random_fifth, Field, Gauge, Half, Lattice, LinearFn, Parity, Spinor, Vector, C64};
-use std::cell::RefCell;
 use std::error::Error;
 use std::io::Write;
 use std::path::Path;
@@ -253,7 +252,7 @@ pub(super) fn run(
             };
             let plain = ops.plain()?;
             let (mut vectors, mut parts, _) =
-                backend.rebuild(plain, &outers, lat, m, kept, true, &mut report)?;
+                backend.rebuild(plain, &outers, lat, m, kept, true, None, &mut report)?;
             // exp/ls16-diag, RUTTICE_REPAIR (with RUTTICE_DIAG=1, two grids): up to three rounds
             // of the shifted power iteration on the cycle; while its λ_min is below 0.1, v = P c
             // and w = D v of its last coarse correction replace the last two columns not yet
@@ -298,6 +297,7 @@ pub(super) fn run(
                         m,
                         Some(vectors),
                         false,
+                        None,
                         &mut report,
                     )?;
                     vectors = v;
@@ -327,13 +327,17 @@ pub(super) fn run(
     {
         return Err("MultiGrid.Setup.bootstrap_maximum_number_of_rounds: not with the diagnostics RUTTICE_GCR_F32 and RUTTICE_DAGGER_TEST".into());
     }
-    let built = RefCell::new(built);
-    let held = match stall_rounds {
-        None => Some(built.borrow()),
-        Some(_) => None,
+    let mut built = built;
+    let cycles = match (stall_rounds, &built) {
+        (None, Some((_, parts, m))) => {
+            Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?)
+        }
+        _ => None,
     };
-    let cycles = match held.as_deref() {
-        Some(Some((_, parts, m))) => Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?),
+    let mut stall_cycles = match (stall_rounds, &built) {
+        (Some(_), Some((_, parts, m))) => {
+            Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?)
+        }
         _ => None,
     };
     let operator = || PvRatio::new(outer.0, outer.1, form, even, odd);
@@ -642,9 +646,8 @@ pub(super) fn run(
             let began = Instant::now();
             let mut stalled = false;
             let (result, recorded) = if stall_rounds.is_some() {
-                let now = built.borrow();
-                let (_, parts, m) = now.as_ref().expect("checked above");
-                let cycles = backend.cycles(ops.plain()?, &outers, lat, m, parts)?;
+                let cycles = stall_cycles.as_ref().expect("checked above");
+                let before = cycles.coarse_applications();
                 let mut cycle = cycles.cycle(0);
                 let mut g = crate::solver::Gcr::new(stop, s.number_of_kept_directions)
                     .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
@@ -660,7 +663,7 @@ pub(super) fn run(
                 );
                 stalled = g.stalled;
                 drop(cycle);
-                coarse_own += cycles.coarse_applications();
+                coarse_own += cycles.coarse_applications() - before;
                 (solved, g.history.take())
             } else {
                 let m = pre
@@ -728,10 +731,7 @@ pub(super) fn run(
                 _ => 0,
             };
             results.push(result);
-            let done = built
-                .borrow()
-                .as_ref()
-                .map_or(0, |(_, _, m)| m.bootstrap.rounds);
+            let done = built.as_ref().map_or(0, |(_, _, m)| m.bootstrap.rounds);
             let more = stalled && worst > tolerance && stall_rounds.is_some_and(|n| done < n);
             if !more
                 && (failed || worst <= tolerance || results.len() - added > super::MAX_CORRECTIONS)
@@ -741,13 +741,13 @@ pub(super) fn run(
             x_host = Some(x.park()?);
             target_host = Some(r.park()?);
             if more {
-                // One more round of the kept vectors, as the run with `done + 1` rounds would
-                // do it; P and the coarse parts made again of them (the old ones first gone:
-                // the device holds one set).
+                // One more round of the kept vectors, as the run with `done + 1` rounds would do
+                // it: its cycle is made of the parts of now (the P of the same vectors), then P
+                // and the coarse parts of the new vectors (the cycles dropped first: the device
+                // holds one set).
                 let t = Instant::now();
-                let mut now = built.borrow_mut();
-                let (vectors, parts, m) = now.take().expect("checked above");
-                drop(parts);
+                stall_cycles = None;
+                let (vectors, parts, m) = built.take().expect("checked above");
                 let mut next = m;
                 next.bootstrap.first_round = done;
                 next.bootstrap.rounds = done + 1;
@@ -764,9 +764,11 @@ pub(super) fn run(
                     &next,
                     Some(vectors),
                     true,
+                    Some(parts),
                     &mut report,
                 )?;
-                *now = Some((vectors, parts, next));
+                stall_cycles = Some(backend.cycles(ops.plain()?, &outers, lat, &next, &parts)?);
+                built = Some((vectors, parts, next));
                 added += 1;
                 adding += t.elapsed().as_secs_f64();
                 writeln!(

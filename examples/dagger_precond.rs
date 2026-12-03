@@ -291,6 +291,7 @@ mod device {
             (&super_blocks, &refine, false),
             None,
             None,
+            None,
         );
         bootstrap(
             (&d, &pv),
@@ -299,6 +300,7 @@ mod device {
             &mut y,
             BootstrapParams { cycle, ..boot_base },
             &mut with,
+            &mut None,
             &mut print_rounds,
         )?;
         drop(with);
@@ -673,6 +675,7 @@ mod device {
                     ..boot_base
                 },
                 &mut with,
+                &mut None,
                 &mut print_rounds,
             )?;
             Ok(z)

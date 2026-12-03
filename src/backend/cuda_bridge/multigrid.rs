@@ -179,7 +179,17 @@ pub fn device_correction<'o, T: DeviceReal>(
     even: &'o DeviceSpinor<T>,
     half: bool,
 ) -> impl FnMut(DeviceSpinor<T>, bool, &mut Round<'_, T>) -> Grown<T> + 'o {
-    device_correction_with_levels(ops, agg, cycle, even, half, (&[], &[], false), None, None)
+    device_correction_with_levels(
+        ops,
+        agg,
+        cycle,
+        even,
+        half,
+        (&[], &[], false),
+        None,
+        None,
+        None,
+    )
 }
 
 /// exp/round-probe (RUTTICE_ROUND_PROBE_OUTER): the operator the solve uses (Ã of the first
@@ -205,7 +215,9 @@ pub(crate) type ProbeDouble<'o> = (
 /// them (`bootstrap_rounds`), from P† of the vectors of the round: super-blocks and refinements
 /// as the files give them. At small masses the coarse solves of the bootstrap are most of its
 /// time without them (24⁴, m 0.001: 65 of 101 s). With `ending`, the parts of the correction the
-/// bootstrap ends on are put there: the solve can take them instead of making them again.
+/// bootstrap ends on are put there: the solve can take them instead of making them again. With
+/// `starting` (the parts the solve has of the same vectors, for more rounds after a stall) the
+/// first round takes those, without the levels when it has none, instead of making them.
 #[allow(clippy::too_many_arguments)]
 pub fn device_correction_with_levels<'o, T: DeviceReal>(
     (d, pv): (&'o CudaMdwf<T>, &'o CudaMdwf<T>),
@@ -214,26 +226,52 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
     even: &'o DeviceSpinor<T>,
     half: bool,
     (super_blocks, refine, for_pv): LevelLists<'o>,
+    mut starting: Option<DeviceParts<f32>>,
     ending: Option<&'o RefCell<Option<DeviceParts<f32>>>>,
     probe: Option<ProbeOuter<'o, T>>,
 ) -> impl FnMut(DeviceSpinor<T>, bool, &mut Round<'_, T>) -> Grown<T> + 'o {
     let probe_round = Cell::new(0usize);
     let probe_top = Cell::new(None);
     move |y, with_levels, round| {
-        let basis = DeviceBasis::pv_eo(d, pv, agg, &y, half)?;
-        let level_vectors = match super_blocks.is_empty() || !with_levels {
-            true => None,
-            false => Some(basis.pv_eo_coarse_vectors(d, pv, &y)?),
-        };
-        let mut c =
-            DeviceCorrection::<T, f32>::new(basis, (d, pv), (d, pv), EoForm::Right, cycle, even)?;
-        if let Some(v) = &level_vectors {
-            c.add_levels(v, super_blocks, refine)?;
-            if for_pv {
-                c.add_pv_levels(v, super_blocks)?;
+        let mut c = match starting.take() {
+            Some(parts) => {
+                let parts = match with_levels {
+                    true => parts,
+                    false => parts.without_levels(),
+                };
+                DeviceCorrection::<T, f32>::from_parts(
+                    parts,
+                    (d, pv),
+                    (d, pv),
+                    EoForm::Right,
+                    cycle,
+                    even,
+                )?
             }
-        }
-        drop(level_vectors);
+            None => {
+                let basis = DeviceBasis::pv_eo(d, pv, agg, &y, half)?;
+                let level_vectors = match super_blocks.is_empty() || !with_levels {
+                    true => None,
+                    false => Some(basis.pv_eo_coarse_vectors(d, pv, &y)?),
+                };
+                let mut c = DeviceCorrection::<T, f32>::new(
+                    basis,
+                    (d, pv),
+                    (d, pv),
+                    EoForm::Right,
+                    cycle,
+                    even,
+                )?;
+                if let Some(v) = &level_vectors {
+                    c.add_levels(v, super_blocks, refine)?;
+                    if for_pv {
+                        c.add_pv_levels(v, super_blocks)?;
+                    }
+                }
+                drop(level_vectors);
+                c
+            }
+        };
         // exp/round-probe (RUTTICE_ROUND_PROBE_OUTER=k): before the round improves its vectors,
         // GCR(2) on the operator of the solve (`probe`: its form and α) with the cycle the solve
         // would make of this round's vectors: the coarse parts of this round (`from_parts`, as the
@@ -331,7 +369,10 @@ impl<T: DeviceReal> Waiting<DeviceSpinor<T>, Box<dyn Error>> for Stashed<T> {
 /// `params.steps` steps of FGMRES on Ã x = y_j with the cycle of the vectors of the round
 /// before, for every vector, then orthonormalized. Each round hands the current vectors to `with_correction`, which makes their
 /// coarse correction and passes it on to the round (`Round`) with the vectors; the vectors wait
-/// on the host while the cycle works on one at a time.
+/// on the host while the cycle works on one at a time. `cached_top` holds the top of the
+/// smoother (1.1 |λ_max| of Ã) from call to call: rounds added after a stall need no power
+/// iteration.
+#[allow(clippy::too_many_arguments)]
 pub fn bootstrap<T: DeviceReal>(
     (d, pv): (&CudaMdwf<T>, &CudaMdwf<T>),
     (even, odd): (&DeviceSpinor<T>, &DeviceSpinor<T>),
@@ -339,13 +380,14 @@ pub fn bootstrap<T: DeviceReal>(
     y: &mut DeviceSpinor<T>,
     params: BootstrapParams,
     with_correction: &mut WithCorrection<'_, T>,
+    cached_top: &mut Option<f64>,
     report: &mut dyn FnMut(Stage<'_, T>),
 ) -> Result<(), Box<dyn Error>> {
     let ratio = || PvRatio::new(d, pv, EoForm::Right, even, odd);
     let cycle = params.cycle;
     let report = RefCell::new(report);
     // The top of the smoother is that of Ã, the same in every round: one power iteration.
-    let top = Cell::new(None);
+    let top = Cell::new(*cached_top);
     let probe_round = Cell::new(0usize);
     // A set of no vectors stands in for the vectors while they go through the rounds.
     let taken = std::mem::replace(y, y.zeros_with(0));
@@ -384,7 +426,7 @@ pub fn bootstrap<T: DeviceReal>(
                 Ok((waiting.back()?, ends))
             })
         },
-        &mut |y| lowest_ritz_pair(&mut ratio(), y),
+        Some(&mut |y: &DeviceSpinor<T>| lowest_ritz_pair(&mut ratio(), y)),
         &mut |round, index, vector| {
             (report.borrow_mut())(Stage::Vector {
                 round,
@@ -407,6 +449,7 @@ pub fn bootstrap<T: DeviceReal>(
             })
         },
     )?;
+    *cached_top = top.get();
     Ok(())
 }
 

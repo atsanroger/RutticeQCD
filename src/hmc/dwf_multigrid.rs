@@ -262,7 +262,7 @@ fn solves_once<B: MdwfBackend + 'static>(
                 b.rounds = b.rounds.max(1);
             }
             let (vectors, parts, vector_seconds) =
-                backend.rebuild((d, pv), &outers, lat, &mg, kept_vectors, due, quiet)?;
+                backend.rebuild((d, pv), &outers, lat, &mg, kept_vectors, due, None, quiet)?;
             // The vectors count as the setup, P and the coarse parts as the rebuild.
             setup.seconds.setup += vector_seconds;
             setup.seconds.rebuild += start.elapsed().as_secs_f64() - vector_seconds;

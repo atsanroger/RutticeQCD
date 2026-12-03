@@ -502,8 +502,16 @@ where
             };
             let (d, pv) = alpha.both();
             let outers = [(d, pv, form)];
-            let (vectors, parts, _) =
-                backend.rebuild(plain.both(), &outers, &lat, m, kept, true, &mut report)?;
+            let (vectors, parts, _) = backend.rebuild(
+                plain.both(),
+                &outers,
+                &lat,
+                m,
+                kept,
+                true,
+                None,
+                &mut report,
+            )?;
             if let Some(e) = failed {
                 return Err(e.into());
             }
@@ -756,12 +764,12 @@ where
             target = r;
             if more {
                 // One more round of the kept vectors, as the run with `done + 1` rounds would do
-                // it; P and the coarse parts made again of them.
+                // it: its cycle is made of the parts of now (the P of the same vectors), then P
+                // and the coarse parts of the new vectors.
                 let t = Instant::now();
                 let (plain, alpha) = aos.as_ref().expect("made with the multigrid");
                 let mut now = parts.borrow_mut();
                 let (vectors, old, m) = now.take().expect("checked above");
-                drop(old);
                 let mut next = m;
                 next.bootstrap.first_round = done;
                 next.bootstrap.rounds = done + 1;
@@ -779,6 +787,7 @@ where
                     &next,
                     Some(vectors),
                     true,
+                    Some(old),
                     &mut report,
                 )?;
                 *now = Some((vectors, made, next));

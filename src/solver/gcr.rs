@@ -122,6 +122,16 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                             .collect(),
                     );
                 }
+                let mut active: Vec<bool> = (0..nv).map(|j| rr[j] > tols[j] * b_norm[j]).collect();
+                if !active.iter().any(|a| *a) {
+                    let now: Vec<f64> = (0..nv)
+                        .map(|j| rr[j] / b_norm[j].max(f64::MIN_POSITIVE))
+                        .collect();
+                    if !check || true_residual_met(a, x, tol, (&mut tols, &now), &mut checks) {
+                        break;
+                    }
+                    active = (0..nv).map(|j| rr[j] > tols[j] * b_norm[j]).collect();
+                }
                 if let Some((window, factor)) = self.stall {
                     let now = (0..nv)
                         .map(|j| rr[j] / b_norm[j].max(f64::MIN_POSITIVE))
@@ -132,16 +142,6 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                         self.stalled = true;
                         break;
                     }
-                }
-                let mut active: Vec<bool> = (0..nv).map(|j| rr[j] > tols[j] * b_norm[j]).collect();
-                if !active.iter().any(|a| *a) {
-                    let now: Vec<f64> = (0..nv)
-                        .map(|j| rr[j] / b_norm[j].max(f64::MIN_POSITIVE))
-                        .collect();
-                    if !check || true_residual_met(a, x, tol, (&mut tols, &now), &mut checks) {
-                        break;
-                    }
-                    active = (0..nv).map(|j| rr[j] > tols[j] * b_norm[j]).collect();
                 }
                 let slots = self.pairs.len();
                 let z = next;
@@ -197,6 +197,7 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                 residual_sqr: residual.clone(),
             };
             if residual.iter().all(|r| *r <= tol) {
+                self.stalled = false;
                 return Ok(info);
             }
             if residual.iter().any(|r| !r.is_finite()) {
