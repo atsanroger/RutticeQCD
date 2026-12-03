@@ -1,6 +1,7 @@
 //! The test vectors of the even-odd domain-wall multigrid (`mdwf_even_odd`): the
 //! Chebyshev-filtered subspace iteration for the low modes, and the rounds of the bootstrap.
 
+use super::mdwf_backend::SetupStage;
 use super::mdwf_cycle::{CoarseParts, PvEoCycle};
 use super::mdwf_even_odd::{
     pv_eo_basis_stored, pv_eo_coarse_vectors, BasisStorage, CoarseKrylov, PvEoBasis, PvEoParams,
@@ -530,7 +531,8 @@ pub fn pv_eo_bootstrap<F: Storage, G: GammaRepre>(
 /// The bootstrap rounds on the CPU, the vectors left in `y` without their P (`OnCpu::rebuild`
 /// makes P with the coarse parts of the solve). With `starting` (the P and coarse parts the solve
 /// has of the same vectors) the first round takes those, without the levels when it has none;
-/// `top` holds the top of the smoother (1.1 |λ_max| of Ã) from call to call.
+/// `top` holds the top of the smoother (1.1 |λ_max| of Ã) from call to call. The rounds with a
+/// Ritz value (those of the automatic rule) and the end on the probe are reported.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
     op: &Mdwf<F, G>,
@@ -542,11 +544,13 @@ pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
     (super_blocks, refine, for_pv): LevelLists<'_>,
     mut starting: Option<(Rc<PvEoBasis<F>>, CoarseParts<f32>)>,
     top: &mut Option<f64>,
+    report: &mut dyn FnMut(SetupStage<'_>),
 ) -> Result<(), MultigridError> {
     let like = y.select(&[0]);
     // The vectors go through the rounds by value; one vector stands in for them meanwhile.
     let taken = std::mem::replace(y, like.zeros_like());
-    // The CPU reports no Ritz values: the lowest pair only for the probe.
+    let report = std::cell::RefCell::new(report);
+    // The lowest Ritz pair only for the probe (the rule of `min_gain`).
     let mut ritz = |y: &HalfField<Aos, F>| {
         lowest_ritz_pair(&mut PvEvenOdd::new(op, pv, EoForm::Right, &like), y)
     };
@@ -601,8 +605,14 @@ pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
             .min_gain
             .map(|_| &mut ritz as &mut dyn FnMut(&_) -> _),
         &mut |_, _, _| {},
-        &mut |_, _, _| {},
-        &mut |_, _, _| {},
+        &mut |round, _, lowest| (report.borrow_mut())(SetupStage::Round { round, lowest }),
+        &mut |round, lowest, probed| {
+            (report.borrow_mut())(SetupStage::Ended {
+                round,
+                lowest,
+                probed,
+            })
+        },
     )?;
     Ok(())
 }
@@ -619,6 +629,17 @@ pub fn pv_eo_bootstrap_stored<F: Storage, G: GammaRepre>(
     levels: LevelLists<'_>,
 ) -> Result<PvEoBasis<F>, MultigridError> {
     let mut top = None;
-    pv_eo_bootstrap_rounds(op, pv, agg, y, params, storage, levels, None, &mut top)?;
+    pv_eo_bootstrap_rounds(
+        op,
+        pv,
+        agg,
+        y,
+        params,
+        storage,
+        levels,
+        None,
+        &mut top,
+        &mut |_| {},
+    )?;
     pv_eo_basis_stored(op, pv, agg, y, storage)
 }

@@ -464,7 +464,11 @@ where
                 None => None,
             };
             let mut failed: Option<std::io::Error> = None;
+            let mut ended = None;
             let mut report = |stage: SetupStage<'_>| {
+                if let SetupStage::Ended { round, .. } = stage {
+                    ended = Some(round);
+                }
                 let line = match stage {
                     SetupStage::Filtered(theta) => writeln!(
                         out,
@@ -491,10 +495,23 @@ where
                         out,
                         "  the same levels for the Pauli-Villars factor: {applications} coarse applications ({seconds:.0} s)"
                     ),
-                    SetupStage::Round { .. }
-                    | SetupStage::Ended { .. }
-                    | SetupStage::Kept
-                    | SetupStage::Checksum(..) => Ok(()),
+                    SetupStage::Round { round, lowest } => writeln!(
+                        out,
+                        "  bootstrap round {}: lowest Ritz value of Ã†Ã {lowest:.3e}; {:.0} s",
+                        round + 1,
+                        start.elapsed().as_secs_f64()
+                    ),
+                    SetupStage::Ended {
+                        round,
+                        lowest,
+                        probed,
+                    } => writeln!(
+                        out,
+                        "  bootstrap round {} not needed: its cycle lowers {lowest:.3e} to {probed:.3e}; {:.0} s",
+                        round + 1,
+                        start.elapsed().as_secs_f64()
+                    ),
+                    SetupStage::Kept | SetupStage::Checksum(..) => Ok(()),
                 };
                 if let Err(e) = line {
                     failed.get_or_insert(e);
@@ -515,7 +532,7 @@ where
             if let Some(e) = failed {
                 return Err(e.into());
             }
-            Some((vectors, parts, *m))
+            Some((vectors, parts, super::rounds_done(m, ended)))
         }
         _ => None,
     };

@@ -138,13 +138,11 @@ impl MdwfMultigridSettings {
 pub enum SetupStage<'s> {
     /// The filter: the Ritz values of Ã†Ã of the test vectors.
     Filtered(&'s [f64]),
-    /// A round of the bootstrap (reported by the device), and the lowest Ritz value of Ã†Ã on
-    /// the test vectors after it.
-    #[cfg_attr(not(feature = "cuda-bridge"), allow(dead_code))]
+    /// A round of the bootstrap, and the lowest Ritz value of Ã†Ã on the test vectors after it
+    /// (on the CPU only with the automatic rule, which computes it).
     Round { round: usize, lowest: f64 },
-    /// The bootstrap ended before round `round` (reported by the device): its cycle lowers the
-    /// lowest Ritz value `lowest` only to `probed`.
-    #[cfg_attr(not(feature = "cuda-bridge"), allow(dead_code))]
+    /// The bootstrap ended before round `round`: its cycle lowers the lowest Ritz value `lowest`
+    /// only to `probed`.
     Ended {
         round: usize,
         lowest: f64,
@@ -331,6 +329,7 @@ fn vectors_in<F: Storage, G: GammaRepre>(
                 settings.levels(),
                 starting,
                 bootstrap_top,
+                report,
             )?;
             y
         }
@@ -345,6 +344,7 @@ fn vectors_in<F: Storage, G: GammaRepre>(
                 settings.levels(),
                 starting,
                 bootstrap_top,
+                report,
             )?;
             y
         }

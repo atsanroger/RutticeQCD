@@ -187,7 +187,11 @@ pub(super) fn run(
                 None => None,
             };
             let mut failed: Option<std::io::Error> = None;
+            let mut ended = None;
             let mut report = |stage: SetupStage<'_>| {
+                if let SetupStage::Ended { round, .. } = stage {
+                    ended = Some(round);
+                }
                 let line = match stage {
                     SetupStage::Filtered(theta) => writeln!(
                         out,
@@ -307,7 +311,7 @@ pub(super) fn run(
             if let Some(e) = failed {
                 return Err(e.into());
             }
-            Some((vectors, parts, *m))
+            Some((vectors, parts, super::rounds_done(m, ended)))
         }
         _ => None,
     };

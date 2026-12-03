@@ -619,6 +619,12 @@ impl MultigridBlock {
             seed: self.setup.seed,
         };
         let (rounds, min_gain) = self.setup.domain_wall_rounds();
+        // With the rule (`min_gain`) the setup's rounds end on it, at their limit or at the
+        // maximum the solves may add up to.
+        let rounds = match (min_gain, self.setup.bootstrap_maximum_number_of_rounds) {
+            (Some(_), Some(max)) => rounds.min(max),
+            _ => rounds,
+        };
         let boot = BootstrapParams {
             rounds,
             min_gain,
@@ -770,18 +776,19 @@ impl MultigridBlock {
             )));
         }
         if let Some(max) = self.setup.bootstrap_maximum_number_of_rounds {
-            let rounds = match self.setup.domain_wall_rounds() {
-                (rounds, None) if !self.setup.rounds_auto(at)? => Some(rounds),
-                _ => None,
+            // Rounds the setup may do: the number given, or with the rule (auto, a minimum gain)
+            // at least the rounds it does without a probe.
+            let (least, what) = match self.setup.domain_wall_rounds() {
+                (rounds, None) => (rounds, "bootstrap_number_of_rounds"),
+                (_, Some(_)) => (
+                    BootstrapParams::automatic().min_rounds,
+                    "the rounds of the automatic rule before its probe",
+                ),
             };
-            match rounds {
-                Some(rounds) if max >= rounds => {}
-                Some(rounds) => return Err(invalid(format!(
-                    "{at}.Setup.bootstrap_maximum_number_of_rounds : {max} is below bootstrap_number_of_rounds : {rounds}; it counts all the rounds, those of the setup included"
-                ))),
-                None => return Err(invalid(format!(
-                    "{at}.Setup.bootstrap_maximum_number_of_rounds needs a number in bootstrap_number_of_rounds and no bootstrap_minimum_gain: the solves add rounds to those the setup did"
-                ))),
+            if max < least {
+                return Err(invalid(format!(
+                    "{at}.Setup.bootstrap_maximum_number_of_rounds : {max} is below {what} ({least}); it counts all the rounds, those of the setup included"
+                )));
             }
         }
         let n = level.test_vectors(true);

@@ -133,8 +133,9 @@ Solver:
         assert!(p.multigrid.as_ref().unwrap().super_blocks().is_empty());
     }
 
-    /// `bootstrap_maximum_number_of_rounds` counts all the rounds: it goes with a number of
-    /// rounds, no gain, and GCR; below the number of rounds it is refused.
+    /// `bootstrap_maximum_number_of_rounds` counts all the rounds: it goes with GCR, and with a
+    /// number of rounds or the automatic rule, whose limit it then is; below the number of rounds,
+    /// or the rounds the rule does without a probe, it is refused.
     #[test]
     fn bootstrap_maximum_rounds() {
         let gcr =
@@ -152,17 +153,36 @@ Solver:
             rule(gcr, "    bootstrap_number_of_rounds : 3\n").unwrap(),
             None
         );
+        let rounds = |setup: &str| {
+            let text = with(gcr, true) + "  Setup:\n" + setup;
+            parse(&text).map(|p| {
+                let (_, _, boot) = p.multigrid().unwrap();
+                (boot.rounds, boot.min_gain, boot.max_rounds)
+            })
+        };
+        // The automatic rule (also without the key) up to the maximum; a limit of its own stays.
         for setup in [
             max.to_string(),
             format!("    bootstrap_number_of_rounds : auto\n{max}"),
-            format!("    bootstrap_number_of_rounds : 3\n    bootstrap_minimum_gain : 10\n{max}"),
         ] {
-            let refused = rule(gcr, &setup).unwrap_err().to_string();
-            assert!(
-                refused.contains("needs a number in bootstrap_number_of_rounds"),
-                "{setup}: {refused}"
-            );
+            assert_eq!(rounds(&setup).unwrap(), (8, Some(4.0), Some(8)), "{setup}");
         }
+        assert_eq!(
+            rounds(&format!("    bootstrap_number_of_rounds : auto\n{}", max.replace('8', "5")))
+                .unwrap(),
+            (5, Some(4.0), Some(5))
+        );
+        assert_eq!(
+            rounds(&format!(
+                "    bootstrap_number_of_rounds : 3\n    bootstrap_minimum_gain : 10\n{max}"
+            ))
+            .unwrap(),
+            (3, Some(10.0), Some(8))
+        );
+        let few = rounds("    bootstrap_number_of_rounds : auto\n    bootstrap_maximum_number_of_rounds : 1\n")
+            .unwrap_err()
+            .to_string();
+        assert!(few.contains("the rounds of the automatic rule"), "{few}");
         let below = rule(gcr, &format!("    bootstrap_number_of_rounds : 9\n{max}"))
             .unwrap_err()
             .to_string();

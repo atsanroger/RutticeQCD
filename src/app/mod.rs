@@ -122,6 +122,22 @@ pub(crate) const MAX_CORRECTIONS: usize = 5;
 pub(crate) const STALL_WINDOW: usize = 10;
 pub(crate) const STALL_FACTOR: f64 = 10.0;
 
+/// The settings `m` as the setup left them, for the rounds the solves add: with the automatic
+/// rule (`min_gain`) the rounds it did, `ended` where its probe ended them (`SetupStage::Ended`)
+/// or all of them, and no probe in the rounds added (a round added after a stall is done, as in
+/// a run with that many rounds).
+pub(crate) fn rounds_done(
+    m: &crate::solver::preconditioner::multigrid::MdwfMultigridSettings,
+    ended: Option<usize>,
+) -> crate::solver::preconditioner::multigrid::MdwfMultigridSettings {
+    let mut m = *m;
+    if m.bootstrap.min_gain.is_some() {
+        m.bootstrap.rounds = ended.unwrap_or(m.bootstrap.rounds);
+        m.bootstrap.min_gain = None;
+    }
+    m
+}
+
 /// The tolerance of the solver's own system for a correction on the residual r = b − D x, with
 /// |r_j|² (`rr`) and |b_j|² (`bb`) of every right-hand side: tolerance |b_j|²/|r_j|² at the
 /// smallest, which brings |D x − b|²/|b|² below `tolerance` if the solver's residual and that of

@@ -7,7 +7,9 @@
   kept test vectors, P and the coarse parts made again, and the solve goes on from its
   solution, up to n rounds in all; on the CPU and the device. The added round is the round a
   run with one round more does (`BootstrapParams::first_round`; equal Ritz values on 24⁴
-  L_s = 16). Refused with `auto` rounds or a gain, with another solver, and in HMC files.
+  L_s = 16). With the automatic rule (`auto`, a gain) the rounds are added after those it
+  did, and n is also its limit. Refused with another solver and in HMC files. The CPU prints
+  the rounds of the automatic rule and its end, as the device does.
 - The Γ-method no longer prints an error of 0 and a negative τ_int for a short series. When the
   variance of the mean it estimates, C_F(W)/N after the bias correction, is not positive (two
   or three anti-correlated measurements, as the flow of 24⁴ 602/702 gave), `gamma_method`
