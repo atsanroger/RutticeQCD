@@ -5,7 +5,8 @@ use super::halo::{Faces, Halos};
 use super::*;
 use crate::kernel::{Dirac, Gamma, GammaRepre, Number, Real, Unit};
 use crate::solver::preconditioner::multigrid::{
-    lifted_vectors, Aggregation, Basis, CoarseOp, CoarseOperator, Lifts, MultigridError, Transfer,
+    lifted_vectors, Aggregation, Basis, CoarseOp, CoarseOperator, LiftSource, Lifts,
+    MultigridError, Transfer,
 };
 use crate::Parity;
 use crate::{Coarse, ConvertFrom, Storage, Vector, C64, F16};
@@ -781,8 +782,9 @@ impl DeviceBasis {
     }
 
     /// The P of the even-odd Pauli-Villars multigrid from the vectors `y` on the even sites,
-    /// as `pv_eo_basis` makes it on the CPU: for every y, s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y)
-    /// and t̂ = (π D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe π D s) (see the top of
+    /// kept on the host and brought to the device two at a time (P itself is the largest thing
+    /// of the setup), as `pv_eo_basis` makes it on the CPU: for every y, s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y)
+    /// and t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s) (see the top of
     /// `multigrid::mdwf_even_odd`); `op` and `pv` the plain operators.
     pub fn pv_eo<T: DeviceReal>(
         op: &CudaMdwf<T>,
@@ -792,13 +794,42 @@ impl DeviceBasis {
         half: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         assert_eq!(y.parity, Some(Parity::Even));
-        let (n, ls, lat) = (y.vectors, y.ls, &y.lat);
+        Self::pv_eo_of(op, pv, agg, y, (y.ls, &y.lat), half)
+    }
+
+    /// `pv_eo` of the vectors waiting on the host (`DeviceSpinor::stash`): two of them on the
+    /// device at a time.
+    pub(crate) fn pv_eo_stashed<T: DeviceReal>(
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        agg: &Arc<Aggregation>,
+        y: &Stashed<T>,
+        half: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        assert_eq!(y.parity(), Some(Parity::Even));
+        Self::pv_eo_of(op, pv, agg, y, (y.ls(), y.lattice()), half)
+    }
+
+    fn pv_eo_of<T: DeviceReal, Y: LiftSource<DeviceSpinor<T>>>(
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        agg: &Arc<Aggregation>,
+        y: &Y,
+        (ls, lat): (usize, &Arc<Lattice>),
+        half: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let n = y.count();
         let split = crate::env::split();
         let columns = match split && !crate::env::split_qt() {
             true => n,
             false => Lifts::from_env().columns(n),
         };
         let mut basis = Self::empty(agg, ls, columns, half)?;
+        crate::solver::preconditioner::multigrid::memdiag(&format!(
+            "device P allocated ({columns} columns, half {half}; y {n} vectors of {} bytes, {:.2} GB on the host)",
+            std::mem::size_of::<T>(),
+            (n * lat.num_sites() / 2 * 24 * ls * std::mem::size_of::<T>()) as f64 / (1u64 << 30) as f64
+        ));
         // exp/ls16-diag (RUTTICE_SPLIT): P_v of the t̂ lifts.
         let mut basis_v = match split {
             true => Some(Self::empty(agg, ls, n, half)?),
@@ -945,7 +976,28 @@ impl DeviceBasis {
         y: &DeviceSpinor<T>,
     ) -> Result<DeviceCoarse<T>, CudaError> {
         assert_eq!(y.parity, Some(Parity::Even));
-        let (n, ls, lat) = (y.vectors, y.ls, &y.lat);
+        self.pv_eo_coarse_vectors_of(op, pv, y, (y.ls, &y.lat))
+    }
+
+    /// `pv_eo_coarse_vectors` of the vectors waiting on the host, two on the device at a time.
+    pub(crate) fn pv_eo_coarse_vectors_stashed<T: DeviceReal>(
+        &self,
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        y: &Stashed<T>,
+    ) -> Result<DeviceCoarse<T>, CudaError> {
+        assert_eq!(y.parity(), Some(Parity::Even));
+        self.pv_eo_coarse_vectors_of(op, pv, y, (y.ls(), y.lattice()))
+    }
+
+    fn pv_eo_coarse_vectors_of<T: DeviceReal, Y: LiftSource<DeviceSpinor<T>>>(
+        &self,
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        y: &Y,
+        (ls, lat): (usize, &Arc<Lattice>),
+    ) -> Result<DeviceCoarse<T>, CudaError> {
+        let n = y.count();
         let split = self.pv.is_some() && !crate::env::split_qt();
         let qt = self.pv.is_some() && crate::env::split_qt();
         let columns = match split {
@@ -1039,7 +1091,7 @@ impl DeviceBasis {
         assert_eq!(coarse.vectors, fine.vectors, "another number of vectors");
     }
 
-    /// `coarse = P† fine`, or `P† ι fine` for a field on the sites of one parity (ι puts it
+    /// `coarse = P† fine`, or `P† J fine` for a field on the sites of one parity (J puts it
     /// onto the whole lattice, zero on the other sites).
     pub fn restrict<T: DeviceReal>(&self, coarse: &mut DeviceCoarse<T>, fine: &DeviceSpinor<T>) {
         if let Some(pv) = self.pv_now() {
@@ -1125,7 +1177,7 @@ impl DeviceBasis {
         crate::meter::add(crate::meter::Work::Transfer, size, flops, bytes);
     }
 
-    /// `fine = P coarse`, or `π P coarse` on the sites of the parity `fine` is on.
+    /// `fine = P coarse`, or `J† P coarse` on the sites of the parity `fine` is on.
     pub fn prolong<T: DeviceReal>(&self, fine: &mut DeviceSpinor<T>, coarse: &DeviceCoarse<T>) {
         if let Some(pv) = self.pv_now() {
             return pv.prolong(fine, coarse);
@@ -2107,6 +2159,46 @@ impl<T: DeviceReal> CoarseOperator<DeviceCoarse<T>> for DeviceCoarseOp<T> {
     fn even_block_inverse(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
         DeviceCoarseOp::even_block_inverse(self, out, inp);
     }
+    type SiteBlocks = DeviceBuffer<T>;
+    fn shape(&self) -> (usize, usize) {
+        (self.sites, self.dim)
+    }
+    fn field_from(
+        &self,
+        vectors: usize,
+        value: &dyn Fn(usize, usize, usize) -> C64,
+    ) -> Result<DeviceCoarse<T>, MultigridError> {
+        let (sites, dim) = (self.sites, self.dim);
+        let values: Vec<C64> = (0..vectors * sites * dim)
+            .map(|i| value(i / (sites * dim), i / dim % sites, i % dim))
+            .collect();
+        let f64s = DeviceCoarse::<f64>::from_complex(sites, dim, &values).map_err(backend)?;
+        let mut out = DeviceCoarse::<T>::zeros(sites, dim, vectors).map_err(backend)?;
+        out.convert_from(&f64s);
+        Ok(out)
+    }
+    fn values_of(&self, c: &DeviceCoarse<T>) -> Result<Vec<C64>, MultigridError> {
+        assert!((c.sites, c.dim) == (self.sites, self.dim));
+        let mut f64s = DeviceCoarse::<f64>::zeros(c.sites, c.dim, c.vectors).map_err(backend)?;
+        f64s.convert_from(c);
+        f64s.to_complex().map_err(backend)
+    }
+    fn site_blocks(&self, blocks: Vec<Vec<C64>>) -> Result<DeviceBuffer<T>, MultigridError> {
+        self.blocks(&blocks).map_err(backend)
+    }
+    fn apply_site_blocks(
+        &self,
+        out: &mut DeviceCoarse<T>,
+        inp: &DeviceCoarse<T>,
+        blocks: &DeviceBuffer<T>,
+    ) {
+        self.apply_blocks(out, inp, blocks);
+    }
+}
+
+/// A device error as an error of the multigrid.
+fn backend(e: CudaError) -> MultigridError {
+    MultigridError::Backend(e.to_string())
 }
 
 impl<T: DeviceReal> Transfer<DeviceSpinor<T>, DeviceCoarse<T>> for DeviceBasis {

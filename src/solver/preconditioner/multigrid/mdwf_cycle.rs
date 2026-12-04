@@ -99,6 +99,10 @@ impl<F: Storage, G: GammaRepre> NeffQ<HalfField<Aos, F>> for Mdwf<F, G> {
     fn mult_q(&self, out: &mut HalfField<Aos, F>, inp: &HalfField<Aos, F>, inverse: bool) {
         Mdwf::mult_q(self, out, inp, inverse);
     }
+    fn site_parameters(&self) -> [f64; 6] {
+        let p = self.params();
+        [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
+    }
     /// exp/ls16-diag (RUTTICE_DSYM): B5⁻¹ on the even sites (site-local), as on the device.
     fn dsym_right(&self, out: &mut HalfField<Aos, F>, inp: &HalfField<Aos, F>) -> bool {
         if !super::mdwf_even_odd::dsym(self) {
@@ -284,6 +288,8 @@ pub struct CoarseParts<CT: Storage> {
     /// The adjoints of the coarse operators of either factor, for its regularized solve
     /// (`FactorSolve::Regularized`): (P†DP)† and P†D_PV P.
     adjoints: (Option<SharedCoarse<CT>>, Option<SharedCoarse<CT>>),
+    /// The matrices M_c of the corrections made of these parts (`Correction::use_middle`).
+    middles: super::MiddleCache<BlockMap>,
     hi: f64,
 }
 
@@ -301,6 +307,7 @@ impl<CT: Storage> Clone for CoarseParts<CT> {
             blocks: (self.blocks.0.clone(), self.blocks.1.clone()),
             levels: (self.levels.0.clone(), self.levels.1.clone()),
             adjoints: (self.adjoints.0.clone(), self.adjoints.1.clone()),
+            middles: self.middles.clone(),
             hi: self.hi,
         }
     }
@@ -536,6 +543,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
                 adjoint_d.map(|a| Rc::new(RefCell::new(a.to_storage::<CT>()))),
                 adjoint_pv.map(|a| Rc::new(RefCell::new(a.to_storage::<CT>()))),
             ),
+            middles: Default::default(),
             hi,
         })
     }
@@ -595,6 +603,10 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         if let Some(l) = parts.levels.1.clone() {
             correction.set_levels_pv(Box::new(move |out, inp| l(out, inp)));
         }
+        // On the CPU M_c is made in memory, which cannot fail.
+        correction
+            .use_middle(&parts.middles)
+            .expect("the coarse matrix M_c on the CPU");
         let hi = parts.hi;
         let mut like_l = HalfField::<L, F>::with_shape(&lat, 24, ls, 1, 1);
         like_l.set_parity(Parity::Even);

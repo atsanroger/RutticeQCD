@@ -18,7 +18,7 @@
 
 \newcommand{\dg}{^{\dagger}}
 \newcommand{\Dpv}{D_{\mathrm{PV}}}
-\newcommand{\Cpv}{C_{\mathrm{PV}}}
+\newcommand{\Cpv}{D_{\mathrm{PV},\mathrm{diag}}}
 \newcommand{\Spv}{S_{\mathrm{PV}}}
 \newcommand{\Pp}{P_{+}}
 \newcommand{\Pm}{P_{-}}
@@ -28,10 +28,10 @@
 \newcommand{\Pro}{\mathcal P}
 \newcommand{\Dc}{\mathcal D_{\mathrm c}}
 \newcommand{\Dcpv}{\mathcal D_{\mathrm c}^{\mathrm{PV}}}
-\newcommand{\Ce}{C_{e}}
-\newcommand{\Co}{C_{o}}
-\newcommand{\Cpve}{C_{\mathrm{PV},e}}
-\newcommand{\Cpvo}{C_{\mathrm{PV},o}}
+\newcommand{\Ce}{D_{ee}}
+\newcommand{\Co}{D_{oo}}
+\newcommand{\Cpve}{D_{\mathrm{PV},ee}}
+\newcommand{\Cpvo}{D_{\mathrm{PV},oo}}
 \newcommand{\code}[1]{\texttt{\small #1}}
 
 \title{\textsf{\bfseries HMC with the Even-odd Multigrid: for M\"obius Domainwall Fermion}}
@@ -333,8 +333,8 @@ $\mathcal K\dg \mathcal K$. Invert the product, with $\mathcal K=\Ce^{-1}S$:
 \end{align}
 So $z=(\mathcal K\dg \mathcal K)^{-1}r$ is two solves:
 \begin{align}
-w&=\Ce\dg\,S^{-\dagger}r=\Ce\dg\,\pi D^{-\dagger}\iota\,r &&\text{(with $D\dg$, MG walkthrough Sec.~\ref{W-sec:dagger})},\nonumber\\
-z&=S^{-1}\Ce\,w=\pi D^{-1}\iota\,\Ce w &&\text{(with $D$)}.
+w&=\Ce\dg\,S^{-\dagger}r=\Ce\dg\,J\dg D^{-\dagger}J\,r &&\text{(with $D\dg$, MG walkthrough Sec.~\ref{W-sec:dagger})},\nonumber\\
+z&=S^{-1}\Ce\,w=J\dg D^{-1}J\,\Ce w &&\text{(with $D$)}.
 \end{align}
 Each solve stops at $10^{-10}$, while the normal equation needs $10^{-16}$ or $10^{-24}$. So the two
 solves are repeated on the residual of the normal equation (iterative refinement):
@@ -372,7 +372,7 @@ A kept coarse space is the coarse space of slightly different links. It is still
 preconditioner; GCR on the operator of the current links keeps the solve exact.
 
 \section{\textcolor{red}{New!!!} The solve with $D\dg$: $\Gfive\mathcal M\Gfive$ or through $D$}
-For constant $b$ and $c$ the MG note (Sec.~IV.D) gives the exact relation
+For constant $b$ and $c$ the MG note (Sec.~IV.A) gives the exact relation
 $D^{-\dagger}=\Gfive B_5D^{-1}B_5^{-1}\Gfive$ with $B_5=b-cY$, which acts within a site. The solve
 with $D\dg$ of HMC can therefore be one solve with $D$ on the right-hand side $B_5^{-1}\Gfive r$
 instead of GCR with $\Gfive\mathcal M\Gfive$. Both are in the code; \code{RUTTICE\_B5\_DAGGER=1}

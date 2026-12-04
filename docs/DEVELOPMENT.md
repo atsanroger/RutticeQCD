@@ -152,6 +152,29 @@ RUSTFLAGS="-C target-cpu=native" CARGO_TARGET_DIR=target/native \
   cargo test --release --lib --test simd --test wilson --test clover --test mdwf --test even_odd
 ```
 
+## Branches
+
+`main` is the code we release; every release on GitHub, and its Zenodo DOI, is cut from it.
+Each branch named `exp/*` holds an experiment, a method under test or a diagnostic of one. They
+keep the record of those runs and are not maintained. A result from such a branch holds for
+its commit; the commits behind the numbers of the multigrid note are listed in
+`docs/mg_background/data/manifest.tsv`. Code taken into another program, such as Bridge++,
+should come from a release of `main`.
+
+The domain-wall multigrid is still changing. The multigrid note
+(`docs/mg_background/MDWF_MULTIGRID_NOTE`, Sec. III) defines two coarse operators of the quark
+factor. The first is P† D P, the coarsening of D itself, which `main` runs by default and
+which gives the benchmarks at L_s = 8. The second is P† D B5⁻¹ P, with B5 = b − cY, which
+`RUTTICE_DSYM=1` switches on; the note compares the two at L_s = 8 and 16. The branch
+`exp/dsym` makes the second the default, under the key `MultiGrid.coarse_quark_operator`,
+and is not merged.
+
+The other `RUTTICE_*` variables of the multigrid, for example `RUTTICE_SPLIT`,
+`RUTTICE_MR_*`, `RUTTICE_GHOST_DIAG`, `RUTTICE_DUMP_QUARK`, `RUTTICE_REPAIR*`,
+`RUTTICE_DAGGER_TEST`, `RUTTICE_ROUND_PROBE` and `RUTTICE_MEMDIAG`, belong to those
+experiments. They are not part of the method and may be removed. The variables for tuning
+listed in [USAGE.md](USAGE.md) stay.
+
 ## Status and plans
 
 Version 0.2.0. See [CHANGELOG.md](../CHANGELOG.md). What is known and not done (structure,

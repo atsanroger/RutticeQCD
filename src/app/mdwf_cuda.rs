@@ -344,7 +344,9 @@ pub(super) fn run(
         }
         _ => None,
     };
-    let operator = || PvRatio::new(outer.0, outer.1, form, even, odd);
+    // Its work fields are made for each product: between products they would wait beside
+    // those of the cycle.
+    let operator = || PvRatio::new(outer.0, outer.1, form, even, odd).release_scratch();
     let mut pre: Option<Box<dyn LinearFn<DeviceSpinor> + '_>> = match s.preconditioner_type {
         PreconditionerType::Chebyshev => {
             let c = s.chebyshev_settings();
@@ -643,10 +645,12 @@ pub(super) fn run(
                     ..s.stop()
                 },
             };
+            crate::solver::preconditioner::multigrid::memdiag("solve start");
             let mut rhs = even.zeros_with(nv);
             a.right_hand_side(&DeviceParities, &mut rhs, &target);
             let target = target.park()?;
             let mut sol = rhs.zeros_like();
+            crate::solver::preconditioner::multigrid::memdiag("solve rhs and solution");
             let began = Instant::now();
             let mut stalled = false;
             let (result, recorded) = if stall_rounds.is_some() {
@@ -693,6 +697,7 @@ pub(super) fn run(
                 }
             };
             solving += began.elapsed();
+            crate::solver::preconditioner::multigrid::memdiag("solve end");
             match (&mut history, recorded) {
                 (None, r) => history = r,
                 // After an added round: the steps of the solve that goes on, after those before.

@@ -13,7 +13,7 @@ use crate::kernel::Dirac;
 use crate::solver::preconditioner::multigrid::random_even;
 use crate::{
     random_fifth, random_spinor, Adjoint, Comm, Field, Gauge, Half, HermitianPart, Lattice,
-    LinearOp, Normal, Parity, Spinor, Vector, C64, ND,
+    LinearFn, LinearOp, Normal, Parity, Spinor, Vector, C64, ND,
 };
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,6 +37,7 @@ fn of_mode<'a, V: Vector + 'a>(
         MultMode::DDdag => Box::new(Normal::new(Adjoint(d), like)),
         MultMode::H => h.expect("H is refused where it is not defined"),
         MultMode::ReD => Box::new(HermitianPart::new(d, like)),
+        MultMode::Hsym => unreachable!("Hsym has its own run (`EigenBackend::hsym`)"),
     }
 }
 
@@ -57,6 +58,8 @@ struct Found {
     resolvents: Vec<Resolvent>,
     /// The seconds of the eigenpairs; those of the resolvents.
     seconds: [f64; 2],
+    /// Lines printed after the table (the pairing of `Hsym`).
+    notes: Vec<String>,
 }
 
 fn solve<V: Vector>(p: &EigenParams, a: &mut Dyn<'_, V>, start: &V) -> Found {
@@ -82,6 +85,7 @@ fn solve<V: Vector>(p: &EigenParams, a: &mut Dyn<'_, V>, start: &V) -> Found {
                 applications: r.applications,
                 resolvents: Vec::new(),
                 seconds: [0.0; 2],
+                notes: Vec::new(),
             }
         }
         EigensolverType::Arnoldi => {
@@ -102,6 +106,7 @@ fn solve<V: Vector>(p: &EigenParams, a: &mut Dyn<'_, V>, start: &V) -> Found {
                 applications: r.applications,
                 resolvents: Vec::new(),
                 seconds: [0.0; 2],
+                notes: Vec::new(),
             }
         }
     };
@@ -145,6 +150,15 @@ trait EigenBackend {
         form: EoForm,
         like: &Self::Half,
     ) -> Dyn<'a, Self::Half>;
+    /// exp/hsym: B5⁻¹ of `d` (B5 = b − cY at its mass) on fields of all sites.
+    fn b5_inv<'a>(
+        &self,
+        d: &'a Self::Mdwf,
+    ) -> Result<Box<dyn LinearFn<Self::Whole> + 'a>, CliError>;
+    /// exp/hsym: `out = Γ5 inp`.
+    fn gamma5(d: &Self::Mdwf, out: &mut Self::Whole, inp: &Self::Whole);
+    /// exp/hsym: |x|² of a single field on each s, summed over the processes.
+    fn by_s(x: &Self::Whole) -> Vec<f64>;
 }
 
 /// The operator the file names, on the backend `b`, its eigenpairs.
@@ -156,6 +170,7 @@ fn found<B: EigenBackend>(p: &EigenParams, b: &B) -> Result<Found, CliError> {
         FermionType::DomainWall => {
             let d = b.mdwf(f.mdwf(f.mass()), f.neff_alpha)?;
             match e.operator() {
+                OperatorType::Lexical if mode == MultMode::Hsym => hsym(p, b, &d)?,
                 OperatorType::Lexical => {
                     let x0 = b.whole(random_fifth(b.lattice(), f.ls(), e.seed))?;
                     let h: Dyn<'_, _> = Box::new(Bound::new(&d, Variant::Gamma5D));
@@ -272,6 +287,163 @@ impl EigenBackend for OnCpu<'_> {
     ) -> Dyn<'a, Field<f64, Spinor, Half>> {
         Box::new(PvEvenOdd::new(d, pv, form, like))
     }
+
+    fn b5_inv<'a>(
+        &self,
+        d: &'a Mdwf<f64, Dirac>,
+    ) -> Result<Box<dyn LinearFn<Field<f64, Spinor>> + 'a>, CliError> {
+        Ok(Box::new(CpuB5Inv(d)))
+    }
+
+    fn gamma5(d: &Mdwf<f64, Dirac>, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+        d.mult_gamma5_on(out, inp);
+    }
+
+    fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
+        by_s(x)
+    }
+}
+
+/// exp/hsym: B5⁻¹ of the CPU operator.
+struct CpuB5Inv<'a>(&'a Mdwf<f64, Dirac>);
+
+impl LinearFn<Field<f64, Spinor>> for CpuB5Inv<'_> {
+    fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+        crate::fit(out, inp);
+        self.0.mult_b5(out, inp, true);
+    }
+}
+
+/// exp/hsym: the eigenpairs of smallest (or largest) |λ| of H = Γ5 D B5⁻¹ and how Γ5 pairs
+/// them, on the backend `b`.
+fn hsym<B: EigenBackend>(p: &EigenParams, b: &B, d: &B::Mdwf) -> Result<Found, CliError> {
+    let e = &p.eigensolver;
+    let x0 = b.whole(random_fifth(b.lattice(), p.fopr.ls(), e.seed))?;
+    let mut h = HsymOp {
+        b5_inv: b.b5_inv(d)?,
+        g5d: Bound::new(d, Variant::Gamma5D),
+        tmp: x0.zeros_like(),
+    };
+    let start = Instant::now();
+    let r = lanczos(&mut h, &x0, e.lanczos());
+    let seconds = start.elapsed().as_secs_f64();
+    let notes = hsym_pairing::<B>(d, &mut h, &r.values, &r.vectors);
+    Ok(Found {
+        rows: r
+            .values
+            .iter()
+            .zip(&r.residuals)
+            .map(|(l, res)| Row {
+                value: C64::new(*l, 0.0),
+                residual: *res,
+            })
+            .collect(),
+        within: r.within_threshold,
+        converged: r.converged,
+        restarts: r.restarts,
+        applications: r.applications,
+        resolvents: Vec::new(),
+        seconds: [seconds, 0.0],
+        notes,
+    })
+}
+
+/// exp/hsym: H = Γ5 D B5⁻¹ on the whole lattice (α = 1). D B5⁻¹ is Γ5-Hermitian
+/// (Γ5 D† Γ5 = B5 D B5⁻¹, Γ5 B5† Γ5 = B5), so H is Hermitian for any c.
+struct HsymOp<'a, O: FermionOp<V>, V> {
+    b5_inv: Box<dyn LinearFn<V> + 'a>,
+    g5d: Bound<'a, O, V>,
+    tmp: V,
+}
+
+impl<O: FermionOp<V>, V: Vector> LinearFn<V> for HsymOp<'_, O, V> {
+    fn mult(&mut self, out: &mut V, inp: &V) {
+        self.b5_inv.mult(&mut self.tmp, inp);
+        self.g5d.mult(out, &self.tmp);
+    }
+}
+
+impl<O: FermionOp<V>, V: Vector> LinearOp<V> for HsymOp<'_, O, V> {
+    fn mult_dag(&mut self, out: &mut V, inp: &V) {
+        self.mult(out, inp);
+    }
+}
+
+/// exp/hsym: for the eigenpairs H φ_i = λ_i φ_i, how Γ5 maps them. Γ5 φ_i is a unit vector.
+/// If the modes pair (Γ5 φ_i ≈ φ_j with λ_j ≈ −λ_i), its weight Σ_j |G_ij|² on the found modes,
+/// G_ij = <φ_j|Γ5 φ_i>, is near 1 on one mode and |H Γ5 φ_i| ≈ |λ_i|; if Γ5 φ_i lies outside the
+/// low spectrum, the weight is small and |H Γ5 φ_i| is of order one. Also |φ_i|² on each s.
+fn hsym_pairing<B: EigenBackend>(
+    d: &B::Mdwf,
+    h: &mut HsymOp<'_, B::Mdwf, B::Whole>,
+    values: &[f64],
+    vectors: &[B::Whole],
+) -> Vec<String> {
+    let k = vectors.len();
+    let mut lines = vec![format!(
+        "# Hsym pairing: {} modes, {} with lambda > 0 and {} with lambda < 0",
+        k,
+        values.iter().filter(|l| **l > 0.0).count(),
+        values.iter().filter(|l| **l < 0.0).count()
+    )];
+    lines.push(
+        "#    i  lambda_i       partner j  lambda_j       |G_ij|^2  weight in span  |H G5 phi_i|  |phi_i|^2 on s < Ls/2, s >= Ls/2".into(),
+    );
+    let mut profiles = Vec::new();
+    for (i, phi) in vectors.iter().enumerate() {
+        let mut g = phi.zeros_like();
+        B::gamma5(d, &mut g, phi);
+        let overlaps: Vec<f64> = vectors
+            .iter()
+            .map(|psi| {
+                let mut z = [C64::ZERO];
+                psi.dot(&g, &mut z);
+                z[0].norm_sqr()
+            })
+            .collect();
+        let weight: f64 = overlaps.iter().sum();
+        let (j, best) =
+            overlaps.iter().enumerate().fold(
+                (0, -1.0),
+                |(bj, b), (j, o)| if *o > b { (j, *o) } else { (bj, b) },
+            );
+        let mut hg = g.zeros_like();
+        h.mult(&mut hg, &g);
+        let mut n = [0.0];
+        hg.norm_sqr(&mut n);
+        let profile = B::by_s(phi);
+        let ls = profile.len();
+        let low: f64 = profile[..ls / 2].iter().sum();
+        let high: f64 = profile[ls / 2..].iter().sum();
+        lines.push(format!(
+            "  {i:4}  {:+.6e}  {j:9}  {:+.6e}  {best:.4}    {weight:.4}          {:.4e}    {low:.4} {high:.4}",
+            values[i],
+            values[j],
+            n[0].sqrt()
+        ));
+        profiles.push(profile);
+    }
+    lines.push("# |phi_i|^2 by s = 0 .. Ls-1".into());
+    for (i, p) in profiles.iter().enumerate() {
+        let s: Vec<String> = p.iter().map(|x| format!("{x:.4}")).collect();
+        lines.push(format!("  {i:4}  {}", s.join(" ")));
+    }
+    lines
+}
+
+/// |x|² of a single five-dimensional field on each s, summed over the processes.
+fn by_s(x: &Field<f64, Spinor>) -> Vec<f64> {
+    assert_eq!(x.num_vectors(), 1);
+    let ls = x.ls();
+    let spinor = x.site_len() / ls;
+    let mut p = vec![0.0; ls];
+    for site in 0..x.num_sites() {
+        for (s, chunk) in x.site(0, site).chunks(spinor).enumerate() {
+            p[s] += chunk.iter().map(|v| v * v).sum::<f64>();
+        }
+    }
+    x.lattice().comm.sum(&mut p);
+    p
 }
 
 /// The device (`Main.backend : cuda_bridge`): every field on it, the Pauli-Villars operator made
@@ -279,9 +451,13 @@ impl EigenBackend for OnCpu<'_> {
 #[cfg(feature = "cuda-bridge")]
 mod device {
     use super::{CliError, Dyn, EigenBackend};
-    use crate::backend::cuda_bridge::{CudaClover, CudaError, CudaMdwf, CudaWilson, DeviceSpinor};
+    use crate::backend::cuda_bridge::{
+        CudaClover, CudaError, CudaMdwf, CudaWilson, DeviceParities, DeviceSpinor,
+    };
     use crate::fermion::{CloverParams, EoForm, FermionOp, MdwfParams, PvRatio, WilsonParams};
+    use crate::fermion::{Dagger, EvenOdd, SplitParity};
     use crate::solver::preconditioner::multigrid::random_even;
+    use crate::LinearFn;
     use crate::{EvenOddIndex, Field, Gauge, Lattice, Parity, Spinor};
     use std::sync::Arc;
 
@@ -352,6 +528,55 @@ mod device {
                 .expect("fields on the device");
             Box::new(PvRatio::new(d, pv, form, like, &odd))
         }
+
+        fn b5_inv<'b>(
+            &self,
+            d: &'b CudaMdwf,
+        ) -> Result<Box<dyn LinearFn<DeviceSpinor> + 'b>, CliError> {
+            let b5 = CudaMdwf::on_the_links_of(d, d.params().b5_site()).map_err(device)?;
+            let half =
+                |parity| DeviceSpinor::zeros_half(self.lat, d.params().ls, parity).map_err(device);
+            Ok(Box::new(DeviceB5Inv {
+                work: b5.even_odd_work(),
+                b5,
+                halves: [half(Parity::Even)?, half(Parity::Odd)?],
+                out: [half(Parity::Even)?, half(Parity::Odd)?],
+            }))
+        }
+
+        fn gamma5(d: &CudaMdwf, out: &mut DeviceSpinor, inp: &DeviceSpinor) {
+            d.mult_gamma5_on(out, inp);
+        }
+
+        fn by_s(x: &DeviceSpinor) -> Vec<f64> {
+            super::by_s(&x.to_host().expect("a field from the device"))
+        }
+    }
+
+    /// exp/hsym: B5⁻¹ on the device, the site part of an operator whose C is B5, applied to
+    /// the two parities of a field in turn.
+    struct DeviceB5Inv {
+        b5: CudaMdwf,
+        work: <CudaMdwf as EvenOdd<DeviceSpinor>>::Work,
+        halves: [DeviceSpinor; 2],
+        out: [DeviceSpinor; 2],
+    }
+
+    impl LinearFn<DeviceSpinor> for DeviceB5Inv {
+        fn mult(&mut self, out: &mut DeviceSpinor, inp: &DeviceSpinor) {
+            crate::fit(out, inp);
+            for (k, parity) in [Parity::Even, Parity::Odd].into_iter().enumerate() {
+                DeviceParities.extract(&mut self.halves[k], inp, parity);
+                self.b5.diag_inv(
+                    &mut self.work,
+                    &mut self.out[k],
+                    &self.halves[k],
+                    parity,
+                    Dagger::No,
+                );
+                DeviceParities.insert(out, &self.out[k]);
+            }
+        }
     }
 }
 
@@ -420,6 +645,9 @@ pub fn run_on(
         }
     }
     write!(out, "{table}").map_err(run)?;
+    for line in &found.notes {
+        writeln!(out, "{line}").map_err(run)?;
+    }
     writeln!(
         out,
         "{} {} restarts, {} applications of the operator, {:.1} s{}",

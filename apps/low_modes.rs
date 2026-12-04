@@ -387,7 +387,7 @@ fn field_of_values<T: DeviceReal>(
     Ok(())
 }
 
-/// |π P P† ι w| / |w| for the prolongation `basis`.
+/// |J† P P† J w| / |w| for the prolongation `basis`.
 fn kept<T: DeviceReal>(basis: &DeviceBasis, w: &DeviceSpinor<T>) -> f64 {
     let mut c = basis.coarse_field::<T>(1);
     basis.restrict(&mut c, w);

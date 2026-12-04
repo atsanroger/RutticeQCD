@@ -168,8 +168,11 @@ Solver:
             assert_eq!(rounds(&setup).unwrap(), (8, Some(4.0), Some(8)), "{setup}");
         }
         assert_eq!(
-            rounds(&format!("    bootstrap_number_of_rounds : auto\n{}", max.replace('8', "5")))
-                .unwrap(),
+            rounds(&format!(
+                "    bootstrap_number_of_rounds : auto\n{}",
+                max.replace('8', "5")
+            ))
+            .unwrap(),
             (5, Some(4.0), Some(5))
         );
         assert_eq!(
@@ -179,9 +182,11 @@ Solver:
             .unwrap(),
             (3, Some(10.0), Some(8))
         );
-        let few = rounds("    bootstrap_number_of_rounds : auto\n    bootstrap_maximum_number_of_rounds : 1\n")
-            .unwrap_err()
-            .to_string();
+        let few = rounds(
+            "    bootstrap_number_of_rounds : auto\n    bootstrap_maximum_number_of_rounds : 1\n",
+        )
+        .unwrap_err()
+        .to_string();
         assert!(few.contains("the rounds of the automatic rule"), "{few}");
         let below = rule(gcr, &format!("    bootstrap_number_of_rounds : 9\n{max}"))
             .unwrap_err()

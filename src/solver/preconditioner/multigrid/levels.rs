@@ -731,6 +731,12 @@ impl BlockMap {
         &self.blocks
     }
 
+    /// The matrices `blocks`, one `dim × dim` row-major matrix for each coarse site.
+    pub(crate) fn from_blocks(dim: usize, blocks: Vec<Vec<C64>>) -> Self {
+        assert!(blocks.iter().all(|b| b.len() == dim * dim));
+        Self { dim, blocks }
+    }
+
     /// The exact inverses of the diagonal blocks of `a`.
     pub(crate) fn inverse_diagonal<T: Storage>(a: &CoarseOp<T>) -> Result<Self, MultigridError> {
         let dim = a.dim();
@@ -791,6 +797,13 @@ impl BlockMap {
 
 impl<T: Storage> LinearFn<Field<T, Coarse>> for BlockMap {
     fn mult(&mut self, out: &mut Field<T, Coarse>, inp: &Field<T, Coarse>) {
+        self.apply(out, inp);
+    }
+}
+
+impl BlockMap {
+    /// `out = M inp` site by site.
+    pub(crate) fn apply<T: Storage>(&self, out: &mut Field<T, Coarse>, inp: &Field<T, Coarse>) {
         let dim = self.dim;
         let site_len = inp.site_len();
         // A dim × dim block a site and vector.

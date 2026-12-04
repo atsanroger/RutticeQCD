@@ -194,8 +194,9 @@ pub trait MdwfBackend {
     /// D^(α) on the links of `op`.
     fn with_alpha(op: &Self::Op, alpha: f64) -> Result<Self::Op, Box<dyn Error>>;
     /// An operator whose site-local part C = d+ + d- Y is B5 = b − cY of `op`
-    /// (d+ = b, d- = −c: M5 = 3, b − 1, c + 1), for its `diag` and `diag_inv`.
-    fn b5_of(op: &Self::Op) -> Result<Self::Op, Box<dyn Error>>;
+    /// (d+ = b, d- = −c: M5 = 3, b − 1, c + 1), for its `diag` and `diag_inv`; `None` where B5
+    /// is singular (`MdwfParams::b5_invertible`).
+    fn b5_of(op: &Self::Op) -> Result<Option<Self::Op>, Box<dyn Error>>;
     /// Test vectors given on the host in double precision (a checkpoint), kept as the backend
     /// keeps them.
     fn vectors_from_host(
@@ -316,9 +317,12 @@ fn vectors_in<F: Storage, G: GammaRepre>(
     let agg = Aggregation::new(lat, settings.block);
     Ok(match kept {
         None => {
-            let (y, theta) = pv_eo_low_modes(op, pv, lat, settings.low_modes);
+            let (filtered, theta) = pv_eo_low_modes(op, pv, lat, settings.low_modes);
             report(SetupStage::Filtered(&theta));
-            let mut y = y.select(&(0..settings.test_vectors).collect::<Vec<_>>());
+            // The filtered vectors are dropped here, not at the end of the bootstrap: kept, they
+            // hold a second copy of the test vectors through it.
+            let mut y = filtered.select(&(0..settings.test_vectors).collect::<Vec<_>>());
+            drop(filtered);
             pv_eo_bootstrap_rounds(
                 op,
                 pv,
@@ -385,7 +389,9 @@ fn parts_in<F: Storage, G: GammaRepre>(
         return Err("MultiGrid.levels_for_pauli_villars needs MINRES for the Pauli-Villars factor (Coarse_Solver_PV)".into());
     }
     let agg = Aggregation::new(lat, settings.block);
+    super::mdwf_vectors::memdiag("parts start");
     let basis = Rc::new(pv_eo_basis_stored(op, pv, &agg, y, settings.storage())?);
+    super::mdwf_vectors::memdiag("parts basis");
     let (super_blocks, refine) = settings.level_lists();
     let vectors = (!super_blocks.is_empty()).then(|| pv_eo_coarse_vectors(op, pv, &basis, y));
     let outer = (op, pv, EoForm::Right);
@@ -399,6 +405,7 @@ fn parts_in<F: Storage, G: GammaRepre>(
                 settings.cycle,
                 plain_top,
             )?;
+            super::mdwf_vectors::memdiag("parts coarse");
             if let Some(v) = &vectors {
                 let start = std::time::Instant::now();
                 let applications = c.add_levels_with(v, super_blocks, refine)?;
@@ -417,6 +424,7 @@ fn parts_in<F: Storage, G: GammaRepre>(
                     });
                 }
             }
+            super::mdwf_vectors::memdiag("parts levels");
             AnyParts::$variant(c.into_parts())
         }};
     }
@@ -563,9 +571,10 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
         Ok(a)
     }
 
-    fn b5_of(op: &Mdwf<f64, G>) -> Result<Mdwf<f64, G>, Box<dyn Error>> {
+    fn b5_of(op: &Mdwf<f64, G>) -> Result<Option<Mdwf<f64, G>>, Box<dyn Error>> {
         debug_assert_eq!(op.alpha(), 1.0, "B5 of the plain operator");
-        Ok(Mdwf::site_only(op, op.params().b5_site()))
+        let p = op.params();
+        Ok(p.b5_invertible().then(|| Mdwf::site_only(op, p.b5_site())))
     }
 
     fn vectors_from_host(
@@ -670,7 +679,9 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
                 )
             }
             true => {
-                let ops = (Mdwf::converted_from(d), Mdwf::converted_from(pv));
+                // One conversion of the links, which the Pauli-Villars operator shares.
+                let d32 = Mdwf::converted_from(d);
+                let pv32 = Mdwf::converted_sharing(pv, &d32);
                 let kept = match kept {
                     Some(CpuVectors::Single(y)) => Some(y),
                     _ => None,
@@ -680,7 +691,7 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
                     _ => None,
                 };
                 made!(
-                    (&ops.0, &ops.1),
+                    (&d32, &pv32),
                     tops(),
                     kept,
                     from,

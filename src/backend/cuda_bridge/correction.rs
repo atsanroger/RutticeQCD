@@ -7,7 +7,7 @@ use super::*;
 use crate::fermion::EoForm;
 use crate::solver::preconditioner::multigrid::{
     mr_start, Adjoint, ApplyAdjoint, CoarseKrylov, Correction, FnMap, LevelBootstrap, Levels,
-    PvEoParams,
+    MiddleCache, PvEoParams,
 };
 use crate::{LinearFn, Parity, Vector};
 use std::error::Error;
@@ -67,6 +67,8 @@ pub struct DeviceParts<CT: LevelReal> {
     /// The levels below the coarse lattice of either factor (`add_levels`, `add_pv_levels`).
     levels_d: Option<Rc<Levels<'static, DeviceCoarse<CT>>>>,
     levels_pv: Option<Rc<Levels<'static, DeviceCoarse<CT>>>>,
+    /// The matrices M_c of the corrections made of these parts (`Correction::use_middle`).
+    middles: MiddleCache<DeviceBuffer<CT>>,
 }
 
 impl<CT: LevelReal> Clone for DeviceParts<CT> {
@@ -80,6 +82,7 @@ impl<CT: LevelReal> Clone for DeviceParts<CT> {
             abs: self.abs.clone(),
             levels_d: self.levels_d.clone(),
             levels_pv: self.levels_pv.clone(),
+            middles: self.middles.clone(),
         }
     }
 }
@@ -193,6 +196,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             abs,
             levels_d: None,
             levels_pv: None,
+            middles: Default::default(),
         })
     }
 
@@ -270,6 +274,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             c.correction
                 .set_levels_pv(Box::new(move |out, inp| l(out, inp)));
         }
+        c.correction.use_middle(&c.parts.middles)?;
         Ok(c)
     }
 
@@ -296,6 +301,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         // exp/mr-coarse (RUTTICE_MR=dir): once, the low modes of dir/mr.bin.
         // exp/mr-coarse (RUTTICE_MR_K=k): the same, found on the device.
         if crate::env::MR_ARMED.with(|a| a.replace(false)) {
+            crate::solver::preconditioner::multigrid::memdiag("first correction");
             eprintln!(
                 "mr memory at the first correction: {:.2} GB",
                 super::device_memory().0 as f64 / 1e9
@@ -348,6 +354,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
                     (pick(&v), pick(&u), keep.iter().map(|&j| sigma[j]).collect())
                 })
             });
+            crate::solver::preconditioner::multigrid::memdiag("after the search");
             let found = found.filter(|f| f.as_ref().map_or(true, |(_, _, s)| !s.is_empty()));
             if let Some(found) = found {
                 match found.and_then(|(v, u, sigma)| self.low_modes(&v, &u, &sigma)) {
@@ -357,6 +364,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
                     Err(e) => panic!("RUTTICE_MR: {e}"),
                 }
             }
+            crate::solver::preconditioner::multigrid::memdiag("after the measurement");
         }
         self.correction.correct(e, r);
         if crate::env::DIAG_DETAIL.with(|f| f.get()) {
@@ -374,7 +382,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
 
     /// exp/mr-coarse: from k singular triplets D_c v_j = σ_j u_j of the quark coarse operator
     /// (`vz`, `uz`: k vectors one after the other), makes G = P†A†Z with Z = A P V, (Z†Z)⁻¹ =
-    /// (V†G)⁻¹ and the map h ↦ P†A†ι h, one fine field and one of scratch at a time. Prints
+    /// (V†G)⁻¹ and the map h ↦ P†A†J h, one fine field and one of scratch at a time. Prints
     /// |D_c v_j| against σ_j and r_j = |Z_j|/σ_j.
     #[allow(clippy::type_complexity)]
     fn low_modes(

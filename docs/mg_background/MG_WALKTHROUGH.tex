@@ -18,7 +18,7 @@
 
 \newcommand{\dg}{^{\dagger}}
 \newcommand{\Dpv}{D_{\mathrm{PV}}}
-\newcommand{\Cpv}{C_{\mathrm{PV}}}
+\newcommand{\Cpv}{D_{\mathrm{PV},\mathrm{diag}}}
 \newcommand{\Spv}{S_{\mathrm{PV}}}
 \newcommand{\Pp}{P_{+}}
 \newcommand{\Pm}{P_{-}}
@@ -28,10 +28,10 @@
 \newcommand{\Pro}{\mathcal P}
 \newcommand{\Dc}{\mathcal D_{\mathrm c}}
 \newcommand{\Dcpv}{\mathcal D_{\mathrm c}^{\mathrm{PV}}}
-\newcommand{\Ce}{C_{e}}
-\newcommand{\Co}{C_{o}}
-\newcommand{\Cpve}{C_{\mathrm{PV},e}}
-\newcommand{\Cpvo}{C_{\mathrm{PV},o}}
+\newcommand{\Ce}{D_{ee}}
+\newcommand{\Co}{D_{oo}}
+\newcommand{\Cpve}{D_{\mathrm{PV},ee}}
+\newcommand{\Cpvo}{D_{\mathrm{PV},oo}}
 \newcommand{\code}[1]{\texttt{\small #1}}
 % ----- algorithms, in the layout of Kanamori's dwf_multigrid note -----
 \newcounter{alg}
@@ -79,7 +79,7 @@ the following steps; each later section derives one of them.
 \item \emph{Even-odd reduction} (Sec.~\ref{sec:schur}). Eliminate the odd sites:
 $S|\psi_e\rangle=|\eta'_e\rangle$ on the even sites, then
 $|\psi_o\rangle=\Co^{-1}(|\eta_o\rangle-D_{oe}|\psi_e\rangle)$. This needs
-$C^{-1}$ exact and cheap (Sec.~\ref{sec:Cinv}).
+$D_{\mathrm{diag}}^{-1}$ exact and cheap (Sec.~\ref{sec:Cinv}).
 \item \emph{Pauli--Villars preconditioning} (Sec.~\ref{sec:pvforms}). With $|\psi_e\rangle=\Ce^{-1}|y\rangle$
 and the factor $(\Spv\Cpve^{-1})\dg$ from the left, solve $\AR|y\rangle=|\rho_R\rangle$. For the full-lattice form $A'$ the note
 shows the spectrum in the right half-plane (note Fig.~2).
@@ -88,15 +88,17 @@ multigrid cycle $\mathcal M$ as right preconditioner per step.
 \item \emph{One cycle} (Sec.~\ref{sec:cycle}). A Chebyshev smoother before and after the coarse
 correction.
 \item \emph{The coarse correction} (Sec.~\ref{sec:factor}). $\AR^{-1}$ factorizes into
-$\Ce\,\pi D^{-1}\iota\,\pi(\Dpv\dg)^{-1}\iota\,\Cpve\dg$; each inverse is replaced by a solve on
+$\Ce\,J\dg D^{-1}J\,J\dg(\Dpv\dg)^{-1}J\,\Cpve\dg$; each inverse is replaced by a solve on
 the coarse lattice, the Pauli--Villars factor by CG on a regularized normal equation and the quark
 factor by BiCGStab with further levels (Sec.~\ref{sec:coarsesolve}).
-\item \emph{The coarse space} (Secs.~\ref{sec:agg}--\ref{sec:probe} and \ref{sec:filter}).
+\item \emph{The coarse space} (Secs.~\ref{sec:lifts}--\ref{sec:probe} and \ref{sec:filter}).
 The setup finds vectors $y_j$ near the low modes of $\AR\dg\AR$ by a Chebyshev filter and a
 bootstrap, lifts each to $s_j$ and $\hat t_j$ so that the correction is exact on their span
-(Sec.~\ref{sec:exact}), and builds $\Pro$ and the coarse operators from them.
-\item \emph{Solves with $D\dg$} (Sec.~\ref{sec:dagger}) reuse the same setup through
-$\Gfive D^{-1}\Gfive$.
+(Secs.~\ref{sec:lifts} and~\ref{sec:exact}), and builds $\Pro$ and the coarse operators from them.
+\item \emph{Solves with $D\dg$} (Sec.~\ref{sec:dagger}) reuse the same setup. \textcolor{red}{New!!!} For $b$ and $c$
+independent of $s$, as here, $\Gfive D\dg\Gfive=B_5DB_5^{-1}$ with $B_5=b-cY$ turns each into one
+solve with $D$ (note Sec.~IV.A), the default in HMC; for coefficients that depend on $s$,
+$\Gfive D^{-1}\Gfive$ preconditions $D\dg$.
 \item \emph{Why it converges} (Sec.~\ref{sec:why}): the spectrum and pseudospectra of $\tilde A\mathcal M$.
 \end{enumerate}
 
@@ -115,25 +117,25 @@ symbol & meaning & defined & note\\
 $P_\pm$, $K$, $W$, $M_5$ & chiral projectors, Wilson hop, Wilson operator of mass $-M_5$ & \ref{sec:ingr} & \\
 $b$, $c$, $m$, $L_s$, $s$ & M\"obius parameters, quark mass, fifth extent and index & \ref{sec:bno} & \\
 $D_\pm$, $D$ & $1+bW$, $cW-1$; the domain-wall operator & \ref{sec:bno} & \\
-$Y$, $C$, $d_\pm$ & fifth-dimension hop; site-diagonal part $d_++d_-Y$ & \ref{sec:split} & \\
-$\Dpv$, $\Cpv$ & $D$, $C$ at $m=1$ & \ref{sec:split} & \\
+$Y$, $D_{\mathrm{diag}}$, $d_\pm$ & fifth-dimension hop; site-diagonal part $d_++d_-Y$ & \ref{sec:split} & \\
+$\Dpv$, $\Cpv$ & $D$, $D_{\mathrm{diag}}$ at $m=1$ & \ref{sec:split} & \\
 $R$, $\Gfive$ & reflection $s\to L_s-1-s$; $\gamma_5R$ & \ref{sec:g5} & \\
 $K_D$ & $D_-^{-1}D_+-Y$, $\Gfive$-Hermitian & \ref{sec:g5} & \\
-$A'$, $X$ & $(\Dpv\Cpv^{-1})\dg DC^{-1}$; $X=\Dpv\Cpv^{-1}$ & \ref{sec:Aprime} & \\
+$A'$, $X$ & $(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$; $X=\Dpv\Cpv^{-1}$ & \ref{sec:Aprime} & \\
 $Q$, $\alpha$ & Neff's rescaling and its parameter & \ref{sec:neff} & \\
 $\Ce,\Co,D_{eo},D_{oe}$ & even-odd blocks of $D$ & \ref{sec:eoblocks} & \\
 $S$ & Schur complement of $D$ on the even sites ($\Spv$: of $\Dpv$) & \ref{sec:schur} & \\
-$\iota$, $\pi$ & embed an even field; take the even part & \ref{sec:Sinv} & \\
+$J$, $J\dg$ & embed an even field; take the even part & \ref{sec:Sinv} & \\
 $\AR$, $\AL$ & right and left preconditioned forms & \ref{sec:pvforms} & \\
 $\mathcal K$, $\mathcal K^{(\alpha)}$ & left Schur factor $\Ce^{-1}S$, and with $\alpha$ & \ref{sec:pvforms} & \\
 $\Pro$, $\Dc$, $\Dcpv$ & prolongation; coarse operators $\Pro\dg D\Pro$, $\Pro\dg\Dpv\Pro$ & \ref{sec:factor} & \\
 $O_R,O_M,O_L$, $e$ & site-local factors of the correction; the correction & \ref{sec:factor} & \\
 $n_v$, $\Sigma$ & test vectors ($2n_v$ components per coarse site); their chirality signs & \ref{sec:agg} & \\
-$y_j$, $s$, $\hat t$, $a$ & setup vectors; their two lifts; $a=\pi Ds$ & \ref{sec:exact} & \\
+$y_j$, $s$, $\hat t$, $a$ & setup vectors; their two lifts; $a=J\dg Ds$ & \ref{sec:lifts} & \\
 $\phi_{X,k}$, $A(X)$, $B^\pm_\mu(X)$ & basis vector on block $X$; diagonal and link blocks of $\Dc$ & \ref{sec:probe} & \\
 $\tau$ & shift of the regularized Pauli--Villars solve & \ref{sec:coarsesolve} & \\
-$\mathcal D_\ell$, $B_\ell$, $\Pro_\ell$ & operator, diagonal blocks, prolongation of level $\ell$ & \ref{sec:coarsesolve} & $Q_\ell$\\
-$H_n$, $\mathcal Y$, $\ell$, $T_d$ & $\AR\dg\AR$; filter block; interval map; Chebyshev polynomial & \ref{sec:filter} & $X$ for $\mathcal Y$\\
+$\mathcal D_\ell$, $B_\ell$, $\Pro_\ell$ & operator, diagonal blocks, prolongation of level $\ell$ & \ref{sec:coarsesolve} & \\
+$H$, $\mathcal Y$, $\ell$, $T_d$ & $\AR\dg\AR$; filter block; interval map; Chebyshev polynomial & \ref{sec:filter} & $\Phi$ for $\mathcal Y$\\
 $\mathcal M$, $\nu$, $\kappa_s$ & cycle; smoother steps; smoother interval ratio & \ref{sec:cycle} & \\
 $|z\rangle$, $|q\rangle$, $\gamma_j$, $\beta$ & GCR direction, $\tilde A|z\rangle$, orthogonalization, step length & \ref{sec:gcr} & \\
 $N$ & $c[Y,W]D^{-1}$, the error of $\Gfive D^{-1}\Gfive$ for $D\dg$ & \ref{sec:c4} & \\
@@ -147,7 +149,7 @@ $X$ is a coarse site (block), $\Dpv\Cpv^{-1}$ in Sec.~\ref{sec:Aprime}, and
 $\Pro\dg\Dpv\dg\Pro$ in Sec.~\ref{sec:coarsesolve}. $W$ is the Wilson operator, the matrix of
 columns in CholeskyQR2, and the field of values $W(\mathcal A)$. $G$ is $\sum_\mu\gamma_\mu\sin p_\mu$
 in Sec.~\ref{sec:free} and a Gram or Rayleigh--Ritz matrix elsewhere. $\ell$ is the interval map
-of the Chebyshev polynomials and the index of a level; $L$ is $\ell(H_n)$, and $L_s$ the fifth
+of the Chebyshev polynomials and the index of a level; $L$ is $\ell(H)$, and $L_s$ the fifth
 extent. $R$ is the reflection in $s$, the factor of QR, and $R_k$ the residual polynomial. $c$ is
 only the M\"obius parameter; $Q$ is Neff's rescaling and the orthonormal factor of QR.
 
@@ -242,14 +244,14 @@ D&=(1+bW)-(cW-1)Y\nonumber\\
 &=1+Y+\Big[(4-M_5)-\tfrac12K\Big](b-cY)\nonumber\\
 &=\underbrace{\big[1+b(4-M_5)\big]}_{d_+}+\underbrace{\big[1-c(4-M_5)\big]}_{d_-}Y
 -\tfrac12K\,(b-cY)\nonumber\\
-&=C-\tfrac12K\,(b-cY),\qquad C\equiv d_++d_-Y .
+&=D_{\mathrm{diag}}-\tfrac12K\,(b-cY),\qquad D_{\mathrm{diag}}\equiv d_++d_-Y .
 \label{eq:Dsplit}
 \end{align}
-$C$ contains no four-dimensional hop: it acts within one site, as an $L_s\times L_s$ matrix in
+$D_{\mathrm{diag}}$ contains no four-dimensional hop: it acts within one site, as an $L_s\times L_s$ matrix in
 $s$. All the gauge field sits in $-\frac12K(b-cY)$. The Pauli--Villars operator is the same
 operator at unit mass,
 \begin{equation}
-\Dpv=D\big|_{m=1},\qquad \Cpv=C\big|_{m=1}.
+\Dpv=D\big|_{m=1},\qquad \Cpv=D_{\mathrm{diag}}\big|_{m=1}.
 \end{equation}
 
 
@@ -335,39 +337,39 @@ Wilson operator of mass $-M_5-1/c$ ($-3$ for $M_5=1$, $c=0.5$), whose spectrum s
 origin (Sec.~\ref{sec:dminus}).
 
 
-\subsection{The site-diagonal part $C$ and its inverse (note Sec.~II.B.3)}
+\subsection{The site-diagonal part $D_{\mathrm{diag}}$ and its inverse (note Sec.~II.B.3)}
 \label{sec:Cinv}
-\paragraph{Where $C^{-1}$ is used.} $C^{-1}$ and $(C\dg)^{-1}$ enter almost every step of the
+\paragraph{Where $D_{\mathrm{diag}}^{-1}$ is used.} $D_{\mathrm{diag}}^{-1}$ and $(D_{\mathrm{diag}}\dg)^{-1}$ enter almost every step of the
 method:
 \begin{itemize}
-\item the Pauli--Villars preconditioned operator $A'=(\Dpv\Cpv^{-1})\dg DC^{-1}$ and the
-substitution $|\psi\rangle=C^{-1}|y\rangle$ (Sec.~\ref{sec:Aprime});
+\item the Pauli--Villars preconditioned operator $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$ and the
+substitution $|\psi\rangle=D_{\mathrm{diag}}^{-1}|y\rangle$ (Sec.~\ref{sec:Aprime});
 \item the Schur complement $S=\Ce-D_{eo}\Co^{-1}D_{oe}$ (Eq.~\eqref{eq:schur}), so every
 application of $S$ contains one $\Co^{-1}$; one application of $\AR=(\Spv\Cpve^{-1})\dg(S\Ce^{-1})$
 (Sec.~\ref{sec:pvforms}) contains four site inversions, $\Co^{-1}$, $\Ce^{-1}$,
 $(\Cpvo\dg)^{-1}$ in $\Spv\dg$ and $(\Cpve^{-1})\dg$;
 \item the reconstruction $|\psi_e\rangle=\Ce^{-1}|y\rangle$, $|\psi_o\rangle=\Co^{-1}(|\eta_o\rangle-D_{oe}|\psi_e\rangle)$;
 \item the two lifts $|s\rangle$ and $|\hat t\rangle$ of the prolongation, whose odd parts are built with
-$\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$ (Sec.~\ref{sec:exact});
+$\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$ (Sec.~\ref{sec:lifts});
 \item the solve with $D\dg$, through $(\Ce\dg)^{-1}$ and $(\Co\dg)^{-1}$ (Sec.~\ref{sec:dagger});
 \item in HMC, $\det\Ce\det\Co$ is a constant and drops out of the probability of the links.
 \end{itemize}
-\paragraph{Why it must be exact and cheap.} If $C^{-1}$ needed an iterative solve, each
+\paragraph{Why it must be exact and cheap.} If $D_{\mathrm{diag}}^{-1}$ needed an iterative solve, each
 application of $S$ would contain an inner solve, and the inner tolerance would enter every
-Krylov step and every cycle. The derivation below shows that $C^{-1}$ has a closed form: it is
+Krylov step and every cycle. The derivation below shows that $D_{\mathrm{diag}}^{-1}$ has a closed form: it is
 exact, costs $O(L_s)$ per site, is the same matrix on every site, and does not depend on the
 gauge field. These four properties are what the uses above assume.
 
-\paragraph{The blocks.} $Y$ maps $\Pp\psi$ to $\Pp\psi$ and $\Pm\psi$ to $\Pm\psi$, so $C$ splits into a block on
+\paragraph{The blocks.} $Y$ maps $\Pp\psi$ to $\Pp\psi$ and $\Pm\psi$ to $\Pm\psi$, so $D_{\mathrm{diag}}$ splits into a block on
 $\psi^+=\Pp\psi$ and one on $\psi^-=\Pm\psi$. On $\psi^+$, $Y$ brings $\psi^+_{s-1}$ to slice $s$
 with the factor $-1$, and across the wall the factor is $-(-m)=+m$:
 \begin{equation}
-(C\psi)^+_s=\begin{cases}
+(D_{\mathrm{diag}}\psi)^+_s=\begin{cases}
 d_+\psi^+_0+m\,d_-\psi^+_{L_s-1}, & s=0,\\[2pt]
 d_+\psi^+_s-d_-\psi^+_{s-1}, & s\ge1 .
 \end{cases}
 \end{equation}
-To solve $C^+x=r$, take the rows $s\ge1$ first:
+To solve $D_{\mathrm{diag}}^+x=r$, take the rows $s\ge1$ first:
 \begin{equation}
 d_+x_s-d_-x_{s-1}=r_s\quad\Longrightarrow\quad x_s=\frac{r_s+d_-x_{s-1}}{d_+}.
 \end{equation}
@@ -389,33 +391,33 @@ d_+x_0+m\,d_-\big(p_{L_s-1}+q^{L_s-1}x_0\big)&=r_0\nonumber\\
 \big(d_++m\,d_-q^{L_s-1}\big)x_0&=r_0-m\,d_-p_{L_s-1}\nonumber\\
 x_0&=\frac{r_0-m\,d_-p_{L_s-1}}{d_++m\,d_-q^{L_s-1}} .
 \end{align}
-The block on $\psi^-$ is the same with $s\to L_s-1-s$. So $C^{-1}$ costs $O(L_s)$ per site, is
-exact, and does not depend on the gauge field. It exists unless $d_++m\,d_-q^{L_s-1}=0$. $C\dg$
+The block on $\psi^-$ is the same with $s\to L_s-1-s$. So $D_{\mathrm{diag}}^{-1}$ costs $O(L_s)$ per site, is
+exact, and does not depend on the gauge field. It exists unless $d_++m\,d_-q^{L_s-1}=0$. $D_{\mathrm{diag}}\dg$
 has the transposed blocks and is inverted the same way from the other end.
 
 
 \subsection{The Pauli--Villars preconditioned operator (note Sec.~II.B.4)}
 \label{sec:Aprime}
 Kanamori, Chen and Matsufuru multiply $D|\psi\rangle=|\eta\rangle$ by $(\Dpv\Cpv^{-1})\dg$ from the
-left and set $|\psi\rangle=C^{-1}|y\rangle$:
+left and set $|\psi\rangle=D_{\mathrm{diag}}^{-1}|y\rangle$:
 \begin{align}
 D|\psi\rangle&=|\eta\rangle\nonumber\\
-DC^{-1}|y\rangle&=|\eta\rangle\nonumber\\
-(\Dpv\Cpv^{-1})\dg DC^{-1}|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle\nonumber\\
-A'|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle,\qquad A'\equiv(\Dpv\Cpv^{-1})\dg DC^{-1}.
+DD_{\mathrm{diag}}^{-1}|y\rangle&=|\eta\rangle\nonumber\\
+(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle\nonumber\\
+A'|y\rangle&=(\Dpv\Cpv^{-1})\dg|\eta\rangle,\qquad A'\equiv(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}.
 \end{align}
-\paragraph{At $m=1$ it is Hermitian positive.} Then $D=\Dpv$ and $C=\Cpv$, so with
+\paragraph{At $m=1$ it is Hermitian positive.} Then $D=\Dpv$ and $D_{\mathrm{diag}}=\Cpv$, so with
 $X=\Dpv\Cpv^{-1}$,
 \begin{equation}
 A'=X\dg X,\qquad \langle z|A'|z\rangle=\big\|X|z\rangle\big\|^2>0\ \ (|z\rangle\neq0,\ X\ \text{invertible}).
 \end{equation}
 \paragraph{At $m<1$.} $m$ enters $D$ only in the two corners of the matrix in $s$ ($-mD_-\Pp$
-and $-mD_-\Pm$), and $C$ only in its two corners $m\,d_-$:
+and $-mD_-\Pm$), and $D_{\mathrm{diag}}$ only in its two corners $m\,d_-$:
 \begin{equation}
 D-\Dpv=(1-m)\,D_-\,\big(\Pp\ \text{in corner }(0,L_s-1)+\Pm\ \text{in corner }(L_s-1,0)\big),
 \end{equation}
 a term at the walls. Its coefficient $1-m$ is close to $1$, so the change is not small, but it
-has low rank in $s$; after the factors $C^{-1}$, which are dense in $s$, the change of $A'$ is no
+has low rank in $s$; after the factors $D_{\mathrm{diag}}^{-1}$, which are dense in $s$, the change of $A'$ is no
 longer localized at the walls but keeps a low rank in $s$. That the eigenvalues of $A'$ stay in
 the right half-plane is an observation (note Fig.~2); it does not follow from this argument.
 
@@ -440,12 +442,13 @@ $Q$ leaves $\Pm\psi_0$ and $\Pp\psi_{L_s-1}$ alone, so the quark propagator is u
 \subsection{Blocks}
 \label{sec:eoblocks}
 Order the sites even first. $K$ connects nearest neighbors, which have opposite parity, so in
-Eq.~\eqref{eq:Dsplit} the diagonal blocks come from $C$ alone:
+Eq.~\eqref{eq:Dsplit} the diagonal blocks come from $D_{\mathrm{diag}}$ alone:
 \begin{equation}
 D=\begin{pmatrix}\Ce & D_{eo}\\ D_{oe} & \Co\end{pmatrix},\qquad
 D_{pq}=-\tfrac12K_{pq}(b-cY)\quad(p\neq q).
 \end{equation}
-$\Ce$ and $\Co$ are the same matrix $C$ on the even and the odd sites.
+$\Ce$ and $\Co$ are $D_{\mathrm{diag}}$ restricted to the even and to the odd sites; both are the same
+$L_s\times L_s$ matrix on every site.
 
 \subsection{The Schur complement}
 \label{sec:schur}
@@ -465,22 +468,22 @@ S|\psi_e\rangle&=|\eta'_e\rangle,\qquad S\equiv\Ce-D_{eo}\Co^{-1}D_{oe},\quad |\
 \label{eq:schur}
 \end{align}
 
-\subsection{$S^{-1}=\pi D^{-1}\iota$}
+\subsection{$S^{-1}=J\dg D^{-1}J$}
 \label{sec:Sinv}
-Let $\iota$ put an even-site field on the whole lattice (zero on the odd sites) and $\pi$ take
+Let $J$ put an even-site field on the whole lattice (zero on the odd sites) and $J\dg$ take
 the even part:
 \begin{equation}
-\iota|y\rangle=\begin{pmatrix}|y\rangle\\0\end{pmatrix},\qquad
-\pi\begin{pmatrix}|\psi_e\rangle\\|\psi_o\rangle\end{pmatrix}=|\psi_e\rangle .
+J|y\rangle=\begin{pmatrix}|y\rangle\\0\end{pmatrix},\qquad
+J\dg\begin{pmatrix}|\psi_e\rangle\\|\psi_o\rangle\end{pmatrix}=|\psi_e\rangle .
 \end{equation}
-For $|\eta\rangle=\iota|\eta_e\rangle$ we have $|\eta_o\rangle=0$, so $|\eta'_e\rangle=|\eta_e\rangle$
+For $|\eta\rangle=J|\eta_e\rangle$ we have $|\eta_o\rangle=0$, so $|\eta'_e\rangle=|\eta_e\rangle$
 and Eq.~\eqref{eq:schur} reads $S|\psi_e\rangle=|\eta_e\rangle$. Hence
 \begin{equation}
-S^{-1}|\eta_e\rangle=|\psi_e\rangle=\pi D^{-1}\iota|\eta_e\rangle\quad\Longrightarrow\quad S^{-1}=\pi D^{-1}\iota .
+S^{-1}|\eta_e\rangle=|\psi_e\rangle=J\dg D^{-1}J|\eta_e\rangle\quad\Longrightarrow\quad S^{-1}=J\dg D^{-1}J .
 \label{eq:Sinv}
 \end{equation}
 The same for $D\dg$: its block form is $\begin{pmatrix}\Ce\dg & D_{oe}\dg\\ D_{eo}\dg & \Co\dg\end{pmatrix}$,
-and elimination gives $\Ce\dg-D_{oe}\dg(\Co\dg)^{-1}D_{eo}\dg=S\dg$, so $S^{-\dagger}=\pi D^{-\dagger}\iota$.
+and elimination gives $\Ce\dg-D_{oe}\dg(\Co\dg)^{-1}D_{eo}\dg=S\dg$, so $S^{-\dagger}=J\dg D^{-\dagger}J$.
 
 \subsection{The Pauli--Villars preconditioned forms}
 \label{sec:pvforms}
@@ -543,7 +546,7 @@ form the two $Q_e$ cancel: $SQ_e(\Ce Q_e)^{-1}=S\Ce^{-1}$, so $\AR$ does not see
 &=(S\Ce^{-1})^{-1}\,\big[(\Spv\Cpve^{-1})\dg\big]^{-1}\nonumber\\
 &=\Ce S^{-1}\,\big[(\Cpve^{-1})\dg\Spv\dg\big]^{-1}\nonumber\\
 &=\Ce S^{-1}\,(\Spv\dg)^{-1}\Cpve\dg\nonumber\\
-&=\Ce\;\pi D^{-1}\iota\;\;\pi(\Dpv\dg)^{-1}\iota\;\;\Cpve\dg ,
+&=\Ce\;J\dg D^{-1}J\;\;J\dg(\Dpv\dg)^{-1}J\;\;\Cpve\dg ,
 \label{eq:ARinv}
 \end{align}
 where Eq.~\eqref{eq:Sinv} was used twice. The inverse is a product of the inverses of two
@@ -581,7 +584,7 @@ coarsening $\AR$ directly.
 
 The correction of a residual $r$ (Eq.~\eqref{eq:ARinv} read from the right) is
 \begin{equation}
-e=O_L\,\pi\Pro\,\Dc^{-1}\Pro\dg\iota\;O_M\;\pi\Pro\big(\Pro\dg\Dpv\dg\Pro\big)^{-1}\Pro\dg\iota\;O_R\,r
+e=O_L\,J\dg\Pro\,\Dc^{-1}\Pro\dg J\;O_M\;J\dg\Pro\big(\Pro\dg\Dpv\dg\Pro\big)^{-1}\Pro\dg J\;O_R\,r
 \end{equation}
 with the site-local factors
 \begin{center}
@@ -602,19 +605,41 @@ lattices.
 \AOut{correction $|e\rangle$}
 \AReq{prolongation $\Pro$; coarse solvers for $\Pro\dg\Dpv\dg\Pro$ and $\Dc$; $O_R$, $O_M$, $O_L$ of the table}
 \begin{steps}
-\item $|w\rangle:=\iota\,O_R|r\rangle$\Cm{to the whole lattice}
+\item $|w\rangle:=J\,O_R|r\rangle$\Cm{to the whole lattice}
 \item $|w_c\rangle:=\Pro\dg|w\rangle$\Cm{restriction}
 \item $|u_c\rangle:=(\Pro\dg\Dpv\dg\Pro)^{-1}|w_c\rangle$\Cm{Pauli--Villars coarse solve}
-\item $|u\rangle:=\Pro|u_c\rangle$\Cm{prolongation}
-\item $|g\rangle:=\iota\,O_M\,\pi|u\rangle$\Cm{even part, site factor, whole lattice}
-\item $|g_c\rangle:=\Pro\dg|g\rangle$\Cm{restriction}
+\item $|g_c\rangle:=M_c|u_c\rangle$\Cm{one block per coarse site, Eq.~\eqref{eq:Mc}}
 \item $|v_c\rangle:=\Dc^{-1}|g_c\rangle$\Cm{quark coarse solve}
 \item $|v\rangle:=\Pro|v_c\rangle$\Cm{prolongation}
-\item $|e\rangle:=O_L\,\pi|v\rangle$\Cm{even part, site factor}
+\item $|e\rangle:=O_L\,J\dg|v\rangle$\Cm{even part, site factor}
 \end{steps}
 \end{algo}
 The coarse operators are always those of the plain
 $D$ and $\Dpv$, so one setup serves both forms and every $\alpha$.
+
+\paragraph{The coarse matrix $M_c$.} Between the two coarse solves the correction prolongs
+$|u_c\rangle$, applies $J O_M J\dg$ on the whole lattice and restricts again. We do these three
+steps as one matrix on the coarse lattice,
+\begin{equation}
+M_c=\Pro\dg J\,O_M\,J\dg\Pro .
+\label{eq:Mc}
+\end{equation}
+It has one block per coarse site. The argument uses one property of $\Pro$ built in
+Sec.~\ref{sec:agg}: the fine lattice is cut into disjoint blocks of sites, one per coarse site,
+and each column of $\Pro$ is zero outside its block. Take two coarse sites $x$ and $y$ with blocks
+$X$ and $Y$ of fine sites, and write $\Pro_x$ for the columns of $\Pro$ on block $X$. The block
+of $M_c$ that maps site $y$ to site $x$ is
+\begin{equation}
+(M_c)_{xy}=\Pro_x\dg\,J O_M J\dg\,\Pro_y .
+\end{equation}
+$\Pro_y$ is zero outside $Y$. $J O_M J\dg$ acts within one four-dimensional site, so
+$J O_M J\dg\Pro_y$ is still zero outside $Y$. $\Pro_x\dg$ reads only block $X$, and $X\cap Y$ is
+empty for $x\ne y$, so $(M_c)_{xy}=0$ for $x\ne y$. Each diagonal block $(M_c)_{xx}$ is an
+$n_c\times n_c$ matrix, with $n_c$ the number of columns of $\Pro$ on one block. We build it
+by applying the three steps to the $n_c$ unit vectors of one coarse site; since every block is
+diagonal, one unit vector placed on all coarse sites at once gives one column of every block.
+In the right form $O_M=1$ and $M_c=\Pro\dg JJ\dg\Pro$. $M_c$ contains no gauge links, so it
+changes only with $\Pro$, the form and $\alpha$.
 
 \begin{figure}[htbp]
 \centering
@@ -633,32 +658,33 @@ $D$ and $\Dpv$, so one setup serves both forms and every $\alpha$.
   \foreach \y/\name in {0/even sites, -1/whole lattice, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]   (r)  at (0,0)       {$r$\exactval{=\AR y}};
-  \node[val]   (w1) at (1.8,-1)    {$\iota O_R r$\exactval{=\Dpv\dg\hat t}};
+  \node[val]   (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
   \node[pvsolve] (c1) at (3.6,-2)  {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
   \node[val]   (w2) at (5.4,-1)    {$u$\exactval{=\hat t}};
-  \node[val]   (e2) at (7.2,0)     {$\pi u$\exactval{=a=\pi Ds}};
-  \node[val]   (w3) at (9.0,-1)    {$\iota O_M\pi u$\exactval{=Ds}};
+  \node[val]   (e2) at (7.2,0)     {$J\dg u$\exactval{=a=J\dg Ds}};
+  \node[val]   (w3) at (9.0,-1)    {$J O_MJ\dg u$\exactval{=Ds}};
   \node[qsolve] (c2) at (10.8,-2)  {$\Dc^{-1}$};
   \node[val]   (w4) at (12.6,-1)   {$v$\exactval{=s}};
   \node[val]   (e)  at (14.4,0)    {$e$\exactval{=y}};
-  \draw[->] (r)  -- node[lab,sloped,above] {$\iota O_R$} (w1);
+  \draw[->] (r)  -- node[lab,sloped,above] {$J O_R$} (w1);
   \draw[->] (w1) -- node[lab,sloped,above] {$\Pro\dg$} (c1);
   \draw[->] (c1) -- node[lab,sloped,above] {$\Pro$} (w2);
-  \draw[->] (w2) -- node[lab,sloped,above] {$\pi$} (e2);
-  \draw[->] (e2) -- node[lab,sloped,above] {$\iota O_M$} (w3);
+  \draw[->] (w2) -- node[lab,sloped,above] {$J\dg$} (e2);
+  \draw[->] (e2) -- node[lab,sloped,above] {$J O_M$} (w3);
   \draw[->] (w3) -- node[lab,sloped,above] {$\Pro\dg$} (c2);
   \draw[->] (c2) -- node[lab,sloped,above] {$\Pro$} (w4);
-  \draw[->] (w4) -- node[lab,sloped,above] {$O_L\pi$} (e);
+  \draw[->] (w4) -- node[lab,sloped,above] {$O_LJ\dg$} (e);
 \end{tikzpicture}
 \caption{One factorized coarse correction, from $r$ (left) to $e$ (right), on its three lattices (the
 Pauli--Villars coarse solve in orange, the quark one in green):
-$u=\Pro(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg\iota O_Rr$ is the result of the first coarse solve, its
+$u=\Pro(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg J O_Rr$ is the result of the first coarse solve, its
 even part times $O_M$ is the right-hand side of the second, whose result is
-$v=\Pro\Dc^{-1}\Pro\dg\iota O_M\pi u$, and $e=O_L\pi v$. In blue, after ``$=$'', the values for
+$v=\Pro\Dc^{-1}\Pro\dg J O_MJ\dg u$, and $e=O_LJ\dg v$. In blue, after ``$=$'', the values for
 $r=\AR y$ in the right form with exact coarse solves and $s,\hat t\in\operatorname{range}\Pro$
 (Sec.~\ref{sec:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$): the first solve returns the lift
-$\hat t$, whose even part is $a=\pi Ds$, the second returns the lift $s$, and the correction
-returns $y$.}
+$\hat t$, whose even part is $a=J\dg Ds$, the second returns the lift $s$, and the correction
+returns $y$. The three steps from $u$ to the restriction before the quark solve are computed as
+the coarse matrix $M_c$ of Eq.~\eqref{eq:Mc}.}
 \label{fig:correction}
 \end{figure}
 
@@ -669,16 +695,126 @@ returns $y$.}
 &=\big(Q_e^{-1}\Ce^{-1}SQ_e\big)^{-1}\,\big[(\Cpve^{-1}\Spv)\dg\big]^{-1}\nonumber\\
 &=Q_e^{-1}S^{-1}\Ce Q_e\,\big[\Spv\dg(\Cpve^{-1})\dg\big]^{-1}\nonumber\\
 &=Q_e^{-1}S^{-1}\Ce Q_e\,\Cpve\dg\,(\Spv\dg)^{-1}\nonumber\\
-&=\underbrace{Q_e^{-1}}_{O_L}\;\pi D^{-1}\iota\;\underbrace{\Ce Q_e\Cpve\dg}_{O_M}\;
-\pi(\Dpv\dg)^{-1}\iota\;\underbrace{1}_{O_R} .
+&=\underbrace{Q_e^{-1}}_{O_L}\;J\dg D^{-1}J\;\underbrace{\Ce Q_e\Cpve\dg}_{O_M}\;
+J\dg(\Dpv\dg)^{-1}J\;\underbrace{1}_{O_R} .
 \end{align}
 Unlike the right form, the Galerkin factor of $\Dpv\dg$ acts on the plain residual, and
 $\Cpve\dg$ lands between the two coarse solves, in $O_M$.
 
+\subsection{The basis $\{s,\hat t\}$}
+\label{sec:lifts}
+\textcolor{red}{New!!!} The setup produces vectors $|y_j\rangle$ on the even sites (Sec.~\ref{sec:filter}), near the
+low modes of $\AR$. The coarse correction should remove at least these vectors exactly: with
+exact coarse solves, the correction of $|r\rangle=\AR|y\rangle$ should be $|y\rangle$. This section
+follows $|r\rangle$ through Algorithm~\ref{alg:corr} and finds which vectors the two coarse solves
+must return.
+
+\paragraph{When a Galerkin solve is exact.} Let $X|x\rangle=|b\rangle$ and $|x\rangle=\Pro|c\rangle$,
+that is $|x\rangle\in\operatorname{range}\Pro$. Then
+\begin{align}
+\Pro(\Pro\dg X\Pro)^{-1}\Pro\dg|b\rangle&=\Pro(\Pro\dg X\Pro)^{-1}\Pro\dg X\Pro|c\rangle\nonumber\\
+&=\Pro|c\rangle=|x\rangle .
+\label{eq:galexact}
+\end{align}
+So a coarse solve returns the exact fine solution $|x\rangle$ when $|x\rangle$ lies in
+$\operatorname{range}\Pro$.
+
+\paragraph{The first solve.} The right form has $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$. With
+$\AR=(\Spv\Cpve^{-1})\dg S\Ce^{-1}$ (Sec.~\ref{sec:pvforms}),
+\begin{align}
+O_R|r\rangle&=\Cpve\dg(\Cpve^{-1})\dg\Spv\dg S\Ce^{-1}|y\rangle\nonumber\\
+&=\Spv\dg|a\rangle,\qquad |a\rangle\equiv S\Ce^{-1}|y\rangle .
+\end{align}
+The first solve, with $X=\Dpv\dg$, gets $J\Spv\dg|a\rangle$. By Eq.~\eqref{eq:galexact} it
+returns the solution $|\hat t\rangle$ of
+\begin{equation}
+\Dpv\dg|\hat t\rangle=J\Spv\dg|a\rangle=\begin{pmatrix}\Spv\dg|a\rangle\\0\end{pmatrix}
+\end{equation}
+if $|\hat t\rangle\in\operatorname{range}\Pro$. The block form of $\Dpv\dg$ is the conjugate
+transpose of that of $\Dpv$, with the even sites on top:
+\begin{equation}
+\Dpv\dg=\begin{pmatrix}\Cpve\dg&D_{\mathrm{PV},oe}\dg\\D_{\mathrm{PV},eo}\dg&\Cpvo\dg\end{pmatrix}.
+\end{equation}
+The odd rows have zero on the right:
+\begin{align}
+D_{\mathrm{PV},eo}\dg|\hat t_e\rangle+\Cpvo\dg|\hat t_o\rangle&=0\nonumber\\
+|\hat t_o\rangle&=-(\Cpvo\dg)^{-1}D_{\mathrm{PV},eo}\dg|\hat t_e\rangle .
+\end{align}
+Put this into the even rows:
+\begin{align}
+\Cpve\dg|\hat t_e\rangle+D_{\mathrm{PV},oe}\dg|\hat t_o\rangle
+&=\big(\Cpve\dg-D_{\mathrm{PV},oe}\dg(\Cpvo\dg)^{-1}D_{\mathrm{PV},eo}\dg\big)|\hat t_e\rangle\nonumber\\
+&=\Spv\dg|\hat t_e\rangle=\Spv\dg|a\rangle ,
+\end{align}
+so $|\hat t_e\rangle=|a\rangle$.
+
+\paragraph{The second solve.} Its right-hand side is $M_c|u_c\rangle=\Pro\dg J O_MJ\dg|\hat t\rangle=\Pro\dg J|a\rangle$, and
+$X=D$. By Eq.~\eqref{eq:galexact} it returns the solution $|s\rangle$ of
+$D|s\rangle=J|a\rangle=J S\Ce^{-1}|y\rangle$ if $|s\rangle\in\operatorname{range}\Pro$. The
+odd rows give
+\begin{align}
+D_{oe}|s_e\rangle+\Co|s_o\rangle&=0\nonumber\\
+|s_o\rangle&=-\Co^{-1}D_{oe}|s_e\rangle ,
+\end{align}
+and the even rows then read
+\begin{align}
+\Ce|s_e\rangle+D_{eo}|s_o\rangle&=\big(\Ce-D_{eo}\Co^{-1}D_{oe}\big)|s_e\rangle\nonumber\\
+&=S|s_e\rangle=S\Ce^{-1}|y\rangle ,
+\end{align}
+so $|s_e\rangle=\Ce^{-1}|y\rangle$. The last step gives
+$|e\rangle=O_LJ\dg|s\rangle=\Ce\Ce^{-1}|y\rangle=|y\rangle$.
+
+\paragraph{The two lifts.} The two solves need
+\begin{equation}
+|s\rangle=\begin{pmatrix}\Ce^{-1}|y\rangle\\-\Co^{-1}D_{oe}\Ce^{-1}|y\rangle\end{pmatrix},\qquad
+|\hat t\rangle=\begin{pmatrix}|a\rangle\\-(\Cpvo\dg)^{-1}D_{\mathrm{PV},eo}\dg|a\rangle\end{pmatrix},\qquad
+|a\rangle=S\Ce^{-1}|y\rangle=J\dg D|s\rangle ,
+\end{equation}
+with $|a\rangle=J\dg D|s\rangle$ because $D|s\rangle=J S\Ce^{-1}|y\rangle$. They are called the
+two \emph{lifts} of $|y\rangle$: each extends a field on the even sites to all lattice sites by
+solving the odd rows of one operator, as $\psi_o$ is rebuilt from $\psi_e$ after an even-odd
+solve. The correction returns $|y\rangle$ when both lifts lie in $\operatorname{range}\Pro$; the
+next two sections build $\Pro$ from them. The $2n$ vectors $\{|s_j\rangle,|\hat t_j\rangle\}$ are
+the \emph{test vectors}, $n_v=2n$.
+
 \subsection{Aggregation and the chirality split}
 \label{sec:agg}
-The fine lattice is divided into $4^4$ blocks, each with the whole fifth dimension; each block is
-one coarse site. For a test vector $|v\rangle$ and a block $X$, restrict it to the block and split it
+\textcolor{red}{New!!!} The coarse space is defined in three steps: blocks, coarse vectors, and
+the map $\Pro$ between them.
+
+\emph{Blocks.} The four-dimensional lattice is divided into $4^4$ blocks $X$; the blocks are fixed
+before $\Pro$ and do not depend on the operators. A block is not cut in the fifth dimension: it
+holds all $(x,s)$ with $x\in X$ and $s=0,\dots,L_s-1$. On $24^3\times48$ there are
+$6^3\times12=2592$ blocks, and a fine field has $256\times L_s\times12=24576$ complex components
+on each (12 for spin and color).
+
+\emph{Coarse vectors.} The coarse lattice has one site for each block; two coarse sites are
+neighbors in direction $\mu$ when their blocks are, so the coarse lattice is $6^3\times12$. A
+coarse vector $|c\rangle$ has $2n_v$ complex components $c_{X,1},\dots,c_{X,2n_v}$ on each coarse
+site $X$.
+
+\emph{The map.} On each block there are $2n_v$ orthonormal fine fields
+$|q_{X,1}\rangle,\dots,|q_{X,2n_v}\rangle$, zero outside $X$ (made below from the test vectors).
+Then
+\begin{equation}
+(\Pro c)(x,s)=\sum_{l=1}^{2n_v}c_{X,l}\,q_{X,l}(x,s)\quad (x\in X),\qquad
+(\Pro\dg\psi)_{X,l}=\langle q_{X,l}|\psi\rangle=\sum_{x\in X}\sum_s q_{X,l}(x,s)\dg\psi(x,s).
+\end{equation}
+The coarse vector with the single component $c_{X,l}=1$ goes to $|q_{X,l}\rangle$, so these are
+the columns of $\Pro$. The $24576$ components of a fine field on a block are thus represented by
+$2n_v$ coefficients. A one-dimensional example: $8$ sites, blocks of $2$, one test vector $v$
+and no chirality split. Then $X_1=\{1,2\},\dots,X_4=\{7,8\}$,
+$q_{X_1}=(v_1,v_2,0,\dots,0)/\sqrt{|v_1|^2+|v_2|^2}$ and so on, and
+$c_X=\sqrt{|v_{2X-1}|^2+|v_{2X}|^2}$ gives $\Pro c=v$.
+
+\emph{The coarse operator is nearest-neighbor.} The entries of $\Pro\dg D\Pro$ are $\langle
+q_{X',k}|D|q_{X,l}\rangle$. $D$ moves a field by at most one site in four dimensions
+(Eq.~\eqref{eq:Dslice}), so $D|q_{X,l}\rangle$ vanishes outside $X$ and its eight neighbors, and the
+entry vanishes unless $X'=X$ or $X'$ is a neighbor of $X$: nine blocks of $2n_v\times2n_v$ per coarse site.
+
+The columns of $\Pro$ are made from the test vectors of Sec.~\ref{sec:lifts}, the
+$n_v=2n$ vectors $|s_1\rangle,\dots,|s_n\rangle,|\hat t_1\rangle,\dots,|\hat t_n\rangle$, each on
+all lattice sites; below, $|v\rangle$ stands for any one of them. For a test vector $|v\rangle$ and a block $X$, restrict it to the block and split it
 by $\Gfive=\gamma_5R$, $(R\psi)_s=\psi_{L_s-1-s}$:
 \begin{equation}
 |X,v\rangle=\begin{cases}|v\rangle, & x\in X,\\ 0, & x\notin X,\end{cases}\qquad
@@ -710,8 +846,8 @@ computes.
 
 \subsection{Orthonormalization per block: CholeskyQR2}
 \label{sec:cholqr}
-In each block and chirality the columns $w_1,\dots,w_n$ ($n=2\times$ the number of filtered
-vectors, see below) are made orthonormal. Collect them as the columns of $W$ and write the QR
+In each block and chirality the columns $w_1,\dots,w_n$, the parts $|X,v,\pm\rangle$ of the
+$n=n_v$ test vectors, are made orthonormal. Collect them as the columns of $W$ and write the QR
 decomposition with a positive diagonal of $R$:
 \begin{align}
 W&=QR\nonumber\\
@@ -728,52 +864,42 @@ sweeps for $n=40$). Where a pivot of the first pass falls below $10^{-12}$ of it
 dependent columns) in any block, the code redoes the whole batch of blocks by Gram--Schmidt; for
 $n>48$ it uses Gram--Schmidt throughout.
 
-\subsection{The basis $\{s,\hat t\}$ and why the correction is exact}
-\label{sec:exact}
-The setup produces vectors $|y_j\rangle$ on the even sites (next section). Each is lifted to the
-whole lattice in two ways, one for each coarse solve:
+\paragraph{The test vectors lie in $\operatorname{range}\Pro$.} \textcolor{red}{New!!!} The blocks cover the lattice and
+$\frac12(1+\Gfive)+\frac12(1-\Gfive)=1$, so a test vector is the sum of its parts:
 \begin{equation}
-|s\rangle=\begin{pmatrix}\Ce^{-1}|y\rangle\\-\Co^{-1}D_{oe}\Ce^{-1}|y\rangle\end{pmatrix},\qquad
-|\hat t\rangle=\begin{pmatrix}|a\rangle\\-(\Cpvo\dg)^{-1}D_{\mathrm{PV},eo}\dg|a\rangle\end{pmatrix},\qquad |a\rangle=\pi D|s\rangle ,
+|v\rangle=\sum_X|X,v\rangle=\sum_X\big(|X,v,+\rangle+|X,v,-\rangle\big).
 \end{equation}
-with the even sites on top, as in the block form of $D$ below.
-\paragraph{$D|s\rangle$ vanishes on the odd sites.}
-\begin{align}
-D|s\rangle&=\begin{pmatrix}\Ce&D_{eo}\\D_{oe}&\Co\end{pmatrix}
-\begin{pmatrix}\Ce^{-1}|y\rangle\\-\Co^{-1}D_{oe}\Ce^{-1}|y\rangle\end{pmatrix}\nonumber\\
-&=\begin{pmatrix}\Ce\Ce^{-1}|y\rangle-D_{eo}\Co^{-1}D_{oe}\Ce^{-1}|y\rangle\\
-D_{oe}\Ce^{-1}|y\rangle-\Co\Co^{-1}D_{oe}\Ce^{-1}|y\rangle\end{pmatrix}\nonumber\\
-&=\begin{pmatrix}\big(\Ce-D_{eo}\Co^{-1}D_{oe}\big)\Ce^{-1}|y\rangle\\0\end{pmatrix}\nonumber\\
-&=\iota\,S\Ce^{-1}|y\rangle .
-\end{align}
-In the same way $\Dpv\dg|\hat t\rangle=\iota\Spv\dg|a\rangle$.
-\paragraph{Exactness of the right form.} Let $|s\rangle,|\hat t\rangle\in\operatorname{range}\Pro$
-and solve both coarse systems exactly. The Galerkin map $\Pro(\Pro\dg X\Pro)^{-1}\Pro\dg X$ is the
-identity on $\operatorname{range}\Pro$. Follow $|r\rangle=\AR|y\rangle$ through
-Algorithm~\ref{alg:corr} ($O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$):
-\begin{align}
-O_R|r\rangle&=\Cpve\dg(\Spv\Cpve^{-1})\dg S\Ce^{-1}|y\rangle\nonumber\\
-&=\Cpve\dg(\Cpve^{-1})\dg\Spv\dg S\Ce^{-1}|y\rangle\nonumber\\
-&=\Spv\dg|a\rangle,\qquad (|a\rangle=S\Ce^{-1}|y\rangle=\pi D|s\rangle)\nonumber\\
-\iota O_R|r\rangle&=\iota\Spv\dg|a\rangle=\Dpv\dg|\hat t\rangle\nonumber\\
-\Pro\big(\Pro\dg\Dpv\dg\Pro\big)^{-1}\Pro\dg\,\Dpv\dg|\hat t\rangle&=|\hat t\rangle
-\qquad(|\hat t\rangle\in\operatorname{range}\Pro)\nonumber\\
-\pi|\hat t\rangle&=|a\rangle=\pi D|s\rangle\nonumber\\
-\iota O_M\pi|\hat t\rangle&=\iota\pi D|s\rangle=D|s\rangle\qquad(D|s\rangle\ \text{is zero on the odd sites})\nonumber\\
-\Pro\Dc^{-1}\Pro\dg D|s\rangle&=|s\rangle\qquad(|s\rangle\in\operatorname{range}\Pro)\nonumber\\
-|e\rangle=O_L\pi|s\rangle&=\Ce\Ce^{-1}|y\rangle=|y\rangle .
-\end{align}
-So the correction inverts $\AR$ exactly on the span of the $y_j$. In practice $\Pro$ is in half
-precision, the coarse solves are inexact ($|r|^2/|b|^2<10^{-2}$), the Pauli--Villars solve is
-regularized ($\tau=10^{-3}$, which alone breaks the exactness), and the left form is not exact at
-all; the cycle converges nonetheless.
+In one block and chirality, $|X,v,\pm\rangle$ is one of the columns $w_k$ of $W$, and $W=QR$ gives
+$w_k=\sum_lq_lR_{lk}$, a combination of the columns $q_l$ of $\Pro$ there. Summing over $X$ and
+$\pm$, $|v\rangle=\Pro|\zeta_v\rangle$ with the coarse vector $|\zeta_v\rangle$ whose entries are the
+$R_{lk}$ of each block and chirality. So $|s_j\rangle,|\hat t_j\rangle\in\operatorname{range}\Pro$
+by construction.
 
+\subsection{Why the correction is exact}
+\label{sec:exact}
+\paragraph{Exactness of the right form.} \textcolor{red}{New!!!} Solve both coarse systems exactly. By
+Sec.~\ref{sec:cholqr}, $|s\rangle,|\hat t\rangle\in\operatorname{range}\Pro$, so by
+Eq.~\eqref{eq:galexact} the two solves of Sec.~\ref{sec:lifts} return $|\hat t\rangle$ and
+$|s\rangle$, and the correction returns $|y\rangle$. So the correction inverts $\AR$ exactly on
+the span of the $y_j$.
+
+\paragraph{Why both lifts.} \textcolor{red}{New!!!} With $\Pro$ made from the $s_j$ alone, the first solve
+returns $|\hat t\rangle$ only if $|\hat t\rangle$ lies in the span of the $s_j$. Otherwise its
+result differs from $|\hat t\rangle$, the second solve gets a right-hand side other than
+$D|s\rangle$, and $|e\rangle\neq|y\rangle$ in general. The odd parts of the two lifts are built
+with $\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$, which carry each chirality toward opposite ends of
+the fifth dimension, so we expect $|\hat t\rangle$ not to lie in that span; note Sec.~V.C.2
+measures the effect of leaving it out.
+
+\paragraph{In practice.} $\Pro$ is in half precision, the coarse solves are inexact
+($|r|^2/|b|^2<10^{-2}$), the Pauli--Villars solve is regularized ($\tau=10^{-3}$, which alone
+breaks the exactness), and the left form is not exact at all; the cycle converges nonetheless.
 
 \paragraph{Why the left form is not exact.} Repeat the argument for $\AL$ with $\alpha=1$ and
 $|r\rangle=\AL|y'\rangle$, $|y'\rangle=\Ce^{-1}|y\rangle$ ($O_R=1$, $O_M=\Ce\Cpve\dg$, $O_L=1$):
 \begin{align}
 |r\rangle&=(\Cpve^{-1}\Spv)\dg\Ce^{-1}S\,\Ce^{-1}|y\rangle=\Spv\dg(\Cpve^{-1})\dg\Ce^{-1}|a\rangle,\qquad |a\rangle=S\Ce^{-1}|y\rangle,\nonumber\\
-\iota O_R|r\rangle&=\iota\Spv\dg|u\rangle,\qquad |u\rangle\equiv(\Cpve\dg)^{-1}\Ce^{-1}|a\rangle .
+J O_R|r\rangle&=J\Spv\dg|u\rangle,\qquad |u\rangle\equiv(\Cpve\dg)^{-1}\Ce^{-1}|a\rangle .
 \end{align}
 The first solve returns the Pauli--Villars lift of $|u\rangle$, not of $|a\rangle$. $|u\rangle$ differs from $|a\rangle$ by the
 site-local matrix $(\Cpve\dg)^{-1}\Ce^{-1}$, which mixes the slices $s$ and the spin, so its lift
@@ -802,17 +928,17 @@ block holds the whole fifth dimension, so $(\Dc)(X,Y)$ vanishes unless $Y=X$ or 
 Each coarse site $X$ therefore has a $2n_v\times2n_v$ diagonal block $A(X)=\Dc(X,X)$ and one link
 block $B_\mu^\pm(X)=\Dc(X,X\pm\hat\mu)$ per direction: nine blocks. They are found column by column. For component $k$,
 put the unit vector of component $k$ on \emph{every} coarse site and prolong:
-$|\phi\rangle=\Pro\sum_Y|Y,k\rangle=\sum_Y|\phi_{Y,k}\rangle$. Split $D=C+H$ ($H$ the hops) and $H$
+$|\phi\rangle=\Pro\sum_Y|Y,k\rangle=\sum_Y|\phi_{Y,k}\rangle$. Split $D=D_{\mathrm{diag}}+H$ ($H$ the hops) and $H$
 by leg (direction and sign), and split each leg into the part that stays inside its block and the
 part that crosses to the neighbor block:
 \begin{align}
-D|\phi\rangle&=C|\phi\rangle+\sum_{\text{legs }l}H_l|\phi\rangle\nonumber\\
+D|\phi\rangle&=D_{\mathrm{diag}}|\phi\rangle+\sum_{\text{legs }l}H_l|\phi\rangle\nonumber\\
 &=\underbrace{C|\phi\rangle+\sum_lH_l^{\rm in}|\phi\rangle}_{\text{stays in }X}
 +\sum_l\underbrace{H_l^{\rm cross}|\phi\rangle}_{\text{comes from }X\pm\hat\mu} .
 \end{align}
 Restricting to block $X$,
 \begin{equation}
-\langle\phi_{X,j}|\Big(C+\sum_lH^{\rm in}_l\Big)|\phi\rangle=A_{jk}(X),\qquad
+\langle\phi_{X,j}|\Big(D_{\mathrm{diag}}+\sum_lH^{\rm in}_l\Big)|\phi\rangle=A_{jk}(X),\qquad
 \langle\phi_{X,j}|H^{\rm cross}_l|\phi\rangle=\big(B_l(X)\big)_{jk},
 \end{equation}
 column $k$ of the diagonal block and of the link block of leg $l$: every coarse site carries the
@@ -854,7 +980,10 @@ Both factors stop at $|r|^2/|b|^2<10^{-2}$ (for the Pauli--Villars factor, the r
 equation).
 
 \paragraph{Levels below.} At small masses the coarse solves themselves become expensive. The coarse sites are then
-grouped into super-blocks (2, then 3), local vectors are formed from $\Pro\dg|s_j\rangle$,
+grouped into rectangular super-blocks, as the fine sites into blocks in Sec.~\ref{sec:agg}; each
+super-block becomes one site of the next level. \textcolor{red}{New!!!} On $24^3\times48$,
+super-blocks of $2^4$ and then $3^4$ sites reduce the $6^3\times12$ coarse lattice to
+$3^3\times6$ and $1^3\times2$. On each super-block, local vectors are formed from $\Pro\dg|s_j\rangle$,
 $\Pro\dg|\hat t_j\rangle$, and a V-cycle preconditions the coarse solve of the quark factor. Number the levels from the
 coarse lattice, $\ell=1$, down; let $\mathcal D_\ell$ be the operator on level $\ell$, $B_\ell$ its
 diagonal blocks, and $\Pro_{\ell+1}$ the prolongation from level $\ell+1$ to level $\ell$ ($Q_{\ell+1}$ in the note). The
@@ -872,40 +1001,40 @@ preconditioner $M_\ell$ on level $\ell$ is defined from the one below (Algorithm
 
 % ======================================================================
 % ======================================================================
-\section{Setup (note Sec.~III.C)}
+\section{Setup (note Sec.~III.D)}
 The setup produces the vectors $y_j$, then $\{s_j,\hat t_j\}$, $\Pro$, the coarse operators and the
 levels. It always uses the right form.
 
 \subsection{Chebyshev-filtered subspace iteration}
 \label{sec:filter}
 The $y_j$ should approximate the low right singular vectors of $\AR$, i.e.\ the low eigenvectors of
-$H_n=\AR\dg\AR$. With $\ell(x)=\big(2x-(\lambda_{\rm hi}+\lambda_{\rm lo})\big)/(\lambda_{\rm
-hi}-\lambda_{\rm lo})$, the polynomial $T_d(\ell(x))$ is bounded by $1$ on
-$[\lambda_{\rm lo},\lambda_{\rm hi}]$ and grows fast below $\lambda_{\rm lo}$. Collect the $n_f$ vectors as the columns of $\mathcal Y=(y_1,\dots,y_{n_f})$ ($X$ in the note's
-Algorithm~1). One round is Algorithm~\ref{alg:filter}.
+$H=\AR\dg\AR$. With $\ell(x)=\big(2x-(\mu_{\rm hi}+\mu_{\rm lo})\big)/(\mu_{\rm
+hi}-\mu_{\rm lo})$, the polynomial $T_d(\ell(x))$ is bounded by $1$ on
+$[\mu_{\rm lo},\mu_{\rm hi}]$ and grows fast below $\mu_{\rm lo}$. Collect the $n_f$ vectors as the columns of $\mathcal Y=(y_1,\dots,y_{n_f})$ ($\Phi$ in the note's
+Algorithm~\ref{N-alg:lowmodes}). One round is Algorithm~\ref{alg:filter}.
 \begin{algo}{alg:filter}{One round of the Chebyshev filter}
-\AIn{$\mathcal Y=(|y_1\rangle,\dots,|y_{n_f}\rangle)$; interval $[\lambda_{\rm lo},\lambda_{\rm hi}]$}
-\AOut{filtered and rotated $\mathcal Y$; new $\lambda_{\rm lo}$}
-\AReq{$H_n=\AR\dg\AR$; $L=\ell(H_n)$}
+\AIn{$\mathcal Y=(|y_1\rangle,\dots,|y_{n_f}\rangle)$; interval $[\mu_{\rm lo},\mu_{\rm hi}]$}
+\AOut{filtered and rotated $\mathcal Y$; new $\mu_{\rm lo}$}
+\AReq{$H=\AR\dg\AR$; $L=\ell(H)$}
 \begin{steps}
-\item $d:=1.5\sqrt{\lambda_{\rm hi}/\lambda_{\rm lo}}$, kept between $40$ and $1000$\Cm{degree}
+\item $d:=1.5\sqrt{\mu_{\rm hi}/\mu_{\rm lo}}$, kept between $40$ and $1000$\Cm{degree}
 \item $\mathcal Y_0:=\mathcal Y$;\quad $\mathcal Y_1:=L\mathcal Y$
 \item \kw{for} $k=1,\dots,d-1$ \kw{do} $\mathcal Y_{k+1}:=2L\,\mathcal Y_k-\mathcal Y_{k-1}$ \kw{end}\Cm{three-term recurrence}
-\item $\mathcal Y:=\mathcal Y_d$\Cm{$=T_d(L)\mathcal Y$, $d$ applications of $H_n$}
+\item $\mathcal Y:=\mathcal Y_d$\Cm{$=T_d(L)\mathcal Y$, $d$ applications of $H$}
 \item orthonormalize $\mathcal Y$
-\item $G:=\mathcal Y\dg H_n\mathcal Y=V\Theta V\dg$;\quad $\mathcal Y:=\mathcal YV$\Cm{Rayleigh--Ritz}
-\item $\lambda_{\rm lo}:=\theta_{\max}$
+\item $G:=\mathcal Y\dg H\mathcal Y=V\Theta V\dg$;\quad $\mathcal Y:=\mathcal YV$\Cm{Rayleigh--Ritz}
+\item $\mu_{\rm lo}:=\theta_{\max}$
 \end{steps}
 \end{algo}
-$G$ is the $n_f\times n_f$ matrix of $H_n$ in the span of $\mathcal Y$; its eigenvalues
+$G$ is the $n_f\times n_f$ matrix of $H$ in the span of $\mathcal Y$; its eigenvalues
 $\theta_1\le\dots\le\theta_{\max}$ (the Ritz values) estimate the $n_f$ lowest eigenvalues of
-$H_n$, and $\mathcal YV$ the eigenvectors. Setting $\lambda_{\rm lo}=\theta_{\max}$ makes the
+$H$, and $\mathcal YV$ the eigenvectors. Setting $\mu_{\rm lo}=\theta_{\max}$ makes the
 next round damp everything above the span already found and amplify what lies below it. Lines
 2--3 apply the filter without the coefficients of the polynomial, through
 $T_{k+1}(L)=2L\,T_k(L)-T_{k-1}(L)$ with $T_0=1$, $T_1=L$.
 
 \paragraph{How much the filter amplifies, and the degree.} For $|t|\ge1$,
-$|T_d(t)|=\cosh\!\big(d\operatorname{arccosh}|t|\big)$. A mode with $x$ just below $\lambda_{\rm lo}$
+$|T_d(t)|=\cosh\!\big(d\operatorname{arccosh}|t|\big)$. A mode with $x$ just below $\mu_{\rm lo}$
 has $\ell(x)=-(1+\delta)$ with small $\delta>0$, and
 \begin{align}
 \operatorname{arccosh}(1+\delta)&=\ln\!\Big(1+\delta+\sqrt{2\delta+\delta^2}\Big)\approx\sqrt{2\delta},\nonumber\\
@@ -913,19 +1042,19 @@ has $\ell(x)=-(1+\delta)$ with small $\delta>0$, and
 \end{align}
 The lowest modes have $x\approx0$, where
 \begin{equation}
-\ell(0)=-\frac{\lambda_{\rm hi}+\lambda_{\rm lo}}{\lambda_{\rm hi}-\lambda_{\rm lo}}
-\approx-\Big(1+2\frac{\lambda_{\rm lo}}{\lambda_{\rm hi}}\Big),\qquad
-\delta\approx2\frac{\lambda_{\rm lo}}{\lambda_{\rm hi}},\qquad
-|T_d(\ell(0))|\approx\cosh\!\Big(2d\sqrt{\lambda_{\rm lo}/\lambda_{\rm hi}}\Big),
+\ell(0)=-\frac{\mu_{\rm hi}+\mu_{\rm lo}}{\mu_{\rm hi}-\mu_{\rm lo}}
+\approx-\Big(1+2\frac{\mu_{\rm lo}}{\mu_{\rm hi}}\Big),\qquad
+\delta\approx2\frac{\mu_{\rm lo}}{\mu_{\rm hi}},\qquad
+|T_d(\ell(0))|\approx\cosh\!\Big(2d\sqrt{\mu_{\rm lo}/\mu_{\rm hi}}\Big),
 \end{equation}
-while every mode inside $[\lambda_{\rm lo},\lambda_{\rm hi}]$ stays below $1$. With the code's
-degree $d=1.5\sqrt{\lambda_{\rm hi}/\lambda_{\rm lo}}$ the lowest modes gain a factor
+while every mode inside $[\mu_{\rm lo},\mu_{\rm hi}]$ stays below $1$. With the code's
+degree $d=1.5\sqrt{\mu_{\rm hi}/\mu_{\rm lo}}$ the lowest modes gain a factor
 $\cosh3\approx10$ per round over the damped ones: the degree is chosen for a fixed amplification
 per round.
 
-In the code the degree is $d=1.5\sqrt{\lambda_{\rm hi}/\lambda_{\rm lo}}$, between 40 and 1000; the first round
-uses $\lambda_{\rm lo}=\lambda_{\rm hi}/1000$. \emph{Observation} (development log, $24^4$, $m=0.001$, 20 vectors): after
-the first round (degree 48) the largest Ritz value is still $0.34\,\lambda_{\rm hi}$, so the
+In the code the degree is $d=1.5\sqrt{\mu_{\rm hi}/\mu_{\rm lo}}$, between 40 and 1000; the first round
+uses $\mu_{\rm lo}=\mu_{\rm hi}/1000$. \emph{Observation} (development log, $24^4$, $m=0.001$, 20 vectors): after
+the first round (degree 48) the largest Ritz value is still $0.34\,\mu_{\rm hi}$, so the
 second round has degree 40 and damps only the top two thirds of the spectrum. The filter is weak;
 the bootstrap does most of the work.
 
@@ -935,7 +1064,7 @@ Each round is Algorithm~\ref{alg:boot}.
 \AIn{vectors $|y_1\rangle,\dots,|y_n\rangle$ on the even sites}
 \AOut{improved $|y_j\rangle$}
 \begin{steps}
-\item lift each $|y_j\rangle$ to $|s_j\rangle$ and $|\hat t_j\rangle$\Cm{Sec.~\ref{sec:exact}}
+\item lift each $|y_j\rangle$ to $|s_j\rangle$ and $|\hat t_j\rangle$\Cm{Sec.~\ref{sec:lifts}}
 \item split by chirality, orthonormalize per block (CholeskyQR2): $\Pro$\Cm{Secs.~\ref{sec:agg}, \ref{sec:cholqr}}
 \item probe $\Dc$ and $\Dcpv$; from the second round on, build the levels below\Cm{Secs.~\ref{sec:probe}, \ref{sec:coarsesolve}}
 \item build the cycle $\mathcal M$\Cm{Algorithm~\ref{alg:cycle}}
@@ -959,7 +1088,7 @@ round). $\Pro$ ($40$ columns, half precision, whole lattice) is the largest obje
 
 % ======================================================================
 % ======================================================================
-\section{The Chebyshev smoother and the cycle (note Sec.~III.D)}
+\section{The Chebyshev smoother and the cycle (note Sec.~III.C)}
 \label{sec:cycle}
 One cycle is Algorithm~\ref{alg:cycle}.
 \begin{algo}{alg:cycle}{Multigrid cycle}
@@ -992,22 +1121,22 @@ The smoother is $\nu$ steps of Chebyshev iteration on $\tilde A|x\rangle=|b\rang
 $[\lambda_{\rm lo},\lambda_{\rm hi}]$ that it damps ($\lambda_{\rm hi}$ slightly above the spectral
 radius from a power iteration, $\lambda_{\rm lo}=\lambda_{\rm hi}/\kappa_s$) and set
 \begin{equation}
-\theta=\tfrac12(\lambda_{\rm hi}+\lambda_{\rm lo}),\qquad
-\delta=\tfrac12(\lambda_{\rm hi}-\lambda_{\rm lo}),\qquad \sigma=\theta/\delta .
+\bar\lambda=\tfrac12(\lambda_{\rm hi}+\lambda_{\rm lo}),\qquad
+\delta=\tfrac12(\lambda_{\rm hi}-\lambda_{\rm lo}),\qquad \sigma=\bar\lambda/\delta .
 \end{equation}
 The residual after $k$ steps is $|r_k\rangle=R_k(\tilde A)|r_0\rangle$ with the scaled Chebyshev polynomial
 \begin{equation}
-R_k(\lambda)=\frac{T_k\big((\theta-\lambda)/\delta\big)}{T_k(\sigma)},\qquad R_k(0)=1,
+R_k(\lambda)=\frac{T_k\big((\bar\lambda-\lambda)/\delta\big)}{T_k(\sigma)},\qquad R_k(0)=1,
 \end{equation}
 which is at most $1/T_k(\sigma)$ in modulus on the interval. The eigenvalues of $\tilde A$ are
 complex, and the interval is real; the polynomial also stays small, though less, on the thin
 ellipses with foci $\lambda_{\rm lo}$ and $\lambda_{\rm hi}$, which is how the note describes the
 smoother (an ellipse with real foci). With $\ell$ of
-Sec.~\ref{sec:filter} built on this interval, $(\theta-\lambda)/\delta=-\ell(\lambda)$ and
+Sec.~\ref{sec:filter} built on this interval, $(\bar\lambda-\lambda)/\delta=-\ell(\lambda)$ and
 $\sigma=-\ell(0)$, so $R_k(\lambda)=T_k(\ell(\lambda))/T_k(\ell(0))$: the polynomial of the setup
-filter, normalized to $1$ at the origin. The filter applies it to $H_n$ to amplify the modes below
-$\lambda_{\rm lo}$; the smoother applies it to $\tilde A$ to damp the modes in
-$[\lambda_{\rm lo},\lambda_{\rm hi}]$ and leaves the low modes to the coarse correction. Write $t=(\theta-\lambda)/\delta$ and
+filter, normalized to $1$ at the origin. The filter applies it to $H$ to amplify the modes below
+$\mu_{\rm lo}$; the smoother applies it to $\tilde A$ to damp the modes in
+$[\lambda_{\rm lo},\lambda_{\rm hi}]$ and leaves the low modes to the coarse correction. Write $t=(\bar\lambda-\lambda)/\delta$ and
 use $T_{k+1}(t)=2tT_k(t)-T_{k-1}(t)$:
 \begin{align}
 T_{k+1}(\sigma)R_{k+1}&=2t\,T_k(\sigma)R_k-T_{k-1}(\sigma)R_{k-1}\nonumber\\
@@ -1033,15 +1162,15 @@ the residual by $-\tilde A|d_k\rangle$. Matching the two sides,
 \begin{equation}
 |d_k\rangle=\rho_k\rho_{k-1}\,|d_{k-1}\rangle+\frac{2\rho_k}{\delta}\,|r_k\rangle .
 \end{equation}
-The first step: $R_1=T_1(t)/T_1(\sigma)=t/\sigma=1-\lambda/\theta$, so $|x_1\rangle=|b\rangle/\theta$
-and $|d_0\rangle=|r_0\rangle/\theta$. Algorithm~\ref{alg:cheb} collects these updates, as in the code
+The first step: $R_1=T_1(t)/T_1(\sigma)=t/\sigma=1-\lambda/\bar\lambda$, so $|x_1\rangle=|b\rangle/\bar\lambda$
+and $|d_0\rangle=|r_0\rangle/\bar\lambda$. Algorithm~\ref{alg:cheb} collects these updates, as in the code
 (\code{BlasChebyshevStep}): $\nu$ steps cost $\nu-1$ applications of $\tilde A$, and the polynomial
 is fixed, so the smoother is a linear map.
 \begin{algo}{alg:cheb}{Chebyshev smoother, $\nu$ steps from $|x\rangle=0$}
-\AIn{source vector $|b\rangle$; $\nu$; $\theta$, $\delta$, $\sigma=\theta/\delta$ of the interval}
+\AIn{source vector $|b\rangle$; $\nu$; $\bar\lambda$, $\delta$, $\sigma=\bar\lambda/\delta$ of the interval}
 \AOut{$|x\rangle=p(\tilde A)|b\rangle$}
 \begin{steps}
-\item $\rho_0:=1/\sigma$;\quad $|r\rangle:=|b\rangle$;\quad $|d\rangle:=|r\rangle/\theta$;\quad $|x\rangle:=|d\rangle$
+\item $\rho_0:=1/\sigma$;\quad $|r\rangle:=|b\rangle$;\quad $|d\rangle:=|r\rangle/\bar\lambda$;\quad $|x\rangle:=|d\rangle$
 \item \kw{for} $k=1,\dots,\nu-1$ \kw{do}
 \item \Ind $|r\rangle:=|r\rangle-\tilde A|d\rangle$\Cm{the one application of $\tilde A$}
 \item \Ind $\rho_k:=1/(2\sigma-\rho_{k-1})$
@@ -1081,12 +1210,11 @@ keeps the preconditioned directions $|z\rangle$ themselves.
 \end{algo}
 Line~6 applies the projector $1-\sum_j|q_j\rangle\langle q_j|/\langle q_j|q_j\rangle$ to
 $|q\rangle$, so the kept $|q_j\rangle$ are mutually orthogonal, and the same combination of the
-$|z_j\rangle$ keeps $\tilde A|z\rangle=|q\rangle$ true. The step length $\beta$ of line~8 ($\gamma$ and
-$\beta$ as in the note's Algorithm~4, which also normalizes each $|q\rangle$) minimizes
+$|z_j\rangle$ keeps $\tilde A|z\rangle=|q\rangle$ true. The step length $\beta$ of line~8 (see also the note's Appendix~\ref{N-sec:cgform}) minimizes
 $\big\||r\rangle-\beta|q\rangle\big\|$: it removes from $|r\rangle$ its component along
 $|q\rangle$, and $|r\rangle=|\rho\rangle-\tilde A|y\rangle$ holds exactly after line~9. With $k=2$
 (GCR(2)) the code keeps $k+1=3$ pairs $(z,q)$ and the residual, seven fields on the even sites, at
-the price of no optimality over the whole Krylov space. Like the note's Algorithm~4, the code
+the price of no optimality over the whole Krylov space. As described in the note's Appendix~\ref{N-sec:cgform}, the code
 also recomputes the true residual $|\rho\rangle-\tilde A|y\rangle$ after a fixed number of steps
 and restarts from it; Algorithm~\ref{alg:gcr} leaves this out.
 
@@ -1099,7 +1227,83 @@ would double the cost. The tool that avoids it is an exact relation between $D$ 
 
 The $\Gfive$-transformation and the exact relation it rests on were derived in Sec.~\ref{sec:g5}.
 
-\subsection{$\Gfive D^{-1}\Gfive$ as a preconditioner of $D\dg$ (note Sec.~IV.A)}
+\textcolor{red}{New!!!} For $b$ and $c$ independent of $s$, the note (Sec.~IV.A) solves with $D\dg$ through
+$(D\dg)^{-1}=\Gfive B_5D^{-1}B_5^{-1}\Gfive$, $B_5=b-cY$, one solve with $D$ (Sec.~\ref{sec:b5}); it is the
+default in HMC. The preconditioner of Sec.~\ref{sec:c4} serves coefficients that depend on $s$.
+
+\subsection{\textcolor{red}{New!!!} $D\dg$ through $D$ (note Sec.~IV.A)}
+\label{sec:b5}
+\paragraph{$D$ with $B_5$.} The third line of Eq.~\eqref{eq:Dsplit} reads
+\begin{equation}
+D=1+Y+W B_5,\qquad B_5\equiv b-cY .
+\end{equation}
+$B_5$ acts within a site, on $s$ and spin. It is a polynomial in $Y$, so it commutes with $1+Y$.
+
+\paragraph{The adjoint.} Take the adjoint term by term; the product $WB_5$ reverses:
+\begin{equation}
+D\dg=1+Y\dg+B_5\dg W\dg .
+\end{equation}
+Multiply by $\Gfive$ on both sides and insert $\Gfive^2=1$ between $B_5\dg$ and $W\dg$:
+\begin{align}
+\Gfive D\dg\Gfive&=1+\Gfive Y\dg\Gfive+\big(\Gfive B_5\dg\Gfive\big)\big(\Gfive W\dg\Gfive\big)\nonumber\\
+&=1+Y+B_5W .
+\end{align}
+The second line uses three facts from Sec.~\ref{sec:g5}. $\Gfive Y\Gfive=Y\dg$ gives
+$\Gfive Y\dg\Gfive=Y$, and $\Gfive W\Gfive=W\dg$ gives $\Gfive W\dg\Gfive=W$. With $b$, $c$ real,
+$\Gfive B_5\dg\Gfive=b-c\,\Gfive Y\dg\Gfive=b-cY=B_5$.
+
+\paragraph{The same operator from $D$.} Conjugate $D$ by $B_5$:
+\begin{align}
+B_5DB_5^{-1}&=B_5(1+Y)B_5^{-1}+B_5WB_5B_5^{-1}\nonumber\\
+&=1+Y+B_5W ,
+\end{align}
+since $B_5$ commutes with $1+Y$. The two right-hand sides agree, so
+\begin{equation}
+\boxed{\;\Gfive D\dg\Gfive=B_5DB_5^{-1},\qquad(D\dg)^{-1}=\Gfive B_5\,D^{-1}B_5^{-1}\,\Gfive .\;}
+\end{equation}
+The second form is the inverse of the first, with $\Gfive^{-1}=\Gfive$.
+
+\paragraph{The solve.} $D\dg=\Gfive B_5DB_5^{-1}\Gfive$, so $D\dg|w\rangle=|r\rangle$ reads
+\begin{align}
+\Gfive B_5DB_5^{-1}\Gfive|w\rangle&=|r\rangle\nonumber\\
+D\,\big(B_5^{-1}\Gfive|w\rangle\big)&=B_5^{-1}\Gfive|r\rangle .
+\end{align}
+Solve $D|x\rangle=B_5^{-1}\Gfive|r\rangle$ with the multigrid of $D$, then
+$|w\rangle=\Gfive B_5|x\rangle$. The cost is that of one solve with $D$ and two site-local
+operations.
+
+\paragraph{Inverting $B_5$.} $B_5$ has the form $d_++d_-Y$ of $D_{\mathrm{diag}}$ (Sec.~\ref{sec:Cinv}) with
+$d_+=b$, $d_-=-c$, so the substitution that inverts $D_{\mathrm{diag}}$ inverts $B_5$. On each chirality $Y$ is a
+shift in $s$ with entries $-1$ and one entry $m$ at the wrap, so $\|Y\|=1$ for $|m|\le1$. For $b>c$,
+\begin{align}
+\|B_5\|&\le b+c\|Y\|=b+c,\nonumber\\
+\|B_5^{-1}\|&=\frac1b\Big\|\Big(1-\frac cbY\Big)^{-1}\Big\|\le\frac1b\,\frac1{1-c/b}=\frac1{b-c},
+\nonumber\\
+\kappa(B_5)&\le\frac{b+c}{b-c}=2\qquad(b=1.5,\ c=0.5),
+\end{align}
+the second line by the geometric series in $(c/b)Y$. $B_5$ is singular where $b=c\lambda$ for an
+eigenvalue $\lambda$ of $Y$. Going once around $s$ on one chirality multiplies by $(-1)^{L_s-1}m$,
+so $(-Y)^{L_s}=-m$ and $(-\lambda)^{L_s}=-m$. $B_5$ is therefore singular where
+$(-b/c)^{L_s}=-m$: for real $b$, $c$ and $m>0$ only at odd $L_s$, never at $L_s=8$ or $16$.
+
+\paragraph{On the even sites.} $\Gfive$ and $B_5$ act within a site, so they commute with $J\dg$
+and $J$. With Eq.~\eqref{eq:Sinv},
+\begin{align}
+(S\dg)^{-1}&=\big(J\dg D^{-1}J\big)\dg=J\dg(D\dg)^{-1}J\nonumber\\
+&=J\dg\,\Gfive B_5D^{-1}B_5^{-1}\Gfive\,J\nonumber\\
+&=\Gfive B_5\,J\dg D^{-1}J\,B_5^{-1}\Gfive=\Gfive B_5\,S^{-1}B_5^{-1}\Gfive ,
+\end{align}
+with $B_5$ on the even sites. The solve with $D\dg$ of HMC is one even-site solve with $D$, with
+the same cycle and Krylov method.
+
+\paragraph{Where it fails.} With coefficients $b_s$, $c_s$ that depend on $s$,
+$B_5=\mathrm{diag}(b_s)-\mathrm{diag}(c_s)\,Y$. $Y$ shifts $s$ by one, so a diagonal matrix in $s$
+commutes with $Y$ only when it is a multiple of the identity: $B_5$ no longer commutes with $1+Y$,
+and the conjugation $B_5DB_5^{-1}$ no longer gives $1+Y+B_5W$. $\Gfive$ also turns $b_s$ into
+$b_{L_s-1-s}$. Such operators need the preconditioner of
+Sec.~\ref{sec:c4}.
+
+\subsection{$\Gfive D^{-1}\Gfive$ as a preconditioner of $D\dg$ (note Sec.~IV.B)}
 \label{sec:c4}
 Multiply $D\dg$ from the right by $\Gfive D^{-1}\Gfive$ and use the exact relation of Sec.~\ref{sec:g5} in the form
 $D\dg=\Gfive D_-^{-1}D\,\Gfive D_-\dg$, together with $\Gfive D_-\dg\Gfive=D_-$:
@@ -1163,14 +1367,14 @@ c\,\big|\langle w_k|[Y,W]|u_l\rangle\big|\ll|\lambda_k|\qquad\text{for the low m
 \end{equation}
 and then $(1-N)^{-1}=1+N+N^2+\dots\approx1+N$: GCR needs only a few more steps than for the
 identity. This is an argument, not a bound: the matrix elements have not been computed, and the
-iteration counts are the test. On $16^4$ at $m=0.01$ it needs one to four iterations more than the solve with $D$ (note
-Table~\ref{N-tab:c4}); on $12^4$ at $m=0.001$ in setup~S (stout links with $\rho=0.1$ and three steps, $M_5=1$; note Table~\ref{N-tab:setups}), GCR(2) stalls on the residual right-hand side of HMC (note, Sec.~V.B.2).
+iteration counts are the test. On $16^4$ at $m=0.01$ it needs \textcolor{red}{New!!!} three to four iterations more than the solve with $D$ in the median (note
+Table~\ref{N-tab:b5}); on $12^4$ at $m=0.001$ in setup~S (stout links with $\rho=0.1$ and three steps, $M_5=1$; note Table~\ref{N-tab:setups}), GCR(2) stalls on the residual right-hand side of HMC (note, Sec.~V.B.2).
 
-\subsection{On the even sites (note Sec.~IV.B)}
-The solves of HMC are on the even sites. Since $\Gfive$ acts within a site it commutes with $\pi$
-and $\iota$, and with Eq.~\eqref{eq:Sinv}
+\subsection{On the even sites (note Sec.~IV.C)}
+The solves of HMC are on the even sites. Since $\Gfive$ acts within a site it commutes with $J\dg$
+and $J$, and with Eq.~\eqref{eq:Sinv}
 \begin{equation}
-S^{-\dagger}=\pi D^{-\dagger}\iota\approx\pi\Gfive D^{-1}\Gfive\iota=\Gfive\,\pi D^{-1}\iota\,\Gfive
+S^{-\dagger}=J\dg D^{-\dagger}J\approx J\dg\Gfive D^{-1}\Gfive J=\Gfive\,J\dg D^{-1}J\,\Gfive
 =\Gfive S^{-1}\Gfive .
 \end{equation}
 The solve of $D\dg|w\rangle=|r\rangle$ is Algorithm~\ref{alg:dag}.
@@ -1192,12 +1396,12 @@ Line~2 follows from line~6: with $|w_e\rangle=(\Ce\dg)^{-1}|z\rangle$,
 $S\dg|w_e\rangle=S\dg(\Ce\dg)^{-1}|z\rangle=\mathcal K\dg|z\rangle$, since $\mathcal K=\Ce^{-1}S$. The
 approximation for $S^{-1}$ in lines 3--4 comes from Eq.~\eqref{eq:ARinv}:
 $S^{-1}=\Ce^{-1}\AR^{-1}(\Spv\Cpve^{-1})\dg$. In line~3, $(\Spv\Cpve^{-1})\dg\Gfive|t\rangle$ is the
-right-hand side of $\AR$ for the source $\iota\Gfive|t\rangle$ (no odd part), so it is applied directly as one adjoint Schur factor of $\Dpv$. Each GCR step costs
+right-hand side of $\AR$ for the source $J\Gfive|t\rangle$ (no odd part), so it is applied directly as one adjoint Schur factor of $\Dpv$. Each GCR step costs
 one cycle, as for $D$.
 
 % ======================================================================
 
-\subsection{Why $D_-$ cannot be inverted (note Sec.~IV.C)}
+\subsection{Why $D_-$ cannot be inverted (note Sec.~IV.D)}
 \label{sec:dminus}
 The exact relation of Sec.~\ref{sec:g5} contains $D_-$, and one could try to solve with $D\dg$
 through $D$ exactly by inverting $D_-$. Rewrite it:
@@ -1343,7 +1547,7 @@ parameter that selects them, and the section of the note that compares them wher
 \item The outer solver
   \begin{itemize}
   \item flexible GCR($k$) with $k=2$ (\code{number\_of\_kept\_directions}): default
-  \item larger $k$: at most one iteration fewer in the median on $12^4$ (note Sec.~V.D.4)
+  \item larger $k$: at most one iteration fewer in the median on $12^4$ (note Sec.~V.D)
   \end{itemize}
 \item The prolongation basis
   \begin{itemize}
@@ -1385,7 +1589,7 @@ parameter that selects them, and the section of the note that compares them wher
 \toprule
 step & where\\
 \midrule
-$C$, $C^{-1}$, hops, $\Gfive$, $Q$ on the device & \code{src/backend/cuda\_bridge/mdwf.rs};\newline \code{cuda\_bridge/include/fermion/}\\
+$D_{\mathrm{diag}}$, $D_{\mathrm{diag}}^{-1}$, hops, $\Gfive$, $Q$ on the device & \code{src/backend/cuda\_bridge/mdwf.rs};\newline \code{cuda\_bridge/include/fermion/}\\
 even-odd forms, $\AR$, $\AL$ (\code{PvRatio}, \code{SchurFactor}, \code{AfterQ}) & \code{src/fermion/even\_odd.rs}\\
 GCR, FGMRES, BiCGStab, MINRES, CG & \code{src/solver/}\\
 Chebyshev smoother & \code{src/solver/preconditioner/chebyshev.rs}\\

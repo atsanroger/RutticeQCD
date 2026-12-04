@@ -9,8 +9,16 @@ authors:
   - family-names: "Chen"
     given-names: "Wei-Lun"
     orcid: "https://orcid.org/0000-0002-8542-9126"
-version: "0.9.0"
-date-released: "2026-10-25"
+version: "0.10.1"
+date-released: "2026-11-09"
+doi: "10.5281/zenodo.23627792"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.23627792"
+    description: "All versions (concept DOI)"
+  - type: doi
+    value: "10.5281/zenodo.24069420"
+    description: "Version 0.10.1"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/atsanroger/RutticeQCD"
 keywords:

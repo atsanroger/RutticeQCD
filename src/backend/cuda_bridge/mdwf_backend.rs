@@ -134,6 +134,7 @@ fn vectors_in<T: DeviceReal>(
         Some(k) if due => k.restore()?,
         Some(k) => return Ok((k.restore()?, None)),
     };
+    crate::solver::preconditioner::multigrid::memdiag("device filtered");
     let ending = RefCell::new(None);
     let same = settings.bootstrap.cycle == settings.cycle && !settings.coarse_double;
     let mut with = device_correction_with_levels(
@@ -210,10 +211,16 @@ fn basis_in<T: DeviceReal>(
     (d, pv): (&CudaMdwf<T>, &CudaMdwf<T>),
     agg: &Arc<Aggregation>,
     settings: &MdwfMultigridSettings,
-    y: &DeviceSpinor<T>,
+    y: &Stashed<T>,
     report: &mut dyn FnMut(SetupStage<'_>),
 ) -> Result<(Rc<DeviceBasis>, Option<LevelVectors>), Box<dyn Error>> {
-    let basis = Rc::new(DeviceBasis::pv_eo(d, pv, agg, y, !settings.basis_single)?);
+    let basis = Rc::new(DeviceBasis::pv_eo_stashed(
+        d,
+        pv,
+        agg,
+        y,
+        !settings.basis_single,
+    )?);
     report(SetupStage::Checksum("P", &|| {
         basis.checksum().expect("a checksum on the device")
     }));
@@ -221,7 +228,7 @@ fn basis_in<T: DeviceReal>(
         0 => None,
         _ => Some(
             basis
-                .pv_eo_coarse_vectors(d, pv, y)?
+                .pv_eo_coarse_vectors_stashed(d, pv, y)?
                 .to_precision::<f64>()?,
         ),
     };
@@ -300,9 +307,13 @@ impl MdwfBackend for OnDevice {
         Ok(with_alpha(op, alpha)?)
     }
 
-    fn b5_of(op: &CudaMdwf<f64>) -> Result<CudaMdwf<f64>, Box<dyn Error>> {
+    fn b5_of(op: &CudaMdwf<f64>) -> Result<Option<CudaMdwf<f64>>, Box<dyn Error>> {
         debug_assert_eq!(op.alpha(), 1.0, "B5 of the plain operator");
-        Ok(CudaMdwf::on_the_links_of(op, op.params().b5_site())?)
+        let p = op.params();
+        match p.b5_invertible() {
+            true => Ok(Some(CudaMdwf::on_the_links_of(op, p.b5_site())?)),
+            false => Ok(None),
+        }
     }
 
     fn vectors_from_host(
@@ -383,10 +394,10 @@ impl MdwfBackend for OnDevice {
                         (parked, DeviceKept::Single(parts, tops, bootstrap_top))
                     }
                     None => {
-                        let (basis, levels) = basis_in(ops, &agg, settings, &y, report)?;
-                        // The test vectors are not needed for the coarse parts: on the host
-                        // from here.
+                        // The test vectors are not needed on the device for P (made of them two
+                        // at a time) and the coarse parts: on the host from here.
                         let parked = y.stash()?;
+                        let (basis, levels) = basis_in(ops, &agg, settings, &parked, report)?;
                         let levels = levels.as_ref();
                         let parts = match settings.coarse_double {
                             false => DeviceKept::Single(
@@ -585,7 +596,7 @@ impl DeviceCycles<'_> {
                     }),
                     Some(hi),
                 )?;
-                Box::new(Convert::new(m, &s.even))
+                Box::new(Convert::new(m, &s.even).release_scratch())
             }
         })
     }

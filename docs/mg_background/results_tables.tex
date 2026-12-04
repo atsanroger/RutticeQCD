@@ -1,56 +1,10 @@
 % Tables that support Sec. V (input by MDWF_MULTIGRID_NOTE.tex as Appendix E), in the order Sec. V cites them.
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
-\caption{Mass scan on $24^3\times48$, means over the four configurations, one random right-hand
-side to $10^{-18}$, for CGNE on $|D\psi-\eta|^2/|\eta|^2$, for the multigrid on $|r|^2/|b|^2$ of its
-system: even-odd CGNE in double and in mixed
-precision against the multigrid (GCR(2) on $\AL$), $\alpha=0.6$ for both and
-$\alpha=1$ for the multigrid; iterations (for CGNE in double precision), solve time in seconds, coarse-operator
-applications, and $N_{\rm rhs}$, the number of right-hand sides at which the
-multigrid setup ($192$--$220$\,s) is paid back, $t_{\rm setup}/(t_{\rm CGNE}-t_{\rm
-MG})$, against the double- and the mixed-precision CGNE (n/a: CGNE is faster); speed-up: the solve time of the
-mixed-precision CGNE over that of the multigrid, smallest and largest over the four configurations.
-Over the four configurations at $m=0.001$, $N_{\rm rhs}$ against mixed CGNE is $2.6$--$4.8$, and
-from $m=0.1$ to $0.001$ the iterations grow by $2.8$--$5.4$ (MG) and $20$--$32$ (mixed CGNE).
-Appendix~\ref{sec:cgform} compares the two precisions of CGNE. Final $|D\psi-\eta|^2/|\eta|^2$: $1\times10^{-21}$--$1\times10^{-18}$
-(CGNE, both), $2\times10^{-19}$--$4\times10^{-18}$ (MG). Device memory peak: CGNE $7.4$\,GB
-(double) and $7.7$\,GB (mixed), MG $21.1$\,GB ($\alpha=0.6$).}
-\label{tab:massscan}
-\renewcommand{\arraystretch}{1.12}
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}l rrr rrr rr rr c@{}}
-\toprule
- & \multicolumn{3}{c}{CGNE} & \multicolumn{3}{c}{MG, $\alpha=0.6$} & \multicolumn{2}{c}{MG, $\alpha=1$} & \multicolumn{2}{c}{$N_{\rm rhs}$} & speed-up\\
-\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}
-$m$ & it & s & s, mixed & it & s & coarse & it & s & double & mixed & mixed\\
-\midrule
-\multicolumn{12}{@{}l}{setup S ($M_5=1.0$, stout)}\\
-$0.1$ & 199 & 6.9 & 4.5 & 8 & 3.3 & 713 & 11 & 4.5 & 54 & 161 & $1.3$--$1.5$\\
-$0.05$ & 342 & 10.9 & 6.6 & 11 & 4.3 & 851 & 14 & 5.4 & 29 & 83 & $1.5$--$1.6$\\
-$0.02$ & 761 & 22.2 & 12.7 & 12 & 4.6 & 879 & 14 & 5.5 & 11 & 24 & $2.7$--$3.0$\\
-$0.01$ & 1399 & 39.4 & 21.8 & 14 & 5.7 & 1248 & 15 & 6.4 & 5.9 & 12 & $3.6$--$4.0$\\
-$0.005$ & 2550 & 70.5 & 38.2 & 17 & 7.4 & 1825 & 19 & 8.5 & 3.2 & 6.5 & $4.4$--$6.0$\\
-$0.002$ & 3646 & 100.2 & 58.5 & 23 & 11.3 & 3213 & 26 & 12.3 & 2.3 & 4.3 & $4.6$--$5.9$\\
-$0.001$ & 3749 & 103.0 & 70.0 & 29 & 14.9 & 4585 & 31 & 16.0 & 2.4 & 3.8 & $4.1$--$5.4$\\
-\midrule
-\multicolumn{12}{@{}l}{setup B ($M_5=1.8$)}\\
-$0.1$ & 251 & 8.2 & 5.3 & 7 & 3.2 & 303 & 10 & 4.5 & 41 & 101 & $1.6$--$1.7$\\
-$0.05$ & 455 & 13.9 & 8.3 & 10 & 4.6 & 437 & 13 & 5.7 & 22 & 55 & $1.8$\\
-$0.02$ & 1009 & 28.9 & 16.3 & 13 & 6.0 & 593 & 15 & 6.9 & 8.9 & 20 & $2.7$--$2.8$\\
-$0.01$ & 1739 & 48.6 & 26.7 & 15 & 7.0 & 730 & 18 & 8.3 & 4.9 & 10 & $3.7$--$4.0$\\
-$0.005$ & 2827 & 78.1 & 42.2 & 18 & 8.5 & 980 & 21 & 9.9 & 2.9 & 6.1 & $4.7$--$5.2$\\
-$0.002$ & 4446 & 121.8 & 65.3 & 22 & 10.5 & 1304 & 26 & 12.1 & 1.9 & 3.8 & $5.8$--$6.6$\\
-$0.001$ & 5490 & 150.1 & 80.3 & 25 & 11.8 & 1479 & 28 & 13.1 & 1.5 & 3.0 & $6.5$--$7.3$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{Iterations and solve seconds at $m=0.001$ against the volume, one random right-hand
-side: ranges over the four configurations; multigrid: plus its mean setup time. BiCGStab:
-configuration~1.}
+\caption{\New Iterations and solve seconds at $m=0.001$ against the volume, one random right-hand side.
+CGNE and the multigrid give ranges over the four configurations; the multigrid adds its mean setup
+time in parentheses. BiCGStab uses configuration~1.}
 \label{tab:volume}
 \renewcommand{\arraystretch}{1.12}
 \setlength{\tabcolsep}{3.5pt}
@@ -59,124 +13,29 @@ configuration~1.}
  & & & $12^4$ & $16^4$ & $24^4$ & $24^3\times48$\\
 \midrule
 S & CGNE, mixed & it & $240$--$326$ & $369$--$1089$ & $2124$--$3253$ & $3829$--$6652$\\
- & & s & $0.2$ & $0.7$--$1.9$ & $16.3$--$24.5$ & $56.4$--$96.7$\\
- & BiCGStab on $\AL$ & it & $235$ & $398$ & $1905$ & $3247$\\
- & & s & $0.4$ & $2.0$ & $49.9$ & $169.5$\\
- & multigrid & it & $11$--$18$ & $10$--$11$ & $14$--$24$ & $22$--$43$\\
- & & s & $0.4$--$0.7$ ($+7$) & $0.5$--$0.8$ ($+17$) & $2.9$--$5.3$ ($+96$) & $10.5$--$23.6$ ($+209$)\\
+ & & s & $0.2$ & $0.6$--$1.7$ & $15.6$--$23.7$ & $54.8$--$95.1$\\
+ & BiCGStab on $\AL$ & it & \New $235$ & $425$ & $1948$ & $3590$\\
+ & & s & $0.4$ & $2.2$ & $51.2$ & $187.5$\\
+ & multigrid & it & $11$--$19$ & $11$ & $13$--$16$ & $18$--$22$\\
+ & & s & $0.4$--$0.7$ ($+6$) & $0.5$--$0.8$ ($+13$) & $2.5$--$3.4$ ($+97$) & $8.0$--$11.9$ (\New $+213$)\\
 \midrule
 B & CGNE, mixed & it & $556$--$729$ & $862$--$1630$ & $3518$--$4543$ & $5104$--$6281$\\
- & & s & $0.4$--$0.5$ & $1.5$--$2.6$ & $26.3$--$33.7$ & $75.1$--$91.3$\\
- & BiCGStab on $\AL$ & it & $368$ & $663$ & $1909$ & $2085$\\
- & & s & $0.7$ & $3.4$ & $50.0$ & $108.8$\\
- & multigrid & it & $12$--$13$ & $13$--$14$ & $23$--$24$ & $23$--$26$\\
- & & s & $0.4$ ($+6$) & $0.8$ ($+18$) & $5.5$--$5.8$ ($+99$) & $11.1$--$12.5$ ($+205$)\\
+ & & s & $0.3$--$0.5$ & $1.3$--$2.5$ & $25.5$--$32.9$ & $73.0$--$89.7$\\
+ & BiCGStab on $\AL$ & it & \New $372$ & $692$ & $2076$ & $2155$\\
+ & & s & $0.7$ & $3.5$ & $54.5$ & $112.7$\\
+ & multigrid & it & $12$--$13$ & $13$ & $15$--$16$ & $16$--$18$\\
+ & & s & $0.4$--$0.5$ ($+8$) & $0.9$--$1.0$ ($+19$) & $3.5$--$3.8$ ($+100$) & $7.6$--$8.7$ ($+209$)\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
-\caption{GCR iterations of a solve with $D\dg$ to $|r|^2/|b|^2<10^{-10}$ from one setup of $D$
-(32 test vectors, blocks $4^4$). ``rand'': random right-hand side; ``res'': the residual after
-one sweep of $D\dg D$ (Sec.~\ref{sec:daggerresults}). Medians over the four configurations, in brackets the number that do not
-converge in $300$ iterations (``stall'': three or four; with two, the range of the other two). One
-inner cycle per step unless stated.}
-\label{tab:c4}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}lcccccccc@{}}
-\toprule
- & \multicolumn{4}{c}{$16^4$, $m=0.01$} & \multicolumn{4}{c}{$12^4$, $m=0.001$}\\
- & \multicolumn{2}{c}{S} & \multicolumn{2}{c}{B} & \multicolumn{2}{c}{S} & \multicolumn{2}{c}{B}\\
-method & rand & res & rand & res & rand & res & rand & res\\
-\midrule
-$D$, GCR(2) & 5 & 7 & 7 & 9 & 5 & 7 & 7 & 9\\
-$\Gfive\mathcal M\Gfive$, GCR(2) & 9 & 10 & 10 & 12 & 13 & stall & 12 & 14\\
-$\Gfive\mathcal M\Gfive$, GCR(8) & 9 & 10 & 10 & 11 & 11 & 17 [1] & 11 & 13\\
-$\Gfive\mathcal M\Gfive$, GCR(2), two cycles & 9 & 9 & 10 & 9 & 11 & 13--15 [2] & 10 & 13\\
-$\Gfive\mathcal M\Gfive$, GCR(8), two cycles & 9 & 9 & 9 & 9 & 10 & 10 & 10 & 11\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{GCR(2) iterations on $\AL$ with $\Pro$ made of different lifts of the vectors $y$,
-$m=0.001$, one random right-hand side; the other parameters as in
-Table~\ref{tab:setups}; setup seconds on $24^3\times48$. $12^4$ and $16^4$: medians over the four
-configurations, in brackets the number that do not converge in $2000$ iterations (with two, the
-range of the other two); $24^3\times48$: configuration~1.}
-\label{tab:basischoice}
-\small
-\renewcommand{\arraystretch}{1.12}
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lrr rr rr rr r@{}}
-\toprule
- & & & \multicolumn{2}{c}{$12^4$} & \multicolumn{2}{c}{$16^4$} & \multicolumn{2}{c}{$24^3\times48$} & setup (s)\\
-\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
-lifts & $y$ & columns & S & B & S & B & S & B & S, B\\
-\midrule
-$\{s,\hat t\}$ & $16$ & $32$ & $11$ & $13$ & $11$ & $14$ & $29$ & $25$ & $204$, $205$\\
-$\{s,Ds\}$ & $16$ & $32$ & $21$ [1] & $15$ & $22$ & $18$ & $73$ & $32$ & $209$, $205$\\
-$\{s\}$ & $16$ & $16$ & $23$ [1] & $15$ & $12$--$44$ [2] & $16$ & $92$ & $32$ & $138$, $179$\\
-$\{s\}$ & $32$ & $32$ & $12$ & $12$ & $12$ & $11$ & $13$ & $11$ & $330$, $340$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{GCR(2) iterations on $\AL$ for seven setups of setup~S on $12^4$ (configuration; a--c: setups with different random seeds),
-$m=0.001$: without the shift (BiCGStab on the exact adjoint), with $\tau=10^{-3}$, and the range over
-$\tau=10^{-4}$, $3\times10^{-4}$, $3\times10^{-3}$, $10^{-2}$, $3\times10^{-2}$; otherwise
-Table~\ref{tab:setups}. n.c.: not converged in $2000$ iterations. $^*$One run, $\tau=10^{-2}$:
-$63$.}
-\label{tab:tikhonov}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}lccc@{}}
-\toprule
- & no shift & $\tau=10^{-3}$ & other $\tau$\\
-\midrule
-1a & n.c. & $15$ & $11$--$13$\\
-1b & $70$ & $14$ & $13$--$19$\\
-1c & $270$ & $14$ & $13$--$14$\\
-2a & $106$ & $12$ & $12$--$14$\\
-3a & n.c. & $13$ & $12$--$15$\\
-3b & $204$ & $13$ & $11$--$14^*$\\
-4, default seed & n.c. & $18$ & $14$--$16$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{GCR(2) iterations on $\AL$ without and with the Tikhonov shift of the Pauli--Villars coarse
-solve, setup~S, $m=0.001$, default seed, configurations 1--4; without the shift the factor is solved by
-BiCGStab on the exact adjoint. n.c.: not converged in $2000$ iterations.}
-\label{tab:noshift}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}llcccc@{}}
-\toprule
- & & \multicolumn{4}{c}{configuration}\\
-\cmidrule(lr){3-6}
- & & 1 & 2 & 3 & 4\\
-\midrule
-$12^4$, stout & no shift & $610$ & $84$ & $883$ & n.c.\\
- & $\tau=10^{-3}$ & $11$ & $11$ & $11$ & $18$\\
-$16^4$, stout & no shift & $44$ & $50$ & $33$ & $29$\\
- & $\tau=10^{-3}$ & $10$ & $11$ & $11$ & $11$\\
-$12^4$, no smearing & no shift & $14$ & $15$ & $15$ & $15$\\
- & $\tau=10^{-3}$ & $13$ & $13$ & $14$ & $13$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{Smallest singular value of the coarse Pauli--Villars factor $\Dcpv=\Pro\dg\Dpv\Pro$ /
-that of the fine $\Dpv$ (Lanczos on $X\dg X$), setup~S, $m=0.001$, default seed. Stout: the
-smearing of setup~S; none: the same setup without smearing. $\Pro$ comes from a setup whose cycle solves
-the Pauli--Villars factor without the shift, by BiCGStab on the exact adjoint as in Table~\ref{tab:noshift}.}
+\caption{\New Smallest singular value of the coarse Pauli--Villars factor $\Dcpv=\Pro\dg\Dpv\Pro$, then
+that of the fine $\Dpv$, by Lanczos on $X\dg X$. Setup~S, $m=0.001$, default seed; ``none'' is the same
+setup without smearing. $\Pro$ comes from a setup whose cycle solves the Pauli--Villars factor without
+the shift (BiCGStab on the exact adjoint, as in Table~\ref{tab:tikhonov}), with the automatic number of
+bootstrap rounds.}
 \label{tab:pvsv}
 \renewcommand{\arraystretch}{1.15}
 \setlength{\tabcolsep}{4pt}
@@ -184,169 +43,82 @@ the Pauli--Villars factor without the shift, by BiCGStab on the exact adjoint as
 \toprule
  & smearing & configuration 1 & 2 & 3 & 4\\
 \midrule
-$12^4$ & stout & $0.0129$ / $0.887$ & $0.0120$ / $0.497$ & $0.0131$ / $0.668$ & $0.0036$ / $0.435$\\
-$12^4$ & none & $0.259$ / $0.436$ & $0.237$ / $0.393$ & $0.236$ / $0.406$ & $0.232$ / $0.402$\\
-$16^4$ & stout & $0.0151$ / $0.692$ & $0.0165$ / $0.388$ & $0.0258$ / $0.656$ & $0.0425$ / $0.393$\\
+$12^4$ & stout & $0.0126$ / $0.887$ & $0.0129$ / $0.497$ & $0.0081$ / $0.668$ & $0.0041$ / $0.435$\\
+$12^4$ & none & $0.259$ / $0.436$ & $0.236$ / $0.393$ & $0.237$ / $0.406$ & $0.232$ / $0.402$\\
+$16^4$ & stout & $0.0138$ / $0.692$ & $0.0067$ / $0.388$ & $0.0132$ / $0.656$ & $0.0446$ / $0.393$\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
-\caption{The changes of Fig.~\ref{fig:sensitivity} that move the cost, with timings:
-iterations / setup seconds / solve seconds, medians over the four configurations as in
-Fig.~\ref{fig:sensitivity}. $12^4$, $m=0.001$, $\AL$, GCR(2), one random right-hand side. $n_v$ test
-vectors are the lifts $\{s_j,\hat t_j\}$ of $n_v/2$ vectors $y_j$ (Sec.~\ref{sec:basis}).}
+\caption{\New GCR(2) iterations on $\AL$ against the Tikhonov shift $\tau$ of the Pauli--Villars
+coarse solve, setup~S, $m=0.001$, otherwise Table~\ref{tab:setups}. Rows: the configuration with the
+default seed of the setup; a--c: the same configuration with other random seeds.
+``No shift'': BiCGStab on the exact adjoint. n.c.: not converged in $2000$ iterations.}
+\label{tab:tikhonov}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+ & & \multicolumn{6}{c}{$\tau$}\\
+\cmidrule(lr){3-8}
+ & no shift & $10^{-4}$ & $3\times10^{-4}$ & $10^{-3}$ & $3\times10^{-3}$ & $10^{-2}$ & $3\times10^{-2}$\\
+\midrule
+\multicolumn{8}{@{}l}{$12^4$, stout}\\
+1 & $616$ & $12$ & $11$ & $11$ & $11$ & $11$ & $11$\\
+1a & $1332$ & $13$ & $12$ & $13$ & $12$ & $13$ & $14$\\
+1b & $782$ & $23$ & $53$ & $21$ & $13$ & $15$ & $15$\\
+1c & $288$ & $14$ & $13$ & $13$ & $15$ & $14$ & $13$\\
+2 & $88$ & $12$ & $12$ & $12$ & $12$ & $12$ & $12$\\
+2a & $115$ & $14$ & $16$ & $18$ & $15$ & $14$ & $12$\\
+3 & $1665$ & $11$ & $11$ & $11$ & $19$ & $11$ & $12$\\
+3a & n.c. & $13$ & $14$ & $13$ & $13$ & $13$ & $13$\\
+3b & n.c. & $15$ & $14$ & $14$ & $13$ & $16$ & $224$\\
+4 & n.c. & $20$ & $20$ & $19$ & $14$ & $16$ & $21$\\
+\midrule
+\multicolumn{8}{@{}l}{$16^4$, stout}\\
+1 & $44$ & $11$ & $11$ & $11$ & $11$ & $11$ & $11$\\
+2 & n.c. & $12$ & $11$ & $11$ & $12$ & $12$ & $12$\\
+3 & $62$ & $11$ & $13$ & $11$ & $14$ & $13$ & $13$\\
+4 & $60$ & $11$ & $11$ & $11$ & $11$ & $11$ & $11$\\
+\midrule
+\multicolumn{8}{@{}l}{$12^4$, no smearing}\\
+1 & $15$ & $14$ & $14$ & $14$ & $14$ & $13$ & $13$\\
+2 & $17$ & $15$ & $15$ & $15$ & $14$ & $14$ & $13$\\
+3 & $16$ & $15$ & $15$ & $15$ & $15$ & $14$ & $13$\\
+4 & $17$ & $15$ & $15$ & $15$ & $15$ & $14$ & $13$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{\New Iterations / setup seconds / solve seconds for some of the changes of
+Fig.~\ref{fig:sensitivity}: $12^4$, $m=0.001$, GCR(2) on $\AL$, one random right-hand side, medians over
+the four configurations. $n_v$ test vectors are the lifts $\{s_j,\hat t_j\}$ of $n_v/2$ vectors $y_j$
+(Sec.~\ref{sec:basis}).}
 \label{tab:costs}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
 \renewcommand{\arraystretch}{1.12}
 \begin{tabular}{@{}lcc@{}}
 \toprule
 change & setup S & setup B\\
 \midrule
-base & $11$ / $7$ / $0.4$ & $13$ / $6$ / $0.4$\\
-aggregates $2^4$ & $9$ / $20$ / $1.8$ & $9$ / $13$ / $1.4$\\
-aggregates $3^4$ & $10$ / $8$ / $0.5$ & $11$ / $7$ / $0.4$\\
-aggregates $6^4$ & $15$ / $7$ / $0.4$ & $15$ / $7$ / $0.4$\\
-test vectors $16$ & $15$ / $4$ / $0.3$ & $18$ / $4$ / $0.3$\\
-test vectors $24$ & $13$ / $5$ / $0.4$ & $14$ / $5$ / $0.3$\\
-test vectors $48$ & $9$ / $15$ / $0.7$ & $11$ / $11$ / $0.6$\\
-smoother $\nu=4$ & $15$ / $6$ / $0.5$ & stag.\\
-smoother $\nu=6$ & $12$ / $6$ / $0.4$ & $45$ [1] / $6$ / $1.1$\\
-smoother $\nu=12$ & $11$ / $7$ / $0.5$ & (base)\\
-smoother $\nu=16$ & $10$ / $8$ / $0.4$ & $12$ / $7$ / $0.4$\\
-bootstrap rounds $1$ & $31$ [1] / $4$ / $1.1$ & $49$ / $4$ / $0.9$\\
-bootstrap rounds $3$ & $14$ / $10$ / $0.7$ & $12$ / $9$ / $0.4$\\
+base & $12$ / $6$ / $0.4$ & $13$ / $7$ / $0.5$\\
+aggregates $2^4$ & $9$ / $20$ / \New $1.7$ & $9$ / $13$ / \New $1.3$\\
+aggregates $3^4$ & $10$ / $7$ / $0.5$ & $11$ / $9$ / $0.5$\\
+aggregates $6^4$ & $14$ / $8$ / $0.4$ & $16$ / $8$ / $0.4$\\
+test vectors $16$ & $19$ / $4$ / $0.5$ & $16$ / $4$ / \New $0.4$\\
+test vectors $24$ & $14$ / $4$ / $0.4$ & $14$ / $6$ / $0.4$\\
+test vectors $48$ & $10$ / $13$ / $0.7$ & $11$ / $10$ / \New $0.7$\\
+smoother $\nu=4$ & $18$ / $7$ / $0.6$ & stag.\\
+smoother $\nu=6$ & $14$ / $5$ / $0.5$ & $20$ [1] / $9$ / \New $0.7$\\
+smoother $\nu=12$ & $12$ / $7$ / $0.5$ & (base)\\
+smoother $\nu=16$ & $9$ / $7$ / $0.5$ & $12$ / $6$ / $0.4$\\
+bootstrap rounds $1$ & $81$ [1] / $3$ / $3.0$ & $53$ / $3$ / $1.0$\\
+bootstrap rounds $3$ & $15$ / $8$ / \New $0.7$ & $13$ / $7$ / $0.5$\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{table}[t]
-\centering
-\caption{Real part of the field of values $W(X)$ and $\|I-X\|_2$ for $X=\AR\mathcal S$,
-$\AR E$, $\AR\mathcal M$ (exact coarse solves, the Pauli--Villars factor regularized),
-$m=0.001$, with the multigrid of the mass scan (16 low modes, 32 test vectors, $4^4$, Chebyshev of Table~\ref{tab:setups})
-but no levels below the coarse lattice.
-Rows ``4 configs.'' and ``no smearing'': ranges over the four $12^4$ configurations ($M_5=1$
-without smearing); other rows configuration~1. On $24^4$ only $W(\AR)$ is given (Krylov dimensions 10 and 12 agree to six digits);
-there the field of values of $\AR\mathcal M$ did not settle (the two dimensions differ
-by $2\%$) and the eigensolvers did not fit in $24$\,GB of device memory.}
-\label{tab:fov}
-\renewcommand{\arraystretch}{1.15}
-\small
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lccccc@{}}
-\toprule
- & $\Re W(\AR)$ & $\|I-\AR\mathcal S\|$ & $\|I-\AR E\|$ & $\Re W(\AR\mathcal M)$ & $\|I-\AR\mathcal M\|$\\
-\midrule
-$12^4$ S & $[-4.59\times10^{-3},1.98]$ & $1.018$ & $2.74\times10^3$ & $[-2.63,5.43]$ & $8.06$\\
-$12^4$ S, 4 configs. & $\ge-0.013$ & $1.02$--$1.13$ & $2.1\times10^3$--$3.2\times10^3$ & $\ge-3.11$ & $6.9$--$9.3$\\
-$12^4$ S, no smearing & $\ge-0.011$ & $1.07$--$1.08$ & $63$--$82$ & $[0.23,2.58]$ & $1.5$--$2.0$\\
-$12^4$ B & $[-5.02\times10^{-2},4.46]$ & $1.112$ & $1.84\times10^3$ & $[-0.60,3.07]$ & $3.65$\\
-$12^4$ B, 4 configs. & $\ge-0.051$ & $1.11$--$1.22$ & $1.7\times10^3$--$1.9\times10^3$ & $\ge-0.93$ & $3.1$--$4.1$\\
-$16^4$ S & $[-5.07\times10^{-3},1.98]$ & $1.027$ & $2.37\times10^3$ & $[-1.53,5.31]$ & $6.79$\\
-$16^4$ B & $[-5.06\times10^{-2},4.46]$ & $1.145$ & $1.58\times10^3$ & $[-1.04,3.54]$ & $4.51$\\
-$24^4$ S & $[-1.31\times10^{-2},1.98]$ & -- & -- & -- & --\\
-$24^4$ B & $[-5.08\times10^{-2},4.48]$ & -- & -- & -- & --\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{Eigenvalues of $\tilde A\mathcal M$ (exact coarse solves, the Pauli--Villars factor regularized, $\alpha=1$) by Krylov--Schur:
-the smallest real part, the condition numbers $\kappa=1/|y\dg x|$ of the six
-eigenvalues of smallest real part (left eigenvectors from $\mathcal M\dg\tilde A\dg$),
-the eigenvalues farthest from $1$ with their $\kappa$, and the radius about $1$ of
-the disc that holds all the others. $m=0.001$. On $16^4$ the smallest real part and $\kappa$ are
-ranges over the four configurations, the outliers and the radius are those of configuration~1.}
-\label{tab:spectrum}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
- & $\min\Re\lambda$ & $\kappa$ (6 lowest) & outliers ($\kappa$) & others: $|\lambda-1|\le$\\
-\midrule
-$12^4$ S, R & $0.870$ & $5.7$--$11.3$ & $1.84+0.07i$ ($9.2$) & $0.426$\\
-$12^4$ S, L & $0.862$ & $6.4$--$14.2$ & $1.78+0.05i$ ($10.1$) & $0.447$\\
-$12^4$ B, R & $0.836$ & $10.1$--$18.2$ & none & $0.670$\\
-$12^4$ B, L & $0.834$ & $10.4$--$18.7$ & none & $0.674$\\
-$16^4$ S, R & $0.725$--$0.804$ & $2.9$--$19.4$ & \begin{tabular}[t]{@{}c@{}}$2.92+0.06i$ ($3.4$)\\ $1.93+0.00i$ ($5.4$)\end{tabular} & $0.453$\\
-$16^4$ B, R & $0.704$--$0.784$ & $9.2$--$33.8$ & none & $0.745$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{$\min_\Gamma\sigma_{\min}(z-\AR\mathcal M)$ (exact coarse solves, the Pauli--Villars factor regularized), configuration~1, on circles $|z-c|=r$ (16 points
-each, or the number given), and the bound~\eqref{eq:pseudobound} or~\eqref{eq:outlierbound}:
-the factor per iteration $r/c$, the constant, and the iterations it gives (a bound on the dense circles only) for
-$\|r_k\|/\|r_0\|<10^{-9}$. For the dense circles $\varepsilon$ is the lower bound
-$\min_i\sigma_{\min}(z_i)-h/2$ on the whole circle, $h$ the spacing of the points
-($\sigma_{\min}$ is $1$-Lipschitz in $z$); otherwise the smallest sampled value. Lanczos
-to $10^{-3}$ relative in $\sigma^2$.}
-\label{tab:pseudo}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}lcccccc@{}}
-\toprule
- & $c$ & $r$ & $\min\sigma_{\min}$ & $r/c$ & constant & $k$ for $10^{-9}$\\
-\midrule
-$12^4$ S, 160 points & $1$ & $0.6$ & $0.0179$, $\ge0.0061$ & $0.6$ & $704$ & $55$\\
-$12^4$ S & $1$ & $0.5$ & $0.0146$ & $0.5$ & $229$ & $39$\\
-$12^4$ B, 96 points & $1.4$ & $0.93$ & $0.1222$, $\ge0.0918$ & $0.66$ & $10.1$ & $57$\\
-$12^4$ B & $1.3$ & $0.87$ & $0.1382$ & $0.67$ & $6.3$ & $57$\\
-$16^4$ S & $1$ & $0.6$ & $0.0326$ & $0.6$ & $123$ & $52$\\
-$16^4$ S & $1$ & $0.55$ & $0.0282$ & $0.55$ & $123$ & $45$\\
-$16^4$ B & $1.4$ & $1.05$ & $0.1189$ & $0.75$ & $8.8$ & $80$\\
-$16^4$ B & $1.45$ & $1.1$ & $0.1189$ & $0.76$ & $9.3$ & $84$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{GCR($k$) iterations to $|r|^2/|b|^2<10^{-18}$, $12^4$, $m=0.001$, the
-multigrid of Table~\ref{tab:setups} (no levels below the coarse lattice), one
-random right-hand side: medians over the four configurations, in brackets the number that do not
-converge in $1000$ iterations; the point source: range over its $12$ columns and the
-configurations. Empty cells: not run.}
-\label{tab:gcrk}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}lcccccc@{}}
-\toprule
- & coarse solves & $k=2$ & $8$ & $16$ & $32$ & $64$\\
-\midrule
-S, $\AL$ & $10^{-2}$ & $11$ & & & $11$ & \\
-S, $\AR$ & $10^{-2}$ & $12$ & & & $11$ & \\
-B, $\AL$ & $10^{-2}$ & $13$ & & & $12$ & \\
-B, $\AR$ & $10^{-2}$ & $15$ & & & $15$ & \\
-S, $\AL$, point source & $10^{-2}$ & $11$--$19$ & & & $11$--$13$ & \\
-S, $\AL$ & $10^{-8}$ & $19$ & $16$ & $15$ & $15$ & $15$\\
-S, $\AL$ & $10^{-4}$ & $13$ & & & $12$ & \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{GCR(2) iterations on $\AL$ against the number of test vectors, $m=0.001$, one random
-right-hand side, otherwise Table~\ref{tab:setups}: ranges over the four configurations; n.c.\ ($k$):
-$k$ configurations not converged in $2000$ iterations. $n_v$ test vectors are the lifts
-$\{s_j,\hat t_j\}$ of $n_v/2$ vectors $y_j$ (Sec.~\ref{sec:basis}). $32$ is the multigrid of the other tables
-(Tables~\ref{tab:volume} and~\ref{tab:massscan}).}
-\label{tab:tvscan}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}llcc@{}}
-\toprule
-setup & test vectors & $24^4$ & $24^3\times48$\\
-\midrule
-S & $16$ & n.c.\ (4) & $274$, n.c.\ (3)\\
-S & $24$ & $68$--$101$, n.c.\ (1) & $90$--$179$\\
-S & $32$ & $14$--$24$ & $22$--$43$\\
-S & $48$ & $9$--$10$ & not run\\
-B & $16$ & $72$--$79$ & $65$--$83$\\
-B & $24$ & $40$--$42$ & $38$--$45$\\
-B & $32$ & $23$--$24$ & $23$--$26$\\
-B & $48$ & $11$ & not run\\
-\bottomrule
-\end{tabular}
-\end{table}

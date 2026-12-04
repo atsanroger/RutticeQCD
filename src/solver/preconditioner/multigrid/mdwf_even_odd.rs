@@ -1,9 +1,9 @@
 //! The multigrid for the even-odd Pauli-Villars operator of Möbius domain-wall fermions
 //! (`PvEvenOdd`; the working log (branch `notes`), section 0, "factorized coarse correction").
 //!
-//! With S the Schur complement of D on the even sites, S_PV that of D_PV, ι the injection
-//! of the even sites into the whole lattice and π its adjoint, S⁻¹ = π D⁻¹ ι and
-//! S_PV†⁻¹ = π D_PV†⁻¹ ι, so
+//! With S the Schur complement of D on the even sites, S_PV that of D_PV, J the injection
+//! of the even sites into the whole lattice and J† its adjoint, S⁻¹ = J† D⁻¹ J and
+//! S_PV†⁻¹ = J† D_PV†⁻¹ J, so
 //!
 //! ```text
 //!   Ã⁻¹   = C_e S⁻¹ S_PV†⁻¹ C_PV,e†                    (right form)
@@ -15,7 +15,7 @@
 //! D⁻¹ and D_PV†⁻¹ by their Galerkin inverses P (P†DP)⁻¹ P† and P (P†D_PV†P)⁻¹ P†:
 //!
 //! ```text
-//!   e = O_L π P (P†DP)⁻¹ P† ι M π P (P†D_PV†P)⁻¹ P† ι O_R r,
+//!   e = O_L J† P (P†DP)⁻¹ P† J M J† P (P†D_PV†P)⁻¹ P† J O_R r,
 //! ```
 //!
 //! with O_L = C_e, M = 1, O_R = C_PV,e† for the right form. P and the two coarse factors
@@ -23,7 +23,7 @@
 //!
 //! P is built from vectors y on the even sites (approximate low modes of Ã): for each,
 //! s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y), whose image D s lives on the even sites, and
-//! t̂ = (π D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe π D s), whose image under D_PV† does; with these
+//! t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s), whose image under D_PV† does; with these
 //! the correction is exact on the vectors it is built from. The aggregates keep the whole
 //! fifth dimension and are split by the chirality of Γ5 = γ5 R; P is stored folded and in
 //! single precision.
@@ -171,7 +171,7 @@ pub(crate) fn dsym<F: Storage, G: GammaRepre, L: MdwfLayout<F>>(op: &Mdwf<F, G, 
 
 /// Which full-lattice vectors P is made of, for each y_j (`RUTTICE_BASIS_LIFTS`, for the
 /// basis-lift runs of the MG note): `st` {s_j, t̂_j} (the default), `sds` {s_j, D s_j}, where
-/// D s_j = ι π D s_j vanishes on the odd sites, or `s` {s_j} alone.
+/// D s_j = J J† D s_j vanishes on the odd sites, or `s` {s_j} alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifts {
     ST,
@@ -198,17 +198,34 @@ impl Lifts {
     }
 }
 
+/// Where `lifted_vectors` takes the y_j from, `chunk` of them at a time: the fields themselves,
+/// or (on the device) the copy on the host, so that only a chunk is on the device.
+pub(crate) trait LiftSource<H> {
+    fn count(&self) -> usize;
+    /// The vectors `range`.
+    fn chunk(&self, range: std::ops::Range<usize>) -> H;
+}
+
+impl<H: Vector> LiftSource<H> for H {
+    fn count(&self) -> usize {
+        self.num_vectors()
+    }
+    fn chunk(&self, range: std::ops::Range<usize>) -> H {
+        self.select(&range.collect::<Vec<_>>())
+    }
+}
+
 /// The vectors s_j and t̂_j on the whole lattice of the vectors y_j on the even sites (see the
 /// top of the file), on every backend: `chunk` of the j at a time, `visit(j, s)` getting the s
 /// of y_j .. y_(j+k−1) and `visit(n + j, t̂)` their t̂, in fields like `whole`. With
 /// `unit_sites`, s is scaled to |s|² = `unit_sites` before t̂ is made of it, as P keeps its
 /// vectors (`BasisBuilder::add`): P is the same, and its parts stay far from the smallest
 /// numbers of half precision.
-pub(crate) fn lifted_vectors<O, V, H, S>(
+pub(crate) fn lifted_vectors<O, V, H, S, Y>(
     (op, pv): (&O, &O),
     split: &S,
     whole: &V,
-    y: &H,
+    y: &Y,
     chunk: usize,
     unit_sites: Option<f64>,
     mut visit: impl FnMut(usize, &V),
@@ -217,8 +234,9 @@ pub(crate) fn lifted_vectors<O, V, H, S>(
     V: Vector,
     H: Vector,
     S: SplitParity<V, H>,
+    Y: LiftSource<H> + ?Sized,
 {
-    let n = y.num_vectors();
+    let n = y.count();
     let (mut work, mut work_pv) = (op.even_odd_work(), pv.even_odd_work());
     let mut full_work = op.work();
     let lifts = Lifts::from_env();
@@ -226,7 +244,7 @@ pub(crate) fn lifted_vectors<O, V, H, S>(
     for which in all.chunks(chunk.max(1)) {
         let nv = which.len();
         let minus = vec![-1.0; nv];
-        let yj = y.select(which);
+        let yj = y.chunk(which[0]..which[0] + nv);
         let mut s = whole.zeros_with(nv);
         let mut x_e = split.half_like(&s, Parity::Even);
         let mut t = split.half_like(&s, Parity::Odd);
@@ -242,7 +260,7 @@ pub(crate) fn lifted_vectors<O, V, H, S>(
             to_unit_sites(&mut s, sites);
         }
         visit(which[0], &s);
-        // t̂ = (π D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe π D s), in the fields of s
+        // t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s), in the fields of s
         let mut ds = s.zeros_like();
         op.mult(&mut full_work, &mut ds, &s, Variant::D);
         match lifts {

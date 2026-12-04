@@ -244,7 +244,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
         });
     }
 
-    /// `coarse = P† ι half`, ι putting a field on the sites of one parity onto the whole
+    /// `coarse = P† J half`, J putting a field on the sites of one parity onto the whole
     /// lattice (zero on the others): only the fine sites of that parity contribute.
     /// `index` is the even-odd decomposition of the fine lattice.
     pub fn restrict_half(
@@ -350,7 +350,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
         });
     }
 
-    /// `half = π P coarse`, π taking the sites of the parity of `half`. `index` is the
+    /// `half = J† P coarse`, J† taking the sites of the parity of `half`. `index` is the
     /// even-odd decomposition of the fine lattice.
     pub fn prolong_half(
         &self,
