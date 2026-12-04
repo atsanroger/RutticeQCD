@@ -626,6 +626,22 @@ where
         }
         _ => {}
     }
+    // With stall rounds the cycle is made for every solve from the parts. Making it once now
+    // puts M_c (made with the first cycle, then kept with the parts) into the setup.
+    if let (Some(_), Some((_, p, _)), Some((cycle_params, _, _))) =
+        (stall_rounds, parts.borrow().as_ref(), &mg_settings)
+    {
+        drop(cycle_from(
+            p,
+            aos.as_ref(),
+            single_ops.as_ref(),
+            (op_l, pv_l),
+            &lat,
+            form,
+            *cycle_params,
+            ls,
+        )?);
+    }
     writeln!(
         out,
         "  setup: {:.0} s; {}",
@@ -846,6 +862,22 @@ where
                     &mut report,
                 )?;
                 *now = Some((vectors, made, next));
+                drop(now);
+                // M_c of the new parts, into the time of the round (as at the setup).
+                if let (Some((_, p, _)), Some((cycle_params, _, _))) =
+                    (parts.borrow().as_ref(), &mg_settings)
+                {
+                    drop(cycle_from(
+                        p,
+                        aos.as_ref(),
+                        single_ops.as_ref(),
+                        (op_l, pv_l),
+                        &lat,
+                        form,
+                        *cycle_params,
+                        ls,
+                    )?);
+                }
                 added += 1;
                 adding += t.elapsed().as_secs_f64();
                 // The CPU's bootstrap reports no Ritz values.

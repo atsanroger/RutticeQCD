@@ -344,6 +344,11 @@ pub(super) fn run(
         }
         _ => None,
     };
+    // With stall rounds the cycle is made for every solve from the parts. Making it once now
+    // puts M_c (made with the first cycle, then kept with the parts) into the setup.
+    if let Some(c) = &stall_cycles {
+        drop(c.cycle(0));
+    }
     // Its work fields are made for each product: between products they would wait beside
     // those of the cycle.
     let operator = || PvRatio::new(outer.0, outer.1, form, even, odd).release_scratch();
@@ -777,6 +782,10 @@ pub(super) fn run(
                     &mut report,
                 )?;
                 stall_cycles = Some(backend.cycles(ops.plain()?, &outers, lat, &next, &parts)?);
+                // M_c of the new parts, into the time of the round (as at the setup).
+                if let Some(c) = &stall_cycles {
+                    drop(c.cycle(0));
+                }
                 built = Some((vectors, parts, next));
                 added += 1;
                 adding += t.elapsed().as_secs_f64();
