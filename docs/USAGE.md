@@ -210,7 +210,16 @@ the same as no key or an empty value. A file with `Setup.bootstrap_number_of_rou
 gain does exactly N rounds, as before; with both keys N is the most rounds. Two rounds, the
 earlier default, leave the vectors short of the lowest modes on 24⁴ at m = 0.001, and the solves
 with D of HMC then stall. When a solve of HMC stalls, the bootstrap before the retry does at
-least one round whatever the gain. The device and the CPU measure the gain in different
+least one round whatever the gain. A propagator run can add rounds the same way:
+`Setup.bootstrap_maximum_number_of_rounds : n` with GCR as the solver, after the rounds of the
+setup: N of `bootstrap_number_of_rounds : N`, or those of the automatic rule, which then ends at
+n rounds at most. Where GCR stalls, the largest |r|²/|b|² falling by less than 10 over 10 steps,
+the test vectors get one more round (without a probe: the round a run with one round more
+does), P and the coarse parts are made again, and the solve goes on from its solution, up to n
+rounds in all. On 24⁴ at m = 0.001, L_s = 16 and
+12, N = 3 rounds converged on every configuration without an added round, and solves started
+from the rounds that stall (2, 4, 5, 6) converged after one or two added rounds of about 70 s
+each. The device and the CPU measure the gain in different
 precisions, so near the threshold they can end after different rounds. The levels below the
 coarse lattice
 (`MultiGrid_Level2` and on, `levels_for_pauli_villars`) are there too, the last of them

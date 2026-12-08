@@ -225,6 +225,14 @@ impl Params {
             .as_ref()
             .filter(|_| s.preconditioner_type == PreconditionerType::Multigrid)
         {
+            if mg.setup.bootstrap_maximum_number_of_rounds.is_some()
+                && (s.solver_type != SolverType::Gcr || s.mixed().is_some())
+            {
+                return Err(invalid(format!(
+                    "MultiGrid.Setup.bootstrap_maximum_number_of_rounds: rounds are added where GCR stalls; Solver is {}",
+                    s.solver_type
+                )));
+            }
             let normal = operator == OperatorType::NormalLeft;
             mg.check_domain_wall("MultiGrid", self.main.lattice_size, normal)?;
         }
@@ -611,10 +619,18 @@ impl MultigridBlock {
             seed: self.setup.seed,
         };
         let (rounds, min_gain) = self.setup.domain_wall_rounds();
+        // With the rule (`min_gain`) the setup's rounds end on it, at their limit or at the
+        // maximum the solves may add up to.
+        let rounds = match (min_gain, self.setup.bootstrap_maximum_number_of_rounds) {
+            (Some(_), Some(max)) => rounds.min(max),
+            _ => rounds,
+        };
         let boot = BootstrapParams {
             rounds,
             min_gain,
             min_rounds: BootstrapParams::automatic().min_rounds,
+            first_round: 0,
+            max_rounds: self.setup.bootstrap_maximum_number_of_rounds,
             steps: self.setup.bootstrap_number_of_steps,
             cycle,
         };
@@ -759,6 +775,22 @@ impl MultigridBlock {
                 "{at}.Setup.bootstrap_minimum_gain must be a finite number above 1: it is the factor by which a round of the bootstrap must lower the lowest Ritz value for another round to follow (4 by default)"
             )));
         }
+        if let Some(max) = self.setup.bootstrap_maximum_number_of_rounds {
+            // Rounds the setup may do: the number given, or with the rule (auto, a minimum gain)
+            // at least the rounds it does without a probe.
+            let (least, what) = match self.setup.domain_wall_rounds() {
+                (rounds, None) => (rounds, "bootstrap_number_of_rounds"),
+                (_, Some(_)) => (
+                    BootstrapParams::automatic().min_rounds,
+                    "the rounds of the automatic rule before its probe",
+                ),
+            };
+            if max < least {
+                return Err(invalid(format!(
+                    "{at}.Setup.bootstrap_maximum_number_of_rounds : {max} is below {what} ({least}); it counts all the rounds, those of the setup included"
+                )));
+            }
+        }
         let n = level.test_vectors(true);
         if !n.is_multiple_of(2) || n / 2 > self.setup.filter_number_of_vectors {
             return Err(invalid(format!(
@@ -807,6 +839,10 @@ impl MultigridBlock {
             (
                 "Setup.bootstrap_minimum_gain",
                 self.setup.bootstrap_minimum_gain.is_some(),
+            ),
+            (
+                "Setup.bootstrap_maximum_number_of_rounds",
+                self.setup.bootstrap_maximum_number_of_rounds.is_some(),
             ),
             (
                 "Setup.bootstrap_number_of_rounds : auto",

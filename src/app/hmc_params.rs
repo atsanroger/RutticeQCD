@@ -1065,6 +1065,12 @@ impl FermionActionBlock {
         let at = format!("{name}.MultiGrid");
         let h = &self.multigrid_hmc.unwrap_or_default();
         let refused = |what: &str, why: &str| invalid(format!("{at}.{what}: {why}"));
+        if mg.setup.bootstrap_maximum_number_of_rounds.is_some() {
+            return refused(
+                "Setup.bootstrap_maximum_number_of_rounds",
+                "for propagator solves; HMC bootstraps again after a stalled solve by itself",
+            );
+        }
         if mg.setup.checkpoint.is_some() {
             return refused(
                 "Setup.checkpoint",

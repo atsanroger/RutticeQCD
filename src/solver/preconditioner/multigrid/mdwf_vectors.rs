@@ -1,7 +1,8 @@
 //! The test vectors of the even-odd domain-wall multigrid (`mdwf_even_odd`): the
 //! Chebyshev-filtered subspace iteration for the low modes, and the rounds of the bootstrap.
 
-use super::mdwf_cycle::PvEoCycle;
+use super::mdwf_backend::SetupStage;
+use super::mdwf_cycle::{CoarseParts, PvEoCycle};
 use super::mdwf_even_odd::{
     pv_eo_basis_stored, pv_eo_coarse_vectors, BasisStorage, CoarseKrylov, PvEoBasis, PvEoParams,
 };
@@ -15,6 +16,7 @@ use crate::{
     Vector, C64,
 };
 use rayon::prelude::*;
+use std::rc::Rc;
 use std::sync::Arc;
 
 type HalfField<L = Aos, F = f64> = Field<F, Spinor, Half, L>;
@@ -279,6 +281,13 @@ pub struct BootstrapParams {
     /// stalled solve: the stall shows that the vectors are not good enough, whatever the probe
     /// on the lowest Ritz vector says.
     pub min_rounds: usize,
+    /// Rounds the vectors have had already: the bootstrap goes on with round `first_round`
+    /// (counted from 0) up to `rounds`, as the run that did those rounds would have. A round's
+    /// cycle has the levels below the coarse lattice from round 1 on.
+    pub first_round: usize,
+    /// The propagator solves add a round where GCR stalls, up to this many rounds in all
+    /// (`Setup.bootstrap_maximum_number_of_rounds`); `None`: they add none.
+    pub max_rounds: Option<usize>,
     /// Steps of FGMRES on Ã x = y with the cycle, per vector and round.
     pub steps: usize,
     /// Settings of the cycle used (its coarse tolerance, smoother).
@@ -292,6 +301,8 @@ impl Default for BootstrapParams {
             rounds: 2,
             min_gain: None,
             min_rounds: 0,
+            first_round: 0,
+            max_rounds: None,
             steps: 4,
             cycle: PvEoParams::default(),
         }
@@ -419,10 +430,14 @@ pub(crate) type RoundWork<'r, H, W, E> =
 pub(crate) type WithCycle<'w, H, W, E> =
     dyn FnMut(H, bool, &mut RoundWork<'_, H, W, E>) -> Result<H, E> + 'w;
 
+/// The lowest Ritz pair of Ã†Ã on the vectors (`bootstrap_rounds`).
+pub(crate) type LowestPair<'l, H> = dyn FnMut(&H) -> (f64, H) + 'l;
+
 /// The bootstrap, the same on every backend: rounds, each improving every test vector with the
 /// cycle made of the vectors of the round before (`with_cycle`), then the vectors
 /// orthonormalized. `lowest(y)` is the lowest Ritz pair of Ã†Ã on them (`lowest_ritz_pair` with
-/// the backend's Ã).
+/// the backend's Ã); it is needed for the probe of `params.min_gain`, and without it the rounds
+/// have no Ritz values to report.
 ///
 /// Without `params.min_gain` all `params.rounds` are done. With it a round begins with a probe:
 /// its cycle improves the lowest Ritz vector alone, and when that lowers |Ã x|²/|x|² by less
@@ -443,13 +458,24 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
     mut y: H,
     params: BootstrapParams,
     with_cycle: &mut WithCycle<'_, H, W, E>,
-    lowest: &mut dyn FnMut(&H) -> (f64, H),
+    mut lowest: Option<&mut LowestPair<'_, H>>,
     on_vector: &mut dyn FnMut(usize, usize, &H),
     on_round: &mut dyn FnMut(usize, &H, f64),
     on_end: &mut dyn FnMut(usize, f64, f64),
 ) -> Result<H, E> {
-    let (mut value, mut vector) = lowest(&y);
-    for round in 0..params.rounds {
+    assert!(
+        params.min_gain.is_none() || lowest.is_some(),
+        "the probe of the bootstrap needs the lowest Ritz pair"
+    );
+    // The lowest Ritz pair of the current vectors, for the probe: of the vectors given when the
+    // first round probes, else of those of the round before.
+    let mut best = match lowest.as_mut() {
+        Some(l) if params.min_gain.is_some() && params.first_round >= params.min_rounds => {
+            Some(l(&y))
+        }
+        _ => None,
+    };
+    for round in params.first_round..params.rounds {
         let mut ended = None;
         {
             let mut work = |a: &mut dyn LinearFn<H>,
@@ -457,10 +483,11 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
                             mut waiting: W| {
                 memdiag("bootstrap vectors waiting");
                 if let Some(gain) = params.min_gain.filter(|_| round >= params.min_rounds) {
-                    let x = bootstrap_vector(&mut *a, &mut *cycle, &vector, params.steps);
+                    let (value, vector) = best.as_ref().expect("computed before probing");
+                    let x = bootstrap_vector(&mut *a, &mut *cycle, vector, params.steps);
                     let probed = rayleigh_quotient(&mut *a, &x);
-                    if value < gain * probed {
-                        ended = Some(probed);
+                    if *value < gain * probed {
+                        ended = Some((*value, probed));
                         return Ok((waiting, true));
                     }
                 }
@@ -474,7 +501,7 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
             };
             y = with_cycle(y, round > 0, &mut work)?;
         }
-        if let Some(probed) = ended {
+        if let Some((value, probed)) = ended {
             on_end(round, value, probed);
             break;
         }
@@ -496,8 +523,11 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
         }
         memdiag("bootstrap vectors back");
         orthonormalise_all(&mut y);
-        (value, vector) = lowest(&y);
-        on_round(round, &y, value);
+        if let Some(l) = lowest.as_mut() {
+            let (value, vector) = l(&y);
+            on_round(round, &y, value);
+            best = Some((value, vector));
+        }
     }
     Ok(y)
 }
@@ -519,15 +549,16 @@ pub fn pv_eo_bootstrap<F: Storage, G: GammaRepre>(
         params,
         BasisStorage::Half,
         (&[], &[], false),
-        &mut |_, _| {},
     )
 }
 
-/// `pv_eo_bootstrap` with P kept as `storage` says, in its rounds too, and the cycles of the
-/// rounds after the first with the levels below the coarse lattice `levels`. `on_round` is
-/// given each round and the lowest Ritz value of Ã†Ã on the vectors after it.
+/// The bootstrap rounds on the CPU, the vectors left in `y` without their P (`OnCpu::rebuild`
+/// makes P with the coarse parts of the solve). With `starting` (the P and coarse parts the solve
+/// has of the same vectors) the first round takes those, without the levels when it has none;
+/// `top` holds the top of the smoother (1.1 |λ_max| of Ã) from call to call. The rounds with a
+/// Ritz value (those of the automatic rule) and the end on the probe are reported.
 #[allow(clippy::too_many_arguments)]
-pub fn pv_eo_bootstrap_stored<F: Storage, G: GammaRepre>(
+pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
     op: &Mdwf<F, G>,
     pv: &Mdwf<F, G>,
     agg: &Arc<Aggregation>,
@@ -535,19 +566,53 @@ pub fn pv_eo_bootstrap_stored<F: Storage, G: GammaRepre>(
     params: BootstrapParams,
     storage: BasisStorage,
     (super_blocks, refine, for_pv): LevelLists<'_>,
-    on_round: &mut dyn FnMut(usize, f64),
-) -> Result<PvEoBasis<F>, MultigridError> {
+    mut starting: Option<(Rc<PvEoBasis<F>>, CoarseParts<f32>)>,
+    top: &mut Option<f64>,
+    report: &mut dyn FnMut(SetupStage<'_>),
+) -> Result<(), MultigridError> {
     let like = y.select(&[0]);
     // The vectors go through the rounds by value; one vector stands in for them meanwhile.
     let taken = std::mem::replace(y, like.zeros_like());
+    let report = std::cell::RefCell::new(report);
+    // The lowest Ritz pair only for the probe (the rule of `min_gain`).
+    let mut ritz = |y: &HalfField<Aos, F>| {
+        lowest_ritz_pair(&mut PvEvenOdd::new(op, pv, EoForm::Right, &like), y)
+    };
     *y = bootstrap_rounds::<_, InPlace<_>, _>(
         taken,
         params,
         &mut |y, with_levels, work| {
             memdiag("bootstrap round start");
+            let mut a = PvEvenOdd::new(op, pv, EoForm::Right, &like);
+            if let Some((basis, parts)) = starting.take() {
+                let parts = match with_levels {
+                    true => parts,
+                    false => parts.without_levels(),
+                };
+                *top = Some(parts.top());
+                let mut cycle = PvEoCycle::from_parts(
+                    op,
+                    pv,
+                    (op, pv, EoForm::Right),
+                    &basis,
+                    params.cycle,
+                    parts,
+                );
+                let (waiting, _) = work(&mut a, &mut cycle, InPlace(y))?;
+                drop(cycle);
+                return waiting.back();
+            }
             let basis = pv_eo_basis_stored(op, pv, agg, &y, storage)?;
             memdiag("bootstrap basis");
-            let mut cycle = PvEoCycle::new(op, pv, (op, pv, EoForm::Right), &basis, params.cycle)?;
+            let mut cycle = PvEoCycle::<G, f32, Aos, F>::with_coarse_storage_top(
+                op,
+                pv,
+                (op, pv, EoForm::Right),
+                &basis,
+                params.cycle,
+                *top,
+            )?;
+            *top = Some(cycle.top());
             memdiag("bootstrap cycle");
             if with_levels && !super_blocks.is_empty() {
                 let v = pv_eo_coarse_vectors(op, pv, &basis, &y);
@@ -560,16 +625,50 @@ pub fn pv_eo_bootstrap_stored<F: Storage, G: GammaRepre>(
                 }
                 memdiag("bootstrap levels");
             }
-            let mut a = PvEvenOdd::new(op, pv, EoForm::Right, &like);
             let (waiting, _) = work(&mut a, &mut cycle, InPlace(y))?;
             memdiag("bootstrap vectors");
             drop(cycle);
             waiting.back()
         },
-        &mut |y| lowest_ritz_pair(&mut PvEvenOdd::new(op, pv, EoForm::Right, &like), y),
+        params
+            .min_gain
+            .map(|_| &mut ritz as &mut dyn FnMut(&_) -> _),
         &mut |_, _, _| {},
-        &mut |round, _, lowest| on_round(round, lowest),
-        &mut |_, _, _| {},
+        &mut |round, _, lowest| (report.borrow_mut())(SetupStage::Round { round, lowest }),
+        &mut |round, lowest, probed| {
+            (report.borrow_mut())(SetupStage::Ended {
+                round,
+                lowest,
+                probed,
+            })
+        },
+    )?;
+    Ok(())
+}
+
+/// `pv_eo_bootstrap` with P kept as `storage` says, in its rounds too, and the cycles of the
+/// rounds after the first with the levels below the coarse lattice `levels`.
+pub fn pv_eo_bootstrap_stored<F: Storage, G: GammaRepre>(
+    op: &Mdwf<F, G>,
+    pv: &Mdwf<F, G>,
+    agg: &Arc<Aggregation>,
+    y: &mut HalfField<Aos, F>,
+    params: BootstrapParams,
+    storage: BasisStorage,
+    levels: LevelLists<'_>,
+) -> Result<PvEoBasis<F>, MultigridError> {
+    let mut top = None;
+    pv_eo_bootstrap_rounds(
+        op,
+        pv,
+        agg,
+        y,
+        params,
+        storage,
+        levels,
+        None,
+        &mut top,
+        &mut |_| {},
     )?;
     pv_eo_basis_stored(op, pv, agg, y, storage)
 }

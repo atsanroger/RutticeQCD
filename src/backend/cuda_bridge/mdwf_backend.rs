@@ -38,11 +38,12 @@ pub(crate) enum DeviceVectors {
     Single(Stashed<f32>),
 }
 
-/// The coarse parts in the precision of the coarse solves, and the tops of the smoothers of the
-/// outer operators.
+/// The coarse parts in the precision of the coarse solves, the tops of the smoothers of the
+/// outer operators, and the cached top of the plain right-form operator used by the bootstrap.
+#[derive(Clone)]
 pub(crate) enum DeviceKept {
-    Single(DeviceParts<f32>, Vec<f64>),
-    Double(DeviceParts<f64>, Vec<f64>),
+    Single(DeviceParts<f32>, Vec<f64>, Option<f64>),
+    Double(DeviceParts<f64>, Vec<f64>, Option<f64>),
 }
 
 /// D^(α) on the links of `d`.
@@ -113,7 +114,11 @@ fn vectors_in<T: DeviceReal>(
     settings: &MdwfMultigridSettings,
     kept: Option<&Stashed<T>>,
     due: bool,
+    starting: Option<DeviceParts<f32>>,
+    bootstrap_top: &mut Option<f64>,
     report: &mut dyn FnMut(SetupStage<'_>),
+    probe_outer: Option<&Outer<'_, CudaMdwf<T>>>,
+    probe_double: Option<super::multigrid::ProbeDouble<'_>>,
 ) -> Result<Bootstrapped<T>, Box<dyn Error>> {
     let mut stages = |s: Stage<'_, T>| reported(report, s);
     let mut y = match kept {
@@ -139,7 +144,9 @@ fn vectors_in<T: DeviceReal>(
         even,
         !settings.basis_single,
         settings.levels(),
+        starting,
         same.then_some(&ending),
+        probe_outer.map(|&(a, b, form)| ((a, b, form), odd, lat, probe_double)),
     );
     bootstrap(
         ops,
@@ -148,6 +155,7 @@ fn vectors_in<T: DeviceReal>(
         &mut y,
         settings.bootstrap,
         &mut with,
+        bootstrap_top,
         &mut stages,
     )?;
     drop(with);
@@ -158,6 +166,21 @@ fn vectors_in<T: DeviceReal>(
 /// not α).
 fn single(op: &CudaMdwf<f64>) -> Result<CudaMdwf<f32>, super::CudaError> {
     let mut c = CudaMdwf::<f32>::converted_from(op, *op.params())?;
+    c.set_alpha(op.alpha());
+    Ok(c)
+}
+
+/// `op` in single precision, sharing the converted links of `base` when `op` shares the double
+/// precision links of `ref_op`.
+fn single_shared(
+    ref_op: &CudaMdwf<f64>,
+    base: &CudaMdwf<f32>,
+    op: &CudaMdwf<f64>,
+) -> Result<CudaMdwf<f32>, super::CudaError> {
+    let mut c = match ref_op.shares_links(op) {
+        true => CudaMdwf::on_the_links_of(base, *op.params())?,
+        false => CudaMdwf::<f32>::converted_from(op, *op.params())?,
+    };
     c.set_alpha(op.alpha());
     Ok(c)
 }
@@ -315,20 +338,49 @@ impl MdwfBackend for OnDevice {
         settings: &MdwfMultigridSettings,
         kept: Option<DeviceVectors>,
         due: bool,
+        from: Option<DeviceKept>,
         report: &mut dyn FnMut(SetupStage<'_>),
     ) -> Result<(DeviceVectors, DeviceKept, f64), Box<dyn Error>> {
+        assert!(
+            from.is_none() || (kept.is_some() && due),
+            "parts to start from are those of kept vectors, for more rounds"
+        );
         let start = std::time::Instant::now();
         let ls = d.params().ls;
         let even = DeviceSpinor::<f64>::shape_half(lat, ls, Parity::Even)?;
         let odd = DeviceSpinor::<f64>::shape_half(lat, ls, Parity::Odd)?;
         let agg = Aggregation::new(lat, settings.block);
+        // From the parts of `from`: the tops of the smoothers, the top of the bootstrap's
+        // operator and, when the bootstrap's cycle is the solve's, the cycle of its first round.
+        let reuse = settings.bootstrap.cycle == settings.cycle && !settings.coarse_double;
+        let (mut kept_tops, mut bootstrap_top, mut starting) = match from {
+            Some(DeviceKept::Single(p, tops, top)) => (Some(tops), top, reuse.then_some(p)),
+            Some(DeviceKept::Double(_, tops, top)) => (Some(tops), top, None),
+            None => (None, None, None),
+        };
         // P and the coarse parts in the precision of the cycle: with `fine_single` the test
         // vectors are made and kept in single precision too, on the operators converted to it.
         macro_rules! made {
-            ($ops:expr, $outers:expr, $halves:expr, $kept:expr, $stash:path) => {{
+            ($ops:expr, $outers:expr, $halves:expr, $kept:expr, $stash:path, $double:expr) => {{
                 let (ops, halves) = ($ops, $halves);
-                let tops = tops_in($outers, halves, lat, settings.cycle)?;
-                let (y, ended) = vectors_in(ops, halves, lat, &agg, settings, $kept, due, report)?;
+                let tops = match kept_tops.take() {
+                    Some(tops) => tops,
+                    None => tops_in($outers, halves, lat, settings.cycle)?,
+                };
+                let (y, ended) = vectors_in(
+                    ops,
+                    halves,
+                    lat,
+                    &agg,
+                    settings,
+                    $kept,
+                    due,
+                    starting.take(),
+                    &mut bootstrap_top,
+                    report,
+                    $outers.first(),
+                    $double,
+                )?;
                 let seconds = start.elapsed().as_secs_f64();
                 let parts = match ended {
                     // The cycle the probe ended the bootstrap on: made of these vectors with the
@@ -339,7 +391,7 @@ impl MdwfBackend for OnDevice {
                         }));
                         report(SetupStage::Kept);
                         let parked = y.stash()?;
-                        (parked, DeviceKept::Single(parts, tops))
+                        (parked, DeviceKept::Single(parts, tops, bootstrap_top))
                     }
                     None => {
                         // The test vectors are not needed on the device for P (made of them two
@@ -351,10 +403,12 @@ impl MdwfBackend for OnDevice {
                             false => DeviceKept::Single(
                                 coarse_parts(basis, ops, halves.0, settings, levels, report)?,
                                 tops,
+                                bootstrap_top,
                             ),
                             true => DeviceKept::Double(
                                 coarse_parts(basis, ops, halves.0, settings, levels, report)?,
                                 tops,
+                                bootstrap_top,
                             ),
                         };
                         (parked, parts)
@@ -370,14 +424,27 @@ impl MdwfBackend for OnDevice {
                     Some(DeviceVectors::Double(k)) => Some(k),
                     _ => None,
                 };
-                made!((d, pv), outers, (&even, &odd), kept, DeviceVectors::Double)
+                made!(
+                    (d, pv),
+                    outers,
+                    (&even, &odd),
+                    kept,
+                    DeviceVectors::Double,
+                    None
+                )
             }
             true => {
                 let d32 = single(d)?;
-                let pv32 = single(pv)?;
+                let pv32 = single_shared(d, &d32, pv)?;
                 let outers32 = outers
                     .iter()
-                    .map(|(a, b, form)| Ok((single(a)?, single(b)?, *form)))
+                    .map(|(a, b, form)| {
+                        Ok((
+                            single_shared(d, &d32, a)?,
+                            single_shared(d, &d32, b)?,
+                            *form,
+                        ))
+                    })
                     .collect::<Result<Vec<_>, super::CudaError>>()?;
                 let outers32: Vec<_> = outers32.iter().map(|(a, b, f)| (a, b, *f)).collect();
                 let even32 = DeviceSpinor::<f32>::shape_half(lat, ls, Parity::Even)?;
@@ -391,7 +458,8 @@ impl MdwfBackend for OnDevice {
                     &outers32,
                     (&even32, &odd32),
                     kept,
-                    DeviceVectors::Single
+                    DeviceVectors::Single,
+                    outers.first().map(|&(a, b, _)| ((a, b), &even, &odd))
                 )
             }
         };
@@ -404,20 +472,31 @@ impl MdwfBackend for OnDevice {
         outers: &[Outer<'a, CudaMdwf<f64>>],
         lat: &Arc<Lattice>,
         settings: &MdwfMultigridSettings,
-        parts: &'a DeviceKept,
+        parts: &DeviceKept,
     ) -> Result<Box<dyn Cycles<V> + 'a>, Box<dyn Error>> {
         let ls = d.params().ls;
         let single = match settings.fine_single {
-            true => Some(Single {
-                d: single(d)?,
-                pv: single(pv)?,
-                outers: outers
+            true => {
+                let d32 = single(d)?;
+                let pv32 = single_shared(d, &d32, pv)?;
+                let outers32 = outers
                     .iter()
-                    .map(|(a, b, form)| Ok((single(a)?, single(b)?, *form)))
-                    .collect::<Result<_, super::CudaError>>()?,
-                even: DeviceSpinor::<f32>::shape_half(lat, ls, Parity::Even)?,
-                odd: DeviceSpinor::<f32>::shape_half(lat, ls, Parity::Odd)?,
-            }),
+                    .map(|(a, b, form)| {
+                        Ok((
+                            single_shared(d, &d32, a)?,
+                            single_shared(d, &d32, b)?,
+                            *form,
+                        ))
+                    })
+                    .collect::<Result<_, super::CudaError>>()?;
+                Some(Single {
+                    d: d32,
+                    pv: pv32,
+                    outers: outers32,
+                    even: DeviceSpinor::<f32>::shape_half(lat, ls, Parity::Even)?,
+                    odd: DeviceSpinor::<f32>::shape_half(lat, ls, Parity::Odd)?,
+                })
+            }
             false => None,
         };
         Ok(Box::new(DeviceCycles {
@@ -427,7 +506,7 @@ impl MdwfBackend for OnDevice {
             odd: DeviceSpinor::<f64>::shape_half(lat, ls, Parity::Odd)?,
             lat: lat.clone(),
             single,
-            parts,
+            parts: parts.clone(),
             params: settings.cycle,
             count: Rc::new(Cell::new(0)),
         }))
@@ -453,7 +532,7 @@ struct DeviceCycles<'a> {
     odd: V,
     lat: Arc<Lattice>,
     single: Option<Single>,
-    parts: &'a DeviceKept,
+    parts: DeviceKept,
     params: PvEoParams,
     /// Applications of the coarse operators by the cycles so far.
     count: Rc<Cell<usize>>,
@@ -525,9 +604,9 @@ impl DeviceCycles<'_> {
 
 impl Cycles<V> for DeviceCycles<'_> {
     fn cycle(&self, which: usize) -> Box<dyn LinearFn<V> + '_> {
-        match self.parts {
-            DeviceKept::Single(p, tops) => self.with_coarse(p, tops, which),
-            DeviceKept::Double(p, tops) => self.with_coarse(p, tops, which),
+        match &self.parts {
+            DeviceKept::Single(p, tops, _) => self.with_coarse(p, tops, which),
+            DeviceKept::Double(p, tops, _) => self.with_coarse(p, tops, which),
         }
         .unwrap_or_else(|e| panic!("the multigrid on the device failed: {e}"))
     }

@@ -325,6 +325,13 @@ impl<CT: Storage> CoarseParts<CT> {
         self.hi = hi;
         self
     }
+
+    /// The same parts without the levels below the coarse lattice (for round 0 of a bootstrap
+    /// when reusing parts that were built with levels).
+    pub(crate) fn without_levels(mut self) -> Self {
+        self.levels = (None, None);
+        self
+    }
 }
 
 /// A `BlockMap` the correction applies and the cycle keeps.
@@ -371,7 +378,29 @@ impl<'a, G: GammaRepre, CT: Storage, F: Storage> PvEoCycle<'a, G, CT, Aos, F> {
         basis: &'a PvEoBasis<F>,
         params: PvEoParams,
     ) -> Result<Self, MultigridError> {
-        Self::with_layout(op, pv, outer, (outer.0, outer.1), (), basis, params)
+        Self::with_coarse_storage_top(op, pv, outer, basis, params, None)
+    }
+
+    /// `with_coarse_storage` with a known smoother top `hi` (skips the power iteration).
+    pub(crate) fn with_coarse_storage_top(
+        op: &'a Mdwf<F, G>,
+        pv: &'a Mdwf<F, G>,
+        outer: (&'a Mdwf<F, G>, &'a Mdwf<F, G>, EoForm),
+        basis: &'a PvEoBasis<F>,
+        params: PvEoParams,
+        hi: Option<f64>,
+    ) -> Result<Self, MultigridError> {
+        let parts = Self::build_parts(op, pv, (outer.0, outer.1), outer.2, &(), basis, params, hi)?;
+        Ok(Self::assemble(
+            op,
+            pv,
+            outer,
+            (outer.0, outer.1),
+            (),
+            basis,
+            params,
+            parts,
+        ))
     }
 }
 
@@ -407,7 +436,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         basis: &'a PvEoBasis<F>,
         params: PvEoParams,
     ) -> Result<Self, MultigridError> {
-        let parts = Self::build_parts(op, pv, layout, outer.2, &map, basis, params)?;
+        let parts = Self::build_parts(op, pv, layout, outer.2, &map, basis, params, None)?;
         Ok(Self::assemble(
             op, pv, outer, layout, map, basis, params, parts,
         ))
@@ -432,6 +461,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
 
     /// The coarse operators of `op` and `pv` on `basis`, the inverses of their blocks, and the
     /// top of the smoother's interval for the operator of `outer_l`.
+    #[allow(clippy::too_many_arguments)]
     fn build_parts(
         op: &Mdwf<F, G>,
         pv: &Mdwf<F, G>,
@@ -440,6 +470,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         map: &L::Map,
         basis: &PvEoBasis<F>,
         params: PvEoParams,
+        known_hi: Option<f64>,
     ) -> Result<CoarseParts<CT>, MultigridError> {
         let index = op
             .even_odd_index()
@@ -483,17 +514,21 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
             false => BlockMap::inverse_diagonal(&coarse_pv)?,
         };
         // The smoother's interval [hi / ratio, hi], hi = 1.1 |λ_max| of the operator.
-        let start_sites = random_even::<F>(&lat, &index, ls, 1, params.seed);
-        let mut like_l = HalfField::<L, F>::with_shape(&lat, 24, ls, 1, 1);
-        like_l.set_parity(Parity::Even);
-        let mut start = like_l.zeros_like();
-        L::from_sites(map, &mut start, &start_sites);
-        let hi = 1.1
-            * largest_magnitude(
-                &mut PvEvenOdd::new(op_l, pv_l, form, &like_l),
-                &mut start,
-                params.power_steps,
-            );
+        let hi = match known_hi {
+            Some(hi) => hi,
+            None => {
+                let start_sites = random_even::<F>(&lat, &index, ls, 1, params.seed);
+                let mut like_l = HalfField::<L, F>::with_shape(&lat, 24, ls, 1, 1);
+                like_l.set_parity(Parity::Even);
+                let mut start = like_l.zeros_like();
+                L::from_sites(map, &mut start, &start_sites);
+                1.1 * largest_magnitude(
+                    &mut PvEvenOdd::new(op_l, pv_l, form, &like_l),
+                    &mut start,
+                    params.power_steps,
+                )
+            }
+        };
         Ok(CoarseParts {
             coarse: (
                 Rc::new(RefCell::new(coarse_d.to_storage::<CT>())),

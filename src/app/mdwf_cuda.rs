@@ -24,6 +24,7 @@ use crate::backend::cuda_bridge::{
 use crate::fermion::{FermionOp, PvRatio};
 use crate::field::park::{Park, Parked};
 use crate::solver::preconditioner::multigrid::{MdwfBackend, SetupStage};
+use crate::solver::SolveError;
 use crate::solver::{Chebyshev, Stop};
 use crate::{random_fifth, Field, Gauge, Half, Lattice, LinearFn, Parity, Spinor, Vector, C64};
 use std::error::Error;
@@ -186,7 +187,11 @@ pub(super) fn run(
                 None => None,
             };
             let mut failed: Option<std::io::Error> = None;
+            let mut ended = None;
             let mut report = |stage: SetupStage<'_>| {
+                if let SetupStage::Ended { round, .. } = stage {
+                    ended = Some(round);
+                }
                 let line = match stage {
                     SetupStage::Filtered(theta) => writeln!(
                         out,
@@ -251,7 +256,7 @@ pub(super) fn run(
             };
             let plain = ops.plain()?;
             let (mut vectors, mut parts, _) =
-                backend.rebuild(plain, &outers, lat, m, kept, true, &mut report)?;
+                backend.rebuild(plain, &outers, lat, m, kept, true, None, &mut report)?;
             // exp/ls16-diag, RUTTICE_REPAIR (with RUTTICE_DIAG=1, two grids): up to three rounds
             // of the shifted power iteration on the cycle; while its λ_min is below 0.1, v = P c
             // and w = D v of its last coarse correction replace the last two columns not yet
@@ -296,6 +301,7 @@ pub(super) fn run(
                         m,
                         Some(vectors),
                         false,
+                        None,
                         &mut report,
                     )?;
                     vectors = v;
@@ -305,14 +311,44 @@ pub(super) fn run(
             if let Some(e) = failed {
                 return Err(e.into());
             }
-            Some((parts, *m))
+            Some((vectors, parts, super::rounds_done(m, ended)))
         }
         _ => None,
     };
-    let cycles = match &built {
-        Some((parts, m)) => Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?),
-        None => None,
+    // `Setup.bootstrap_maximum_number_of_rounds`: where GCR stalls, one more bootstrap round
+    // of the kept test vectors, P and the coarse parts made again, and the solve goes on from
+    // the solution so far, up to that many rounds in all. The cycle is then made for every
+    // solve from the parts of now.
+    let stall_rounds = built
+        .as_ref()
+        .and_then(|(_, _, m)| m.bootstrap.max_rounds)
+        .filter(|_| {
+            s.preconditioner_type == PreconditionerType::Multigrid
+                && s.solver_type == SolverType::Gcr
+        });
+    if stall_rounds.is_some()
+        && (crate::env::switch("RUTTICE_GCR_F32") || crate::env::switch("RUTTICE_DAGGER_TEST"))
+    {
+        return Err("MultiGrid.Setup.bootstrap_maximum_number_of_rounds: not with the diagnostics RUTTICE_GCR_F32 and RUTTICE_DAGGER_TEST".into());
+    }
+    let mut built = built;
+    let cycles = match (stall_rounds, &built) {
+        (None, Some((_, parts, m))) => {
+            Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?)
+        }
+        _ => None,
     };
+    let mut stall_cycles = match (stall_rounds, &built) {
+        (Some(_), Some((_, parts, m))) => {
+            Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?)
+        }
+        _ => None,
+    };
+    // With stall rounds the cycle is made for every solve from the parts. Making it once now
+    // puts M_c (made with the first cycle, then kept with the parts) into the setup.
+    if let Some(c) = &stall_cycles {
+        drop(c.cycle(0));
+    }
     // Its work fields are made for each product: between products they would wait beside
     // those of the cycle.
     let operator = || PvRatio::new(outer.0, outer.1, form, even, odd).release_scratch();
@@ -329,6 +365,7 @@ pub(super) fn run(
             )))
         }
         PreconditionerType::None => None,
+        PreconditionerType::Multigrid if stall_rounds.is_some() => None,
         PreconditionerType::Multigrid => Some(
             cycles
                 .as_ref()
@@ -591,6 +628,9 @@ pub(super) fn run(
         ) = (None, None);
         let mut rr = vec![0.0; nv];
         let coarse_before = cycles.as_ref().map(|c| c.coarse_applications());
+        // With `stall_rounds`: the coarse applications of the cycles made per solve, the rounds
+        // added and their seconds.
+        let (mut coarse_own, mut added, mut adding) = (0, 0, 0.0);
         let counted = crate::meter::Counts::now();
         let start = Instant::now();
         // The seconds of the solves themselves, as without corrections: not the right-hand
@@ -616,31 +656,58 @@ pub(super) fn run(
             let target = target.park()?;
             let mut sol = rhs.zeros_like();
             crate::solver::preconditioner::multigrid::memdiag("solve rhs and solution");
-            let m = pre
-                .as_mut()
-                .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
             let began = Instant::now();
-            let (result, recorded) = match (s.solver_type, single.as_mut()) {
-                (SolverType::Cg, Some((sc, drop_sqr))) => {
-                    let solved = sc.reliable_normal(&mut a, &mut sol, &rhs, stop, *drop_sqr);
-                    (solved, None)
+            let mut stalled = false;
+            let (result, recorded) = if stall_rounds.is_some() {
+                let cycles = stall_cycles.as_ref().expect("checked above");
+                let before = cycles.coarse_applications();
+                let mut cycle = cycles.cycle(0);
+                let mut g = crate::solver::Gcr::new(stop, s.number_of_kept_directions)
+                    .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
+                if detailed {
+                    g = g.recording();
                 }
-                // exp/ls16-diag: GCR with its kept pairs in single precision.
-                (SolverType::Gcr, _) if crate::env::switch("RUTTICE_GCR_F32") => {
-                    let like = rhs.shape_in::<f32>()?;
-                    let mut g = crate::solver::GcrLow::new(stop, s.number_of_kept_directions, like);
-                    if detailed {
-                        g = g.recording();
+                let solved = crate::solver::Solver::solve(
+                    &mut g,
+                    &mut a,
+                    Some(cycle.as_mut()),
+                    &mut sol,
+                    &rhs,
+                );
+                stalled = g.stalled;
+                drop(cycle);
+                coarse_own += cycles.coarse_applications() - before;
+                (solved, g.history.take())
+            } else {
+                let m = pre
+                    .as_mut()
+                    .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
+                match (s.solver_type, single.as_mut()) {
+                    (SolverType::Cg, Some((sc, drop_sqr))) => {
+                        let solved = sc.reliable_normal(&mut a, &mut sol, &rhs, stop, *drop_sqr);
+                        (solved, None)
                     }
-                    let solved = g.solve(&mut a, m, &mut sol, &rhs);
-                    (solved, g.history.take())
+                    // exp/ls16-diag: GCR with its kept pairs in single precision.
+                    (SolverType::Gcr, _) if crate::env::switch("RUTTICE_GCR_F32") => {
+                        let like = rhs.shape_in::<f32>()?;
+                        let mut g =
+                            crate::solver::GcrLow::new(stop, s.number_of_kept_directions, like);
+                        if detailed {
+                            g = g.recording();
+                        }
+                        let solved = g.solve(&mut a, m, &mut sol, &rhs);
+                        (solved, g.history.take())
+                    }
+                    _ => s.solve_with(stop, &mut a, m, &mut sol, &rhs, detailed),
                 }
-                _ => s.solve_with(stop, &mut a, m, &mut sol, &rhs, detailed),
             };
             solving += began.elapsed();
             crate::solver::preconditioner::multigrid::memdiag("solve end");
-            if history.is_none() {
-                history = recorded;
+            match (&mut history, recorded) {
+                (None, r) => history = r,
+                // After an added round: the steps of the solve that goes on, after those before.
+                (Some(h), Some(r)) if added > 0 => h.extend(r),
+                _ => {}
             }
             if results.is_empty() {
                 checksum_line(out, &format!("the solution of {label}"), || sol.checksum())?;
@@ -673,12 +740,64 @@ pub(super) fn run(
             r.norm_sqr(&mut rr);
             worst = rr.iter().zip(&bb).fold(0.0_f64, |m, (r, b)| m.max(r / b));
             let failed = result.is_err();
+            let steps = match &result {
+                Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
+                _ => 0,
+            };
             results.push(result);
-            if failed || worst <= tolerance || results.len() > super::MAX_CORRECTIONS {
+            let done = built.as_ref().map_or(0, |(_, _, m)| m.bootstrap.rounds);
+            let more = stalled && worst > tolerance && stall_rounds.is_some_and(|n| done < n);
+            if !more
+                && (failed || worst <= tolerance || results.len() - added > super::MAX_CORRECTIONS)
+            {
                 break x;
             }
             x_host = Some(x.park()?);
             target_host = Some(r.park()?);
+            if more {
+                // One more round of the kept vectors, as the run with `done + 1` rounds would do
+                // it: its cycle is made of the parts of now (the P of the same vectors), then P
+                // and the coarse parts of the new vectors (the cycles dropped first: the device
+                // holds one set).
+                let t = Instant::now();
+                stall_cycles = None;
+                let (vectors, parts, m) = built.take().expect("checked above");
+                let mut next = m;
+                next.bootstrap.first_round = done;
+                next.bootstrap.rounds = done + 1;
+                let mut lowest = None;
+                let mut report = |stage: SetupStage<'_>| {
+                    if let SetupStage::Round { lowest: l, .. } = stage {
+                        lowest = Some(l);
+                    }
+                };
+                let (vectors, parts, _) = backend.rebuild(
+                    ops.plain()?,
+                    &outers,
+                    lat,
+                    &next,
+                    Some(vectors),
+                    true,
+                    Some(parts),
+                    &mut report,
+                )?;
+                stall_cycles = Some(backend.cycles(ops.plain()?, &outers, lat, &next, &parts)?);
+                // M_c of the new parts, into the time of the round (as at the setup).
+                if let Some(c) = &stall_cycles {
+                    drop(c.cycle(0));
+                }
+                built = Some((vectors, parts, next));
+                added += 1;
+                adding += t.elapsed().as_secs_f64();
+                writeln!(
+                    out,
+                    "  {label}: GCR stalled after {steps} iterations at |Dx−b|²/|b|² {worst:.1e}: bootstrap round {}, lowest Ritz value of Ã†Ã {:.3e}; {:.0} s; {}",
+                    done + 1,
+                    lowest.unwrap_or(f64::NAN),
+                    t.elapsed().as_secs_f64(),
+                    memory()
+                )?;
+            }
         };
         let (seconds, all) = (solving.as_secs_f64(), start.elapsed().as_secs_f64());
         let work = crate::meter::Counts::now().since(&counted);
@@ -686,6 +805,9 @@ pub(super) fn run(
             (Some(c), Some(before)) => {
                 format!("; {} coarse applications", c.coarse_applications() - before)
             }
+            _ if stall_rounds.is_some() => format!(
+                "; {coarse_own} coarse applications; bootstrap rounds added {added} ({adding:.0} s)"
+            ),
             _ => String::new(),
         };
         writeln!(

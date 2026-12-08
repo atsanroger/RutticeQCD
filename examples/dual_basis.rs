@@ -128,6 +128,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ..BootstrapParams::default()
             },
             &mut with,
+            &mut None,
             quiet,
         )?;
         Ok(y)
@@ -222,6 +223,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ..BootstrapParams::default()
             },
             &mut with,
+            &mut None,
             &mut |_: Stage<'_, f64>| {},
         )?;
         Ok(z)

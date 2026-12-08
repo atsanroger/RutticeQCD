@@ -87,6 +87,16 @@ impl<CT: LevelReal> Clone for DeviceParts<CT> {
     }
 }
 
+impl<CT: LevelReal> DeviceParts<CT> {
+    /// The same coarse parts without the levels below the coarse lattice (for round 0 of a
+    /// bootstrap when reusing parts that were built with levels).
+    pub(super) fn without_levels(mut self) -> Self {
+        self.levels_d = None;
+        self.levels_pv = None;
+        self
+    }
+}
+
 impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
     /// Whether the correction with these settings is on the device: the quark factor not by
     /// MINRES, which is only for the Hermitian form of the second; that by MINRES on its

@@ -21,7 +21,7 @@ use crate::{
     random_spinor, Aos, Aosoa, Comm, ConvertFrom, EvenOddIndex, Field, Gauge, Half, Lattice,
     Lexical, LinearFn, Parity, SingleComm, Spinor, Storage, Vector, C64, ND,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -355,6 +355,49 @@ impl<T: Storage, L: MdwfLayout<T>> CycleOperators<T, L> {
     }
 }
 
+/// The cycle made of the coarse parts `parts` of the CPU's backend for the outer operator in
+/// the form `form`: in double precision with the operators `aos` (plain, with α) and the
+/// smoother on `layout`, or in single precision with the operators `single`, converted from
+/// and to double precision.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn cycle_from<'p, L: CycleLayout<f64> + CycleLayout<f32>>(
+    parts: &'p CpuParts,
+    aos: Option<&'p (Pair<f64, Aos>, Pair<f64, Aos>)>,
+    single: Option<&'p CycleOperators<f32, L>>,
+    layout: (&'p Mdwf<f64, Dirac, L>, &'p Mdwf<f64, Dirac, L>),
+    lat: &Arc<Lattice>,
+    form: EoForm,
+    params: PvEoParams,
+    ls: usize,
+) -> Result<(Preconditioner<'p, L>, Option<SinglePre<'p, L>>), Box<dyn Error>>
+where
+    Mdwf<f32, Dirac, L>: SingleOperator<Half = H<L, f32>>,
+    H<L>: ConvertFrom<H<L, f32>>,
+    H<L, f32>: ConvertFrom<H<L>>,
+{
+    Ok(match (parts, aos, single) {
+        (CpuParts::Double(p), Some((plain, alpha)), _) => {
+            let (d, pv) = alpha.both();
+            let map = <L as CycleLayout<f64>>::map(lat)
+                .ok_or("the lattice cannot be cut for the SIMD layout")?;
+            let outer = (d, pv, form);
+            (cycle_of(plain.both(), outer, layout, map, p, params), None)
+        }
+        (CpuParts::Single(p), _, Some(o)) => {
+            let (d, pv) = o.alpha.both();
+            let smoother = o.smoother.as_ref().expect("made with them");
+            let map = <L as CycleLayout<f32>>::map(lat)
+                .ok_or("the lattice cannot be cut for the SIMD layout")?;
+            let outer = (d, pv, form);
+            let cycle = cycle_of(o.plain.both(), outer, smoother.both(), map, p, params);
+            let mut like = H::<L, f32>::with_shape(lat, 24, ls, 1, 1);
+            like.set_parity(Parity::Even);
+            (Preconditioner::None, Some(Convert::new(cycle, &like)))
+        }
+        _ => unreachable!("the parts are made in the precision of the cycle"),
+    })
+}
+
 /// Everything after reading the configuration, with the fine fields in the layout `L`.
 fn run_in<L: CycleLayout<f64> + CycleLayout<f32>>(
     params: &Params,
@@ -439,7 +482,11 @@ where
                 None => None,
             };
             let mut failed: Option<std::io::Error> = None;
+            let mut ended = None;
             let mut report = |stage: SetupStage<'_>| {
+                if let SetupStage::Ended { round, .. } = stage {
+                    ended = Some(round);
+                }
                 let line = match stage {
                     SetupStage::Filtered(theta) => writeln!(
                         out,
@@ -468,13 +515,21 @@ where
                     ),
                     SetupStage::Round { round, lowest } => writeln!(
                         out,
-                        "  bootstrap round {}: lowest Ritz value of Ã†Ã {lowest:.3e} ({:.0} s)",
+                        "  bootstrap round {}: lowest Ritz value of Ã†Ã {lowest:.3e}; {:.0} s",
                         round + 1,
                         start.elapsed().as_secs_f64()
                     ),
-                    SetupStage::Ended { .. }
-                    | SetupStage::Kept
-                    | SetupStage::Checksum(..) => Ok(()),
+                    SetupStage::Ended {
+                        round,
+                        lowest,
+                        probed,
+                    } => writeln!(
+                        out,
+                        "  bootstrap round {} not needed: its cycle lowers {lowest:.3e} to {probed:.3e}; {:.0} s",
+                        round + 1,
+                        start.elapsed().as_secs_f64()
+                    ),
+                    SetupStage::Kept | SetupStage::Checksum(..) => Ok(()),
                 };
                 if let Err(e) = line {
                     failed.get_or_insert(e);
@@ -485,14 +540,38 @@ where
             }
             let (d, pv) = alpha.both();
             let outers = [(d, pv, form)];
-            let (_, parts, _) =
-                backend.rebuild(plain.both(), &outers, &lat, m, kept, true, &mut report)?;
+            let (vectors, parts, _) = backend.rebuild(
+                plain.both(),
+                &outers,
+                &lat,
+                m,
+                kept,
+                true,
+                None,
+                &mut report,
+            )?;
             if let Some(e) = failed {
                 return Err(e.into());
             }
-            Some(parts)
+            Some((vectors, parts, super::rounds_done(m, ended)))
         }
         _ => None,
+    };
+    // `Setup.bootstrap_maximum_number_of_rounds`: where GCR stalls, one more bootstrap round of
+    // the kept test vectors, P and the coarse parts made again, and the solve goes on from the
+    // solution so far, up to that many rounds in all (as on the device). The cycle is then made
+    // for every solve from the parts of now.
+    let stall_rounds = parts
+        .as_ref()
+        .and_then(|(_, _, m)| m.bootstrap.max_rounds)
+        .filter(|_| {
+            s.preconditioner_type == PreconditionerType::Multigrid
+                && s.solver_type == SolverType::Gcr
+        });
+    let parts = RefCell::new(parts);
+    let held = match stall_rounds {
+        None => Some(parts.borrow()),
+        Some(_) => None,
     };
     let mut steps = 1;
     let mut pre: Preconditioner<L> = Preconditioner::None;
@@ -500,37 +579,23 @@ where
     match (s.preconditioner_type, &mg_settings) {
         (PreconditionerType::Multigrid, Some((cycle_params, _, _))) => {
             steps = cycle_params.chebyshev_steps;
-            match (&parts, &single_ops) {
-                (Some(CpuParts::Double(p)), _) => {
-                    let (plain, alpha) = aos.as_ref().expect("made with the parts");
-                    let (d, pv) = alpha.both();
-                    let map = <L as CycleLayout<f64>>::map(&lat)
-                        .ok_or("the lattice cannot be cut for the SIMD layout")?;
-                    let outer = (d, pv, form);
-                    pre = cycle_of(plain.both(), outer, (op_l, pv_l), map, p, *cycle_params);
-                }
-                (Some(CpuParts::Single(p)), Some(o)) => {
-                    // The double-precision operators the parts were made for are not used
-                    // again: their links (a field of the whole lattice) go now.
+            if let Some(Some((_, p, _))) = held.as_deref() {
+                // In single precision the double-precision operators the parts were made for are
+                // not used again (`held`: no rounds are added): their links (a field of the whole
+                // lattice) go now.
+                if matches!(p, CpuParts::Single(_)) {
                     drop(aos.take());
-                    let (d, pv) = o.alpha.both();
-                    let smoother = o.smoother.as_ref().expect("made with them");
-                    let map = <L as CycleLayout<f32>>::map(&lat)
-                        .ok_or("the lattice cannot be cut for the SIMD layout")?;
-                    let outer = (d, pv, form);
-                    let cycle = cycle_of(
-                        o.plain.both(),
-                        outer,
-                        smoother.both(),
-                        map,
-                        p,
-                        *cycle_params,
-                    );
-                    let mut like = H::<L, f32>::with_shape(&lat, 24, ls, 1, 1);
-                    like.set_parity(Parity::Even);
-                    single_pre = Some(Convert::new(cycle, &like));
                 }
-                _ => unreachable!("the parts are made in the precision of the cycle"),
+                (pre, single_pre) = cycle_from(
+                    p,
+                    aos.as_ref(),
+                    single_ops.as_ref(),
+                    (op_l, pv_l),
+                    &lat,
+                    form,
+                    *cycle_params,
+                    ls,
+                )?;
             }
         }
         (PreconditionerType::Chebyshev, _) => {
@@ -560,6 +625,22 @@ where
             steps = c.number_of_steps;
         }
         _ => {}
+    }
+    // With stall rounds the cycle is made for every solve from the parts. Making it once now
+    // puts M_c (made with the first cycle, then kept with the parts) into the setup.
+    if let (Some(_), Some((_, p, _)), Some((cycle_params, _, _))) =
+        (stall_rounds, parts.borrow().as_ref(), &mg_settings)
+    {
+        drop(cycle_from(
+            p,
+            aos.as_ref(),
+            single_ops.as_ref(),
+            (op_l, pv_l),
+            &lat,
+            form,
+            *cycle_params,
+            ls,
+        )?);
     }
     writeln!(
         out,
@@ -602,10 +683,13 @@ where
         a.right_hand_side(&mut rhs, b);
         let (outer, applied) = (Cell::new(0), Cell::new(0));
         let coarse_before = coarse_applications(&pre, &single_pre);
-        let inner_per = match &single_pre {
+        let mut inner_per = match &single_pre {
             Some(c) => c.inner().inner_applications(steps),
             None => pre.inner_applications(steps),
         };
+        // With `stall_rounds`: the coarse applications of the cycles made per solve, the rounds
+        // added and their seconds.
+        let (mut coarse_own, mut added, mut adding) = (0, 0, 0.0);
         let counted = crate::meter::Counts::now();
         let start = Instant::now();
         // The seconds of the solves themselves (not the right-hand sides, solutions and residuals).
@@ -639,29 +723,80 @@ where
             }
             let mut sol = rhs.zeros_like();
             let began = Instant::now();
-            let (result, recorded): (Result<SolveInfo, SolveError>, _) = {
-                let mut counted_a = Counted {
-                    a: &mut a,
-                    n: &outer,
-                };
-                let m: Option<&mut dyn LinearFn<H<L>>> = match single_pre.as_mut() {
-                    Some(c) => Some(c),
-                    None => pre.as_fn(),
-                };
-                let mut counted_pre = m.map(|m| Counted { a: m, n: &applied });
-                let m = counted_pre.as_mut().map(|c| c as &mut dyn LinearFn<H<L>>);
-                match (s.solver_type, single.as_mut()) {
-                    (SolverType::Cg, Some((sc, drop_sqr))) => {
-                        let solved =
-                            sc.reliable_normal(&mut counted_a, &mut sol, &rhs, stop, *drop_sqr);
-                        (solved, None)
-                    }
-                    _ => s.solve_with(stop, &mut counted_a, m, &mut sol, &rhs, detailed),
-                }
+            let mut stalled = false;
+            let now = parts.borrow();
+            let pass = match (stall_rounds, now.as_ref(), &mg_settings) {
+                (Some(_), Some((_, p, _)), Some((cycle_params, _, _))) => Some((p, *cycle_params)),
+                _ => None,
             };
+            let (result, recorded): (Result<SolveInfo, SolveError>, _) =
+                if let Some((p, cycle_params)) = pass {
+                    let (mut pre_p, mut single_p) = cycle_from(
+                        p,
+                        aos.as_ref(),
+                        single_ops.as_ref(),
+                        (op_l, pv_l),
+                        &lat,
+                        form,
+                        cycle_params,
+                        ls,
+                    )?;
+                    inner_per = match &single_p {
+                        Some(c) => c.inner().inner_applications(steps),
+                        None => pre_p.inner_applications(steps),
+                    };
+                    let mut counted_a = Counted {
+                        a: &mut a,
+                        n: &outer,
+                    };
+                    let m: &mut dyn LinearFn<H<L>> = match single_p.as_mut() {
+                        Some(c) => c,
+                        None => pre_p.as_fn().expect("a multigrid"),
+                    };
+                    let mut counted_pre = Counted { a: m, n: &applied };
+                    let mut g = crate::solver::Gcr::new(stop, s.number_of_kept_directions)
+                        .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
+                    if detailed {
+                        g = g.recording();
+                    }
+                    let solved = crate::solver::Solver::solve(
+                        &mut g,
+                        &mut counted_a,
+                        Some(&mut counted_pre),
+                        &mut sol,
+                        &rhs,
+                    );
+                    stalled = g.stalled;
+                    let _ = counted_pre;
+                    coarse_own += coarse_applications(&pre_p, &single_p);
+                    (solved, g.history.take())
+                } else {
+                    let mut counted_a = Counted {
+                        a: &mut a,
+                        n: &outer,
+                    };
+                    let m: Option<&mut dyn LinearFn<H<L>>> = match single_pre.as_mut() {
+                        Some(c) => Some(c),
+                        None => pre.as_fn(),
+                    };
+                    let mut counted_pre = m.map(|m| Counted { a: m, n: &applied });
+                    let m = counted_pre.as_mut().map(|c| c as &mut dyn LinearFn<H<L>>);
+                    match (s.solver_type, single.as_mut()) {
+                        (SolverType::Cg, Some((sc, drop_sqr))) => {
+                            let solved =
+                                sc.reliable_normal(&mut counted_a, &mut sol, &rhs, stop, *drop_sqr);
+                            (solved, None)
+                        }
+                        _ => s.solve_with(stop, &mut counted_a, m, &mut sol, &rhs, detailed),
+                    }
+                };
+            drop(now);
             solving += began.elapsed();
-            if history.is_none() {
-                history = recorded;
+            match (&mut history, recorded) {
+                (None, r) => history = r,
+                // After an added round: the steps of the solve that goes on, after those before.
+                (Some(h), Some(r)) if added > 0 => h.extend(r),
+                _ => {}
             }
             let mut delta = b.zeros_like();
             a.solution(&mut delta, &sol, target.as_ref().unwrap_or(b));
@@ -682,11 +817,80 @@ where
             r.norm_sqr(&mut rr);
             worst = rr.iter().zip(&bb).fold(0.0_f64, |m, (r, b)| m.max(r / b));
             let failed = result.is_err();
+            let iterations = match &result {
+                Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
+                _ => 0,
+            };
             results.push(result);
-            if failed || worst <= tolerance || results.len() > super::MAX_CORRECTIONS {
+            let done = parts
+                .borrow()
+                .as_ref()
+                .map_or(0, |(_, _, m)| m.bootstrap.rounds);
+            let more = stalled && worst > tolerance && stall_rounds.is_some_and(|n| done < n);
+            if !more
+                && (failed || worst <= tolerance || results.len() - added > super::MAX_CORRECTIONS)
+            {
                 break;
             }
             target = Some(r);
+            if more {
+                // One more round of the kept vectors, as the run with `done + 1` rounds would do
+                // it: its cycle is made of the parts of now (the P of the same vectors), then P
+                // and the coarse parts of the new vectors.
+                let t = Instant::now();
+                let (plain, alpha) = aos.as_ref().expect("made with the multigrid");
+                let mut now = parts.borrow_mut();
+                let (vectors, old, m) = now.take().expect("checked above");
+                let mut next = m;
+                next.bootstrap.first_round = done;
+                next.bootstrap.rounds = done + 1;
+                let mut lowest = None;
+                let mut report = |stage: SetupStage<'_>| {
+                    if let SetupStage::Round { lowest: l, .. } = stage {
+                        lowest = Some(l);
+                    }
+                };
+                let (d, pv) = alpha.both();
+                let (vectors, made, _) = OnCpu::<Dirac>::new(&plain.d).rebuild(
+                    plain.both(),
+                    &[(d, pv, form)],
+                    &lat,
+                    &next,
+                    Some(vectors),
+                    true,
+                    Some(old),
+                    &mut report,
+                )?;
+                *now = Some((vectors, made, next));
+                drop(now);
+                // M_c of the new parts, into the time of the round (as at the setup).
+                if let (Some((_, p, _)), Some((cycle_params, _, _))) =
+                    (parts.borrow().as_ref(), &mg_settings)
+                {
+                    drop(cycle_from(
+                        p,
+                        aos.as_ref(),
+                        single_ops.as_ref(),
+                        (op_l, pv_l),
+                        &lat,
+                        form,
+                        *cycle_params,
+                        ls,
+                    )?);
+                }
+                added += 1;
+                adding += t.elapsed().as_secs_f64();
+                // The CPU's bootstrap reports no Ritz values.
+                let ritz = lowest.map_or(String::new(), |l| {
+                    format!(", lowest Ritz value of Ã†Ã {l:.3e}")
+                });
+                writeln!(
+                    out,
+                    "  {label}: GCR stalled after {iterations} iterations at |Dx−b|²/|b|² {worst:.1e}: bootstrap round {}{ritz}; {:.0} s",
+                    done + 1,
+                    t.elapsed().as_secs_f64()
+                )?;
+            }
         }
         let x = x.expect("at least one solve");
         let (seconds, all) = (solving.as_secs_f64(), start.elapsed().as_secs_f64());
@@ -694,10 +898,14 @@ where
         let iterations = super::rounds_text(&results);
         // Applications of the operator, per right-hand side.
         let applications = (outer.get() + applied.get() * inner_per) / nv;
-        let coarse = (coarse_applications(&pre, &single_pre) - coarse_before) / nv;
+        let coarse = (coarse_applications(&pre, &single_pre) - coarse_before + coarse_own) / nv;
+        let added = match stall_rounds {
+            Some(_) => format!("; bootstrap rounds added {added} ({adding:.0} s)"),
+            None => String::new(),
+        };
         writeln!(
             out,
-            "  {label}: {}{} {iterations} iterations; per right-hand side {} preconditioner applications, {applications} applications of the operator = {} Wilson sweeps, {coarse} coarse; worst |Dx−b|² {worst:.0e}; {seconds:.1} s, {}; {}; corrections {}",
+            "  {label}: {}{} {iterations} iterations; per right-hand side {} preconditioner applications, {applications} applications of the operator = {} Wilson sweeps, {coarse} coarse{added}; worst |Dx−b|² {worst:.0e}; {seconds:.1} s, {}; {}; corrections {}",
             s.solver_type,
             if single.is_some() { " (mixed precision)" } else { "" },
             applied.get() / nv,

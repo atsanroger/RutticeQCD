@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Domain-wall propagator runs: `MultiGrid.Setup.bootstrap_maximum_number_of_rounds : n`. Where
+  GCR stalls (|r|²/|b|² falls by less than 10 over 10 steps), one more bootstrap round of the
+  kept test vectors, P and the coarse parts made again, and the solve goes on from its
+  solution, up to n rounds in all; on the CPU and the device. The added round is the round a
+  run with one round more does (`BootstrapParams::first_round`; equal Ritz values on 24⁴
+  L_s = 16). With the automatic rule (`auto`, a gain) the rounds are added after those it
+  did, and n is also its limit. Refused with another solver and in HMC files. The CPU prints
+  the rounds of the automatic rule and its end, as the device does.
 - HMC with the domain-wall multigrid solves with D† through one solve with D by default
   (`MultiGrid_HMC.dagger_solve : Through_D`, D⁻† = Γ5 B5 D⁻¹ B5⁻¹ Γ5), which is exact for the
   constant b and c of this code. Before, the default was GCR with Γ5 M Γ5, which on 12⁴ in

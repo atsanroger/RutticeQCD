@@ -602,6 +602,10 @@ pub struct SetupBlock {
     pub bootstrap_number_of_rounds: Option<BootstrapRounds>,
     /// Domain-wall fermions: the factor a round must gain for another to follow (4 by default).
     pub bootstrap_minimum_gain: Option<f64>,
+    /// Domain-wall propagator solves with GCR: where GCR stalls, one more round of the
+    /// bootstrap and the solve goes on from its solution, up to this many rounds in all. Needs
+    /// a number of rounds in `bootstrap_number_of_rounds`, no gain.
+    pub bootstrap_maximum_number_of_rounds: Option<usize>,
     #[serde(default = "four")]
     pub bootstrap_number_of_steps: usize,
     #[serde(default = "setup_seed")]
@@ -618,6 +622,7 @@ impl Default for SetupBlock {
             filter_number_in_block: four(),
             bootstrap_number_of_rounds: None,
             bootstrap_minimum_gain: None,
+            bootstrap_maximum_number_of_rounds: None,
             bootstrap_number_of_steps: four(),
             seed: setup_seed(),
             checkpoint: None,

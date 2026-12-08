@@ -14,6 +14,11 @@ pub struct Gcr<V> {
     /// With `recording`: |r|²/|b|² of every vector before every step (the residual of the
     /// recurrence), and after the last one, of every solve.
     pub(crate) history: Option<Vec<Vec<f64>>>,
+    /// With `stalling(w, f)`: the solve stops as not converged once the largest |r|²/|b|² of
+    /// the vectors has fallen by less than the factor f over the last w steps.
+    stall: Option<(usize, f64)>,
+    /// The last solve stopped for that.
+    pub(crate) stalled: bool,
 }
 
 impl<V: Vector> Gcr<V> {
@@ -24,12 +29,21 @@ impl<V: Vector> Gcr<V> {
             pairs: Vec::new(),
             r: None,
             history: None,
+            stall: None,
+            stalled: false,
         }
     }
 
     /// Keep the residual history (`history`).
     pub(crate) fn recording(mut self) -> Self {
         self.history = Some(Vec::new());
+        self
+    }
+
+    /// Stop as not converged when the largest |r|²/|b|² has fallen by less than `factor` over
+    /// the last `window` steps (`stalled` then says so).
+    pub(crate) fn stalling(mut self, window: usize, factor: f64) -> Self {
+        self.stall = Some((window, factor));
         self
     }
 }
@@ -62,6 +76,9 @@ impl<V: Vector> Solver<V> for Gcr<V> {
         let (mut rr, mut nq, mut residual) = (vec![0.0; nv], vec![0.0; nv], vec![0.0; nv]);
         let mut dots = vec![C64::ZERO; nv];
         let (mut iterations, mut cycles) = (0, 0);
+        // The largest |r|²/|b|² before every step, for `stall`.
+        let mut largest: Vec<f64> = Vec::new();
+        self.stalled = false;
         loop {
             a.mult_xpay(r, x, &minus_one, b);
             // `next`: the slot of the pair made in the coming step; the kept ones are the
@@ -114,6 +131,17 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                         break;
                     }
                     active = (0..nv).map(|j| rr[j] > tols[j] * b_norm[j]).collect();
+                }
+                if let Some((window, factor)) = self.stall {
+                    let now = (0..nv)
+                        .map(|j| rr[j] / b_norm[j].max(f64::MIN_POSITIVE))
+                        .fold(0.0_f64, f64::max);
+                    largest.push(now);
+                    let n = largest.len();
+                    if n > window && now * factor > largest[n - 1 - window] {
+                        self.stalled = true;
+                        break;
+                    }
                 }
                 let slots = self.pairs.len();
                 let z = next;
@@ -169,6 +197,7 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                 residual_sqr: residual.clone(),
             };
             if residual.iter().all(|r| *r <= tol) {
+                self.stalled = false;
                 return Ok(info);
             }
             if residual.iter().any(|r| !r.is_finite()) {
@@ -177,7 +206,7 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                     what: "the solution is not finite",
                 });
             }
-            if cycles >= self.stop.max_restarts || iterations >= limit {
+            if self.stalled || cycles >= self.stop.max_restarts || iterations >= limit {
                 return Err(SolveError::NotConverged(info));
             }
             cycles += 1;
@@ -318,5 +347,56 @@ where
             }
             cycles += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fermion::{FermionOp, Variant, Wilson, WilsonParams};
+    use crate::gauge::random_gauge;
+    use crate::{random_spinor, Boundary, Field, Lattice, Spinor};
+
+    /// D of Wilson as a linear map.
+    struct Plain(Wilson<f64>);
+
+    impl LinearFn<Field<f64, Spinor>> for Plain {
+        fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+            self.0.mult(&mut self.0.work(), out, inp, Variant::D);
+        }
+    }
+
+    fn wilson(lat: &std::sync::Arc<Lattice>, kappa: f64) -> Plain {
+        let mut op = Wilson::<f64>::new(
+            lat,
+            WilsonParams {
+                kappa,
+                boundary: [Boundary::Periodic; 4],
+            },
+        );
+        op.set_gauge(&random_gauge(lat, 11)).unwrap();
+        Plain(op)
+    }
+
+    /// Near the critical κ (0.26 on this random gauge field), GCR(2) without a preconditioner falls by less than 10 in 10 steps:
+    /// `stalling(10, 10)` stops it as not converged; at κ = 0.11 it converges and has not
+    /// stalled.
+    #[test]
+    fn stalling_stops_where_the_residual_levels_off() {
+        let lat = Lattice::single_node([4, 4, 4, 4]);
+        let b = random_spinor(&lat, 1, 13);
+        let stop = Stop::simple(1e-20, 4000);
+        let mut x = b.zeros_like();
+        let mut g = Gcr::new(stop, 2).stalling(10, 10.0);
+        let r = g.solve(&mut wilson(&lat, 0.26), None, &mut x, &b);
+        assert!(g.stalled, "{r:?}");
+        match r {
+            Err(SolveError::NotConverged(info)) => assert!(info.iterations < 4000),
+            other => panic!("{other:?}"),
+        }
+        let mut x = b.zeros_like();
+        let mut g = Gcr::new(stop, 2).stalling(10, 10.0);
+        assert!(g.solve(&mut wilson(&lat, 0.11), None, &mut x, &b).is_ok());
+        assert!(!g.stalled);
     }
 }
