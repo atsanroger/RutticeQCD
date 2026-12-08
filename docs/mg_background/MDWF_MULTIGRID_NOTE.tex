@@ -125,6 +125,7 @@ with a factorized Pauli--Villars coarse correction}
 \author{Wei-Lun Chen\\[0.3ex]{\small\href{mailto:wlchenba@gmail.com}{\texttt{wlchenba@gmail.com}}}}
 \date{\today}
 
+\newcommand{\hd}[2]{\begin{tabular}[b]{@{}c@{}}#1\\#2\end{tabular}}
 \begin{document}
 \maketitle
 
@@ -139,25 +140,22 @@ multigrid methods, however, did not outperform even-odd conjugate gradient (CG),
 Yamaguchi found.
 
 In this work, we construct a two-grid method for the even-odd preconditioned form of this operator
-in which the quark and Pauli--Villars factors are coarsened separately. \New We study two
-nearest-neighbor coarsenings of the quark factor: a shared chirality-split prolongation basis
-coarsening $D$ directly, and a split-basis variant that coarsens the site-locally rescaled
-$\Gfive$-Hermitian operator $\Dsym=DB_5^{-1}$ ($\Gfive=\gamma_5 R$) with separate prolongation
-bases for the two factors. Each aggregate spans the entire fifth dimension, yielding a
+in which the quark and Pauli--Villars factors are coarsened separately, both from one
+chirality-split prolongation basis. Each aggregate spans the entire fifth dimension, yielding a
 four-dimensional coarse lattice with nearest-neighbor couplings, and additional coarse levels below
-the first replace explicit deflation. These choices address the \New three points drawn from the
-comparison of Boyle and Yamaguchi. A single setup applies to every value of Neff's parameter
-$\alpha$, and \New we show that the multigrid hierarchy built for $D$ can also be reused for solves
-with $D\dg$, as required in hybrid Monte Carlo (HMC) simulations, without a second setup.
+the first replace explicit deflation. These choices address three limitations that Boyle and
+Yamaguchi identified for the Pauli--Villars multigrid: a solve on the full lattice compared with
+even-odd CG, a coarse grid that keeps the fifth dimension, and the absence of deflation or further
+levels. A single setup applies to every value of Neff's parameter $\alpha$, and \New we show that
+the multigrid hierarchy built for $D$ can also be reused for solves with $D\dg$, as required in
+hybrid Monte Carlo (HMC) simulations, without a second setup.
 \ifresults{} Across four quenched $24^3\times48$ configurations at $L_s=8$, the iteration count
 increases by a factor of $2.0$--$2.4$ between $m=0.1$ and $m=0.001$, compared with $20$--$32$ for
-mixed-precision even-odd CGNE \New without deflation. At $m=0.001$, a single solve is
-$6.5$--$10.6$ times faster than mixed-precision CGNE, and a complete 12-column point-source
-propagator takes \New $0.29$--$0.48$ of its wall-clock time including setup. At $L_s=16$ on
-$24^4$ with three bootstrap rounds, neither nine-point variant covers both link setups. The shared
-basis converges with stout links at $M_5=1.0$ ($18$--$33$ iterations) where the split basis stalls,
-whereas with bare links at $M_5=1.8$ the split basis converges ($23$--$29$ iterations) while the
-shared basis stalls on two of three tested configurations.\else{} We state the formulation and outline the remaining open
+mixed-precision even-odd CG on the normal equations (CGNE) \New without deflation. At $m=0.001$, a
+single solve is $6.5$--$10.6$ times faster than mixed-precision CGNE, and a complete 12-column
+point-source propagator takes \New $0.29$--$0.48$ of its wall-clock time including setup. At
+$L_s=16$ on $24^4$, this coarsening converges with smeared links but stalls on two of three
+configurations with unsmeared links, where a variant with separate bases for the two factors converges.\else{} We state the formulation and outline the remaining open
 questions.\fi{}
 \end{abstract}
 {\let\thefootnote\relax\footnotetext{Licensed under CC BY 4.0
@@ -189,7 +187,8 @@ breaking at fixed $L_s$; $c=0$ is Shamir's operator.
 Inverting the domain-wall operator is expensive, because the matrix is neither Hermitian nor
 positive definite and each application requires $L_s$ four-dimensional Wilson hopping operations.
 In practice, the standard solver remains the conjugate gradient method~\cite{HestenesStiefel} on
-the normal equations of the even-odd preconditioned operator (CGNE), which squares the condition
+the normal equations of the even-odd preconditioned operator (CGNE; Appendix~\ref{sec:cgform}
+gives the exact form, which Ref.~\cite{Saad} calls CGNR), which squares the condition
 number. As the quark mass $m$ decreases, the smallest eigenvalues of $D$ approach $m$, so the
 condition number of the normal equations grows as $1/m^2$ and the CG iteration count as $1/m$ until
 cut off by the finite lattice volume (critical slowing down). For Wilson-type fermions, adaptive
@@ -227,7 +226,7 @@ against which a full-lattice solve is slow; (ii) keeping a fifth dimension of ex
 coarse grid makes the coarse solve too costly; and (iii) reducing that cost requires either further
 coarse levels or coarse-grid deflation, neither of which was included in their PV implementation.
 They also found that CG converged faster on the Schur complement than on its left-preconditioned
-form\ifresults{} (for the M\"obius setups of this work at $\alpha=0.6$ the order is reversed; see
+form\ifresults{} (for the M\"obius actions of this work at $\alpha=0.6$ the order is reversed; see
 Appendix~\ref{sec:cgform})\fi, and that an even-odd smoother did not work with the HDCR coarse
 correction.
 
@@ -265,14 +264,13 @@ addressing each of \New these three points. As in standard adaptive aggregation,
 coarse space is built from block-restricted near-null vectors and the coarse operators are Galerkin
 projections. The outer solve is formulated on the even-odd system, matching the red-black CG
 baseline; its inverse factorizes into the inverses of $D$ and $\Dpv\dg$, each replaced by a
-Galerkin coarse inverse. \New We examine two nine-point coarsenings of the quark factor. The
-\emph{shared-basis} variant builds one chirality-split prolongation $\Pro$ from both lifts of each
-setup vector and coarsens $D$ directly as $\Pro\dg D\Pro$. The \emph{split-basis} variant factors
-out the site-local $B_5=b-cY$ to form the $\Gfive$-Hermitian operator $\Dsym=DB_5^{-1}$
-(Eq.~\eqref{eq:Dsymherm}) and assigns separate chirality-split bases $\Pq$ and $\Pv$ to the quark
-and Pauli--Villars factors, keeping $\sigma_3\Dc$ Hermitian (Sec.~\ref{sec:coarseops}) and halving
-each coarse block dimension at equal $n$. Both variants keep the coarse correction exact on the test vectors for
-the right-preconditioned form (Eq.~\eqref{eq:exact}). Every aggregate contains the entire fifth dimension, so the coarse lattice
+Galerkin coarse inverse. The quark factor is coarsened as $\Pro\dg D\Pro$, with one
+chirality-split prolongation $\Pro$ built from both lifts of each setup vector and shared with the
+Pauli--Villars factor; the coarse correction is then exact on the setup vectors for the
+right-preconditioned form (Eq.~\eqref{eq:exact}). \New At $L_s=16$ this coarsening stalls with
+unsmeared links, and for that case we study a split-basis variant, which coarsens the
+$\Gfive$-Hermitian operator $\Dsym=DB_5^{-1}$ with separate bases for the two factors
+(Sec.~\ref{sec:split}). Every aggregate contains the entire fifth dimension, so the coarse lattice
 is four-dimensional and both coarse operators remain nearest-neighbor. To treat the remaining low
 modes of the quark factor without explicit coarse-grid deflation, we add further aggregation levels
 below the coarse lattice with a dense LU solve at the bottom (Sec.~\ref{sec:coarse}). For the Pauli--Villars coarse
@@ -335,7 +333,8 @@ shifted by about the quark mass, as for an overlap operator. Its high end, howev
 beyond that of an overlap operator.
 
 \paragraph{Both together.}
-The operator $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$ has all its eigenvalues in the right half-plane
+The operator $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$, where $\Cpv$ is the site-diagonal part
+of $\Dpv$ (Sec.~\ref{sec:prec}), has all its eigenvalues in the right half-plane
 (Fig.~\ref{fig:A}, left), with the smallest condition number in Ref.~\cite{KCM2024}. With
 $\Dpv$ replaced by its block-diagonal approximation $\Bpv$, which drops the hops between $4^4$
 blocks, negative real parts come back (right). Our method therefore keeps the factor exact on the
@@ -345,7 +344,7 @@ fine lattice and approximates it only through its Galerkin coarse operator
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=\linewidth]{spectrum_fig4.png}
-\caption{Left: spectrum of $A'=(\Dpv\Cpv^{-1})\dg DD_{\mathrm{diag}}^{-1}$, Eq.~\eqref{eq:Aprime}, on a JLQCD
+\caption{Left: spectrum of the preconditioned operator $A'$, defined in Sec.~\ref{sec:prec}, on a JLQCD
 $2+1$-flavor configuration at the physical point; all real parts are positive. Right: the same
 with $\Dpv$ replaced by its block-diagonal approximation $\Bpv$; negative real parts reappear.
 From Ref.~\cite{KCM2024}, Fig.~4.}
@@ -566,10 +565,11 @@ Sec.~\ref{sec:correction} coarsens $DB_5^{-1}$ with it, and Sec.~\ref{sec:b5} so
 through it.
 
 \subsubsection{The preconditioned operator}
+\label{sec:prec}
 Ref.~\cite{KCM2024} multiplies $D\psi=\eta$
-from the left by $(\Dpv\Cpv^{-1})\dg$ and substitutes $\psi=D_{\mathrm{diag}}^{-1}y$:
+from the left by $(\Dpv\Cpv^{-1})\dg$ and substitutes $\psi=D_{\mathrm{diag}}^{-1}\chi$:
 \begin{equation}
-A'y=(\Dpv\Cpv^{-1})\dg\,\eta,\qquad A'=(\Dpv\Cpv^{-1})\dg\,D\,D_{\mathrm{diag}}^{-1},\qquad \psi=D_{\mathrm{diag}}^{-1}y .
+A'\chi=(\Dpv\Cpv^{-1})\dg\,\eta,\qquad A'=(\Dpv\Cpv^{-1})\dg\,D\,D_{\mathrm{diag}}^{-1},\qquad \psi=D_{\mathrm{diag}}^{-1}\chi .
 \label{eq:Aprime}
 \end{equation}
 The two factors are chosen for these reasons:
@@ -601,16 +601,16 @@ The step~\eqref{eq:stout} is applied repeatedly; ``stout $\rho\times n$'' means 
 the same $\rho$. Only $W$ (through $K$) sees the smeared links; \New $Y$ and $D_{\mathrm{diag}}$ do not depend
 on the gauge field.
 
-\paragraph{\New Two operator setups.}
+\paragraph{\New Two actions.}
 \label{sec:opsetups}
-Throughout this work, we test two M\"obius domain-wall setups with $(b,c)=(1.5,0.5)$ and
+Throughout this work, we test two M\"obius domain-wall actions with $(b,c)=(1.5,0.5)$ and
 $m_{\mathrm{PV}}=1$, following JLQCD~\cite{JLQCDBpi} and RBC/UKQCD~\cite{Arthur2013}:
 \begin{itemize}
-\item \emph{Setup~S (stout)} applies three steps of stout smearing ($\rho=0.1$) to the links and
+\item \emph{Action~S (stout)} applies three steps of stout smearing ($\rho=0.1$) to the links and
 sets $M_5=1.0$.
-\item \emph{Setup~B (bare)} uses unsmeared links and sets $M_5=1.8$.
+\item \emph{Action~B (bare)} uses unsmeared links and sets $M_5=1.8$.
 \end{itemize}
-Table~\ref{tab:setups} lists the full solver and smoother parameters for both setups.
+Table~\ref{tab:setups} lists the full solver and smoother parameters for both actions.
 
 \subsubsection{Neff's \texorpdfstring{$\alpha$}{alpha}}
 Neff's form of the domain-wall matrix~\cite{Neff,CKMN} is $D^{(\alpha)}=DQ$ with a
@@ -699,20 +699,19 @@ Q_e\,(\Cpve^{-1}\Spv)\dg\,Q_e^{-2}\,(\Ce^{-1}S)\,Q_e, & \alpha \text{ in } D \te
 
 \paragraph{\New Right-hand side and reconstruction.} For $D\psi=\eta$, with
 $\eta'_e=\eta_e-D_{eo}\Co^{-1}\eta_o$, the right-hand side is
-$\rho_R=(\Spv\Cpve^{-1})\dg\eta'_e$ or $\rho_L=(\Cpve^{-1}\Spv)\dg\Ce^{-1}\eta'_e$
-(operators with $Q$ when $\alpha\neq1$), and we write $\rho$ for either. The solution $y$ of
-$\tilde Ay=\rho$ gives $\psi_e=\Ce^{-1}y$ (right) or $\psi_e=Q_ey$ (left, $y=\psi^{(\alpha)}_e$)
+$f_R=(\Spv\Cpve^{-1})\dg\eta'_e$ or $f_L=(\Cpve^{-1}\Spv)\dg\Ce^{-1}\eta'_e$
+(operators with $Q$ when $\alpha\neq1$), and we write $f$ for either and $\tilde A$ for $\AR$ or
+$\AL$. The solution $\chi$, a vector on the even sites, of
+$\tilde A\chi=f$ gives $\psi_e=\Ce^{-1}\chi$ (right) or $\psi_e=Q_e\chi$ (left, $\chi=\psi^{(\alpha)}_e$)
 on the even sites and $\psi_o=\Co^{-1}(\eta_o-D_{oe}\psi_e)$ on the odd sites.
 
 \paragraph{Choice of form.} The two forms play complementary roles. \New Because $Q_e$ cancels out of $\AR$, the right-preconditioned form is independent of Neff's
 $\alpha$, whereas the left-preconditioned form $\AL^{(\alpha)}$ retains it. As shown in
 Sec.~\ref{sec:exactness}, however, the factorized coarse-grid correction of
 Sec.~\ref{sec:correction} is exact on the test vectors only for the right form and not for the left
-form.\ifresults{} Empirically, with $\alpha=0.6$ the left form matches or improves slightly on the
-$\alpha$-independent right form (Sec.~\ref{sec:gcrk}), and reduces iterations modestly relative to
-$\AL$ at $\alpha=1$ (Sec.~\ref{sec:massscan}).\fi{} We therefore adopt the left form in
-the outer solver.\ifresults{} Unless noted otherwise, all numerical results in
-Sec.~\ref{sec:results} employ $\AL^{(\alpha)}$.\fi
+form. The outer solver uses the left form, so that $\alpha$ can act; the cost of the inexact
+correction is measured in Sec.~\ref{sec:results}.\ifresults{} Unless noted otherwise, all numerical
+results employ $\AL^{(\alpha)}$ with $\alpha$ in $D$ only, the second line of Eq.~\eqref{eq:ALalpha}.\fi
 
 \paragraph{$\alpha$ in CG and in the multigrid.} The left-preconditioned Schur factor of $DQ$ is
 related to that of $D$ by a similarity transformation,
@@ -740,8 +739,9 @@ A multigrid preconditioner removes the error in two parts. A few steps of an ine
 removed by solving a smaller problem on a coarse lattice. We partition the fine lattice into
 four-dimensional blocks of $4^4$ sites, each covering the whole fifth dimension, and map each block
 to one coarse site. On each block, the local coarse degrees of freedom are defined by restricting a
-set of \emph{test vectors}, \New constructed from approximate low modes of $\AR$
-(Sec.~\ref{sec:basis}), to that block. These block-restricted vectors define a prolongation
+set of \emph{test vectors} to that block. \New The test vectors are built from approximate low
+modes of $\AR$, by which we mean the right singular vectors of its smallest singular values, the
+lowest eigenvectors of $\AR\dg\AR$ (Secs.~\ref{sec:basis} and~\ref{sec:setup}). These block-restricted vectors define a prolongation
 operator $\Pro$, and the coarse operator of a fine operator $\mathcal F$ is its Galerkin projection
 $\Pro\dg \mathcal F\Pro$. Because the low modes are locally coherent~\cite{Luscher}, a few vectors per block
 suffice; the \emph{setup} cost of computing them is paid once per gauge field. Since the setup uses
@@ -752,7 +752,8 @@ of $\alpha$; only $M_c$ is rebuilt when the form or $\alpha$ changes.
 
 \New In Secs.~\ref{sec:correction}--\ref{sec:smoother}, we formulate the
 prolongation, coarse operators, coarse solvers, and two-grid cycle for an arbitrary set of
-even-site vectors $y_1,\dots,y_n$ approximating the low modes of $\AR$. The setup procedure that
+$n$ \emph{setup vectors} $y_1,\dots,y_n$, even-site vectors approximating the low modes of $\AR$;
+Sec.~\ref{sec:basis} builds the test vectors from them. The setup procedure that
 generates and iteratively refines these vectors via Chebyshev filtering and bootstrapping is
 detailed in Sec.~\ref{sec:setup}.
 
@@ -765,9 +766,9 @@ the solver to beat, works there. But the Schur complement reaches two hops, so t
 methods make a choice (Table~\ref{tab:approaches}). HDCG solves on the even sites and coarsens the
 squared Schur complement, with an $81$-point coarse stencil~\cite{HDCG}. The methods with a small
 coarse stencil work on all lattice sites. HDCR~\cite{HDCR} coarsens $\gamma_5RD$, Boyle and
-Oare~\cite{BoyleOare} coarsen $\Dpv\dg D$, and MG-PV~\cite{BCHW,BY} coarsens $D$ and $\Dpv$
+Oare~\cite{BoyleOare} coarsen $\Dpv\dg D$, and the Pauli--Villars multigrid (MG-PV)~\cite{BCHW,BY} coarsens $D$ and $\Dpv$
 separately on a coarse lattice that keeps the fifth dimension. \New We keep separate coarse
-operators for the quark and Pauli--Villars factors (coarsening $D$ or $DB_5^{-1}$, and $\Dpv$), apply them
+operators for the quark and Pauli--Villars factors (coarsening $D$ and $\Dpv$), apply them
 to the even-odd operator, and make the coarse lattice four-dimensional.
 
 \begin{table}[t]
@@ -788,7 +789,7 @@ HDCG~\cite{HDCG,BoyleMRHS} & even sites, $S\dg S$ & $S\dg S$ (four hops) & $81$ 
 HDCR~\cite{HDCR} & all sites, $\gamma_5RD$ & $\gamma_5RD$, $c=0$ (one hop) & $9$ points\\
 MG-PV~\cite{BCHW,BY} & all sites, $\Dpv\dg D$ & $D$ and $\Dpv$ separately, $c=0$ & $9$ points per slice\\
 Boyle and Oare~\cite{BoyleOare} & all sites, $\Dpv\dg D$ & $\Dpv\dg D$ (two hops) & $33$ points\\
-this work & even sites, $\AR$ or $\AL$ & \New $D$ or $DB_5^{-1}$, and $\Dpv$ (one hop) & $9$ points each, $M_c$ one\\
+this work & even sites, $\AR$ or $\AL$ & \New $D$ and $\Dpv$ separately (one hop) & $9$ points each\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -808,9 +809,40 @@ an $81$-point stencil, because $S$ reaches two hops (through $D_{oe}$ and $D_{eo
 reaches four. Writing $S^{-1}=J\dg D^{-1}J$ and $(\Spv\dg)^{-1}=J\dg(\Dpv\dg)^{-1}J$
 reduces the two factors to one-hop whole-lattice operators.
 
-\New We consider two nine-point coarsenings of the quark factor in Eq.~\eqref{eq:ARinv}. In the
-\emph{shared-basis} variant, one prolongation $\Pro$ built from both lifts $\{s,\hat t\}$
-(Sec.~\ref{sec:basis}) serves both factors and coarsens $D$ directly as $\Dc=\Pro\dg D\Pro$, giving
+\New We replace each whole-lattice inverse in Eq.~\eqref{eq:ARinv} by its Galerkin
+approximation. Each form (the right form, or the left form with $\alpha$)
+can be written as Eq.~\eqref{eq:ARinv} with three site-local factors. $O_R$ acts first on the
+even-site residual, $O_M$ stands between the two inverses, and $O_L$ acts last
+(Table~\ref{tab:factors}). For example, for the left form with $\alpha$ in both operators,
+Eq.~\eqref{eq:ALalpha} gives
+\begin{equation}
+\AL^{(\alpha)\,-1}=Q_e^{-1}\,S^{-1}\,\Ce Q_e^2\Cpve\dg\,(\Spv\dg)^{-1}\,Q_e^{-1},
+\end{equation}
+so $O_R=Q_e^{-1}$, $O_M=\Ce Q_e^2\Cpve\dg$ and $O_L=Q_e^{-1}$. The two coarse inverses are those
+of \New $D$ and $\Dpv$ without $\alpha$; within the correction, $\alpha$ is in these factors only.
+
+\begin{table}[t]
+\centering
+\caption{Site-local factors of the coarse correction~\eqref{eq:corrplain} (and of
+Eq.~\eqref{eq:corr} in Sec.~\ref{sec:split}); $O_M$ enters through $M_c$. They follow from
+$\tilde A^{-1}$ with $S^{-1}=J\dg D^{-1}J$; with $\alpha$ the site-diagonal blocks are $\Ce Q_e$
+and $Q_e\Cpve\dg$. The numerical results use the second row.}
+\label{tab:factors}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+form & $O_R$ & $O_M$ & $O_L$\\
+\midrule
+right, any $\alpha$ & $\Cpve\dg$ & $1$ & $\Ce$\\
+left, $\alpha$ in $D$ only & $1$ & $\Ce Q_e\Cpve\dg$ & $Q_e^{-1}$\\
+left, $\alpha$ in $D$ and $\Dpv$ & $Q_e^{-1}$ & $\Ce Q_e^2\Cpve\dg$ & $Q_e^{-1}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+One prolongation $\Pro$ (Sec.~\ref{sec:agg}) serves both factors. It coarsens $D$ directly as
+$\Dc=\Pro\dg D\Pro$ and $\Dpv$ as $\Dcpv=\Pro\dg\Dpv\Pro$, and the correction of an even-site
+residual $r$ is
 \begin{equation}
 \begin{aligned}
 e&=O_L\;J\dg\Pro\,(\Pro\dg D\Pro)^{-1}\Pro\dg J\;\;O_M\;\;
@@ -824,81 +856,113 @@ coarse inverses into the coarse matrix
 \begin{equation*}
 M_c=\Pro\dg J\,O_M\,J\dg\Pro ,
 \end{equation*}
-which maps a coarse vector to a coarse vector; the two lines differ only in rounding.
-For M\"obius fermions with $c\neq0$, however, $D$ is not $\Gfive$-Hermitian (Eq.~\eqref{eq:g5herm}),
-so $\Pro\dg D\Pro$ does not inherit coarse chirality symmetry.
-
-In the \emph{split-basis} variant, we restore coarse chirality symmetry by factoring out the
-site-local matrix $B_5=b-cY$ of Eq.~\eqref{eq:DB5} and writing $D^{-1}=B_5^{-1}\Dsym^{-1}$, where
-\begin{equation}
-\Dsym=DB_5^{-1}=D_{\mathrm{diag}}B_5^{-1}-\tfrac12K
-\label{eq:Dsym}
-\end{equation}
-by Eq.~\eqref{eq:D}. Because $B_5$ is site-local, $\Dsym$ remains one-hop, and by
-$\Gfive B_5\dg\Gfive=B_5$ and Eq.~\eqref{eq:b5sim} it is $\Gfive$-Hermitian,
-\begin{equation}
-\Gfive\Dsym\dg\Gfive=\big(\Gfive B_5\dg\Gfive\big)^{-1}\,\Gfive D\dg\Gfive
-=B_5^{-1}\,B_5DB_5^{-1}=\Dsym .
-\label{eq:Dsymherm}
-\end{equation}
-Both $D$ (or $\Dsym$) and $\Dpv\dg$ are nearest-neighbor in four dimensions, and every aggregate
-covers the whole fifth dimension, so both Galerkin coarse operators are nine-point
-(Sec.~\ref{sec:coarseops}).
-
-\New In the split-basis variant, we replace each whole-lattice inverse in Eq.~\eqref{eq:ARinv} by
-its Galerkin approximation using a prolongation $\Pq$ for $\mathcal F=\Dsym$ (built from $B_5s$)
-and a separate prolongation $\Pv$ for $\mathcal F=\Dpv\dg$ (built from $\hat t$).
-Sec.~\ref{sec:agg} derives why $c\neq0$ leads to separate chirality-split bases for the two
-factors, and Sec.~\ref{sec:coarseops} shows that $\Dc=\Pq\dg\Dsym\Pq$ inherits the chirality
-symmetry of Eq.~\eqref{eq:Dsymherm}. Sec.~\ref{sec:ls16comp} compares both variants numerically
-across $L_s=8$ and $L_s=16$. The outer system stays on the even sites, with $J$ and $J\dg$
-transferring the residual to the whole lattice and back. For both forms and any $\alpha$, the
-split-basis correction of an even-site residual $r$ is
-\begin{equation}
-\begin{aligned}
-e&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg J\;\;O_M\;\;
-  J\dg\Pv\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg J\;\;O_R\,r\\
-&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\,M_c\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\,\Pv\dg J\;O_R\,r,
-\end{aligned}
-\label{eq:corr}
-\end{equation}
-with $\Dc=\Pq\dg\Dsym\Pq$ and \New $M_c=\Pq\dg J\,O_M\,J\dg\Pv$, which maps a coarse vector of the
-Pauli--Villars basis to one of the quark basis. \New In both variants we call the quark coarse
-operator $\Dc$ ($\Pro\dg D\Pro$ or $\Pq\dg\Dsym\Pq$) and the Pauli--Villars one $\Dcpv$
-($\Pro\dg\Dpv\Pro$ or $\Pv\dg\Dpv\Pv$).
-Sec.~\ref{sec:coarseops} shows that in both variants $M_c$ couples no two coarse sites.
-
-\New The site-local factors $O_R$, $O_M$, $O_L$ of Table~\ref{tab:factors} come from
-writing each $\tilde A^{-1}$ as in Eq.~\eqref{eq:ARinv}. For example, for the left form with
-$\alpha$ in both operators, Eq.~\eqref{eq:ALalpha} gives
-\begin{equation}
-\AL^{(\alpha)\,-1}=Q_e^{-1}\,S^{-1}\,\Ce Q_e^2\Cpve\dg\,(\Spv\dg)^{-1}\,Q_e^{-1},
-\end{equation}
-so $O_R=Q_e^{-1}$, $O_M=\Ce Q_e^2\Cpve\dg$ and $O_L=Q_e^{-1}$. The two coarse inverses are those
-of \New $D$ (or $\Dsym$) and $\Dpv$ without $\alpha$; within the correction, $\alpha$ is in these
-factors only. \New In Eq.~\eqref{eq:corr}, $B_5$ and $J\dg$ commute since $B_5$ is site-local, so
-$J\dg B_5^{-1}=B_{5,e}^{-1}J\dg$; $B_{5,e}^{-1}$ comes before $O_L$, since for $\alpha\neq1$ it does
-not commute with $O_L=Q_e^{-1}$. Figure~\ref{fig:correction} follows a residual through both
-corrections. \New The residual moves from the even sites to the coarse lattice once and back
-once. Between the two coarse solves it stays on the coarse lattice, where $M_c$ maps the result of
-the first solve to the right-hand side of the second.
+which maps a coarse vector to a coarse vector; the two lines differ only in rounding. The residual
+moves from the even sites to the coarse lattice once and back once. Between the two coarse solves
+it stays on the coarse lattice, where $M_c$ maps the result of the first solve to the right-hand
+side of the second. Both $D$ and $\Dpv\dg$ are nearest-neighbor in four dimensions, and every
+aggregate covers the whole fifth dimension, so both Galerkin coarse operators are nine-point
+(Sec.~\ref{sec:coarseops}), and $M_c$ couples no two coarse sites.
 
 \paragraph{\New Cost of factorized coarsening.} Coarsening the product
 $\Dpv\dg D$ directly produces a $33$-point coarse stencil~\cite{BoyleOare}, whereas truncating
 either $\Dpv\dg D$ or $\AR$ to nearest neighbors destroys the Galerkin property. Coarsening the two
 factors separately avoids these wider stencils at two expenses. Each cycle performs two coarse
-solves (one for $\Dpv\dg$ and one for \New $D$ or $\Dsym$), and the product of the two Galerkin
-inverses in Eqs.~\eqref{eq:corrplain} and~\eqref{eq:corr} differs in general from the Galerkin
-inverse of the product. \New Compared with the first lines of Eqs.~\eqref{eq:corrplain}
-and~\eqref{eq:corr}, the second lines save one prolongation, one restriction and one
-fine-lattice application of $O_M$ per cycle. $M_c$ is built for each prolongation and each set of
-factors by applying $JO_MJ\dg$ to every column of $\Pro$ (or $\Pv$) and restricting the results
-with $\Pro\dg$ (or $\Pq\dg$). It is stored as one block per coarse site, against nine for each
-coarse operator (Sec.~\ref{sec:coarseops}). Incorporating both lifts of each setup vector (Sec.~\ref{sec:basis})
-restores exactness of the correction on the test vectors (Sec.~\ref{sec:exactness}), either in one
-shared basis $\Pro$ of $2n$ test vectors ($4n$ columns per coarse site) or in separate bases $\Pq$
-and $\Pv$ of $n$ test vectors each ($2n$ columns per coarse site, using the same prolongation
-memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$ to $2n\times2n$).
+solves (one for $\Dpv\dg$ and one for $D$), and the product of the two Galerkin inverses in
+Eq.~\eqref{eq:corrplain} differs in general from the Galerkin inverse of the product. \New Compared
+with the first line of Eq.~\eqref{eq:corrplain}, the second saves one prolongation, one
+restriction and one fine-lattice application of $O_M$ per cycle. $M_c$ is built for each set of
+factors by applying $JO_MJ\dg$ to every column of $\Pro$ and restricting the results with
+$\Pro\dg$. It is stored as one block per coarse site, against nine for each coarse operator
+(Sec.~\ref{sec:coarseops}).
+
+\subsubsection{The lifts \texorpdfstring{$\hat s$}{s} and \texorpdfstring{$\hat t$}{t}}
+\label{sec:basis}
+\New The setup (Sec.~\ref{sec:setup}) gives the setup vectors $y_1,\dots,y_n$. A coarse correction should remove at least these
+vectors exactly, so that with exact coarse solves the correction of the residual $r=\AR y$ is $y$,
+where $y$ stands for any one of them.
+For a single Galerkin inverse with prolongation $\Pro$, this holds whenever the vector lies in
+$\operatorname{range}\Pro$. If \New $\mathcal Fx=b$ for a fine operator $\mathcal F$ and $x=\Pro c$, then
+\begin{equation}
+\Pro(\Pro\dg \mathcal F\Pro)^{-1}\Pro\dg b=\Pro(\Pro\dg \mathcal F\Pro)^{-1}\Pro\dg \mathcal F\Pro c=\Pro c=x .
+\label{eq:galexact}
+\end{equation}
+Eq.~\eqref{eq:corrplain} is a product of two such inverses with $M_c$ between them.
+Sec.~\ref{sec:agg} makes the columns of $\Pro$ from chosen vectors on all lattice sites, and every
+chosen vector then lies in its range. So we follow $r=\AR y$ through the two solves, find the
+vector each solve must return, and choose these vectors. The right form has $O_R=\Cpve\dg$,
+$O_M=1$, $O_L=\Ce$ (Table~\ref{tab:factors}).
+
+\paragraph{The first solve.} By Eq.~\eqref{eq:AR}, the residual after $O_R$ is
+\begin{align*}
+O_Rr&=\Cpve\dg(\Spv\Cpve^{-1})\dg S\Ce^{-1}y\\
+&=\Cpve\dg(\Cpve^{-1})\dg\,\Spv\dg\,S\Ce^{-1}y\\
+&=\Spv\dg a,\qquad a\equiv S\Ce^{-1}y .
+\end{align*}
+The first solve, with $\mathcal F=\Dpv\dg$, gets the right-hand side
+$J\Spv\dg a$. By Eq.~\eqref{eq:galexact} it returns the solution $\hat t$ of
+\begin{equation*}
+\Dpv\dg\hat t=J\Spv\dg a=\begin{pmatrix}\Spv\dg a\\0\end{pmatrix}
+\end{equation*}
+if $\hat t\in\operatorname{range}\Pro$. We solve for $\hat t$ by eliminating the odd sites, as
+in the proof of $(\Spv\dg)^{-1}=J\dg(\Dpv\dg)^{-1}J$ (Sec.~\ref{sec:eo}). The block form of
+$\Dpv\dg$ is the conjugate transpose of Eq.~\eqref{eq:Dblocks} for $\Dpv$,
+\begin{equation*}
+\Dpv\dg=\begin{pmatrix}\Cpve\dg&(D_{\mathrm{PV},oe})\dg\\(D_{\mathrm{PV},eo})\dg&\Cpvo\dg\end{pmatrix}.
+\end{equation*}
+The odd rows have zero on the right:
+\begin{align*}
+(D_{\mathrm{PV},eo})\dg\hat t_e+\Cpvo\dg\hat t_o&=0,\\
+\hat t_o&=-(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg\hat t_e .
+\end{align*}
+With this $\hat t_o$ the even rows read
+\begin{align*}
+\Cpve\dg\hat t_e+(D_{\mathrm{PV},oe})\dg\hat t_o
+&=\big(\Cpve\dg-(D_{\mathrm{PV},oe})\dg(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg\big)\hat t_e\\
+&=\Spv\dg\hat t_e=\Spv\dg a ,
+\end{align*}
+so $\hat t_e=a$.
+
+\paragraph{The second solve.} The first solve returned $\hat t=\Pro c_1$ for a
+coarse vector $c_1$, and $O_M=1$, so the second solve gets the coarse right-hand side
+\begin{equation*}
+M_cc_1=\Pro\dg JO_MJ\dg\hat t=\Pro\dg J\hat t_e=\Pro\dg Ja,\qquad
+Ja=\begin{pmatrix}S\Ce^{-1}y\\0\end{pmatrix}.
+\end{equation*}
+\New This is $\Pro\dg b$ with $b=Ja$, so with $\mathcal F=D$ Eq.~\eqref{eq:galexact} returns the
+solution $\hat s$ of $D\hat s=J S\Ce^{-1}y$ if $\hat s\in\operatorname{range}\Pro$. We find
+$\hat s$ by eliminating the odd sites in the same way. With the blocks of
+Eq.~\eqref{eq:Dblocks}, the odd rows give
+\begin{align*}
+D_{oe}\hat s_e+\Co\hat s_o&=0,\\
+\hat s_o&=-\Co^{-1}D_{oe}\hat s_e ,
+\end{align*}
+and the even rows then read
+\begin{align*}
+\Ce\hat s_e+D_{eo}\hat s_o&=\big(\Ce-D_{eo}\Co^{-1}D_{oe}\big)\hat s_e\\
+&=S\hat s_e=S\Ce^{-1}y ,
+\end{align*}
+so $\hat s_e=\Ce^{-1}y$. The last factors give the correction,
+\begin{equation*}
+e=O_LJ\dg\hat s=\Ce\hat s_e=\Ce\Ce^{-1}y=y .
+\end{equation*}
+
+\paragraph{The two lifts.} The two solves thus need the vectors
+\begin{equation}
+\begin{aligned}
+\hat s&=\big(\Ce^{-1}y,\;-\Co^{-1}D_{oe}\Ce^{-1}y\big),\\
+\hat t&=\big(a,\;-(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg a\big),\qquad a=S\Ce^{-1}y=J\dg D\hat s ,
+\end{aligned}
+\label{eq:lifts}
+\end{equation}
+where $a=J\dg D\hat s$ because $D\hat s=J S\Ce^{-1}y$. The setup uses this form, building $\hat s$
+from $y$, applying $D$ once and taking the even sites to get $a$ without applying the two-hop
+$S$. We call $\hat s$ (the quark lift) and $\hat t$ (the Pauli--Villars lift) the two
+\emph{lifts} of $y$; both are vectors on all lattice sites. Each lift extends a field on the even
+sites to all lattice sites by solving the odd rows of one operator, as $\psi_o$ is rebuilt from
+$\psi_e$ after an even-odd solve. The correction returns $y$ when
+$\hat s,\hat t\in\operatorname{range}\Pro$. Sec.~\ref{sec:agg} builds $\Pro$ from them, and
+Sec.~\ref{sec:exactness} states the result. Figure~\ref{fig:correction} follows a residual
+through the correction.
 
 \begin{figure}[tbp]
 \centering
@@ -918,7 +982,7 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
   lane/.style={font=\footnotesize\itshape,text=black!60,anchor=east},
   panel/.style={font=\small\bfseries,anchor=west}]
   % Panel (a): shared basis
-  \node[panel] at (-0.9,0.58) {(a) Shared basis, Eq.~\eqref{eq:corrplain}};
+  \node[panel] at (-0.9,0.58) {Eq.~\eqref{eq:corrplain}};
   \foreach \y/\name in {0/even sites, -1/all sites, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]     (ar)  at (0,0)       {$r$\exactval{=\AR y}};
@@ -926,9 +990,9 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
   \node[pvsolve] (ac1) at (3.4,-2)    {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
   \node[val]     (ak1) at (5.9,-2)    {$c_1$\exactval{\Pro c_1=\hat t}};
   \node[mcmat]   (amc) at (7.6,-2)    {$M_c$};
-  \node[val]     (ak2) at (9.1,-2)    {$c_2$\exactval{=\Pro\dg Ds}};
+  \node[val]     (ak2) at (9.1,-2)    {$c_2$\exactval{=\Pro\dg D\hat s}};
   \node[qsolve]  (ac2) at (11.3,-2)   {$(\Pro\dg D\Pro)^{-1}$};
-  \node[val]     (aw4) at (12.9,-1)   {$v$\exactval{=s}};
+  \node[val]     (aw4) at (12.9,-1)   {$v$\exactval{=\hat s}};
   \node[val]     (ae)  at (14.4,0)    {$e$\exactval{=y}};
   \draw[->] (ar)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (aw1);
   \draw[->] (aw1) -- node[lab,sloped,above] {$\Pro\dg$} (ac1);
@@ -938,153 +1002,15 @@ memory at equal $n$ while shrinking each coarse operator block from $4n\times4n$
   \draw[->] (ak2) -- (ac2);
   \draw[->] (ac2) -- node[lab,sloped,above] {$\Pro$} (aw4);
   \draw[->] (aw4) -- node[lab,sloped,above,pos=0.42] {$O_LJ\dg$} (ae);
-  % Panel (b): split basis
-  \begin{scope}[yshift=-4.75cm]
-  \node[panel] at (-0.9,0.58) {(b) Split basis, Eq.~\eqref{eq:corr}};
-  \foreach \y/\name in {0/even sites, -1/all sites, -2/coarse lattice}
-    \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
-  \node[val]     (r)  at (0,0)       {$r$\exactval{=\AR y}};
-  \node[val]     (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
-  \node[pvsolve] (c1) at (3.4,-2)    {$(\Pv\dg\Dpv\dg\Pv)^{-1}$};
-  \node[val]     (k1) at (5.9,-2)    {$c_1$\exactval{\Pv c_1=\hat t}};
-  \node[mcmat]   (mc) at (7.45,-2)   {$M_c$};
-  \node[val]     (k2) at (9.0,-2)    {$c_2$\exactval{=\Pq\dg Ds}};
-  \node[qsolve]  (c2) at (11.8,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
-  \node[val]     (w4) at (13.1,-1)   {$v$\exactval{=B_5s}};
-  \node[val]     (e)  at (14.4,0)    {$e$\exactval{=y}};
-  \draw[->] (r)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (w1);
-  \draw[->] (w1) -- node[lab,sloped,above] {$\Pv\dg$} (c1);
-  \draw[->] (c1) -- (k1);
-  \draw[->] (k1) -- (mc);
-  \draw[->] (mc) -- (k2);
-  \draw[->] (k2) -- (c2);
-  \draw[->] (c2) -- node[lab,sloped,above] {$\Pq$} (w4);
-  \draw[->] (w4) -- node[lab,sloped,above,pos=0.38] {$O_LJ\dg B_5^{-1}$} (e);
-  \end{scope}
 \end{tikzpicture}
-\caption{One factorized coarse correction, from $r$ (left) to $e$ (right), on its three lattices
-(the Pauli--Villars coarse solve in orange, the quark solve in green, the coarse matrix $M_c$ in
-purple) for (a) the shared-basis variant of Eq.~\eqref{eq:corrplain} and (b) the split-basis
-variant of Eq.~\eqref{eq:corr}, both in their second lines. $c_1$ is the result of the first coarse
-solve, $c_2=M_cc_1$ the right-hand side of the second, and $v$ its result on all lattice sites. In
-blue are the values for $r=\AR y$ in the right form with exact coarse solves
-(Eq.~\eqref{eq:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$), with $s$ and $\hat t$ from
-Sec.~\ref{sec:basis}.}
+\caption{One coarse correction, Eq.~\eqref{eq:corrplain} in its second line, from $r$ (left) to $e$
+(right) on its three lattices: the Pauli--Villars coarse solve in orange, the quark solve in green,
+the coarse matrix $M_c$ in purple. $c_1$ is the result of the first coarse solve, $c_2=M_cc_1$ the
+right-hand side of the second, and $v$ its result on all lattice sites. In blue are the values for
+$r=\AR y$ in the right form with exact coarse solves ($O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$), with the
+lifts $\hat s$ and $\hat t$ of Eq.~\eqref{eq:lifts}.}
 \label{fig:correction}
 \end{figure}
-
-\begin{table}[t]
-\centering
-\caption{Site-local factors of the corrections~\eqref{eq:corrplain} and~\eqref{eq:corr}; $O_M$
-enters through $M_c$. They follow from $\tilde A^{-1}$ with $S^{-1}=J\dg D^{-1}J$; with $\alpha$ the site-diagonal blocks
-are $\Ce Q_e$ and $Q_e\Cpve\dg$.}
-\label{tab:factors}
-\renewcommand{\arraystretch}{1.25}
-\begin{tabular}{@{}lccc@{}}
-\toprule
-form & $O_R$ & $O_M$ & $O_L$\\
-\midrule
-right, any $\alpha$ & $\Cpve\dg$ & $1$ & $\Ce$\\
-left, $\alpha$ in $D$ only & $1$ & $\Ce Q_e\Cpve\dg$ & $Q_e^{-1}$\\
-left, $\alpha$ in $D$ and $\Dpv$ & $Q_e^{-1}$ & $\Ce Q_e^2\Cpve\dg$ & $Q_e^{-1}$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsubsection{The lifts \texorpdfstring{$s$}{s}, \texorpdfstring{$B_5s$}{B5 s}, and \texorpdfstring{$\hat t$}{t}}
-\label{sec:basis}
-\New The setup (Sec.~\ref{sec:setup}) gives vectors $y_1,\dots,y_n$ on the even
-sites that approximate low modes of $\AR$. A coarse correction should remove at least these
-vectors exactly, so that with exact coarse solves the correction of the residual $r=\AR y$ is $y$.
-For a single Galerkin inverse with prolongation $\Pro$, this holds whenever the vector lies in
-$\operatorname{range}\Pro$. If \New $\mathcal Fx=b$ and $x=\Pro c$, then
-\begin{equation}
-\Pro(\Pro\dg \mathcal F\Pro)^{-1}\Pro\dg b=\Pro(\Pro\dg \mathcal F\Pro)^{-1}\Pro\dg \mathcal F\Pro c=\Pro c=x .
-\label{eq:galexact}
-\end{equation}
-Eqs.~\eqref{eq:corrplain} and~\eqref{eq:corr} are products of two such inverses (with shared
-$\Pro$ for $\Dpv\dg$ and $D$, or separate $\Pv$ for $\Dpv\dg$ and $\Pq$ for $\Dsym$) with $M_c$
-between them. Sec.~\ref{sec:agg} makes the columns of each prolongation from chosen
-vectors on all lattice sites, and every chosen vector then lies in its range. So we follow
-$r=\AR y$ through the two solves, find the vector each solve must return, and choose these vectors.
-The right form has $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$ (Table~\ref{tab:factors}).
-
-\paragraph{The first solve.} By Eq.~\eqref{eq:AR}, the residual after $O_R$ is
-\begin{align*}
-O_Rr&=\Cpve\dg(\Spv\Cpve^{-1})\dg S\Ce^{-1}y\\
-&=\Cpve\dg(\Cpve^{-1})\dg\,\Spv\dg\,S\Ce^{-1}y\\
-&=\Spv\dg a,\qquad a\equiv S\Ce^{-1}y .
-\end{align*}
-The first solve, with $\mathcal F=\Dpv\dg$ (and $\Pro$ or $\Pv$), gets the right-hand side
-$J\Spv\dg a$. By Eq.~\eqref{eq:galexact} it returns the solution $\hat t$ of
-\begin{equation*}
-\Dpv\dg\hat t=J\Spv\dg a=\begin{pmatrix}\Spv\dg a\\0\end{pmatrix}
-\end{equation*}
-if $\hat t$ lies in the Pauli--Villars coarse space ($\operatorname{range}\Pro$ or
-$\operatorname{range}\Pv$). We solve for $\hat t$ by eliminating the odd sites, as
-in the proof of $(\Spv\dg)^{-1}=J\dg(\Dpv\dg)^{-1}J$ (Sec.~\ref{sec:eo}). The block form of
-$\Dpv\dg$ is the conjugate transpose of Eq.~\eqref{eq:Dblocks} for $\Dpv$,
-\begin{equation*}
-\Dpv\dg=\begin{pmatrix}\Cpve\dg&(D_{\mathrm{PV},oe})\dg\\(D_{\mathrm{PV},eo})\dg&\Cpvo\dg\end{pmatrix}.
-\end{equation*}
-The odd rows have zero on the right:
-\begin{align*}
-(D_{\mathrm{PV},eo})\dg\hat t_e+\Cpvo\dg\hat t_o&=0,\\
-\hat t_o&=-(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg\hat t_e .
-\end{align*}
-With this $\hat t_o$ the even rows read
-\begin{align*}
-\Cpve\dg\hat t_e+(D_{\mathrm{PV},oe})\dg\hat t_o
-&=\big(\Cpve\dg-(D_{\mathrm{PV},oe})\dg(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg\big)\hat t_e\\
-&=\Spv\dg\hat t_e=\Spv\dg a ,
-\end{align*}
-so $\hat t_e=a$.
-
-\paragraph{The second solve.} The first solve returned $\hat t=\Pro c_1$ (or $\Pv c_1$) for a
-coarse vector $c_1$, and $O_M=1$, so the second solve gets the coarse right-hand side
-\begin{equation*}
-M_cc_1=\Pro\dg JO_MJ\dg\hat t=\Pro\dg J\hat t_e=\Pro\dg Ja,\qquad
-Ja=\begin{pmatrix}S\Ce^{-1}y\\0\end{pmatrix},
-\end{equation*}
-with $\Pq\dg$ in place of $\Pro\dg$ in the split-basis variant. \New This is $\Pro\dg b$ (or
-$\Pq\dg b$) with $b=Ja$. In the shared-basis variant ($\mathcal F=D$ with $\Pro$), Eq.~\eqref{eq:galexact} returns the
-solution $s$ of $Ds=J S\Ce^{-1}y$ if $s\in\operatorname{range}\Pro$. In the split-basis variant
-($\mathcal F=\Dsym$ with $\Pq$), it returns the solution $x$ of $\Dsym x=J S\Ce^{-1}y$ if
-$x\in\operatorname{range}\Pq$; since $\Dsym x=DB_5^{-1}x$, this is $x=B_5s$, and applying
-$B_5^{-1}$ recovers $s$. We find $s$ by eliminating the odd sites in the same way. With the blocks of
-Eq.~\eqref{eq:Dblocks}, the odd rows give
-\begin{align*}
-D_{oe}s_e+\Co s_o&=0,\\
-s_o&=-\Co^{-1}D_{oe}s_e ,
-\end{align*}
-and the even rows then read
-\begin{align*}
-\Ce s_e+D_{eo}s_o&=\big(\Ce-D_{eo}\Co^{-1}D_{oe}\big)s_e\\
-&=Ss_e=S\Ce^{-1}y ,
-\end{align*}
-so $s_e=\Ce^{-1}y$. The last factors give the correction,
-\begin{equation*}
-e=O_LJ\dg s=\Ce s_e=\Ce\Ce^{-1}y=y
-\end{equation*}
-(with $s=B_5^{-1}(B_5s)$ in the split-basis variant).
-
-\paragraph{The two lifts.} The two solves thus need the vectors
-\begin{equation}
-\begin{aligned}
-s&=\big(\Ce^{-1}y,\;-\Co^{-1}D_{oe}\Ce^{-1}y\big),\\
-\hat t&=\big(a,\;-(\Cpvo\dg)^{-1}(D_{\mathrm{PV},eo})\dg a\big),\qquad a=S\Ce^{-1}y=J\dg Ds ,
-\end{aligned}
-\label{eq:lifts}
-\end{equation}
-where $a=J\dg Ds$ because $Ds=J S\Ce^{-1}y$. The setup uses this form, building $s$ from $y$,
-applying $D$ once and taking the even sites to get $a$ without applying the two-hop $S$. We call $s$ and $\hat t$ the two \emph{lifts} of $y$.
-\New In the split-basis variant, the second solve returns $B_5s$, which the setup gets from $s$ by
-the site-local $B_5$. Each lift extends a field on the even sites to all lattice sites by solving
-the odd rows of one operator, as $\psi_o$ is rebuilt from $\psi_e$ after an even-odd solve. The
-correction returns $y$ when $s,\hat t\in\operatorname{range}\Pro$ (shared basis) or
-$\hat t\in\operatorname{range}\Pv$ and $B_5s\in\operatorname{range}\Pq$ (split basis).
-Sec.~\ref{sec:agg} builds the prolongations from them, and Sec.~\ref{sec:exactness} states the
-result.
 
 \subsubsection{Aggregation and prolongation}
 \label{sec:agg}
@@ -1093,8 +1019,9 @@ coarse vector with a few components to each block, and define the map $\Pro$ fro
 a fine field.
 We divide the four-dimensional lattice into rectangular blocks $X$; the blocks are fixed before
 $\Pro$ and do not depend on the operators. A block is not cut in the fifth dimension, so it
-holds all $(x,s)$ with $x\in X$ and $s=0,\dots,L_s-1$. With $4^4$ blocks on $24^3\times48$ there
-are $6^3\times12$ blocks, and a fine field has $4^4\times L_s\times12$ complex components on each.
+holds all $(x,s)$ with $x\in X$ and fifth coordinate $s=0,\dots,L_s-1$. With $4^4$ blocks on
+$24^3\times48$ there are $6^3\times12$ blocks, and a fine field has $4^4\times L_s\times12$ complex
+components on each.
 The \emph{coarse lattice} has one site for each block, and two coarse sites are neighbors in
 direction $\mu$ when their blocks are. A coarse vector $c$ has $2n_v$ complex components
 $c_{X,1},\dots,c_{X,2n_v}$ on each coarse site $X$. On each block we construct below $2n_v$
@@ -1110,15 +1037,17 @@ $\Pro\dg\psi$ collects the projections of $\psi$ on them.
 The coarse vector with the single component $c_{X,l}=1$ is mapped to $q_{X,l}$, so the
 $q_{X,l}$ are the columns of $\Pro$.
 
-\New Each prolongation operator $\Pro$ is constructed from a set of $n_v$ full-lattice \emph{test
-vectors} $v_1,\dots,v_{n_v}$. Below, $v$ stands for any one of them. We split each test vector $v$ into its $\Gfive$ eigencomponents
+\New The prolongation is constructed from $n_v$ full-lattice \emph{test vectors}
+$v_1,\dots,v_{n_v}$, the $n_v=2n$ lifts $\{\hat s_1,\dots,\hat s_n,\hat t_1,\dots,\hat t_n\}$ of
+the setup vectors. Below, $v$ stands for any one of them. We split each test vector $v$ into its $\Gfive$ eigencomponents
 $v_\pm=\frac12(1\pm\Gfive)v$ and cut each of them into pieces, one per block, each equal to $v_\pm$
 on the sites of its block and zero elsewhere. For one block and one chirality, the pieces of the
 $n_v$ test vectors are the columns \New $z_k$ of a matrix $Z$. We orthonormalize them, $Z=\hat Q\hat R$ with $\hat R$
 upper triangular. The $n_v$ columns of $\hat Q$, zero outside the block, are
 $q_{X,1},\dots,q_{X,n_v}$ for the positive chirality and $q_{X,n_v+1},\dots,q_{X,2n_v}$ for the
 negative one. So the first $n_v$ components of a coarse site belong to positive and the last
-$n_v$ to negative $\Gfive$-chirality.
+$n_v$ to negative $\Gfive$-chirality, and a coarse site has $2n_v=4n$ components; we use $n=16$
+($n_v=32$, $64$ components per coarse site).
 
 \New By construction, every test vector $v=v_++v_-$ lies in
 $\operatorname{range}\Pro$, since its restriction to each block and chirality is a column
@@ -1133,30 +1062,6 @@ $v_\pm(L_s-1-s)=\pm\gamma_5v_\pm(s)$. So each part is fixed by its values for $s
 $\Pro$ is stored only there, at half the memory. On the even sites the transfer operators are $\Pro\dg J$ and
 $J\dg\Pro$.
 
-\paragraph{\New Shared and separate bases.} The two variants construct the prolongation from the
-$n$ setup vectors $y_1,\dots,y_n$ as follows:
-\begin{itemize}
-\item \emph{Shared basis (plain).} One prolongation $\Pro$ is built from all $n_v=2n$ vectors
-$\{s_1,\dots,s_n,\hat t_1,\dots,\hat t_n\}$ ($4n$ columns per coarse site) and used in both coarse
-solves of Eq.~\eqref{eq:corrplain}.
-\item \emph{Separate bases (split).} $\Pq$ is built from the $n$ vectors $B_5s_1,\dots,B_5s_n$ and
-$\Pv$ from the $n$ vectors $\hat t_1,\dots,\hat t_n$, so each basis has $n_v=n$ test vectors ($2n$
-columns per coarse site) and enters Eq.~\eqref{eq:corr}.
-\end{itemize}
-At $c\neq0$, $\Gfive B_5\Gfive=B_5\dg\neq B_5$ (Sec.~\ref{sec:C}), so $B_5$ does not commute with
-the projections $\frac12(1\pm\Gfive)$. For a single lift $s$, splitting $B_5s$ by $\Gfive$ spans
-$\operatorname{span}\{B_5s,\;\Gfive B_5s\}$, whereas splitting $s$ first and then multiplying by
-$B_5$ spans $\operatorname{span}\{B_5s,\;B_5\Gfive s\}$, a different subspace. For the quark
-factor, $\Dsym=DB_5^{-1}$ is $\Gfive$-Hermitian and its near-null vectors are $B_5s$, so chirality
-splitting acts on $B_5s$ in $\Pq$. For the adjoint Pauli--Villars factor,
-$\Dpv\dg=B_{\mathrm{PV},5}\dg(\Dpv B_{\mathrm{PV},5}^{-1})\dg$ with $B_{\mathrm{PV},5}=B_5|_{m=1}$
-has the $B_5$ factor on the left, so its lifts $\hat t$ carry no right-side $B_5$ and are split
-directly in $\Pv$. At equal $n$, storing $\Pq$ and $\Pv$ separately takes the same prolongation
-memory as one shared basis of $2n$ test vectors and halves the coarse dimension per site ($2n$
-versus $4n$ columns), quartering the entries in each coarse operator block. We use $n=16$
-($64$ columns per coarse site) for the shared basis and $n=20$ ($40$ columns per coarse site) for
-the split basis.
-
 \paragraph{\New CholeskyQR2.} We compute $Z=\hat Q\hat R$ through the Gram matrix $\hat G=Z\dg Z=\hat R\dg\hat R$, so
 the Cholesky factor of $\hat G$ is $\hat R$, and $\hat Q=Z\hat R^{-1}$ needs one Gram matrix, one Cholesky factor and
 one triangular solve. \New One pass loses orthogonality like the square of the condition number of
@@ -1165,35 +1070,29 @@ twice, where Gram--Schmidt reads it once per pair of columns. Where a pivot $\ha
 first pass falls below $10^{-12}\,\hat G_{jj}$, the block's vectors are nearly dependent and we use
 Gram--Schmidt instead.
 
-\subsubsection{\New Exactness on the test vectors}
+\subsubsection{\New Exactness on the setup vectors}
 \label{sec:exactness}
-\paragraph{The right form.} Let the two coarse operators in Eq.~\eqref{eq:corrplain} or
-Eq.~\eqref{eq:corr} be invertible, and let both coarse systems be solved exactly. Then the
-right-form correction returns the vector it is built from,
+\paragraph{The right form.} Let the two coarse operators in Eq.~\eqref{eq:corrplain} be
+invertible, and let both coarse systems be solved exactly. Then the right-form correction returns
+the setup vector it is built from,
 \begin{equation}
 e(\AR y)=y .
 \label{eq:exact}
 \end{equation}
-\New In the shared-basis variant, $\hat t,s\in\operatorname{range}\Pro$ so the two solves return
-$\hat t$ and $s$ by Eq.~\eqref{eq:galexact}. In the split-basis variant,
-$\hat t\in\operatorname{range}\Pv$ and $B_5s\in\operatorname{range}\Pq$ (Sec.~\ref{sec:agg}), so
-the two solves return $\hat t$ and $B_5s$, and multiplying by $B_5^{-1}$ yields $s$. In both
-variants, the correction then returns $y$.
+\New Since $\hat t,\hat s\in\operatorname{range}\Pro$, the two solves return $\hat t$ and $\hat s$
+by Eq.~\eqref{eq:galexact}, and the correction then returns $y$.
 
-\paragraph{\New Why both lifts.} If both factors instead used a single basis made from the quark
-lifts alone ($s_j$ in Eq.~\eqref{eq:corrplain}, or $B_5s_j$ in $\Pq$ for Eq.~\eqref{eq:corr}), the
-first solve would return $\hat t$ only if $\hat t$ lay in that span.
-Otherwise its result
-differs from $\hat t$, the second solve receives a right-hand side other than $\Pro\dg Ds$ (or
-$\Pq\dg Ds$), and $e\neq y$
-in general. The two lifts differ in the fifth dimension. Their odd parts are built
-with $\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$, and by Eq.~\eqref{eq:Cinv} and the transposed blocks
-of $D_{\mathrm{diag}}\dg$ these carry each chirality toward opposite ends of the fifth dimension. We therefore
-expect $\hat t$ not to lie in that span.\ifresults{} Sec.~\ref{sec:basischoice} measures the
-effect of leaving $\hat t$ out.\fi
+\paragraph{\New Why both lifts.} If both factors instead used a basis made from the quark
+lifts $\hat s_j$ alone, the first solve would return $\hat t$ only if $\hat t$ lay in their span.
+Otherwise its result differs from $\hat t$, the second solve receives a right-hand side other than
+$\Pro\dg D\hat s$, and $e\neq y$ in general. The two lifts differ in the fifth dimension. Their odd
+parts are built with $\Co^{-1}$ and with $(\Cpvo\dg)^{-1}$, and by Eq.~\eqref{eq:Cinv} and the
+transposed blocks of $D_{\mathrm{diag}}\dg$ these carry each chirality toward opposite ends of the
+fifth dimension. We therefore expect $\hat t$ not to lie in that span.\ifresults{}
+Sec.~\ref{sec:basischoice} measures the effect of leaving $\hat t$ out.\fi
 
 \paragraph{In practice.} Equation~\eqref{eq:exact} holds only approximately, because the stored
-prolongations contain the lifts only up to the rounding of their reduced-precision
+prolongation contains the lifts only up to the rounding of its reduced-precision
 storage, the coarse solves stop at a loose tolerance, and the Pauli--Villars solve is regularized.
 
 \paragraph{The left form.} \New We follow the left form in the same way, first at $\alpha=1$.
@@ -1203,16 +1102,14 @@ $r=\AL y'$ with $y'=\Ce^{-1}y$. By Eq.~\eqref{eq:AR}, with $a=S\Ce^{-1}y=Sy'$ as
 O_Rr=(\Cpve^{-1}\Spv)\dg\,\Ce^{-1}Sy'=\Spv\dg u,\qquad u\equiv(\Cpve\dg)^{-1}\Ce^{-1}a .
 \end{equation*}
 The first coarse solve must therefore return the Pauli--Villars lift $\hat t'$ of $u$, constructed
-from $u$ in the same manner as $\hat t$ is constructed from $a$. If $\hat t'=\Pro c_1'$ (or
-$\Pv c_1'$), its even-site component is $u$, so the second solve receives
-$M_cc_1'=\Pro\dg JO_Mu=\Pro\dg J\Ce\Cpve\dg(\Cpve\dg)^{-1}\Ce^{-1}a=\Pro\dg Ja$ (or the same
-with $\Pq\dg$), identical
-to the right-form case; it therefore returns $s$ (or $B_5s$), giving \New $e=O_LJ\dg s=\Ce^{-1}y=y'$.
-Exactness for the left form thus requires $\hat t'$ to lie in the Pauli--Villars coarse space
-($\operatorname{range}\Pro$ or $\operatorname{range}\Pv$). However, because $u$ differs from
-$a$ by the site-local matrix $(\Cpve\dg)^{-1}\Ce^{-1}$, which couples spin and the fifth dimension,
-$\hat t'$ does not generally lie in that space, and the correction is not exact
-for the left form. With $\alpha$ introduced in both operators, the same algebra yields
+from $u$ in the same manner as $\hat t$ is constructed from $a$. If $\hat t'=\Pro c_1'$, its
+even-site component is $u$, so the second solve receives
+$M_cc_1'=\Pro\dg JO_Mu=\Pro\dg J\Ce\Cpve\dg(\Cpve\dg)^{-1}\Ce^{-1}a=\Pro\dg Ja$, identical
+to the right-form case; it therefore returns $\hat s$, giving \New $e=O_LJ\dg\hat s=\Ce^{-1}y=y'$.
+Exactness for the left form thus requires $\hat t'\in\operatorname{range}\Pro$. However, because
+$u$ differs from $a$ by the site-local matrix $(\Cpve\dg)^{-1}\Ce^{-1}$, which couples spin and
+the fifth dimension, $\hat t'$ does not generally lie in that space, and the correction is not
+exact for the left form. With $\alpha$ introduced in both operators, the same algebra yields
 $u=(\Cpve\dg)^{-1}Q_e^{-2}\Ce^{-1}SQ_ey'$ and additionally requires the quark lift associated with
 $Q_ey'$.\ifresults{} In practice, the left form nevertheless converges cleanly, exhibiting nearly
 the same spectrum as the right form at $\alpha=1$ (\New Appendix~\ref{sec:spectrum}) and still benefiting
@@ -1220,49 +1117,33 @@ substantially from including $\hat t$ in the basis (Sec.~\ref{sec:basischoice}).
 
 \subsubsection{The coarse operators}
 \label{sec:coarseops}
-We assemble the coarse operators from the hops of the fine operators between neighboring blocks and
-from their parts within a block. This gives $\Dc=\Pro\dg D\Pro$ and $\Dcpv=\Pro\dg\Dpv\Pro$
-($4n\times4n$ blocks) in the shared-basis variant, or $\Dc=\Pq\dg\Dsym\Pq$ and $\Dcpv=\Pv\dg\Dpv\Pv$
-($2n\times2n$ blocks) in the split-basis variant. \New By Eq.~\eqref{eq:D}, the hop of $D$ is
-$-\frac12KB_5$, the four-dimensional hop times the $L_s\times L_s$ matrix $B_5$, and its part
-within a site is $D_{\mathrm{diag}}$. By Eq.~\eqref{eq:Dsym}, the hop of $\Dsym$ is $-\frac12K$, that of Shamir's
-operator, and its part within a site is $D_{\mathrm{diag}}B_5^{-1}$. $\Dpv$ is $D$ at $m=1$. By
-Eq.~\eqref{eq:Pdef} the entries of $\Dc$ are $q_{X',k}\dg Dq_{X,l}$ with the columns of $\Pro$
-(shared basis) or $q_{X',k}\dg\Dsym q_{X,l}$ with the columns of $\Pq$ (split basis), and those
-of $\Dcpv$ are $q_{X',k}\dg\Dpv q_{X,l}$ with the columns of $\Pro$ or $\Pv$. Each fine operator moves a field by at most
-one site in four dimensions, so its image on $q_{X,l}$ vanishes outside $X$ and its neighbors, and the entry
-vanishes unless $X'=X$ or $X'$ is a neighbor of $X$. Each coarse site therefore has one diagonal
-block and one link block for each of its eight nearest neighbors, nine blocks in all. The adjoint
-factor $(\Dcpv)\dg$, $\Pro\dg\Dpv\dg\Pro$ or $\Pv\dg\Dpv\dg\Pv$, is the conjugate transpose of these
-blocks. \New Every column of
-$\Pq$ is an eigenvector of $\Gfive$ (Sec.~\ref{sec:agg}), so $\Gfive\Pq=\Pq\sigma_3$, where
-$\sigma_3$, the coarse chirality matrix of Ref.~\cite{Babich}, is $+1$ on the first $n$ and $-1$ on
-the last $n$ components of each coarse site. With Eq.~\eqref{eq:Dsymherm},
-\begin{equation}
-\Dc\dg=\Pq\dg\Dsym\dg\Pq=\Pq\dg\Gfive\Dsym\Gfive\Pq=\sigma_3\Dc\sigma_3 ,
-\end{equation}
-so $\sigma_3\Dc$ is Hermitian in the split-basis variant. The same steps do not apply to the
-shared-basis $\Dc=\Pro\dg D\Pro$ at $c\neq0$ or to
-$\Dcpv$, since neither $D$ nor $\Dpv$ is $\Gfive$-Hermitian (Eq.~\eqref{eq:g5herm}). When all
-extents of the coarse lattice are even, the coarse hops connect coarse sites of opposite parity,
-and both coarse operators have an even-odd form of their own.
+We assemble the coarse operators $\Dc=\Pro\dg D\Pro$ and $\Dcpv=\Pro\dg\Dpv\Pro$ from the hops of
+the fine operators between neighboring blocks and from their parts within a block. \New By
+Eq.~\eqref{eq:D}, the hop of $D$ is $-\frac12KB_5$, the four-dimensional hop times the
+$L_s\times L_s$ matrix $B_5$, and its part within a site is $D_{\mathrm{diag}}$; $\Dpv$ is $D$ at
+$m=1$. By Eq.~\eqref{eq:Pdef} the entries of $\Dc$ are $q_{X',k}\dg Dq_{X,l}$ and those of
+$\Dcpv$ are $q_{X',k}\dg\Dpv q_{X,l}$, with $q_{X,l}$ and $q_{X',k}$ columns of $\Pro$. Each fine
+operator moves a field by at most one site in four dimensions, so its image on $q_{X,l}$ vanishes
+outside $X$ and its neighbors, and the entry vanishes unless $X'=X$ or $X'$ is a neighbor of $X$.
+Each coarse site therefore has one diagonal block and one link block for each of its eight nearest
+neighbors, nine blocks in all, each $2n_v\times2n_v$. The adjoint factor $(\Dcpv)\dg=\Pro\dg\Dpv\dg\Pro$
+is the conjugate transpose of these blocks. When all extents of the coarse lattice are even, the
+coarse hops connect coarse sites of opposite parity, and both coarse operators have an even-odd
+form of their own.
 
-\paragraph{\New The coarse matrix $M_c$.} The entries of $M_c$ are $q_{X',k}\dg JO_MJ\dg q_{X,l}$,
-with $q_{X,l}$ a column of $\Pro$ (or $\Pv$) and $q_{X',k}$ one of $\Pro$ (or $\Pq$). $J\dg$ keeps
-the even sites of a field, $O_M$ acts within one four-dimensional site and $J$ puts the result back
-on the even sites, so $JO_MJ\dg q_{X,l}$ vanishes outside $X$, and the entry vanishes unless
-$X'=X$. $M_c$ is therefore one block per coarse site, $4n\times4n$ in the shared-basis and
-$2n\times2n$ in the split-basis variant, with no link blocks. In the right form $O_M=1$, and $JJ\dg$
-sets the odd sites of a field to zero. In the shared-basis variant the columns of $\Pro$ are
-orthonormal over whole blocks, $\Pro\dg\Pro=1$, so
+\paragraph{\New The coarse matrix $M_c$.} The entries of $M_c$ are $q_{X',k}\dg JO_MJ\dg q_{X,l}$.
+$J\dg$ keeps the even sites of a field, $O_M$ acts within one four-dimensional site and $J$ puts the
+result back on the even sites, so $JO_MJ\dg q_{X,l}$ vanishes outside $X$, and the entry vanishes
+unless $X'=X$. $M_c$ is therefore one $2n_v\times2n_v$ block per coarse site, with no link blocks.
+In the right form $O_M=1$, and $JJ\dg$ sets the odd sites of a field to zero. The columns of
+$\Pro$ are orthonormal over whole blocks, $\Pro\dg\Pro=1$, so
 \begin{equation*}
 M_c=\Pro\dg JJ\dg\Pro=1-\Pro\dg\big(1-JJ\dg\big)\Pro .
 \end{equation*}
 $M_c$ is the Gram matrix of the even-site parts of the columns, and the last term is that of their
 odd-site parts. Both are Hermitian and positive semidefinite, so $0\le M_c\le1$, and $M_c=1$ only
 if every column vanishes on the odd sites; the correction therefore keeps $M_c$ in the right form
-too. In the split-basis variant $M_c=\Pq\dg JJ\dg\Pv$ holds the even-site overlaps between the
-columns of the two bases.
+too.
 
 % ============================================================
 \subsection{The coarse solvers}
@@ -1295,21 +1176,21 @@ so an unregularized solve of $\mathcal Fw=g$ strongly amplifies those directions
 outer solve to slow down or stagnate.
 
 \New The Galerkin projection bounds the small singular values of a coarse operator only through
-the \emph{field of values} $W(M)=\{v\dg Mv/v\dg v : v\neq0\}$ of the fine operator $M$. Since the
+the \emph{field of values} $F(M)=\{v\dg Mv/v\dg v : v\neq0\}$ of the fine operator $M$. Since the
 $q_{X,l}$ of Eq.~\eqref{eq:Pdef} are orthonormal and the blocks are disjoint, $\Pro\dg\Pro=1$ and
 $|\Pro c|=|c|$. For a coarse vector $c$ with $|c|=1$, the Cauchy--Schwarz inequality gives
 \begin{equation*}
 |\Pro\dg M\Pro\,c|\;\ge\;|c\dg\Pro\dg M\Pro\,c|\;=\;|(\Pro c)\dg M(\Pro c)|\;\ge\;
-\min_{z\in W(M)}|z|,
+\min_{z\in F(M)}|z|,
 \end{equation*}
-since $(\Pro c)\dg M(\Pro c)$ is a point of $W(M)$. Minimizing over $c$ gives
-$\sigma_{\min}(\Pro\dg M\Pro)\ge\min_{z\in W(M)}|z|$. \New For a Hermitian positive definite $M$,
-$W(M)$ is the interval between its smallest and largest eigenvalues, so the bound equals
+since $(\Pro c)\dg M(\Pro c)$ is a point of $F(M)$. Minimizing over $c$ gives
+$\sigma_{\min}(\Pro\dg M\Pro)\ge\min_{z\in F(M)}|z|$. \New For a Hermitian positive definite $M$,
+$F(M)$ is the interval between its smallest and largest eigenvalues, so the bound equals
 $\sigma_{\min}(M)$ and the coarse operator has no singular value below the smallest one of $M$.
-\New $\Dpv$ is not Hermitian, and the bound is only the distance of $W(\Dpv)$ from the origin. A
+\New $\Dpv$ is not Hermitian, and the bound is only the distance of $F(\Dpv)$ from the origin. A
 coarse singular value near zero means a unit vector $x=\Pro c$ with $\Pro\dg\Dpv x\approx0$ although
 $|\Dpv x|\ge\sigma_{\min}(\Dpv)$, so $\Dpv x$ is nearly orthogonal to the range of $\Pro$. Then
-$x\dg\Dpv x=c\dg\Pro\dg\Dpv x\approx0$ is a point of $W(\Dpv)$ near the origin, which the bound
+$x\dg\Dpv x=c\dg\Pro\dg\Dpv x\approx0$ is a point of $F(\Dpv)$ near the origin, which the bound
 permits.\ifresults{} Table~\ref{tab:pvsv} shows that this occurs with smeared links, where the coarse
 smallest singular value falls far below that of $\Dpv$.\fi
 
@@ -1344,8 +1225,8 @@ super-block becomes one site of level $\ell+1$. On $24^3\times48$, super-blocks 
 $3^4$ sites reduce the $6^3\times12$ coarse lattice to $3^3\times6$ and $1^3\times2$.
 
 \New On each super-block, local basis vectors are formed from the level's test vectors, starting
-with \New $\Pro\dg s_j$ and $\Pro\dg\hat t_j$ (shared basis) or $\Pq\dg B_5s_j$ (split basis) at
-level $1$, split by chirality and orthonormalized by
+with \New $\Pro\dg\hat s_j$ and $\Pro\dg\hat t_j$ at level $1$ ($\Pq\dg B_5\hat s_j$ for the
+split basis of Sec.~\ref{sec:split}), split by chirality and orthonormalized by
 Gram--Schmidt applied twice. These define the prolongation $\Pro_{\ell+1}$ from level $\ell+1$ to
 level $\ell$ and the Galerkin operator
 $\mathcal D_{\ell+1}=\Pro_{\ell+1}\dg\mathcal D_\ell\Pro_{\ell+1}$, which remains nearest-neighbor.
@@ -1393,7 +1274,7 @@ $\tilde A$ is not Hermitian, so its eigenvalues are in general complex. Chebyshe
 then be defined by an ellipse in the complex plane with foci $\lambda_{\rm lo}$ and
 $\lambda_{\rm hi}$~\cite{Manteuffel}; we use the degenerate ellipse, the interval itself, and
 choose $\kappa_s$ by hand.\ifresults{} An interval that is too wide or too narrow can make the outer
-solve stagnate, and the interval that works differs between the two setups of
+solve stagnate, and the interval that works differs between the two actions of
 Sec.~\ref{sec:results} (Secs.~\ref{sec:setups} and \ref{sec:sensitivity}).\fi
 
 \New Evaluating $x=p(\tilde A)b$ by the Chebyshev recurrence of Appendix~\ref{sec:cgform},
@@ -1430,8 +1311,8 @@ right-hand side, $\mathcal M$ is not a fixed linear map.
 \label{sec:setup}
 
 The setup produces the vectors $y_1,\dots,y_n$ on the even sites, then the lifts
-($s_j$ and $\hat t_j$ for the shared basis, or $B_5s_j$ and $\hat t_j$ for the split basis), the
-prolongations ($\Pro$, or $\Pq$ and $\Pv$), and the coarse operators. It always uses the right form; the same
+$\hat s_j$ and $\hat t_j$, the prolongation $\Pro$, and the coarse operators (for the split basis of
+Sec.~\ref{sec:split}, $B_5\hat s_j$ and $\hat t_j$, $\Pq$ and $\Pv$). It always uses the right form; the same
 setup serves the left forms and every $\alpha$ (Sec.~\ref{sec:correction}). It has two stages.
 A Chebyshev filter finds approximate low modes without any multigrid. A bootstrap then improves
 them with the cycle $\mathcal M$ of Algorithm~\ref{alg:cycle} built from them, so that they also
@@ -1516,31 +1397,31 @@ $y\dg y=V\Lambda V\dg$).
 \New The bootstrap stops when a probe of the next round, described below, predicts that the round
 would lower the lowest Ritz value of $H=\AR\dg\AR$ on $\operatorname{span}(y)$ by less than a factor
 $g_{\min}$ (we take $g_{\min}=4$).
-After round $r$ the $n$ vectors $y$ are orthonormal, so the Ritz values are the eigenvalues of the
-$n\times n$ matrix $(\AR y)\dg(\AR y)$. We call the lowest one $\theta_r$ and its Ritz vector
-$\phi_r$; the filter gives $\theta_0$ and $\phi_0$, and computing them costs one application of
-$\AR$ per vector. We monitor $\theta_r$ rather than the residual $|H\phi_r-\theta_r\phi_r|$,
-because at small quark masses $\theta_r$ falls below single precision relative to $\mu_{\max}(H)$,
-so the residual stagnates while $\theta_r$ still decreases.
+After round $i$ the $n$ vectors $y$ are orthonormal, so the Ritz values are the eigenvalues of the
+$n\times n$ matrix $(\AR y)\dg(\AR y)$. We call the lowest one $\theta_i$ and its Ritz vector
+$\phi_i$; the filter gives $\theta_0$ and $\phi_0$, and computing them costs one application of
+$\AR$ per vector. We monitor $\theta_i$ rather than the residual $|H\phi_i-\theta_i\phi_i|$,
+because at small quark masses $\theta_i$ falls below single precision relative to $\mu_{\max}(H)$,
+so the residual stagnates while $\theta_i$ still decreases.
 
-\New Updating all $n$ vectors in a full round is costly, so before committing to round $r+1$ we
-probe its cycle $\mathcal M_{r+1}$ on the single vector $\phi_r$. We use the next-round cycle
-$\mathcal M_{r+1}$ built from the current $y$, because $\mathcal M_r$ is built from the earlier
-vectors and cannot gauge the improvement gained in round $r$. Applying the same $n_{\rm fg}=4$
-FGMRES steps to $\phi_r$ alone gives
+\New Updating all $n$ vectors in a full round is costly, so before committing to round $i+1$ we
+probe its cycle $\mathcal M_{i+1}$ on the single vector $\phi_i$. We use the next-round cycle
+$\mathcal M_{i+1}$ built from the current $y$, because $\mathcal M_r$ is built from the earlier
+vectors and cannot gauge the improvement gained in round $i$. Applying the same $n_{\rm fg}=4$
+FGMRES steps to $\phi_i$ alone gives
 \begin{equation}
-x=\textsc{Fgmres}_{n_{\rm fg}}(\AR,\mathcal M_{r+1},\phi_r),\qquad
-\tilde\theta_{r+1}=\frac{|\AR x|^2}{|x|^2},\qquad g_{r+1}=\frac{\theta_r}{\tilde\theta_{r+1}}.
+x=\textsc{Fgmres}_{n_{\rm fg}}(\AR,\mathcal M_{i+1},\phi_i),\qquad
+\tilde\theta_{i+1}=\frac{|\AR x|^2}{|x|^2},\qquad g_{i+1}=\frac{\theta_i}{\tilde\theta_{i+1}}.
 \label{eq:probe}
 \end{equation}
-Here $\tilde\theta_{r+1}$ is the Rayleigh quotient of $H$ at the updated vector $x$. The ratio
-$g_{r+1}$ is the gain of the probe; it equals the reduction factor of $\theta_r$ if the full round
-improves the subspace as much as the probe improves $\phi_r$. If $g_{r+1}<g_{\min}$, the round is
-skipped and the bootstrap stops with $y$ unchanged; because $\mathcal M_{r+1}$ is already built
+Here $\tilde\theta_{i+1}$ is the Rayleigh quotient of $H$ at the updated vector $x$. The ratio
+$g_{i+1}$ is the gain of the probe; it equals the reduction factor of $\theta_i$ if the full round
+improves the subspace as much as the probe improves $\phi_i$. If $g_{i+1}<g_{\min}$, the round is
+skipped and the bootstrap stops with $y$ unchanged; because $\mathcal M_{i+1}$ is already built
 from the final vectors, it is kept directly for the outer solve. Otherwise, every vector $y_j$ is
-updated using $\mathcal M_{r+1}$.
+updated using $\mathcal M_{i+1}$.
 
-\New We allow at most $8$ rounds. The first $r_{\min}=2$ rounds run without probing, because on
+\New We allow at most $8$ rounds. The first $i_{\min}=2$ rounds run without probing, because on
 small coarse spaces or with few smoother steps the second-round cycle can lower the Rayleigh
 quotient of $\phi_1$ by less than $g_{\min}$ even when the vectors are still far from the lowest
 modes\ifresults{} (Sec.~\ref{sec:autorounds})\fi. Compared with a fixed number of rounds, the probe
@@ -1555,13 +1436,13 @@ vectors $y$, and GCR continues from its current solution with the new cycle. Rou
 rounds added in this way are at most $8$ together; a solve that stalls at $8$ rounds stops.
 
 \begin{algorithm}
-\caption{Setup of the two-grid method. \New With a fixed number of rounds $R$, the loop runs $R$ times without the test.}
+\caption{Setup of the two-grid method. \New With a fixed number of rounds $N_b$, the loop runs $N_b$ times without the test.}
 \label{alg:setup}
 \begin{algorithmic}
 \State $y\gets\textsc{LowModes}(H)$;\quad $(\theta,\phi)\gets$ lowest Ritz pair of $H$ on $y$
-\For{$r=0,\dots,7$}
-  \State \New from $y$, build the prolongation(s) ($\Pro$ from $\{s_j,\hat t_j\}$, or $\Pq$ from $B_5s_j$ and $\Pv$ from $\hat t_j$ of Eq.~\eqref{eq:lifts}), split by $\Gfive$ and orthonormalized per block, $\Dc$ and $\Dcpv$ with the inverses of their diagonal blocks and their even-odd forms, $M_c$, optionally the levels below, and the cycle $\mathcal M$
-  \If{$r\ge r_{\min}$ and $\theta<g_{\min}\,\tilde\theta$ for $\tilde\theta$ of Eq.~\eqref{eq:probe}} \textbf{break} \Comment{\New keep prolongations and $\mathcal M$}
+\For{$i=0,\dots,7$}
+  \State \New from $y$, build the prolongation(s) ($\Pro$ from $\{\hat s_j,\hat t_j\}$, or $\Pq$ from $B_5\hat s_j$ and $\Pv$ from $\hat t_j$ of Eq.~\eqref{eq:lifts}), split by $\Gfive$ and orthonormalized per block, $\Dc$ and $\Dcpv$ with the inverses of their diagonal blocks and their even-odd forms, $M_c$, optionally the levels below, and the cycle $\mathcal M$
+  \If{$i\ge i_{\min}$ and $\theta<g_{\min}\,\tilde\theta$ for $\tilde\theta$ of Eq.~\eqref{eq:probe}} \textbf{break} \Comment{\New keep prolongations and $\mathcal M$}
   \EndIf
   \For{$j=1,\dots,n$}
     \State $y_j\gets n_{\rm fg}$ FGMRES steps on $\AR x=y_j$, preconditioned by $\mathcal M$
@@ -1571,6 +1452,9 @@ rounds added in this way are at most $8$ together; a solve that stalls at $8$ ro
 \If{the loop did not end by the test} \Comment{\New the last round changed $y$}
   \State build the prolongations, the coarse operators, $M_c$ and $\mathcal M$ from the final $y$, as at the top of the loop
 \EndIf
+\State \New during the outer solve: at each stall of GCR, while fewer than $8$ rounds have run, one
+more round of the loop body without the test, then the new $\mathcal M$, and GCR continues from its
+current solution
 \end{algorithmic}
 \end{algorithm}
 
@@ -1578,17 +1462,17 @@ rounds added in this way are at most $8$ together; a solve that stalls at $8$ ro
 \subsection{The outer solver}
 \label{sec:outer}
 
-\New The outer solver solves the even-odd system $\tilde Ay=\rho$ of Sec.~\ref{sec:eo}, with
-$\tilde A=\AR$ or $\AL$ and $\rho$ its right-hand side. It applies the cycle $\mathcal M$ of
-Algorithm~\ref{alg:cycle} to each residual $r$ and builds $y$ from the directions $\mathcal Mr$;
+\New The outer solver solves the even-odd system $\tilde A\chi=f$ of Sec.~\ref{sec:eo}, with
+$\tilde A=\AR$ or $\AL$ and $f$ its right-hand side. It applies the cycle $\mathcal M$ of
+Algorithm~\ref{alg:cycle} to each residual $r$ and builds $\chi$ from the directions $\mathcal Mr$;
 $\mathcal M$ thus acts as a right preconditioner of $\tilde A$, a term unrelated to the right and
-left forms. From $y$ we obtain $\psi_e$ and $\psi_o$ as at the end of Sec.~\ref{sec:eo}. The cycle $\mathcal M$ changes from one application to the
+left forms. From $\chi$ we obtain $\psi_e$ and $\psi_o$ as at the end of Sec.~\ref{sec:eo}. The cycle $\mathcal M$ changes from one application to the
 next, so the outer method must be flexible, such as FGMRES~\cite{SaadFGMRES} or GCR~\cite{ESS} in its
 flexible form (Appendix~\ref{sec:cgform}), which keep the preconditioned directions.
 
 \New For solves with $D$ we keep $k=2$ directions, GCR(2), on every volume, so that the volumes
 compare directly. With GCR(2) the whole multigrid on $24^3\times48$ needs $18$--$21$\,GB, so it runs
-on one GPU with $24$\,GB of device memory. Four choices keep it small: the coarse operators have
+on one GPU with $24$\,GB of device memory. Four choices keep it small. The coarse operators have
 nine points (Table~\ref{tab:approaches}), the prolongations are stored in half precision and only for
 $s<L_s/2$ (Sec.~\ref{sec:agg}), the Chebyshev smoother keeps four fine vectors
 (Sec.~\ref{sec:smoother}), and GCR(2) keeps two directions. Each further direction costs two fine
@@ -1611,6 +1495,126 @@ precision.\ifresults{} Appendix~\ref{sec:cgform} compares it with CG on $S\dg S$
 \New Unless stated otherwise, every solve stops on the residual of the original equation,
 $|D\psi-\eta|^2/|\eta|^2$, with the plain $D$ after reconstruction. The multigrid and CGNE iterate
 on different even-odd systems, and this test makes them stop on the same quantity.
+
+% ============================================================
+\subsection{\New A split basis for the quark factor}
+\label{sec:split}
+
+\New The shared-basis coarse operator $\Dc=\Pro\dg D\Pro$ does not inherit a chirality symmetry at
+$c\neq0$, because $D$ is then not $\Gfive$-Hermitian (Eq.~\eqref{eq:g5herm}). This section
+defines a variant that restores it; \ifresults{}Sec.~\ref{sec:ls16comp} uses it at $L_s=16$, where
+the shared basis stalls with unsmeared links, and \fi{}the rest of the method is unchanged.
+
+\paragraph{The operator.} We factor out the site-local matrix $B_5=b-cY$ of Eq.~\eqref{eq:DB5} and
+write $D^{-1}=B_5^{-1}\Dsym^{-1}$, where
+\begin{equation}
+\Dsym=DB_5^{-1}=D_{\mathrm{diag}}B_5^{-1}-\tfrac12K
+\label{eq:Dsym}
+\end{equation}
+by Eq.~\eqref{eq:D}. Because $B_5$ is site-local, $\Dsym$ remains one-hop; its hop is
+$-\frac12K$, that of Shamir's operator, and its part within a site is $D_{\mathrm{diag}}B_5^{-1}$.
+By $\Gfive B_5\dg\Gfive=B_5$ and Eq.~\eqref{eq:b5sim} it is $\Gfive$-Hermitian,
+\begin{equation}
+\Gfive\Dsym\dg\Gfive=\big(\Gfive B_5\dg\Gfive\big)^{-1}\,\Gfive D\dg\Gfive
+=B_5^{-1}\,B_5DB_5^{-1}=\Dsym .
+\label{eq:Dsymherm}
+\end{equation}
+
+\paragraph{The correction.} The quark factor uses a prolongation $\Pq$ for $\Dsym$ and the
+Pauli--Villars factor a separate prolongation $\Pv$ for $\Dpv\dg$. With the factors of
+Table~\ref{tab:factors}, the correction of an even-site residual $r$ is
+\begin{equation}
+\begin{aligned}
+e&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg J\;\;O_M\;\;
+  J\dg\Pv\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg J\;\;O_R\,r\\
+&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\,M_c\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\,\Pv\dg J\;O_R\,r,
+\end{aligned}
+\label{eq:corr}
+\end{equation}
+with $\Dc=\Pq\dg\Dsym\Pq$, $\Dcpv=\Pv\dg\Dpv\Pv$ and \New $M_c=\Pq\dg J\,O_M\,J\dg\Pv$, which
+maps a coarse vector of the Pauli--Villars basis to one of the quark basis. Since $B_5$ is
+site-local, $J\dg B_5^{-1}=B_{5,e}^{-1}J\dg$; $B_{5,e}^{-1}$ comes before $O_L$, since for
+$\alpha\neq1$ it does not commute with $O_L=Q_e^{-1}$. Figure~\ref{fig:corrsplit} follows a
+residual through this correction.
+
+\paragraph{The bases.} The derivation of Sec.~\ref{sec:basis} carries over with one change. The
+second solve now returns the solution $x$ of $\Dsym x=JS\Ce^{-1}y$, and since $\Dsym x=DB_5^{-1}x$,
+this is $x=B_5\hat s$; applying $B_5^{-1}$ recovers $\hat s$. The correction therefore returns
+$y$ when $\hat t\in\operatorname{range}\Pv$ and $B_5\hat s\in\operatorname{range}\Pq$. So $\Pq$ is
+built as in Sec.~\ref{sec:agg} from the $n$ test vectors $B_5\hat s_1,\dots,B_5\hat s_n$, and $\Pv$
+from the $n$ test vectors $\hat t_1,\dots,\hat t_n$; each has $n_v=n$ test vectors and $2n$
+components per coarse site. The setup gets $B_5\hat s$ from $\hat s$ by the site-local $B_5$.
+
+The order of $B_5$ and the chirality split matters. At $c\neq0$, $\Gfive B_5\Gfive=B_5\dg\neq B_5$
+(Sec.~\ref{sec:C}), so $B_5$ does not commute with the projections $\frac12(1\pm\Gfive)$. For one
+lift, splitting $B_5\hat s$ by $\Gfive$ spans $\operatorname{span}\{B_5\hat s,\;\Gfive B_5\hat s\}$,
+whereas splitting $\hat s$ first and then multiplying by $B_5$ spans
+$\operatorname{span}\{B_5\hat s,\;B_5\Gfive\hat s\}$, a different subspace. The near-null vectors
+of the $\Gfive$-Hermitian $\Dsym$ are $B_5\hat s$, so the split acts on $B_5\hat s$ in $\Pq$. The
+adjoint Pauli--Villars factor $\Dpv\dg=B_{\mathrm{PV},5}\dg(\Dpv B_{\mathrm{PV},5}^{-1})\dg$, with
+$B_{\mathrm{PV},5}=B_5|_{m=1}$, has the $B_5$ factor on the left, so its lifts $\hat t$ carry no
+right-side $B_5$ and are split directly in $\Pv$.
+
+At equal $n$, the two bases take the same prolongation memory as one shared basis of $2n$ test
+vectors and halve the components per coarse site ($2n$ against $4n$), quartering the entries in
+each coarse operator block. We use $n=20$ ($40$ components per coarse site).
+
+\paragraph{Chirality of the coarse operator.} Every column of $\Pq$ is an eigenvector of $\Gfive$
+(Sec.~\ref{sec:agg}), so $\Gfive\Pq=\Pq\sigma_3$, where $\sigma_3$, the coarse chirality matrix
+of Ref.~\cite{Babich}, is $+1$ on the first $n$ and $-1$ on the last $n$ components of each coarse
+site. With Eq.~\eqref{eq:Dsymherm},
+\begin{equation}
+\Dc\dg=\Pq\dg\Dsym\dg\Pq=\Pq\dg\Gfive\Dsym\Gfive\Pq=\sigma_3\Dc\sigma_3 ,
+\end{equation}
+so $\sigma_3\Dc$ is Hermitian. The same steps do not apply to the shared-basis $\Dc=\Pro\dg D\Pro$
+at $c\neq0$ or to $\Dcpv$, since neither $D$ nor $\Dpv$ is $\Gfive$-Hermitian. The coarse
+operators are nine-point and $M_c$ is one block per coarse site, as in Sec.~\ref{sec:coarseops};
+in the right form $M_c=\Pq\dg JJ\dg\Pv$ holds the even-site overlaps between the columns of the
+two bases.
+
+\begin{figure}[tbp]
+\centering
+% Okabe--Ito colors, distinguishable with the common color-vision deficiencies.
+\definecolor{oiBlue}{HTML}{0072B2}
+\definecolor{oiOrange}{HTML}{E69F00}
+\definecolor{oiGreen}{HTML}{009E73}
+\definecolor{oiPurple}{HTML}{CC79A7}
+\newcommand{\exactval}[1]{\\[-1pt]{\footnotesize\color{oiBlue}$#1$}}
+\begin{tikzpicture}[x=0.88cm,y=1.45cm,>={Latex[length=2mm]},
+  val/.style={font=\small,align=center,inner sep=2pt,fill=white},
+  solve/.style={draw,rounded corners=2pt,line width=0.6pt,inner sep=3pt,font=\small},
+  pvsolve/.style={solve,draw=oiOrange,fill=oiOrange!18},
+  qsolve/.style={solve,draw=oiGreen,fill=oiGreen!15},
+  mcmat/.style={solve,draw=oiPurple,fill=oiPurple!18},
+  lab/.style={font=\footnotesize,fill=white,inner sep=0.5pt},
+  lane/.style={font=\footnotesize\itshape,text=black!60,anchor=east},
+  panel/.style={font=\small\bfseries,anchor=west}]
+  \node[panel] at (-0.9,0.58) {Eq.~\eqref{eq:corr}};
+  \foreach \y/\name in {0/even sites, -1/all sites, -2/coarse lattice}
+    \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
+  \node[val]     (r)  at (0,0)       {$r$\exactval{=\AR y}};
+  \node[val]     (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
+  \node[pvsolve] (c1) at (3.4,-2)    {$(\Pv\dg\Dpv\dg\Pv)^{-1}$};
+  \node[val]     (k1) at (5.9,-2)    {$c_1$\exactval{\Pv c_1=\hat t}};
+  \node[mcmat]   (mc) at (7.45,-2)   {$M_c$};
+  \node[val]     (k2) at (9.0,-2)    {$c_2$\exactval{=\Pq\dg D\hat s}};
+  \node[qsolve]  (c2) at (11.8,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
+  \node[val]     (w4) at (13.1,-1)   {$v$\exactval{=B_5\hat s}};
+  \node[val]     (e)  at (14.4,0)    {$e$\exactval{=y}};
+  \draw[->] (r)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (w1);
+  \draw[->] (w1) -- node[lab,sloped,above] {$\Pv\dg$} (c1);
+  \draw[->] (c1) -- (k1);
+  \draw[->] (k1) -- (mc);
+  \draw[->] (mc) -- (k2);
+  \draw[->] (k2) -- (c2);
+  \draw[->] (c2) -- node[lab,sloped,above] {$\Pq$} (w4);
+  \draw[->] (w4) -- node[lab,sloped,above,pos=0.38] {$O_LJ\dg B_5^{-1}$} (e);
+\end{tikzpicture}
+\caption{The split-basis correction, Eq.~\eqref{eq:corr} in its second line, drawn as
+Fig.~\ref{fig:correction}. In blue are the values for $r=\AR y$ in the right form with exact coarse
+solves.}
+\label{fig:corrsplit}
+\end{figure}
 
 % ============================================================
 \section{Solving with \texorpdfstring{$D\dg$}{D-dagger}}
@@ -1700,7 +1704,7 @@ span and $N^2$ to be small. Then $(1-N)^{-1}\approx1+N$, and a Krylov method wou
 steps more than for the identity.
 \end{itemize}
 The third remark is a heuristic\ifresults{}; \New Sec.~\ref{sec:daggerresults}
-tests the resulting preconditioner directly; it does not measure $\|N^2\|$\fi.
+tests the resulting preconditioner directly\fi.
 
 \subsection{On the even sites}
 The solves of HMC are on the even sites, so we need the same idea for the Schur complement $S$.
@@ -1740,13 +1744,13 @@ Each GCR step costs one cycle, as a step of the solve with $D$ does.
 Eq.~\eqref{eq:g5exact} seems to offer both the exact null vectors of $D\dg$ and an exact
 reduction of $D\dg w=r$ to a solve with $D$. Both need $D_-^{-1}$. \New A Krylov method applied to $D_-$ itself converges poorly,
 because of its spectrum. Since $D_-=cW-1=c\,(W-1/c)$, $D_-$ is $c$ times the
-Wilson operator of mass $m_0=-M_5-1/c$, \New giving $-3$ in setup~S ($M_5=1.0$) and $-3.8$ in setup~B ($M_5=1.8$, Sec.~\ref{sec:opsetups}). The free
+Wilson operator of mass $m_0=-M_5-1/c$, \New giving $-3$ in action~S ($M_5=1.0$) and $-3.8$ in action~B ($M_5=1.8$, Sec.~\ref{sec:opsetups}). The free
 eigenvalues of that operator,
 \begin{equation}
 m_0+\sum_\mu(1-\cos p_\mu)\pm i\Big(\sum_\mu\sin^2p_\mu\Big)^{1/2},
 \end{equation}
-have real parts from $m_0$ to $m_0+8$, here from $-3$ to $5$ in setup~S and from $-3.8$ to $4.2$ in
-setup~B. Near real part zero they have
+have real parts from $m_0$ to $m_0+8$, here from $-3$ to $5$ in action~S and from $-3.8$ to $4.2$ in
+action~B. Near real part zero they have
 imaginary parts of both signs, so the spectrum surrounds the origin. By the maximum principle
 no polynomial $p$ with $p(0)=1$ is smaller than $1$ everywhere on a closed curve around the
 origin, so a Krylov method reduces the residual only by resolving single eigenvalues, with a
@@ -1756,49 +1760,6 @@ remains possible, but requires an additional linear solve with $D_-\dg$ outside 
 (and constructing null vectors from Eq.~\eqref{eq:g5exact} likewise requires solving with $D_-$).
 Equations~\eqref{eq:b5} and~\eqref{eq:c4} need no such solve.
 
-\ifresults
-
-\begin{table}[t]
-\centering
-\caption{\New GCR(2) iterations of solves with $D$ and with $D\dg$ from one setup of $D$ (shared basis,
-$L_s=8$), one cycle per step,
-right form, $\alpha=1$. Every solve stops when the residual of its even-site system satisfies
-$|r|^2/|b|^2<10^{-10}$. $16^4$ is at $m=0.01$, the other lattices at $m=0.001$; $24^4$ and
-$24^3\times48$ use the levels below the coarse lattice. ``rand'' is a random right-hand side, ``res''
-the residual $b-D\dg Dx_0$ of one sweep whose solve $D\dg w_0=b$ uses GCR(2) with
-$\Gfive\mathcal M\Gfive$; on configuration~4 of $12^4$ in setup~S that solve stops after $2000$
-iterations above $10^{-10}$. Entries are medians over the four configurations. A number in
-brackets counts the configurations that do not converge in $300$ iterations; ``stall'' means that
-none converges.}
-\label{tab:b5}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}llcccccc@{}}
-\toprule
- & & \multicolumn{2}{c}{$D$} & \multicolumn{2}{c}{$D\dg$ by $\Gfive\mathcal M\Gfive$} & \multicolumn{2}{c}{$D\dg$ through $D$, Eq.~\eqref{eq:b5}}\\
-lattice & setup & rand & res & rand & res & rand & res\\
-\midrule
-$12^4$ & S & 5 & 7 & 12 [1] & stall & 5 & 8\\
- & B & 6 & 8 & 11 & 13.5 & 6 & 9\\
-$16^4$ & S & 5 & 6.5 & 8.5 & 10.5 & 5 & 8\\
- & B & 7 & 8.5 & 10 & 12 & 7 & 10\\
-$24^4$ & S & 6 & 9 & 9.5 & 14 & 6 & 10\\
- & B & 7 & 10 & 10 & 12.5 & 7 & 10.5\\
-$24^3\times48$ & S & 7 & 11.5 & 9.5 & 14 & 7 & 11.5\\
- & B & 7 & 11 & 10 & 13 & 7 & 11\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\New Table~\ref{tab:b5} compares the two ways on the GPU. Its solves stop on the residual of
-their even-site systems, an exception to the rule of Sec.~\ref{sec:outer}. Through
-Eq.~\eqref{eq:b5}, the solve with $D\dg$ needs the iterations of the solve with $D$ within two on every
-lattice and setup. With $\Gfive\mathcal M\Gfive$ it needs $2$ to $7$ more in the median, and it
-stalls on the residual of $12^4$ in setup~S. In time, Eq.~\eqref{eq:b5} is never slower. The
-residual of $D\dg$ that follows from its solution, $|D\dg w-b|^2/|b|^2$, is at most
-$3.7\times10^{-10}$.
-
-
-\fi
 
 
 \ifresults
@@ -1817,32 +1778,30 @@ point-source propagator (including setup) to \New $0.29$--$0.48$ of the CGNE
 time. Between $m=0.1$ and $m=0.001$, the multigrid iteration count grows by a factor of only
 $2.0$--$2.4$, compared with $20$--$32$ for CGNE. Excluding setup, at $m=0.001$ the multigrid is
 faster than CGNE from $24^4$ upward, while on $16^4$ the ranges across the four configurations
-overlap in setup~S. Unpreconditioned BiCGStab and Chebyshev-preconditioned GCR(2) on
+overlap in action~S. Unpreconditioned BiCGStab and Chebyshev-preconditioned GCR(2) on
 $\AL$ remain slower than mixed-precision CGNE, confirming that the acceleration originates from the
 coarse-grid correction.
 
 The design addresses the three points \New drawn from Boyle and Yamaguchi~\cite{BY} by
 formulating the outer iteration on the even-odd system, collapsing the entire fifth dimension into
 each four-dimensional aggregate, and adding coarse levels below the first to avoid explicit
-coarse-grid deflation. \New At $L_s=8$, both nine-point quark coarsenings converge on all tested
-lattices up to $24^3\times48$ (Table~\ref{tab:ls16comp}). At $L_s=16$ on $24^4$ with three fixed
-bootstrap rounds, the two variants cover opposite setups. The shared-basis coarsening of $D$
-converges on all four configurations of setup~S ($18$--$33$ iterations), where the split basis
-stalls; on $16^4$ we trace the stall to wrong-wall ghost modes near zero. In setup~B, the split-basis coarsening of
-$\Dsym=DB_5^{-1}$ keeps $\sigma_3\Dc$ Hermitian and converges on all four configurations
-($23$--$29$ iterations), where the shared basis stalls on two of three tested configurations.
+coarse-grid deflation. \New At $L_s=8$ the shared-basis coarsening of $D$ converges on all tested
+lattices up to $24^3\times48$ in both actions. At $L_s=16$ on $24^4$ with three fixed bootstrap
+rounds, it converges in action~S ($18$--$33$ iterations) and stalls on two of three configurations
+in action~B, where the split-basis coarsening of $\Dsym=DB_5^{-1}$ converges ($23$--$29$
+iterations).
 Although the factorized correction is exact on the test vectors only for the
 right-preconditioned form, omitting the Pauli--Villars lift $\hat t$ from the shared basis causes
-GCR(2) to stagnate or increase its iteration count by several times on configurations in setup~S,
-and also degrades convergence in setup~B. Replacing $\{s,\hat t\}$ with twice as many vectors $y$
-lifted via $s$ alone lowers the iteration count on $24^3\times48$, but increases the setup time by
+GCR(2) to stagnate or increase its iteration count by several times on configurations in action~S,
+and also degrades convergence in action~B. Replacing $\{\hat s,\hat t\}$ with twice as many vectors $y$
+lifted via $\hat s$ alone lowers the iteration count on $24^3\times48$, but increases the setup time by
 a factor of $1.2$--$1.7$. Because $\alpha$ does not enter the setup or the nine-point coarse
 operators, one setup applies to every value of Neff's $\alpha$, and only $M_c$ is rebuilt.
 
 Spectral analysis shows that the field of values of $\AR\mathcal M$ crosses into the left
-half-plane in both setups, so the sufficient condition of Eisenstat, Elman, and Schultz~\cite{ESS}
+half-plane in both actions, so the sufficient condition of Eisenstat, Elman, and Schultz~\cite{ESS}
 for truncated GCR does not hold. \New With exact coarse solves,
-the unit vector $x$ at the leftmost point of $W(\AR\mathcal M)$ gives $\Re\,x\dg\AR\mathcal Mx<0$.
+the unit vector $x$ at the leftmost point of $F(\AR\mathcal M)$ gives $\Re\,x\dg\AR\mathcal Mx<0$.
 With the coarse solves stopped at $10^{-2}$, the same quantity on the same $x$ is $0.66$--$1.02$
 (Sec.~\ref{sec:gcrk}). With the parameter choices of Table~\ref{tab:setups}, truncated GCR(2)
 \New converged reliably in every solve with $D$ across all tested volumes, for
@@ -1851,11 +1810,12 @@ both random and point-source right-hand sides.
 \New Finally, solves with $D\dg$ as required in HMC reuse the multigrid
 hierarchy of $D$ without a second setup. When $b$ and $c$ are independent of $s$, the exact
 identity of Sec.~\ref{sec:b5} maps a solve with $D\dg$ onto a solve with $D$, matching its
-iteration count to within two iterations up to $24^3\times48$ with the shared basis at
+iteration count to within two iterations in the median up to $24^3\times48$ with the shared basis at
 $L_s=8$ (Table~\ref{tab:b5}). \New For
-$s$-dependent coefficients, the cycle of $D$ conjugated by $\Gfive$ can serve as the preconditioner.
-We tested it with constant $b$ and $c$. With GCR(2) it needs $2$ to $7$ more iterations than $D$
-and stalls on the residual of $12^4$ in setup~S; GCR(8) removes the stall (Sec.~\ref{sec:daggerresults}).
+$s$-dependent coefficients, the cycle of $D$ conjugated by $\Gfive$ is a preconditioner that is not
+exact. We tested it with constant $b$ and $c$. With GCR(2) it needs $2$ to $10$ more iterations
+than $D$ on most lattices, but on $12^4$ in action~S it stalls, also with GCR(8)
+(Sec.~\ref{sec:daggerresults}).
 
 \paragraph{Code.} All numerical results were generated with RutticeQCD
 (\url{https://github.com/atsanroger/RutticeQCD}), a Rust reimplementation of
@@ -1878,21 +1838,21 @@ $[\lambda_{\rm hi}/\kappa_s,\lambda_{\rm hi}]$ uses a ratio chosen per setup, an
 makes the solve stagnate (Sec.~\ref{sec:sensitivity}). The setup works with singular values of
 $\AR$, which for a non-normal operator need not match its eigenvalues. Open questions are how to
 set the interval from the operator, whether an ellipse with complex foci should replace the real
-interval, and why setup~S needs more test vectors than setup~B (Sec.~\ref{sec:sensitivity}). The
+interval, and why action~S needs more test vectors than action~B (Sec.~\ref{sec:sensitivity}). The
 low modes may vary in the fifth dimension more than vectors not split in $s$ can follow; Eick and
 Mawhinney~\cite{EickMawhinney} find their fifth-dimensional profiles to differ between lattices.
-A test vector split in $s$, as it is now split in chirality, would keep $B_5s$ in
-$\operatorname{range}\Pq$ and $\hat t$ in $\operatorname{range}\Pv$, and L\"uscher's coherence test would measure what the coarse space captures.
+A test vector split in $s$, as it is now split in chirality, would keep $\hat s$ and $\hat t$ in
+$\operatorname{range}\Pro$, and L\"uscher's coherence test would measure what the coarse space captures.
 Whyte, Stathopoulos and Romero~\cite{WhyteSVD} truncate the test vectors of Wilson fermions by a
 singular value decomposition on each aggregate. Here the truncated bases would no longer contain
-$B_5s$ and $\hat t$ exactly, so the gain has to outweigh that loss.
+$\hat s$ and $\hat t$ exactly, so the gain has to outweigh that loss.
 
 \item \textbf{Convergence theory.} \New Two theoretical questions are open. The first is a
 convergence theory for truncated GCR($k$) with a step-varying preconditioner, with a safeguard
 against the fixed points of Sec.~\ref{sec:gcrk}. The second is why stout link smearing gives the
 Galerkin coarse Pauli--Villars operator $\Pro\dg\Dpv\Pro$ (or $\Pv\dg\Dpv\Pv$) singular values far smaller than those
 of the fine operator $\Dpv$ (Sec.~\ref{sec:pvcoarse}). We also plan to follow the spectral
-outliers and pseudospectra of setup~S beyond $16^4$.
+outliers and pseudospectra of action~S beyond $16^4$.
 
 \item \textbf{Formulations and coarse spaces.} \New Our numerical comparisons are against CGNE and
 unpreconditioned Krylov solvers on $\AL$. One application of our two nine-point coarse operators
@@ -1904,15 +1864,20 @@ attempts, Grid~\cite{Grid} ran out of device memory on $24^3\times48$ with $L_s=
 with $24$\,GB, so this comparison needs a GPU with more memory.
 
 \item \textbf{Larger $L_s$, larger volumes, and a single nine-point basis.} \New At $L_s=16$,
-neither static nine-point basis works for both setups on $24^4$ (Sec.~\ref{sec:ls16comp}). On a
+neither static nine-point basis works for both actions on $24^4$ (Sec.~\ref{sec:ls16comp}). On a
 single $24$\,GB GPU, $24^3\times48$ exceeds device memory from $L_s=10$ upward during the
 post-setup solve allocation, so testing both variants at $L_s=16$ on $24^3\times48$ and $32^4$
 requires more memory or multiple GPUs. At $L_s=16$ on $24^4$, the rounds added where GCR stalls let the automatic rule
 converge on all four configurations, but split~B on configuration~3 then needs $89$ iterations,
 compared with $29$ with three fixed rounds (Sec.~\ref{sec:ls16comp}). We expect that a probe of
 the cycle on the outer operator $\AL$ would choose the rounds there without this cost. Finding
-a single nine-point basis that avoids both wrong-wall ghosts in setup~S and high-$r$ modes in
-setup~B, and choosing unequal basis sizes for $\Pq$ and $\Pv$, also remain for future work.
+a single nine-point basis that avoids both wrong-wall ghosts in action~S and high-$r$ modes in
+action~B, and choosing unequal basis sizes for $\Pq$ and $\Pv$, also remain for future work.
+
+\item \textbf{$D\dg$ with $s$-dependent coefficients.} \New Without Eq.~\eqref{eq:b5}, a solve with
+$D\dg$ that converges as reliably as the solve with $D$ remains to be found. The cycle of $D$
+conjugated by $\Gfive$ stalls on $12^4$ in action~S (Sec.~\ref{sec:daggerresults}); why it stalls
+there and not on the other lattices is open.
 
 \item \textbf{HMC.} \New In HMC, repeating the full setup at every force evaluation is too costly,
 so the test vectors, the prolongations, and the coarse operators must be reused and refreshed as the gauge
@@ -1984,7 +1949,7 @@ I thank Hideo Matsufuru and Issaku Kanamori for many discussions on the multigri
 RutticeQCD was written with reference to Bridge++~\cite{BridgeUeda,Bridge}; its structure
 follows Bridge++ closely, and its correctness rests on a number-by-number comparison with it. I am also
 grateful to my colleagues at my current company for teaching me the practical details of algebraic
-multigrid in computational fluid dynamics, which inspired the two-lift prolongation $\{s,\hat t\}$.
+multigrid in computational fluid dynamics, which inspired the two-lift prolongation $\{\hat s,\hat t\}$.
 Although computational fluid dynamics and lattice QCD lie far apart in physics, their numerical
 methods have much to learn from one another. Finally, I thank my friend Sakura Itatani for helping
 me find a reference on local coherence. I used Claude (Anthropic) to assist with the code; I take
@@ -2066,14 +2031,15 @@ improved with rectangles ($c_{\rm plaq}=5/3$, $c_{\rm rect}=-1/12$).
 
 \begin{table}[tbp]
 \centering
-\caption{The gauge configurations: plaquette, $t_0/a^2$, and the topological charge at $t_0$.
-}
+\caption{The gauge configurations: plaquette, $t_0/a^2$, and the topological charge at $t_0$ from
+the clover and the improved field strength; $Q_{\rm top}$ is $Q_{\rm imp}$ rounded to an integer.
+The second column numbers the configurations of each lattice.}
 \label{tab:configs}
 \vspace{4pt}
 \renewcommand{\arraystretch}{1.12}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
-lattice & & plaquette & $t_0/a^2$ & $Q_{\rm clover}$ & $Q_{\rm imp}$ & $Q$\\
+lattice & & plaquette & $t_0/a^2$ & $Q_{\rm clover}$ & $Q_{\rm imp}$ & $Q_{\rm top}$\\
 \midrule
 $12^4$ & 1 & $0.594250$ & $3.19$ & $+0.94$ & $+1.00$ & $+1$\\
  & 2 & $0.593201$ & $3.29$ & $+0.95$ & $+1.00$ & $+1$\\
@@ -2120,25 +2086,25 @@ of the Hessenberg matrix is updated by Givens rotations at every step.
 $\mathcal K=\Ce^{-1}S$, the even-odd operator of Bridge++, with Neff's $\alpha$ as for the
 multigrid, in double or in mixed precision.
 
-For $D\psi=\eta$ the even-odd reduction of Sec.~\ref{sec:eo} gives $\mathcal K^{(\alpha)}y=Q_e^{-1}\Ce^{-1}\eta'_e$
+For $D\psi=\eta$ the even-odd reduction of Sec.~\ref{sec:eo} gives $\mathcal K^{(\alpha)}\chi=Q_e^{-1}\Ce^{-1}\eta'_e$
 with $\mathcal K^{(\alpha)}=Q_e^{-1}\mathcal KQ_e$, Eq.~\eqref{eq:Ksimilar}, and CG solves its normal
-equation $A y=b$, $A=\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}$,
-$b=\mathcal K^{(\alpha)\dagger}Q_e^{-1}\Ce^{-1}\eta'_e$; \New $\psi_e=Q_ey$ and $\psi_o$ follow as for the
+equation $\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}\chi=g$ with
+$g=\mathcal K^{(\alpha)\dagger}Q_e^{-1}\Ce^{-1}\eta'_e$; \New $\psi_e=Q_e\chi$ and $\psi_o$ follow as for the
 multigrid. \New CG stops when $|D\psi-\eta|^2/|\eta|^2<10^{-18}$ (Sec.~\ref{sec:outer}). \New If its own residual
-$|b-Ay|^2/|b|^2$ reaches its tolerance first, the tolerance is lowered and CG continues. Since the unknown
-is $y$ itself and $A$ has $\mathcal K^{(\alpha)}$ on the right, Bridge++ and Ref.~\cite{Saad} call this method CGNR; we
+$|g-\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}\chi|^2/|g|^2$ reaches its tolerance first, the tolerance is lowered and CG continues. Since the unknown
+is $\chi$ itself and the normal operator has $\mathcal K^{(\alpha)}$ on the right, Bridge++ and Ref.~\cite{Saad} call this method CGNR; we
 keep the name CGNE that is common in lattice QCD.
 
 \paragraph{Mixed precision.} The mixed-precision solver runs the CG recurrence in single precision
 and corrects it by reliable updates~\cite{SleijpenvdV,ClarkMixed} in double precision. Each time
 the single-precision $|\hat r|^2$ has fallen by a factor $\delta=10^{-2}$ below its largest value
-since the last update, the single-precision solution is added to $y$ and the true residual $b-Ay$
-is recomputed in double precision; CG then goes on with the same search direction and stops only on
+since the last update, the single-precision solution is added to $\chi$ and the true residual
+$g-\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}\chi$ is recomputed in double precision; CG then goes on with the same search direction and stops only on
 the double-precision residual. Running the same CG loop entirely in double precision gives plain
 double-precision CG; running it in single precision gives the solver of the Pauli--Villars factor,
 Eq.~\eqref{eq:tikhonov}, started from $x=0$. \New On a random right-hand side on $24^3\times48$, the
 mixed-precision solver stays within $1\%$ of the double-precision iteration count, except at
-$m\le0.002$ in setup~S, where it requires up to $67\%$ more iterations. It reaches the same final
+$m\le0.002$ in action~S, where it requires up to $67\%$ more iterations. It reaches the same final
 residual in $0.53$--$0.88$ of the double-precision solve time.
 
 \paragraph{BiCGStab.} The coarse solves of the quark factor (Sec.~\ref{sec:coarse}) use
@@ -2167,7 +2133,7 @@ d_{k+1}=\varrho_{k+1}\varrho_k\,d_k+\frac{2\varrho_{k+1}}{\delta}\,r_{k+1}.
 on $S\dg S$, which for Shamir fermions needed 3224 iterations against 3880 for the left-preconditioned
 form. Fig.~\ref{fig:cgform} compares the two on \New one configuration each of $12^4$, $16^4$ and $24^3\times48$
 at $m=0.001$, in double precision with one random right-hand side, for $b-c=1$ and five
-values of $c$; all other parameters are those of setups S and B.
+values of $c$; all other parameters are those of actions S and B.
 
 The two operators differ by a site-local factor on the left, $S=\Ce\mathcal K$, and with Neff's
 $\alpha$, $SQ_e=\Ce Q_e\mathcal K^{(\alpha)}$. Their condition numbers therefore differ at most by
@@ -2181,16 +2147,16 @@ for $\alpha<1$ the bound is $1/\alpha$ times larger, since $\kappa(Q)=1/\alpha$.
 ratios of the iterations stay within this range too, although the bound is on the condition
 numbers.
 
-Within the bound the order depends on $c$ (Fig.~\ref{fig:cgform}). In setup~B the ratio of
+Within the bound the order depends on $c$ (Fig.~\ref{fig:cgform}). In action~B the ratio of
 the iterations grows smoothly with $c$ and crosses $1$ near the $(b,c)=(1.5,0.5)$ of the main text.
-For Shamir fermions \New in setup~B $S\dg S$ is faster by a factor $1.21$--$1.23$, in agreement with the
-$3880/3224=1.20$ of Ref.~\cite{BY}. In setup~S the ratio is above $1$ except at $c=0.25$. The three
+For Shamir fermions \New in action~B $S\dg S$ is faster by a factor $1.21$--$1.23$, in agreement with the
+$3880/3224=1.20$ of Ref.~\cite{BY}. In action~S the ratio is above $1$ except at $c=0.25$. The three
 lattices give the same ratios, so the order depends on the operator and its parameters and not on
 the configuration.
 
 With $\alpha=0.6$, $S\dg S$ needs more iterations than $\mathcal K\dg\mathcal K$ for every $c$ on
-all three lattices, by about half in setup~S. In $\mathcal K^{(\alpha)}$ the factor $\Ce Q_e$ is
-divided out on the left, whereas in $SQ_e$ the rescaling acts on the right only. For the setups of this work $\mathcal K\dg\mathcal K$ is the faster form, and the multigrid is
+all three lattices, by about half in action~S. In $\mathcal K^{(\alpha)}$ the factor $\Ce Q_e$ is
+divided out on the left, whereas in $SQ_e$ the rescaling acts on the right only. For the actions of this work $\mathcal K\dg\mathcal K$ is the faster form, and the multigrid is
 compared with it.
 
 \begin{figure}[tbp]
@@ -2220,13 +2186,13 @@ not cover truncated GCR(2) with inexact coarse solves (Sec.~\ref{sec:gcrk}).
 \subsection{Spectrum}
 \label{sec:spectrum}
 
-Although $W(\AR\mathcal M)$ crosses into the left half-plane (Sec.~\ref{sec:why}), the eigenvalues of
+Although $F(\AR\mathcal M)$ crosses into the left half-plane (Sec.~\ref{sec:why}), the eigenvalues of
 $\tilde A\mathcal M$ remain well separated from the origin (Fig.~\ref{fig:spectrum}). \New We compute
 them by Krylov--Schur at $m=0.001$ and $\alpha=1$, with exact coarse solves and the Pauli--Villars
 factor regularized. The smallest real part is $0.869$ (S) and $0.837$ (B) on configuration~1 of
 $12^4$, and $0.728$--$0.806$ (S) and $0.752$--$0.804$ (B) over the four configurations of $16^4$.
 The eigenvalues of smallest real part have condition numbers $\kappa=1/|y\dg x|$ from $3.0$ to
-$36.8$, with left eigenvectors from $\mathcal M\dg\tilde A\dg$. In setup~S a few eigenvalues lie
+$36.8$, with left eigenvectors from $\mathcal M\dg\tilde A\dg$. In action~S a few eigenvalues lie
 farther from $1$, at $1.83+0.06i$ ($\kappa=9.0$) on $12^4$ in the right form, and at $2.94+0.05i$ and $1.93$ on
 configuration~1 of $16^4$. On configuration~1 all other eigenvalues lie in $|\lambda-1|\le0.45$ (S) and $\le0.63$ (B),
 a disc that excludes the origin. The left form gives nearly the same spectrum. On $12^4$ its
@@ -2257,10 +2223,10 @@ $1$-Lipschitz in $z$, the lower bound $\varepsilon=\min_i\sigma_{\min}(z_i-X)-h/
 whole circle.
 
 \New On $12^4$ (configuration~1), these bounds guarantee that full GMRES with a fixed cycle reaches
-$\|r_k\|/\|r_0\|<10^{-9}$ within $55$ iterations in setup~S and $57$ in setup~B
-(Fig.~\ref{fig:spectrum}). In setup~S, the circle $|z-1|=0.6$ sampled at $160$ points gives
+$\|r_k\|/\|r_0\|<10^{-9}$ within $55$ iterations in action~S and $57$ in action~B
+(Fig.~\ref{fig:spectrum}). In action~S, the circle $|z-1|=0.6$ sampled at $160$ points gives
 $\min_i\sigma_{\min}=0.0180$ and $\varepsilon\ge0.0062$; with the outlier $\lambda_o=1.83+0.06i$
-($\kappa_o=9.0$), Eq.~\eqref{eq:outlierbound} gives rate $r/c=0.6$ and prefactor $682$. In setup~B,
+($\kappa_o=9.0$), Eq.~\eqref{eq:outlierbound} gives rate $r/c=0.6$ and prefactor $682$. In action~B,
 the circle $|z-1.4|=0.93$ at $96$ points gives $\min_i\sigma_{\min}=0.1144$ and
 $\varepsilon\ge0.0840$, and Eq.~\eqref{eq:pseudobound} gives rate $r/c=0.66$ and prefactor $11.1$.
 
@@ -2276,11 +2242,46 @@ $|z-1.4|=0.93$ (B). The corner gives the real range of the field of values.}
 \end{figure}
 
 On the dense circles the bound gives convergence at a fixed rate, $r/c$ per iteration, with no
-stagnation. On $24^3\times48$, a larger lattice, in setup~S at $m=0.001$ and $\alpha=1$ on
+stagnation. On $24^3\times48$, a larger lattice, in action~S at $m=0.001$ and $\alpha=1$ on
 configuration~1, the median per-step reduction factor of $|r|$ is $0.42$ and the largest over all
-$19$ steps is $0.46$ (no plateau), below the rate $r/c=0.6$ of the bound on the dense circle of setup~S.
+$19$ steps is $0.46$ (no plateau), below the rate $r/c=0.6$ of the bound on the dense circle of action~S.
 
 \clearpage
+\section{\New True modes and wrong-wall ghosts of the split basis}
+\label{sec:ghosts}
+
+\New We separate the true low modes of $H_5=\Gfive\Dsym$ in $\operatorname{range}\Pq$ from their
+wrong-wall ghosts (Sec.~\ref{sec:ls16comp}) by the residual of each direction and of its
+reflection. For a unit coarse vector $w$ let $\zeta(w)=\|\Dsym\Pq w\|=\|H_5\Pq w\|$, since $\Gfive$
+is unitary. We diagonalize $H_c=\Pq\dg H_5\Pq$ on the span $V_k$ of the $k=16$ lowest right singular
+vectors of $\Dc$; this fixes the signs of the Ritz values $\theta_j$, which $\Dc\dg\Dc=H_c^2$ leaves
+open, and gives unit Ritz vectors $w_1,\dots,w_k$ with $\zeta(w_j)\ge|\theta_j|$ by
+Eq.~\eqref{eq:pollution}. With $w'$ the normalized projection of $\sigma_3w$ onto $V_k$, the pair ratio
+\begin{equation}
+\Pi(w)=\frac{\zeta(w')}{\zeta(w)}
+\label{eq:pairratio}
+\end{equation}
+is large for a true mode $\psi_0\approx\Pq c$, whose reflection $\sigma_3c$ has a residual of order
+one, and small for the ghost. We call $w$ a true mode if $\Pi(w)>10$ and a ghost if $\Pi(w)<0.2$.
+
+On $16^4$ configuration~4 the ghosts are the reflections of the true modes. In action~S at
+$L_s=8$, $\sigma_3$ maps the two lowest true modes onto the two ghosts with overlaps $0.98$ and
+$0.91$; the
+net chirality $\#(\theta>0)-\#(\theta<0)$ of the true modes equals the topological charge
+$Q_{\rm top}=+3$ (Table~\ref{tab:configs}) at every $L_s$ from $8$ to $20$ except $16$; and the
+ghosts have $\zeta=1.06$--$1.12$ at $|\theta|$ down to $4.4\times10^{-4}$. In action~B the ghosts
+have $\zeta=1.50$--$1.53$ and stay at $|\theta|\ge8\times10^{-3}$.
+
+At $L_s=8$ no spurious direction appears as the volume grows: every measured $\xi_i$ on the four
+$24^3\times48$ configurations is below $100$ in both actions. On $24^4$ at $L_s=16$ the pair ratio
+no longer separates the directions, since at most one Ritz vector per configuration has $\Pi>10$.
+There the lowest eigenvalue of the Gram matrix $V_k\dg\Pq\dg\Dsym\dg\Dsym\Pq V_k$ gives the smallest
+fine residual $\tilde\zeta_1$ of a unit vector in $\Pq V_k$. With three fixed rounds it grows from
+$16^4$ to $24^4$, from $0.0021$ to $0.010$--$0.048$ in action~S and from $0.017$ to $0.11$--$0.21$
+in action~B. Five rounds in action~B lower the three smallest $\tilde\zeta_j$ from $0.11$--$0.30$ to
+$0.006$--$0.039$, yet GCR(2) then stalls at $300$ iterations.
+
+% ============================================================
 \section{Tables of the numerical results}
 \label{sec:tables}
 

@@ -1,0 +1,10 @@
+# 24^4, L_s=16, m=0.001, one random right-hand side (seed 91): mixed CGNE (T75, fflowHPC_T75 = copy of fflowHPC_T72) against the multigrid with the automatic rule and stall rounds (T72_ls16_{shared_S,split_B}_24L16_automax8). setup_s: setup on the device; added_s: bootstrap rounds added after stalls; mg_s: the solve.
+setup	config	cg_it	cg_s	mg_it	mg_s	setup_s	added_s
+S	1	3041	50.1	26	11.6	202	0
+S	2	2313	38.2	31	12.8	150	49
+S	3	3556	58.2	33	14.8	205	0
+S	4	3287	54.1	26	11.5	255	0
+B	1	6022	98.5	26	13.7	225	0
+B	2	4736	77.3	21	10.6	277	0
+B	3	5761	93.9	89	45.0	278	212
+B	4	5684	93.0	30	15.1	284	0

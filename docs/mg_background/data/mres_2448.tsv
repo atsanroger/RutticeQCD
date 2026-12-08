@@ -1,0 +1,10 @@
+# residual mass on 24^3x48, L_s=8, m=0.001: mean of m_res(t)=C_J5q(t)/C_PS(t) over 4<=t<=44 from the point-source runs of Table pointsource
+setup	config	m_res	log
+S	1	5.689e-04	red_gpu/X/multiconf/autoR/ls16paper/T72_ps_S__v2.log
+S	2	1.956e-04	red_gpu/X/multiconf/autoR/ls16paper/T72_ps_S__000702.log
+S	3	8.412e-04	red_gpu/X/multiconf/autoR/ls16paper/T72_ps_S__000802.log
+S	4	8.087e-04	red_gpu/X/multiconf/autoR/ls16paper/T72_ps_S__000902.log
+B	1	3.092e-03	red_gpu/X/multiconf/autoR/ls16paper/T74_ps_B__v2.log
+B	2	2.832e-03	red_gpu/X/multiconf/autoR/ls16paper/T74_ps_B__000702.log
+B	3	2.952e-03	red_gpu/X/multiconf/autoR/ls16paper/T74_ps_B__000802.log
+B	4	3.369e-03	red_gpu/X/multiconf/autoR/ls16paper/T74_ps_B__000902.log
