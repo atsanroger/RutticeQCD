@@ -213,7 +213,7 @@ impl<T: DeviceReal> DeviceCoarse<T> {
         values: &[C64],
     ) -> Result<Self, CudaError> {
         let n = sites * dim;
-        assert!(n > 0 && values.len() % n == 0);
+        assert!(n > 0 && values.len().is_multiple_of(n));
         let (vectors, one) = (values.len() / n, Self::reals_of(sites, dim));
         let mut host = vec![0.0; vectors * one];
         for (i, z) in values.iter().enumerate() {
@@ -1271,14 +1271,17 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
     coarse_blocks_pre(basis, links3, coefficients, site, None, None)
 }
 
+/// An operator on a fine field, `out = op(inp)`.
+type SiteOp<'a, T> = &'a dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>);
+
 /// exp/ls16-diag (RUTTICE_DSYM_PV): `coarse_blocks` of the operator times `pre` on the right,
 /// a matrix within a site: P† F R P, R applied to each prolonged unit vector.
 pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
     basis: &DeviceBasis,
     (gauge, geometry, halos): (&DeviceGauge<T>, &Geometry, Option<&Halos<T>>),
     [kappa, mass, b, c]: [f64; 4],
-    site: &dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>),
-    pre: Option<&dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>)>,
+    site: SiteOp<'_, T>,
+    pre: Option<SiteOp<'_, T>>,
     post: Option<&DeviceBuffer<T>>,
 ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
     // exp/ls16-diag (RUTTICE_DL): `post`, a padded Ls × Ls matrix within a site (B5), applied

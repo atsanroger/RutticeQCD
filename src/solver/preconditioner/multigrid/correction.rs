@@ -690,6 +690,7 @@ where
     }
 
     /// exp/mr-coarse: solve the low directions of the quark factor by minimal residual.
+    #[cfg(feature = "cuda-bridge")]
     pub(crate) fn set_low(&mut self, low: LowModes<'a, V, C>) {
         self.low = Some(low);
     }
@@ -700,6 +701,7 @@ where
 
     /// exp/ls16-diag (RUTTICE_SPLIT): the coarse fields of the Pauli-Villars step like `c`
     /// (the dimension of P_v).
+    #[cfg(feature = "cuda-bridge")]
     pub(crate) fn set_pv_like(&mut self, c: &C) {
         self.gc_pv = c.zeros_with(1);
         self.w = c.zeros_with(1);
