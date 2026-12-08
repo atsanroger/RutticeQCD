@@ -26,8 +26,9 @@ gauge smearing & stout, $\rho=0.1$, 3 steps & none \\
 Chebyshev smoother $\nu$, $\kappa_s$ & $8$, $10$ & $12$, $30$ \\
 \midrule
 \multicolumn{3}{@{}l}{multigrid (both setups)}\\
+coarsening & \multicolumn{2}{l}{shared basis, Eq.~\eqref{eq:corrplain}, $32$ test vectors ($n=16$)} \\
+test vectors from & \multicolumn{2}{l}{filtered low modes of $\AR\dg\AR$, lifted to $\{s,\hat t\}$} \\
 aggregates & \multicolumn{2}{l}{$4^4$ (\New $24^4$ and $24^3\times48$: levels below with super-blocks $2$, $3$)} \\
-test vectors & \multicolumn{2}{l}{$32$ ($16$ filtered low modes of $\AR\dg\AR$, lifted to $\{s,\hat t\}$)} \\
 setup & \multicolumn{2}{l}{filter 2 rounds; bootstrap rounds of 4 FGMRES steps,} \\
  & \multicolumn{2}{l}{their number automatic (Sec.~\ref{sec:autoboot})} \\
 coarse solves & \multicolumn{2}{l}{single precision, $|r|^2/|b|^2<10^{-2}$; Pauli--Villars $\tau=10^{-3}$} \\
@@ -40,11 +41,12 @@ outer solver & \multicolumn{2}{l}{GCR(2) on $\AL$ until \New $|D\psi-\eta|^2/|\e
 \paragraph{Numerical setup.} The quenched configurations use the plaquette action at $\beta=6.0$,
 a lattice spacing of about $0.1$~fm~\cite{NeccoSommer}; Table~\ref{tab:configs} lists the configurations. Results are means, medians or
 ranges over the four configurations of each volume as the captions state; the solvers without the
-multigrid and the pseudospectra (Appendix~\ref{sec:spectral}) use configuration~1. \New Unless
-stated otherwise, the $L_s=8$ benchmarks of Secs.~\ref{sec:performance}--\ref{sec:why} use the
-shared-basis coarsening of $D$ (Eq.~\eqref{eq:corrplain}) on setups~S and~B
-(Sec.~\ref{sec:opsetups}), with the solver and smoother parameters in Table~\ref{tab:setups};
-Sec.~\ref{sec:ls16comp} compares both nine-point variants across $L_s=8$ and $L_s=16$. Timings are
+multigrid and the pseudospectra (Appendix~\ref{sec:spectral}) use configuration~1. \New Both setups
+(Sec.~\ref{sec:opsetups}) use the shared-basis coarsening of $D$ (Eq.~\eqref{eq:corrplain}) at
+$L_s=8$; Table~\ref{tab:setups} lists the parameters. The split-basis coarsening of $\Dsym$
+(Eq.~\eqref{eq:corr}) is needed at $L_s=16$ in setup~B, where the shared basis stalls on most
+configurations. Sec.~\ref{sec:ls16comp} compares both nine-point variants across $L_s=8$ and
+$L_s=16$. Timings are
 from one NVIDIA data-center GPU with $24$\,GB of device memory.
 
 
@@ -56,7 +58,7 @@ from one NVIDIA data-center GPU with $24$\,GB of device memory.
 
 We first benchmark the multigrid solver against mixed-precision even-odd CGNE as a function of the
 quark mass and lattice volume. On the $24^3\times48$ ensembles at $m=0.001$, the multigrid solve
-outperforms CGNE by a factor of $6.4$--$10.9$, and the setup overhead is amortized within a single
+outperforms CGNE by a factor of $6.5$--$10.6$, and the setup overhead is amortized within a single
 12-column point-source propagator for all $m\le0.01$.
 
 \begin{figure}[t]
@@ -85,9 +87,9 @@ $1.56$ times as long per iteration at $m\le0.01$ and $1.84$ times at $m=0.1$.
 (Fig.~\ref{fig:massscan}, Table~\ref{tab:massscan}). From $m=0.1$ to $m=0.001$ the iterations of
 CGNE grow by $20$--$32$, those of the multigrid at $\alpha=0.6$ by $2.0$--$2.4$ \New (ranges over
 the four configurations; the table gives means). Its setup is paid back after
-$2.5$--$4.8$ right-hand sides at $m=0.001$. At $\alpha=0.6$ the multigrid solve, setup excluded, is
-faster than CGNE for all $m\le0.05$ (and at $m=0.1$ in setup~B), while at $m=0.1$ in setup~S it is
-slightly slower ($3.4$ vs.\ $3.2$\,s).
+$2.5$--$4.7$ right-hand sides at $m=0.001$. At $\alpha=0.6$ the multigrid solve, setup excluded, is
+faster than CGNE for all $m\le0.05$. At $m=0.1$ the two take similar times, $3.5$ vs.\ $3.2$\,s in
+setup~S and $3.8$ vs.\ $3.9$\,s in setup~B.
 
 \begin{table}[t]
 \centering
@@ -107,29 +109,29 @@ over that of the multigrid, smallest and largest over the four configurations.}
 $m$ & it & s & it & s & coarse & it & s & $N_{\rm rhs}$ & speed-up\\
 \midrule
 \multicolumn{10}{@{}l}{setup S ($M_5=1.0$, stout)}\\
-$0.1$ & 199 & 3.2 & 8 & 3.4 & 710 & 11 & 4.6 & --- & $0.9$--$1.0$\\
-$0.05$ & 342 & 5.3 & 11 & 4.3 & 820 & 14 & 5.5 & 152 & $1.2$--$1.3$\\
-$0.02$ & 761 & 11.2 & 12 & 4.7 & 883 & 15 & 5.7 & 22 & $2.3$--$2.4$\\
-$0.01$ & 1399 & 20.3 & 14 & 5.8 & 1244 & 16 & 6.6 & 10 & $3.3$--$3.8$\\
-$0.005$ & 2550 & 36.7 & 16 & 6.9 & 1659 & 18 & 7.7 & 5.4 & $4.8$--$5.9$\\
-$0.002$ & 3968 & 56.8 & 18 & 8.0 & 2054 & 19 & 8.4 & 4.2 & $6.5$--$7.9$\\
-$0.001$ & 4779 & 68.3 & 19 & 9.2 & 2580 & 19 & 9.1 & 3.6 & $6.4$--$8.2$\\
+$0.1$ & 199 & 3.2 & 8 & 3.5 & 706 & 11 & 4.8 & --- & $0.9$--$1.0$\\
+$0.05$ & 342 & 5.3 & 11 & 4.3 & 821 & 14 & 5.5 & 152 & $1.1$--$1.3$\\
+$0.02$ & 761 & 11.2 & 12 & 4.9 & 859 & 15 & 5.6 & 22 & $2.2$--$2.4$\\
+$0.01$ & 1399 & 20.3 & 14 & 6.0 & 1282 & 16 & 6.5 & 10 & $3.2$--$3.7$\\
+$0.005$ & 2550 & 36.7 & 16 & 7.0 & 1614 & 18 & 7.8 & 5.4 & $4.8$--$5.7$\\
+$0.002$ & 3968 & 56.8 & 18 & 8.2 & 2084 & 19 & 8.4 & 4.2 & $6.4$--$7.3$\\
+$0.001$ & 4779 & 68.3 & 19 & 9.2 & 2531 & 19 & 9.1 & 3.5 & $6.5$--$8.2$\\
 \midrule
 \multicolumn{10}{@{}l}{setup B ($M_5=1.8$)}\\
-$0.1$ & 251 & 3.9 & 8 & 3.6 & 315 & 10 & 4.4 & 573 & $1.1$\\
-$0.05$ & 455 & 6.8 & 10 & 4.5 & 397 & 13 & 5.8 & 69 & $1.5$\\
-$0.02$ & 1009 & 14.7 & 13 & 5.9 & 541 & 16 & 7.2 & 18 & $2.4$--$2.6$\\
-$0.01$ & 1741 & 25.1 & 14 & 6.4 & 652 & 15 & 6.8 & 11 & $3.3$--$4.3$\\
-$0.005$ & 2829 & 40.6 & 14 & 6.6 & 719 & 16 & 7.4 & 6.1 & $6.0$--$6.4$\\
-$0.002$ & 4451 & 63.7 & 16 & 7.4 & 882 & 17 & 8.0 & 3.7 & $8.1$--$9.1$\\
-$0.001$ & 5497 & 78.6 & 17 & 8.0 & 1006 & 18 & 8.4 & 3.0 & $8.5$--$10.9$\\
+$0.1$ & 251 & 3.9 & 8 & 3.8 & 315 & 10 & 4.6 & 1062 & $1.0$--$1.1$\\
+$0.05$ & 455 & 6.8 & 10 & 4.7 & 397 & 13 & 6.0 & 75 & $1.4$--$1.5$\\
+$0.02$ & 1009 & 14.7 & 13 & 6.1 & 541 & 16 & 7.4 & 19 & $2.4$\\
+$0.01$ & 1741 & 25.1 & 14 & 6.6 & 652 & 15 & 7.0 & 11 & $3.2$--$4.1$\\
+$0.005$ & 2829 & 40.6 & 14 & 6.8 & 719 & 16 & 7.6 & 6.2 & $5.8$--$6.2$\\
+$0.002$ & 4451 & 63.7 & 16 & 7.7 & 910 & 17 & 8.2 & 3.8 & $7.9$--$8.8$\\
+$0.001$ & 5497 & 78.6 & 17 & 8.2 & 979 & 18 & 8.5 & 3.0 & $8.7$--$10.6$\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{A point-source propagator.} At $m=0.001$ the multigrid takes \New $0.27$--$0.49$ of the wall
+\paragraph{A point-source propagator.} At $m=0.001$ the multigrid takes \New $0.29$--$0.48$ of the wall
 time of CGNE for a whole propagator, setup included (Table~\ref{tab:pointsource}). At $m=0.01$ it
-takes \New $0.79$ (S) and $0.84$ (B) of that time for the 12 columns, setup included.
+takes \New $0.79$ (S) and $0.88$ (B) of that time for the 12 columns, setup included.
 
 \begin{table}[t]
 \centering
@@ -149,10 +151,10 @@ whole process and includes reading and smearing the configuration, the initializ
 \cmidrule(lr){3-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
  & $m$ & setup & it & s & it & s & MG & CGNE\\
 \midrule
-S & $0.001$ & $203$--$222$ & $17$--$22$ & $7.7$--$12.0$ & \New $3862$--$7363$ & $55.5$--$105.4$ & $319$--$361$ & $689$--$1204$\\
-B & $0.001$ & $205$--$206$ & $17$--$19$ & $7.9$--$9.2$ & \New $5143$--$6909$ & $73.6$--$98.8$ & $313$--$324$ & $930$--$1166$\\
-S & $0.01$ & $143$ & $14$ & $5.6$--$5.7$ & \New $1550$--$1582$ & $22.4$--$22.9$ & $226$ & $286$\\
-B & $0.01$ & $204$ & $13$--$14$ & $6.0$--$6.5$ & \New $1887$--$1985$ & $27.2$--$28.6$ & $292$ & $349$\\
+S & $0.001$ & $202$--$218$ & $17$--$23$ & $7.7$--$12.4$ & \New $3862$--$7363$ & $55.5$--$105.4$ & $318$--$360$ & $689$--$1204$\\
+B & $0.001$ & $209$--$211$ & $17$--$19$ & $8.3$--$9.5$ & \New $5143$--$6909$ & $73.6$--$98.8$ & $328$--$339$ & $930$--$1166$\\
+S & $0.01$ & $143$ & $14$ & $5.7$--$5.9$ & \New $1550$--$1582$ & $22.4$--$22.9$ & $227$ & $286$\\
+B & $0.01$ & $209$ & $13$--$14$ & $6.2$--$6.8$ & \New $1887$--$1985$ & $27.2$--$28.6$ & $307$ & $349$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -270,9 +272,8 @@ $106$ relative to the fine operator $\Dpv$, whereas without smearing both remain
 (Table~\ref{tab:pvsv}). Left unregularized, these small singular values cause the outer solve to
 slow down sharply or stagnate (\New Table~\ref{tab:tikhonov}). Introducing the
 Tikhonov shift ($\tau=10^{-3}$) removes these failures. Across $40$ setups of setup~S on $12^4$
-(ten random seeds per configuration), $39$ converge in $11$ to $21$ iterations and the remaining
-one in $46$. \New Over the range $10^{-4}\le\tau\le3\times10^{-2}$, all tested
-runs except two converge in $11$ to $23$ iterations (Table~\ref{tab:tikhonov}).
+(ten random seeds per configuration), all converge in $10$ to $29$ iterations. \New Over the range $10^{-4}\le\tau\le3\times10^{-2}$, all tested
+runs converge in $11$ to $29$ iterations (Table~\ref{tab:tikhonov}).
 
 \subsubsection{Sensitivity to the parameters}
 \label{sec:sensitivity}
@@ -288,7 +289,8 @@ tolerance yields no further reduction in outer iterations.
 \includegraphics[width=\linewidth]{fig_sensitivity}
 \caption{\New GCR(2) iterations on $\AL$ when one parameter of Table~\ref{tab:setups} is changed,
 $12^4$, $m=0.001$, one random right-hand side. Lines give the median over the four configurations,
-dots the single configurations; a cross marks a median that does not converge in $1000$ iterations.
+dots the single configurations; a cross marks a median that does not converge, within $1000$
+iterations or before GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref{sec:autoboot}).
 The default number of bootstrap rounds is chosen automatically: two in setup~S and three in setup~B
 on all four configurations. Table~\ref{tab:costs} gives setup and solve times.}
 \label{fig:sensitivity}
@@ -300,17 +302,18 @@ Fewer iterations are not always less time (Table~\ref{tab:costs}). Smaller aggre
 vectors save iterations, but the larger coarse space makes the setup and each iteration longer.
 
 The number of test vectors that suffices grows from $12^4$ to $24^4$ (Table~\ref{tab:costs}).
-\New On $24^4$ and $24^3\times48$ at $m=0.001$, setup~B with $n_v=16$, $24$ and $32$ gives about the
-same iterations on both volumes ($15$--$18$ at $n_v=32$), as local coherence of the low modes
-leads one to expect once the box is large enough. Setup~S needs $n_v=32$ ($13$--$22$ iterations); with
-$n_v=16$ it does not converge on most configurations, and $n_v=48$ exceeds the $24$\,GB of device
-memory on $24^3\times48$.
+\New On $24^4$ and $24^3\times48$ at $m=0.001$, the GCR(2) iterations rise as $n_v$ falls below $32$.
+With $n_v=32$ they are $14$--$22$ (S) and $15$--$17$ (B), and with $n_v=24$ they are $26$--$96$ (S)
+and $23$--$33$ (B). With $n_v=16$ setup~S does not converge on five of the eight configurations, and
+setup~B takes $51$--$70$ iterations. With $n_v=48$ on $24^4$ the iterations fall to $10$--$11$, and
+the device memory peaks at $15.6$\,GB. On $24^3\times48$, twice the volume, we expect $n_v=48$ to
+exceed the $24$\,GB of the device.
 
 \paragraph{\New Automatic number of rounds.}
 \label{sec:autorounds}
 The rule of Sec.~\ref{sec:autoboot} does more rounds at small masses and fewer at large ones.
 On the mass scan on $24^3\times48$ it does two rounds at $m\ge0.02$ and three at
-$m\le0.002$. At $m=0.001$ the GCR(2) iterations are $18$--$22$ (S) and $16$--$18$ (B)\New{}. The
+$m\le0.002$. At $m=0.001$ the GCR(2) iterations are $18$--$22$ in setup~S and $16$--$17$ in setup~B. The
 $L_s=8$ tables of Secs.~\ref{sec:performance}--\ref{sec:parts} use the automatic number of rounds.
 
 The number of rounds is set by how far the lowest Ritz value has to fall. The filter leaves
@@ -321,7 +324,7 @@ $1$--$4\times10^{-7}$ at $m=0.001$. That is below three orders of magnitude unde
 $m\ge0.02$, which two rounds cover, and five orders at $m\le0.002$, which take three.
 
 \New The gain of a round need not fall from round to round, because the cycle improves with the
-vectors. On $12^4$ S with blocks $6^4$ the second round gains $3.5$ and the third $280$. This is why the first two rounds run without a probe.
+vectors. On $12^4$ S with blocks $6^4$ the second round gains $3.2$ and the third $310$. This is why the first two rounds run without a probe.
 
 \subsection{Why the method converges}
 \label{sec:why}
@@ -359,11 +362,11 @@ quantity on $x$ with the inexact cycle.
 
 \paragraph{Truncated GCR and inexact coarse solves.}\label{sec:gcrk} We examine the sensitivity of outer GCR($k$) convergence to the truncation length $k$ and the
 inner coarse-solve tolerance on $12^4$ ($m=0.001$, medians over the four configurations). With the
-default loose coarse tolerance of $10^{-2}$, GCR(2) requires at most one more iteration in the
-median than GCR(32), with $12$ vs.\ $11$ for both $\AL$ and $\AR$ in setup~S, and $13$ vs.\ $12$
-($\AL$) or $15$ vs.\ $14$ ($\AR$) in setup~B. Tightening the coarse solves to $10^{-8}$ (so that
+default loose coarse tolerance of $10^{-2}$, GCR(2) requires at most two more iterations in the
+median than GCR(32), with $13$ vs.\ $11$ ($\AL$) and $13$ vs.\ $12$ ($\AR$) in setup~S, and $13$ vs.\ $12$
+($\AL$) and $15$ vs.\ $14$ ($\AR$) in setup~B. Tightening the coarse solves to $10^{-8}$ (so that
 $\mathcal M$ approaches the fixed linear map) actually degrades convergence in setup~S on $\AL$,
-increasing the median count to $20$ iterations for GCR(2), $16$ for GCR(8), and $15$ for
+increasing the median count to $19$ iterations for GCR(2), $16$ for GCR(8), and $15$ for
 GCR($\ge16$).
 
 This behavior reflects the action of inexact coarse solves on the directions amplified by $E$.
@@ -412,15 +415,17 @@ $H$ gives the convex combination~\cite{BrowerStag}
 \label{eq:pollution}
 \end{equation}
 A large $r_i$ at small $|\theta_i|$ means that $\Pq v_i$ combines positive and negative fine modes
-far from $\theta_i$, producing spectral pollution inside the gap of $H$~\cite{LevitinShargorodsky,BCHW}.
+far from $\theta_i$, producing spectral pollution inside the gap of $H$~\cite{LevitinShargorodsky,BCHW}. With $4^3\times2$ blocks
+in both bases (setup~B, $24^4$, $L_s=16$, configuration~1, three bootstrap rounds), the shared basis stalls with $r_{\mathrm{med}}=264$ and $r_{\max}=704$, and the split basis converges
+in $28$ iterations with $r_{\mathrm{med}}=123$ and $r_{\max}=316$.
 
 \begin{table}[t]
 \centering
 \caption{\New Shared-basis ($A=D$, $n=16$, $32$ test vectors, $64$ columns per coarse site) and
 split-basis ($A=\Dsym$, $n=20$ per factor, $40$ columns per coarse site) nine-point coarsening
 across $L_s$ and volume at $m=0.001$ on $4^4$ blocks unless noted. At $L_s=8$, shared-basis GCR(2)
-counts repeat the automatic-bootstrap runs of Table~\ref{tab:volume}; all other entries use three
-fixed bootstrap rounds. GCR(2) gives the range
+counts come from runs with the automatic number of bootstrap rounds (those of
+Table~\ref{tab:volume}); all other entries use three fixed bootstrap rounds. GCR(2) gives the range
 over four configurations (or the listed configuration); ``stall'' marks runs that do not reach
 $|r|^2/|b|^2<10^{-18}$ within the iteration limit ($300$ or $2000$). The last two columns list the
 median and maximum of $r_i$ (Eq.~\eqref{eq:ratio_r}) over the $16$ smallest singular directions of
@@ -434,41 +439,41 @@ configurations for shared~S and split~B on $24^3\times48$ at $L_s=8$).}
 \toprule
 lattice, $L_s$ & setup & basis & GCR(2) & $r_{\mathrm{med}}$ & $r_{\max}$\\
 \midrule
-$12^4$, $L_s=8$ & S & shared & $11$--$19$ & $6.6$--$8.6$ & $258$--$440$\\
- & S & split & $11$--$15$ & --- & ---\\
+$12^4$, $L_s=8$ & S & shared & $11$--$15$ & $6.6$--$8.6$ & $258$--$440$\\
+ & S & split & $11$--$14$ & --- & ---\\
  & B & shared & $12$--$13$ & $20.8$ & $35.8$ (c.~1)\\
  & B & split & $13$--$14$ & $11.9$--$13.0$ & $20.5$--$21.9$\\
 \addlinespace[2pt]
-$16^4$, $L_s=8$ & S & shared & $11$ & $14.1$--$14.6$ & $62.5$--$172$\\
- & S & split & $11$--$14$ & $15.3$ & $219$ (c.~4)\\
+$16^4$, $L_s=8$ & S & shared & $11$--$14$ & $14.1$--$14.6$ & $62.5$--$172$\\
+ & S & split & $11$--$13$ & $15.3$ & $219$ (c.~4)\\
  & B & shared & $13$ & $26.8$ & $39.8$ (c.~1)\\
  & B & split & $14$--$15$ & $10.6$--$11.9$ & $22.6$--$24.2$\\
 \addlinespace[2pt]
-$24^4$, $L_s=8$ & S & shared & $13$--$16$ & $17.3$--$19.7$ & $50.9$--$74.7$\\
+$24^4$, $L_s=8$ & S & shared & $14$--$17$ & $17.3$--$19.7$ & $50.9$--$74.7$\\
  & S & split & $14$--$21$ & $106$ & $341$ (c.~1)\\
  & B & shared & $15$--$16$ & $35.7$ & $62.2$ (c.~1)\\
- & B & split & $17$--$19$ & $22.8$--$25.7$ & $36.7$--$44.8$\\
+ & B & split & $17$--$20$ & $22.8$--$25.7$ & $36.7$--$44.8$\\
 \addlinespace[2pt]
 $24^3\times48$, $L_s=8$ & S & shared & $18$--$22$ & $25.3$--$35.5$ & $36.7$--$80.0$\\
- & S & split & $23$--$31$ & $64.7$ & $274$ (c.~1)\\
- & B & shared & $16$--$18$ & $49.3$ & $63.4$ (c.~1)\\
+ & S & split & $22$--$30$ & $64.7$ & $274$ (c.~1)\\
+ & B & shared & $16$--$17$ & $49.3$ & $63.4$ (c.~1)\\
  & B & split & $18$--$22$ & $30.2$--$39.6$ & $39.5$--$51.2$\\
 \midrule
-$16^4$, $L_s=12$ (c.~4) & S & shared & $16$ & $12.5$ & $93.6$\\
+$16^4$, $L_s=12$ (c.~4) & S & shared & $15$ & $12.5$ & $93.6$\\
  & S & split & stall & $17.1$ & $2402$\\
-$24^4$, $L_s=12$ & S & shared & $15$--$24$ & --- & ---\\
+$24^4$, $L_s=12$ & S & shared & $15$--$25$ & --- & ---\\
 \midrule
-$16^4$, $L_s=16$ & S & shared & $11$--$21$ & $14.1$--$17.5$ & $83.1$--$89.7$\\
+$16^4$, $L_s=16$ & S & shared & $11$--$20$ & $14.1$--$17.5$ & $83.1$--$89.7$\\
  & S & split & $11$--$65$ & $23.8$ & $1197$ (c.~4)\\
  & B & shared & $14$--$22$ & $50.5$ & $112$ (c.~1)\\
- & B & split & $15$--$20$ & $43.1$--$54.9$ & $89.1$--$167$\\
+ & B & split & $15$--$21$ & $43.1$--$54.9$ & $89.1$--$167$\\
 \addlinespace[2pt]
-$24^4$, $L_s=16$ & S & shared & $18$--$29$ & $50.7$--$53.9$ & $146$--$211$\\
+$24^4$, $L_s=16$ & S & shared & $18$--$33$ & $50.7$--$53.9$ & $146$--$211$\\
  & S & split & stall ($4/4$) & $118$--$131$ & $2.7{\times}10^3$--$2.3{\times}10^5$\\
  & B & shared & $26$ / stall$^{a}$ & $264^{a}$ & $704^{a}$\\
  & B & split & $23$--$29$ & $117$--$132$ & $299$--$416$\\
 \addlinespace[2pt]
-$24^4$, $L_s=20$ (c.~1) & B & split ($n=16$)$^{a}$ & $49$ & --- & ---\\
+$24^4$, $L_s=20$ (c.~1) & B & split ($n=16$)$^{a}$ & $54$ & --- & ---\\
 \bottomrule
 \end{tabular}
 \vspace{2pt}
@@ -478,73 +483,77 @@ shared~B converges on configuration~2 ($26$ iterations) and stalls on configurat
 \end{table}
 
 \paragraph{Wrong-wall ghosts.}
-We first define the quantities used to tell true low modes from spurious coarse directions in the
-split basis. Let $V_k$ be the span of the $k=16$ right singular vectors of $\Dc$ with the smallest
-singular values, and let $w_1,\dots,w_k$ be the Ritz vectors of $H_c=\Pq\dg H\Pq$ on $V_k$, with
-Ritz values $\theta_j$. For a unit coarse vector $w$ we write $\eta(w)=\|\Dsym\Pq w\|=\|H\Pq w\|$
-($\Gfive$ is unitary), so $\eta(w)\ge|\theta|$ by Eq.~\eqref{eq:pollution}. Let $w'$ be the
-normalized projection of $\sigma_3w$ onto $V_k$, and define the pair ratio
+The chiral splitting of $\Pq$ pairs every wall-localized low mode of $H=\Gfive\Dsym$ in
+$\operatorname{range}\Pq$ with a reflected direction on the opposite wall. Let $\psi_0$ be an
+eigenstate of $H$ with small $|\lambda|$ localized on one wall, and suppose $\psi_0\approx\Pq c$
+for a unit coarse vector $c$. For any unit coarse vector $w$, write
+$\eta(w)=\|\Dsym\Pq w\|=\|H\Pq w\|$ (since $\Gfive$ is unitary), so $\eta(c)\approx|\lambda|$ is
+small. Because $\Gfive\Pq=\Pq\sigma_3$, the reflected vector $\phi=\Gfive\psi_0\approx\Pq\sigma_3c$
+also lies in $\operatorname{range}\Pq$. The factor $\Gfive=\gamma_5R$ keeps the four-dimensional
+chirality and moves $\phi$ to the opposite wall. Its residual is $\eta(\sigma_3c)=\|\Dsym\Gfive\psi_0\|$, and
+its Rayleigh quotient is $\phi\dg H\phi=\psi_0\dg\Gfive\dg(\Gfive\Dsym)\phi=\psi_0\dg\Dsym\phi$, a
+matrix element between states on opposite walls. A vector near $\sigma_3c$ can therefore combine an
+$O(1)$ residual (measured below) with a small Ritz value $|\theta|$, causing spectral pollution
+(Eq.~\eqref{eq:pollution}).
+
+To distinguish true low modes from their reflected partners numerically, we diagonalize
+$H_c=\Pq\dg H\Pq$ on the span $V_k$ of the $k=16$ lowest right singular vectors of $\Dc$.
+Projecting $H_c$ onto $V_k$ resolves the sign of the Ritz values $\theta_j$ that
+$\Dc\dg\Dc=H_c^2$ leaves undetermined, yielding unit Ritz vectors $w_1,\dots,w_k$ with
+$\eta(w_j)\ge|\theta_j|$ by Eq.~\eqref{eq:pollution}. For each $w$, let $w'$ be the normalized
+projection of $\sigma_3w$ onto $V_k$, and define the pair ratio
 \begin{equation}
 \rho(w)=\frac{\eta(w')}{\eta(w)} .
 \label{eq:pairratio}
 \end{equation}
+Since $\sigma_3$ exchanges $c$ and $\sigma_3c$, a true mode satisfies $\rho\gg1$ and its reflected
+partner satisfies $\rho\ll1$. We call a Ritz vector with $\rho(w)>10$ a \emph{true mode} and one
+with $\rho(w)<0.2$ a \emph{wrong-wall ghost}.
 
-The ratio separates the two kinds of direction as follows. Let $\psi_0$ be an eigenvector of $H$,
-$H\psi_0=\lambda\psi_0$ with small $|\lambda|$, localized on one wall, and let $\psi_0\approx\Pq c$.
-Then $\eta(c)\approx\|H\psi_0\|=|\lambda|$ is small. Since $\Gfive\Pq=\Pq\sigma_3$, the reflection
-$\phi=\Gfive\psi_0\approx\Pq\sigma_3c$ also lies in $\operatorname{range}\Pq$; $\Gfive=\gamma_5R$
-keeps the four-dimensional chirality and moves $\phi$ to the opposite wall. Its residual is
-$\eta(\sigma_3c)=\|H\Gfive\psi_0\|=\|\Dsym\Gfive\psi_0\|$, and its Ritz value is
-$\phi\dg H\phi=\psi_0\dg\Dsym\phi$, a matrix element between states on the two walls. A direction
-close to $\sigma_3c$ thus has a residual of order one (measured below), while its Ritz value can be
-small, and its partner under $\sigma_3$ is $c$, so $\rho\ll1$ for it and $\rho\gg1$ for $c$. We call a Ritz vector with $\rho(w)>10$ a \emph{true mode} and one with
-$\rho(w)<0.2$ a \emph{wrong-wall ghost}.
+On $16^4$ configuration~4, the Ritz values of the wrong-wall ghosts reach
+$|\theta|=4.4\times10^{-4}$ in setup~S, where GCR(2) stalls at $L_s=12$, and stay at
+$|\theta|\ge8\times10^{-3}$ for $L_s=8$--$20$ in setup~B. In setup~S,
+three Ritz vectors are true modes at $L_s=8$, $10$, $12$, $14$ and $20$, and two at $L_s=16$, with
+$\rho=24$--$214$ and $\eta=0.005$--$0.045$. Their net chirality $\#(\theta>0)-\#(\theta<0)$ equals
+the topological charge $Q=+3$ of this configuration (Table~\ref{tab:configs}) at every $L_s$ except
+$16$, where it is $+2$. The ghosts have $\eta=1.06$--$1.12$ and
+$|\theta|=4.4\times10^{-4}$--$1.7\times10^{-2}$. On the full $H_c$ at $L_s=8$, $\sigma_3$ maps the
+two lowest true modes onto the two ghosts with overlaps $0.98$ and $0.91$. The ghost at
+$\theta=-4.4\times10^{-4}$ ($L_s=12$) is the direction of $r_{\max}=2402$ in
+Table~\ref{tab:ls16comp}. In setup~B on the same configuration, four Ritz
+vectors are true modes at every $L_s$ ($\rho=13$--$63$, $\eta=0.024$--$0.12$), so their net
+chirality $+4$ differs from $Q$. The ghosts in setup~B have $\eta=1.50$--$1.53$.
 
-On $16^4$ configuration~4 in setup~S, three Ritz vectors are true modes at $L_s=8$, $10$, $12$,
-$14$ and $20$, and two at $L_s=16$, with $\rho=24$--$214$ and $\eta=0.005$--$0.045$. The ghosts have
-$\eta=1.06$--$1.12$ and $|\theta|=4.4\times10^{-4}$--$1.7\times10^{-2}$. On the full $H_c$ at
-$L_s=8$, $\sigma_3$ maps the two lowest true modes onto the two ghosts with overlaps $0.98$ and
-$0.91$. The true modes have $\#(\theta>0)-\#(\theta<0)=+3$, equal to $Q$ of this configuration
-(Table~\ref{tab:configs}), at every $L_s$ except $16$, where it is $+2$. At $L_s=12$ a ghost lies at
-$\theta=-4.4\times10^{-4}$, the direction of $r_{\max}=2402$ in Table~\ref{tab:ls16comp}, and
-GCR(2) stalls. In setup~B on the same configuration, four Ritz vectors are true modes at every
-$L_s$ ($\rho=13$--$63$, $\eta=0.024$--$0.12$), so their count $+4$ differs from $Q$. The ghosts
-have $\eta=1.50$--$1.53$ and stay at $|\theta|\ge8\times10^{-3}$ for $L_s=8$--$20$. On
-$24^4$ at $L_s=16$ with three bootstrap rounds, at most one Ritz vector per configuration has
-$\rho>10$ (four configurations in setup~S, two in setup~B), so there the ratio does not identify
-the true modes.
-
-A single-switch ablation on $16^4$ configuration~4 tests the effect of including $\hat t$ in the
-quark basis. Retaining $\Dsym$ and $\Pv$ of the split basis while adding the $\Gfive$-split
-components $\frac12(1\pm\Gfive)B_5\hat t$ to $\Pq$ restores convergence in setup~S ($16$
-iterations at $L_s=12$, $22$ at $L_s=16$), consistent with the opposite-wall weight expected for
-$\hat t$ (Sec.~\ref{sec:exactness}), while causing setup~B at $L_s=16$ to stall ($300$ iterations,
-compared with $20$ without $B_5\hat t$). In setup~B on $24^4$ at $L_s=16$ with matched $4^3\times2$
-blocks (configuration~1, three bootstrap rounds), the shared basis stalls with
-$r_{\mathrm{med}}=264$ and $r_{\max}=704$, whereas the split basis lowers $r_{\mathrm{med}}$ by
-about half ($123$, $r_{\max}=316$) and converges in $28$ iterations.
+Adding opposite-wall support to $\Pq$ removes the setup~S stall but destabilizes setup~B. In a
+single-switch ablation on $16^4$ configuration~4, retaining $\Dsym$ and $\Pv$ of the split basis
+while adding the $\Gfive$-split components $\frac12(1\pm\Gfive)B_5\hat t$ to $\Pq$ restores
+convergence in setup~S ($16$ iterations at $L_s=12$, $22$ at $L_s=16$), consistent with the
+opposite-wall weight of $\hat t$ (Sec.~\ref{sec:exactness}). The same addition causes setup~B at
+$L_s=16$ to stall ($300$ iterations, compared with $20$ without $B_5\hat t$).
 
 \paragraph{Volume dependence of $r_i$ and $\eta_i$.}
 At $L_s=8$, outer iterations grow slowly from $12^4$ to $24^3\times48$ ($32\times$ in
 four-dimensional volume) for both adopted variants, and all $64$ measured low modes of each adopted
 variant across the four $24^3\times48$ configurations stay below $r=100$
 ($r_{\mathrm{med}}=25.3$--$35.5$ for shared~S and $30.2$--$39.6$ for split~B, with
-$\eta_{\mathrm{med}}=0.211$--$0.224$ across all four split~B configurations). To
-separate true low modes from mixed singular directions in the split basis, we diagonalize the
-$16\times16$ Gram matrix $V_k\dg\Pq\dg\Dsym\dg\Dsym\Pq V_k$ on the lowest $k=16$ singular subspace
-$V_k$, giving unit eigenvectors $u_j\in\mathbb C^{k}$. The coarse vectors $z_j=V_ku_j$ have the fine
-residual norms $\tilde\eta_j=\|\Dsym\Pq z_j\|$.
+$\eta_{\mathrm{med}}=0.211$--$0.224$ across all four split~B configurations). On $24^4$ at $L_s=16$
+with three bootstrap rounds, at most one Ritz vector per configuration has $\rho>10$ (four
+configurations in setup~S, two in setup~B) and split~B has no Ritz vector with $\rho<0.2$
+(Eq.~\eqref{eq:pairratio}), so the pair ratio does not separate true modes from mixed singular
+directions there. Instead, we diagonalize the $16\times16$ Gram matrix
+$V_k\dg\Pq\dg\Dsym\dg\Dsym\Pq V_k$ on $V_k$, giving unit eigenvectors $u_j\in\mathbb C^{k}$ and
+coarse vectors $z_j=V_ku_j$ with fine residual norms $\tilde\eta_j=\|\Dsym\Pq z_j\|$.
+
 With three fixed bootstrap rounds at $L_s=16$, the smallest residual $\tilde\eta_1$ increases from
 $16^4$ (configuration~4) to $24^4$ in both setups, from $0.0021$ to $0.010$--$0.048$ across the
 four configurations in setup~S and from $0.017$ to $0.11$--$0.21$ (configurations~1 and~4) in
-setup~B. With three bootstrap rounds on $24^4$ at $L_s=16$, split~B has no Ritz vector with
-$\rho<0.2$ (Eq.~\eqref{eq:pairratio}),
-while its $r_i$ values reach $r_{\mathrm{med}}=117$--$132$ and $r_{\max}=299$--$416$. Raising the bootstrap from three to five rounds on
-configurations~1 and~4 cuts the smallest three $\tilde\eta_j$ from $0.11$--$0.30$ to
-$0.006$--$0.039$, showing that three rounds had not finished refining the lowest modes. Yet five
-rounds cause GCR(2) to stall at $300$ iterations on both configurations, and six rounds stall
-split~B on configuration~4. The automatic rule of Sec.~\ref{sec:autoboot} stops shared~S on
-configuration~2 after two rounds and split~B on configuration~3 after four, and both stall. Of the
-numbers of rounds tested on $24^4$ at $L_s=16$, three is the only one with which both adopted
-variants converge on all four configurations.
+setup~B. In split~B on $24^4$, the $r_i$ values reach $r_{\mathrm{med}}=117$--$132$ and
+$r_{\max}=299$--$416$. Raising the bootstrap from three to five rounds on configurations~1
+and~4 cuts the smallest three $\tilde\eta_j$ from $0.11$--$0.30$ to $0.006$--$0.039$, showing that
+three rounds had not finished refining the lowest modes. Yet five rounds cause GCR(2) to stall at
+$300$ iterations on both configurations, and six rounds stall split~B on configuration~4. With the
+automatic rule of Sec.~\ref{sec:autoboot}, including the rounds added where GCR stalls, both
+adopted variants converge on all four configurations. Shared~S needs $26$--$33$ iterations, with
+one added round on configuration~2. Split~B needs $21$--$30$ iterations on configurations~1, 2
+and~4, and $89$ on configuration~3, where four rounds are added.
 

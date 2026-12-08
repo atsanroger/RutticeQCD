@@ -225,7 +225,7 @@ def volume():
 def sensitivity():
     data = rows("sensitivity_12_configs.tsv")
     prefix = {"S": "stout", "B": "m18"}
-    base_x = {"block": 4, "vectors": 32, "steps": {"S": 8, "B": 12}, "ratio": {"S": 10, "B": 30},
+    base_x = {"block": 4, "vectors": {"S": 32, "B": 32}, "steps": {"S": 8, "B": 12}, "ratio": {"S": 10, "B": 30},
               "coarse": 1e-2, "bootstrap": {"S": 2, "B": 3}}
     # The default number of bootstrap rounds is automatic: in the runs of
     # sensitivity_12_configs.tsv it is 2 for setup S and 3 for setup B on all four configurations.
@@ -262,7 +262,8 @@ def sensitivity():
             for x, v in xs.items():
                 ax.plot([x] * len(v), v, ".", color=color, alpha=0.35, ms=3)
             xx = sorted(xs)
-            med = [statistics.median(xs[x]) for x in xx]
+            # with half the configurations not converged the median does not converge either
+            med = [cap if statistics.median_high(xs[x]) >= cap else statistics.median(xs[x]) for x in xx]
             ax.plot(xx, med, mk + "-", color=color, ms=4, label=NAMES[setup] if key == "block" else None)
             for x, m in zip(xx, med):
                 if m >= cap:
@@ -279,7 +280,7 @@ def sensitivity():
     axes[0, 0].set_ylim(5, 1500)
     h, l = axes[0, 0].get_legend_handles_labels()
     fig.legend(h + [plt.Line2D([], [], color="k", marker="x", ls="", ms=6)],
-               l + ["median not converged in 1000"], loc="lower center", ncol=3, frameon=False)
+               l + ["median not converged"], loc="lower center", ncol=3, frameon=False)
     fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.savefig(os.path.join(HERE, "fig_sensitivity.pdf"))
 

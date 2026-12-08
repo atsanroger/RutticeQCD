@@ -235,13 +235,13 @@
 \newlabel{eq:probe}{{3.15}{22}{\New Number of rounds}{equation.3.15}{}}
 \citation{SaadFGMRES}
 \citation{ESS}
+\newlabel{alg:setup}{{3}{23}{\New Number of rounds}{alg.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {E}The outer solver}{23}{subsection.3.5}\protected@file@percent }
+\newlabel{sec:outer}{{III.E}{23}{The outer solver}{subsection.3.5}{}}
 \citation{ESS}
 \citation{NRT}
 \citation{TrefethenEmbree}
 \citation{Embree}
-\newlabel{alg:setup}{{3}{23}{\New Number of rounds}{alg.3}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {E}The outer solver}{23}{subsection.3.5}\protected@file@percent }
-\newlabel{sec:outer}{{III.E}{23}{The outer solver}{subsection.3.5}{}}
 \citation{ChiuZolo}
 \citation{YasunagaML}
 \@writefile{toc}{\contentsline {section}{\numberline {IV}Solving with $D^{\dagger }$}{24}{section.4}\protected@file@percent }
@@ -276,11 +276,11 @@
 \newlabel{fig:massscan}{{4}{29}{\New Iterations (top) and seconds per right-hand side (bottom) against the quark mass on $24^3\times 48$: the multigrid of Table~\ref {tab:massscan}, mixed-precision CGNE, and Krylov solvers on $\AL $ without the multigrid (Sec.~\ref {sec:nomg}). CGNE and the multigrid show means over the four configurations, with bars from the smallest to the largest value. The solvers without the multigrid use configuration~1. ``Solve + setup/12'' spreads the setup over the 12 columns of one point-source propagator}{figure.4}{}}
 \@writefile{toc}{\contentsline {paragraph}{A point-source propagator.}{29}{section*.39}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Volume.}{29}{section*.40}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Solves with $D^{\dagger }$}{29}{subsubsection.5.2.2}\protected@file@percent }
-\newlabel{sec:daggerresults}{{V.B.2}{29}{Solves with $D\dg $}{subsubsection.5.2.2}{}}
-\@writefile{toc}{\contentsline {paragraph}{Single solves.}{29}{section*.41}\protected@file@percent }
 \@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces \New  Mass scan on $24^3\times 48$, one random right-hand side, means over the four configurations. CGNE and the multigrid (GCR(2) on $\tilde  A_{L}$) both stop at $|D\psi -\eta |^2/|\eta |^2<10^{-18}$. Neff's $\alpha $ is $0.6$ for both; the multigrid is also run at $\alpha =1$. \New  CGNE runs in mixed precision. Columns: iterations, solve seconds, and coarse-operator applications. $N_{\rm  rhs}=t_{\rm  setup}/(t_{\rm  CGNE}-t_{\rm  MG})$ is the number of right-hand sides at which the multigrid setup is paid back; \New  a dash in that column means that the multigrid solve is not faster than CGNE. Speed-up: the solve time of CGNE over that of the multigrid, smallest and largest over the four configurations.}}{30}{table.5}\protected@file@percent }
 \newlabel{tab:massscan}{{5}{30}{\New Mass scan on $24^3\times 48$, one random right-hand side, means over the four configurations. CGNE and the multigrid (GCR(2) on $\AL $) both stop at $|D\psi -\eta |^2/|\eta |^2<10^{-18}$. Neff's $\alpha $ is $0.6$ for both; the multigrid is also run at $\alpha =1$. \New CGNE runs in mixed precision. Columns: iterations, solve seconds, and coarse-operator applications. $N_{\rm rhs}=t_{\rm setup}/(t_{\rm CGNE}-t_{\rm MG})$ is the number of right-hand sides at which the multigrid setup is paid back; \New a dash in that column means that the multigrid solve is not faster than CGNE. Speed-up: the solve time of CGNE over that of the multigrid, smallest and largest over the four configurations}{table.5}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Solves with $D^{\dagger }$}{30}{subsubsection.5.2.2}\protected@file@percent }
+\newlabel{sec:daggerresults}{{V.B.2}{30}{Solves with $D\dg $}{subsubsection.5.2.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Single solves.}{30}{section*.41}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {C}What each part contributes}{30}{subsection.5.3}\protected@file@percent }
 \newlabel{sec:parts}{{V.C}{30}{What each part contributes}{subsection.5.3}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {1}Krylov on $\tilde  A_{L}$ without the multigrid}{30}{subsubsection.5.3.1}\protected@file@percent }
@@ -291,37 +291,37 @@
 \newlabel{tab:basischoice}{{7}{31}{\New GCR(2) iterations on $\AL $ with $\Pro $ made of different lifts of the vectors $y$, $m=0.001$, one random right-hand side, the other parameters as in Table~\ref {tab:setups}. On $12^4$ and $16^4$ the entries are medians over the four configurations; a number in brackets counts the configurations that do not converge in $2000$ iterations, and with two such configurations the entry is the range of the other two. On $24^3\times 48$ the entries are for configuration~1, and the last column gives its setup seconds}{table.7}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Choice of the prolongation basis}{31}{subsubsection.5.3.2}\protected@file@percent }
 \newlabel{sec:basischoice}{{V.C.2}{31}{Choice of the prolongation basis}{subsubsection.5.3.2}{}}
-\@writefile{toc}{\contentsline {subsubsection}{\numberline {3}The regularized Pauli--Villars solve}{31}{subsubsection.5.3.3}\protected@file@percent }
-\newlabel{sec:pvcoarse}{{V.C.3}{31}{The regularized Pauli--Villars solve}{subsubsection.5.3.3}{}}
 \@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces \New  Iterations (top) and solve seconds (bottom) at $m=0.001$ against the volume, one random right-hand side. Mixed-precision CGNE and the multigrid show the median over the four configurations; BiCGStab on $\tilde  A_{L}$ uses configuration~1. Table~\ref {tab:volume} gives the ranges.}}{32}{figure.5}\protected@file@percent }
 \newlabel{fig:volume}{{5}{32}{\New Iterations (top) and solve seconds (bottom) at $m=0.001$ against the volume, one random right-hand side. Mixed-precision CGNE and the multigrid show the median over the four configurations; BiCGStab on $\AL $ uses configuration~1. Table~\ref {tab:volume} gives the ranges}{figure.5}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3}The regularized Pauli--Villars solve}{32}{subsubsection.5.3.3}\protected@file@percent }
+\newlabel{sec:pvcoarse}{{V.C.3}{32}{The regularized Pauli--Villars solve}{subsubsection.5.3.3}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {4}Sensitivity to the parameters}{32}{subsubsection.5.3.4}\protected@file@percent }
 \newlabel{sec:sensitivity}{{V.C.4}{32}{Sensitivity to the parameters}{subsubsection.5.3.4}{}}
 \citation{ESS}
-\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces \New  GCR(2) iterations on $\tilde  A_{L}$ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. Lines give the median over the four configurations, dots the single configurations; a cross marks a median that does not converge in $1000$ iterations. The default number of bootstrap rounds is chosen automatically: two in setup~S and three in setup~B on all four configurations. Table~\ref {tab:costs} gives setup and solve times.}}{33}{figure.6}\protected@file@percent }
-\newlabel{fig:sensitivity}{{6}{33}{\New GCR(2) iterations on $\AL $ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. Lines give the median over the four configurations, dots the single configurations; a cross marks a median that does not converge in $1000$ iterations. The default number of bootstrap rounds is chosen automatically: two in setup~S and three in setup~B on all four configurations. Table~\ref {tab:costs} gives setup and solve times}{figure.6}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces \New  GCR(2) iterations on $\tilde  A_{L}$ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. Lines give the median over the four configurations, dots the single configurations; a cross marks a median that does not converge, within $1000$ iterations or before GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot}). The default number of bootstrap rounds is chosen automatically: two in setup~S and three in setup~B on all four configurations. Table~\ref {tab:costs} gives setup and solve times.}}{33}{figure.6}\protected@file@percent }
+\newlabel{fig:sensitivity}{{6}{33}{\New GCR(2) iterations on $\AL $ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. Lines give the median over the four configurations, dots the single configurations; a cross marks a median that does not converge, within $1000$ iterations or before GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot}). The default number of bootstrap rounds is chosen automatically: two in setup~S and three in setup~B on all four configurations. Table~\ref {tab:costs} gives setup and solve times}{figure.6}{}}
 \newlabel{sec:autorounds}{{V.C.4}{33}{\New Automatic number of rounds}{section*.42}{}}
 \@writefile{toc}{\contentsline {paragraph}{\New  Automatic number of rounds.}{33}{section*.42}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {D}Why the method converges}{33}{subsection.5.4}\protected@file@percent }
-\newlabel{sec:why}{{V.D}{33}{Why the method converges}{subsection.5.4}{}}
 \citation{EickMawhinney}
 \citation{ESS}
-\citation{BY}
-\citation{BrowerStag}
+\@writefile{toc}{\contentsline {subsection}{\numberline {D}Why the method converges}{34}{subsection.5.4}\protected@file@percent }
+\newlabel{sec:why}{{V.D}{34}{Why the method converges}{subsection.5.4}{}}
 \newlabel{sec:gcrk}{{V.D}{34}{Truncated GCR and inexact coarse solves}{section*.43}{}}
 \@writefile{toc}{\contentsline {paragraph}{Truncated GCR and inexact coarse solves.}{34}{section*.43}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {E}\New  Shared-basis and split-basis coarsening across $L_s$ and volume}{34}{subsection.5.5}\protected@file@percent }
 \newlabel{sec:ls16comp}{{V.E}{34}{\New Shared-basis and split-basis coarsening across $L_s$ and volume}{subsection.5.5}{}}
 \@writefile{toc}{\contentsline {paragraph}{Spurious coarse directions and the ratio $r_i$.}{34}{section*.44}\protected@file@percent }
-\newlabel{eq:ratio_r}{{5.1}{34}{Spurious coarse directions and the ratio $r_i$}{equation.5.1}{}}
+\citation{BY}
+\citation{BrowerStag}
 \citation{LevitinShargorodsky}
 \citation{BCHW}
+\newlabel{eq:ratio_r}{{5.1}{35}{Spurious coarse directions and the ratio $r_i$}{equation.5.1}{}}
 \newlabel{eq:pollution}{{5.2}{35}{Spurious coarse directions and the ratio $r_i$}{equation.5.2}{}}
 \@writefile{toc}{\contentsline {paragraph}{Wrong-wall ghosts.}{35}{section*.45}\protected@file@percent }
 \newlabel{eq:pairratio}{{5.3}{35}{Wrong-wall ghosts}{equation.5.3}{}}
-\@writefile{toc}{\contentsline {paragraph}{Volume dependence of $r_i$ and $\eta _i$.}{35}{section*.46}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces \New  Shared-basis ($A=D$, $n=16$, $32$ test vectors, $64$ columns per coarse site) and split-basis ($A=D_{\mathrm  {sym}}$, $n=20$ per factor, $40$ columns per coarse site) nine-point coarsening across $L_s$ and volume at $m=0.001$ on $4^4$ blocks unless noted. At $L_s=8$, shared-basis GCR(2) counts repeat the automatic-bootstrap runs of Table~\ref {tab:volume}; all other entries use three fixed bootstrap rounds. GCR(2) gives the range over four configurations (or the listed configuration); ``stall'' marks runs that do not reach $|r|^2/|b|^2<10^{-18}$ within the iteration limit ($300$ or $2000$). The last two columns list the median and maximum of $r_i$ (Eq.~\eqref  {eq:ratio_r}) over the $16$ smallest singular directions of $\mathcal  D_{\mathrm  c}$ on configurations~1 and~4, or on the one configuration given in parentheses (all four configurations for shared~S and split~B on $24^3\times 48$ at $L_s=8$).}}{37}{table.8}\protected@file@percent }
-\newlabel{tab:ls16comp}{{8}{37}{\New Shared-basis ($A=D$, $n=16$, $32$ test vectors, $64$ columns per coarse site) and split-basis ($A=\Dsym $, $n=20$ per factor, $40$ columns per coarse site) nine-point coarsening across $L_s$ and volume at $m=0.001$ on $4^4$ blocks unless noted. At $L_s=8$, shared-basis GCR(2) counts repeat the automatic-bootstrap runs of Table~\ref {tab:volume}; all other entries use three fixed bootstrap rounds. GCR(2) gives the range over four configurations (or the listed configuration); ``stall'' marks runs that do not reach $|r|^2/|b|^2<10^{-18}$ within the iteration limit ($300$ or $2000$). The last two columns list the median and maximum of $r_i$ (Eq.~\eqref {eq:ratio_r}) over the $16$ smallest singular directions of $\Dc $ on configurations~1 and~4, or on the one configuration given in parentheses (all four configurations for shared~S and split~B on $24^3\times 48$ at $L_s=8$)}{table.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{Volume dependence of $r_i$ and $\eta _i$.}{36}{section*.46}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces \New  Shared-basis ($A=D$, $n=16$, $32$ test vectors, $64$ columns per coarse site) and split-basis ($A=D_{\mathrm  {sym}}$, $n=20$ per factor, $40$ columns per coarse site) nine-point coarsening across $L_s$ and volume at $m=0.001$ on $4^4$ blocks unless noted. At $L_s=8$, shared-basis GCR(2) counts come from runs with the automatic number of bootstrap rounds (those of Table~\ref {tab:volume}); all other entries use three fixed bootstrap rounds. GCR(2) gives the range over four configurations (or the listed configuration); ``stall'' marks runs that do not reach $|r|^2/|b|^2<10^{-18}$ within the iteration limit ($300$ or $2000$). The last two columns list the median and maximum of $r_i$ (Eq.~\eqref  {eq:ratio_r}) over the $16$ smallest singular directions of $\mathcal  D_{\mathrm  c}$ on configurations~1 and~4, or on the one configuration given in parentheses (all four configurations for shared~S and split~B on $24^3\times 48$ at $L_s=8$).}}{37}{table.8}\protected@file@percent }
+\newlabel{tab:ls16comp}{{8}{37}{\New Shared-basis ($A=D$, $n=16$, $32$ test vectors, $64$ columns per coarse site) and split-basis ($A=\Dsym $, $n=20$ per factor, $40$ columns per coarse site) nine-point coarsening across $L_s$ and volume at $m=0.001$ on $4^4$ blocks unless noted. At $L_s=8$, shared-basis GCR(2) counts come from runs with the automatic number of bootstrap rounds (those of Table~\ref {tab:volume}); all other entries use three fixed bootstrap rounds. GCR(2) gives the range over four configurations (or the listed configuration); ``stall'' marks runs that do not reach $|r|^2/|b|^2<10^{-18}$ within the iteration limit ($300$ or $2000$). The last two columns list the median and maximum of $r_i$ (Eq.~\eqref {eq:ratio_r}) over the $16$ smallest singular directions of $\Dc $ on configurations~1 and~4, or on the one configuration given in parentheses (all four configurations for shared~S and split~B on $24^3\times 48$ at $L_s=8$)}{table.8}{}}
 \citation{BY}
 \citation{ESS}
 \citation{BridgeUeda}
@@ -403,10 +403,10 @@
 \newlabel{tab:volume}{{11}{47}{\New Iterations and solve seconds at $m=0.001$ against the volume, one random right-hand side. CGNE and the multigrid give ranges over the four configurations; the multigrid adds its mean setup time in parentheses. BiCGStab uses configuration~1}{table.11}{}}
 \@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces \New  Smallest singular value of the coarse Pauli--Villars factor $\mathcal  D_{\mathrm  c}^{\mathrm  {PV}}=\mathcal  P^{\dagger }D_{\mathrm  {PV}}\mathcal  P$, then that of the fine $D_{\mathrm  {PV}}$, by Lanczos on $X^{\dagger }X$. Setup~S, $m=0.001$, default seed; ``none'' is the same setup without smearing. $\mathcal  P$ comes from a setup whose cycle solves the Pauli--Villars factor without the shift (BiCGStab on the exact adjoint, as in Table~\ref {tab:tikhonov}), with the automatic number of bootstrap rounds.}}{47}{table.12}\protected@file@percent }
 \newlabel{tab:pvsv}{{12}{47}{\New Smallest singular value of the coarse Pauli--Villars factor $\Dcpv =\Pro \dg \Dpv \Pro $, then that of the fine $\Dpv $, by Lanczos on $X\dg X$. Setup~S, $m=0.001$, default seed; ``none'' is the same setup without smearing. $\Pro $ comes from a setup whose cycle solves the Pauli--Villars factor without the shift (BiCGStab on the exact adjoint, as in Table~\ref {tab:tikhonov}), with the automatic number of bootstrap rounds}{table.12}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {13}{\ignorespaces \New  GCR(2) iterations on $\tilde  A_{L}$ against the Tikhonov shift $\tau $ of the Pauli--Villars coarse solve, setup~S, $m=0.001$, otherwise Table~\ref {tab:setups}. Rows: the configuration with the default seed of the setup; a--c: the same configuration with other random seeds. ``No shift'': BiCGStab on the exact adjoint. n.c.: not converged in $2000$ iterations.}}{48}{table.13}\protected@file@percent }
-\newlabel{tab:tikhonov}{{13}{48}{\New GCR(2) iterations on $\AL $ against the Tikhonov shift $\tau $ of the Pauli--Villars coarse solve, setup~S, $m=0.001$, otherwise Table~\ref {tab:setups}. Rows: the configuration with the default seed of the setup; a--c: the same configuration with other random seeds. ``No shift'': BiCGStab on the exact adjoint. n.c.: not converged in $2000$ iterations}{table.13}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {14}{\ignorespaces \New  Iterations / setup seconds / solve seconds for some of the changes of Fig.~\ref {fig:sensitivity}: $12^4$, $m=0.001$, GCR(2) on $\tilde  A_{L}$, one random right-hand side, medians over the four configurations. $n_v$ test vectors are the lifts $\{s_j,\hat  t_j\}$ of $n_v/2$ vectors $y_j$ (Sec.~\ref {sec:basis}).}}{48}{table.14}\protected@file@percent }
-\newlabel{tab:costs}{{14}{48}{\New Iterations / setup seconds / solve seconds for some of the changes of Fig.~\ref {fig:sensitivity}: $12^4$, $m=0.001$, GCR(2) on $\AL $, one random right-hand side, medians over the four configurations. $n_v$ test vectors are the lifts $\{s_j,\hat t_j\}$ of $n_v/2$ vectors $y_j$ (Sec.~\ref {sec:basis})}{table.14}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {13}{\ignorespaces \New  GCR(2) iterations on $\tilde  A_{L}$ against the Tikhonov shift $\tau $ of the Pauli--Villars coarse solve, setup~S, $m=0.001$, otherwise Table~\ref {tab:setups}. Rows: the configuration with the default seed of the setup; a--c: the same configuration with other random seeds. ``No shift'': BiCGStab on the exact adjoint. n.c.: GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot}).}}{48}{table.13}\protected@file@percent }
+\newlabel{tab:tikhonov}{{13}{48}{\New GCR(2) iterations on $\AL $ against the Tikhonov shift $\tau $ of the Pauli--Villars coarse solve, setup~S, $m=0.001$, otherwise Table~\ref {tab:setups}. Rows: the configuration with the default seed of the setup; a--c: the same configuration with other random seeds. ``No shift'': BiCGStab on the exact adjoint. n.c.: GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot})}{table.13}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {14}{\ignorespaces \New  Iterations / setup seconds / solve seconds for some of the changes of Fig.~\ref {fig:sensitivity}: $12^4$, $m=0.001$, GCR(2) on $\tilde  A_{L}$, one random right-hand side, medians over the four configurations. $n_v$ test vectors are the lifts $\{s_j,\hat  t_j\}$ of $n_v/2$ vectors $y_j$ (Sec.~\ref {sec:basis}). A number in brackets counts the configurations that do not converge, and with two such configurations the entry is the range of the other two.}}{49}{table.14}\protected@file@percent }
+\newlabel{tab:costs}{{14}{49}{\New Iterations / setup seconds / solve seconds for some of the changes of Fig.~\ref {fig:sensitivity}: $12^4$, $m=0.001$, GCR(2) on $\AL $, one random right-hand side, medians over the four configurations. $n_v$ test vectors are the lifts $\{s_j,\hat t_j\}$ of $n_v/2$ vectors $y_j$ (Sec.~\ref {sec:basis}). A number in brackets counts the configurations that do not converge, and with two such configurations the entry is the range of the other two}{table.14}{}}
 \bibcite{RBCKpipi}{1}
 \bibcite{RBCHVP}{2}
 \bibcite{RBCWindow}{3}
@@ -467,4 +467,4 @@
 \bibcite{LevitinShargorodsky}{58}
 \bibcite{CholQR2}{59}
 \bibcite{NeccoSommer}{60}
-\gdef \@abspage@last{52}
+\gdef \@abspage@last{53}

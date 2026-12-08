@@ -35,6 +35,8 @@ GPUs through CUDA kernels extracted from Bridge++ (`cuda_bridge/`, Rust side
    conserved quantity). For a new algorithm or kernel, write down the design and that check, get
    the user's agreement, then code.
 5. **Report faithfully.** Say what was checked and what was not; give estimates as estimates.
+   This is for reports to the user. A paper states its results; the audit trail (commits, file
+   names, seeds, which run failed) stays in `docs/mg_background/data/manifest.tsv`.
 
 ## Rust
 
@@ -142,6 +144,9 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 ## Writing
 
 - Comments and docs: plain, short sentences, the point first (Hsiang-nan Li's advice).
+- Papers: every sentence serves a claim of the abstract or summary, or defines something used
+  later (`~/.claude/WRITING_STYLE.md` A.0); a reviewer's question is answered in chat, and the text
+  changes only when a claim is wrong or unsupported.
 - Internal notes (LaTeX, `docs/implementation/`, `docs/mg_background/`): derivations written out
   line by line at the level of a new graduate student, every symbol defined; never labelled "for
   beginners". Prose meant for a future wiki in Markdown.

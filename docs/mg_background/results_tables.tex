@@ -16,15 +16,15 @@ S & CGNE, mixed & it & $240$--$326$ & $369$--$1089$ & $2124$--$3253$ & $3829$--$
  & & s & $0.2$ & $0.6$--$1.7$ & $15.6$--$23.7$ & $54.8$--$95.1$\\
  & BiCGStab on $\AL$ & it & \New $235$ & $425$ & $1948$ & $3590$\\
  & & s & $0.4$ & $2.2$ & $51.2$ & $187.5$\\
- & multigrid & it & $11$--$19$ & $11$ & $13$--$16$ & $18$--$22$\\
- & & s & $0.4$--$0.7$ ($+6$) & $0.5$--$0.8$ ($+13$) & $2.5$--$3.4$ ($+97$) & $8.0$--$11.9$ (\New $+213$)\\
+ & multigrid & it & $11$--$15$ & $11$--$14$ & $14$--$17$ & $18$--$22$\\
+ & & s & $0.4$--$0.6$ ($+6$) & $0.5$--$1.1$ ($+15$) & $2.7$--$3.6$ ($+98$) & $8.0$--$12.1$ ($+210$)\\
 \midrule
 B & CGNE, mixed & it & $556$--$729$ & $862$--$1630$ & $3518$--$4543$ & $5104$--$6281$\\
  & & s & $0.3$--$0.5$ & $1.3$--$2.5$ & $25.5$--$32.9$ & $73.0$--$89.7$\\
  & BiCGStab on $\AL$ & it & \New $372$ & $692$ & $2076$ & $2155$\\
  & & s & $0.7$ & $3.5$ & $54.5$ & $112.7$\\
- & multigrid & it & $12$--$13$ & $13$ & $15$--$16$ & $16$--$18$\\
- & & s & $0.4$--$0.5$ ($+8$) & $0.9$--$1.0$ ($+19$) & $3.5$--$3.8$ ($+100$) & $7.6$--$8.7$ ($+209$)\\
+ & multigrid & it & $12$--$13$ & $13$ & $15$--$16$ & $16$--$17$\\
+ & & s & $0.4$--$0.5$ ($+8$) & $0.9$--$1.0$ ($+19$) & $3.6$--$3.9$ ($+104$) & $7.8$--$8.5$ ($+210$)\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -55,7 +55,8 @@ $16^4$ & stout & $0.0138$ / $0.692$ & $0.0067$ / $0.388$ & $0.0132$ / $0.656$ & 
 \caption{\New GCR(2) iterations on $\AL$ against the Tikhonov shift $\tau$ of the Pauli--Villars
 coarse solve, setup~S, $m=0.001$, otherwise Table~\ref{tab:setups}. Rows: the configuration with the
 default seed of the setup; a--c: the same configuration with other random seeds.
-``No shift'': BiCGStab on the exact adjoint. n.c.: not converged in $2000$ iterations.}
+``No shift'': BiCGStab on the exact adjoint. n.c.: GCR stalls at the maximum of $8$ bootstrap
+rounds (Sec.~\ref{sec:autoboot}).}
 \label{tab:tikhonov}
 \renewcommand{\arraystretch}{1.12}
 \begin{tabular}{@{}lccccccc@{}}
@@ -65,28 +66,28 @@ default seed of the setup; a--c: the same configuration with other random seeds.
  & no shift & $10^{-4}$ & $3\times10^{-4}$ & $10^{-3}$ & $3\times10^{-3}$ & $10^{-2}$ & $3\times10^{-2}$\\
 \midrule
 \multicolumn{8}{@{}l}{$12^4$, stout}\\
-1 & $616$ & $12$ & $11$ & $11$ & $11$ & $11$ & $11$\\
-1a & $1332$ & $13$ & $12$ & $13$ & $12$ & $13$ & $14$\\
-1b & $782$ & $23$ & $53$ & $21$ & $13$ & $15$ & $15$\\
-1c & $288$ & $14$ & $13$ & $13$ & $15$ & $14$ & $13$\\
-2 & $88$ & $12$ & $12$ & $12$ & $12$ & $12$ & $12$\\
-2a & $115$ & $14$ & $16$ & $18$ & $15$ & $14$ & $12$\\
-3 & $1665$ & $11$ & $11$ & $11$ & $19$ & $11$ & $12$\\
-3a & n.c. & $13$ & $14$ & $13$ & $13$ & $13$ & $13$\\
-3b & n.c. & $15$ & $14$ & $14$ & $13$ & $16$ & $224$\\
-4 & n.c. & $20$ & $20$ & $19$ & $14$ & $16$ & $21$\\
+1 & n.c. & $11$ & $12$ & $11$ & $11$ & $11$ & $11$\\
+1a & n.c. & $12$ & $12$ & $13$ & $13$ & $14$ & $12$\\
+1b & n.c. & $23$ & $21$ & $23$ & $26$ & $19$ & $17$\\
+1c & $109$ & $15$ & $14$ & $16$ & $14$ & $14$ & $12$\\
+2 & $52$ & $12$ & $12$ & $12$ & $12$ & $13$ & $12$\\
+2a & $72$ & $14$ & $13$ & $14$ & $15$ & $13$ & $13$\\
+3 & n.c. & $11$ & $11$ & $13$ & $11$ & $11$ & $11$\\
+3a & n.c. & $16$ & $13$ & $29$ & $13$ & $21$ & $12$\\
+3b & $62$ & $13$ & $14$ & $26$ & $13$ & $13$ & $13$\\
+4 & n.c. & $15$ & $18$ & $15$ & $23$ & $16$ & $16$\\
 \midrule
 \multicolumn{8}{@{}l}{$16^4$, stout}\\
-1 & $44$ & $11$ & $11$ & $11$ & $11$ & $11$ & $11$\\
-2 & n.c. & $12$ & $11$ & $11$ & $12$ & $12$ & $12$\\
-3 & $62$ & $11$ & $13$ & $11$ & $14$ & $13$ & $13$\\
-4 & $60$ & $11$ & $11$ & $11$ & $11$ & $11$ & $11$\\
+1 & $43$ & $11$ & $11$ & $11$ & $11$ & $11$ & $11$\\
+2 & n.c. & $11$ & $11$ & $11$ & $11$ & $11$ & $12$\\
+3 & $78$ & $11$ & $14$ & $14$ & $13$ & $14$ & $14$\\
+4 & $33$ & $11$ & $11$ & $11$ & $11$ & $11$ & $11$\\
 \midrule
 \multicolumn{8}{@{}l}{$12^4$, no smearing}\\
-1 & $15$ & $14$ & $14$ & $14$ & $14$ & $13$ & $13$\\
+1 & $15$ & $14$ & $14$ & $14$ & $13$ & $13$ & $13$\\
 2 & $17$ & $15$ & $15$ & $15$ & $14$ & $14$ & $13$\\
-3 & $16$ & $15$ & $15$ & $15$ & $15$ & $14$ & $13$\\
-4 & $17$ & $15$ & $15$ & $15$ & $15$ & $14$ & $13$\\
+3 & $17$ & $15$ & $15$ & $15$ & $15$ & $14$ & $13$\\
+4 & $17$ & $15$ & $15$ & $15$ & $14$ & $14$ & $13$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -96,7 +97,8 @@ default seed of the setup; a--c: the same configuration with other random seeds.
 \caption{\New Iterations / setup seconds / solve seconds for some of the changes of
 Fig.~\ref{fig:sensitivity}: $12^4$, $m=0.001$, GCR(2) on $\AL$, one random right-hand side, medians over
 the four configurations. $n_v$ test vectors are the lifts $\{s_j,\hat t_j\}$ of $n_v/2$ vectors $y_j$
-(Sec.~\ref{sec:basis}).}
+(Sec.~\ref{sec:basis}). A number in brackets counts the configurations that do not converge, and with
+two such configurations the entry is the range of the other two.}
 \label{tab:costs}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -105,19 +107,19 @@ the four configurations. $n_v$ test vectors are the lifts $\{s_j,\hat t_j\}$ of 
 \toprule
 change & setup S & setup B\\
 \midrule
-base & $12$ / $6$ / $0.4$ & $13$ / $7$ / $0.5$\\
-aggregates $2^4$ & $9$ / $20$ / \New $1.7$ & $9$ / $13$ / \New $1.3$\\
+base & $13$ / $6$ / $0.5$ & $13$ / $8$ / $0.5$\\
+aggregates $2^4$ & $9$ / $20$ / $1.7$ & $9$ / $14$ / $1.3$\\
 aggregates $3^4$ & $10$ / $7$ / $0.5$ & $11$ / $9$ / $0.5$\\
-aggregates $6^4$ & $14$ / $8$ / $0.4$ & $16$ / $8$ / $0.4$\\
-test vectors $16$ & $19$ / $4$ / $0.5$ & $16$ / $4$ / \New $0.4$\\
+aggregates $6^4$ & $15$ / $7$ / $0.4$ & $16$ / $8$ / $0.4$\\
+test vectors $16$ & $22$ / $4$ / $0.5$ & $16$ / $4$ / $0.4$\\
 test vectors $24$ & $14$ / $4$ / $0.4$ & $14$ / $6$ / $0.4$\\
-test vectors $48$ & $10$ / $13$ / $0.7$ & $11$ / $10$ / \New $0.7$\\
-smoother $\nu=4$ & $18$ / $7$ / $0.6$ & stag.\\
-smoother $\nu=6$ & $14$ / $5$ / $0.5$ & $20$ [1] / $9$ / \New $0.7$\\
-smoother $\nu=12$ & $12$ / $7$ / $0.5$ & (base)\\
-smoother $\nu=16$ & $9$ / $7$ / $0.5$ & $12$ / $6$ / $0.4$\\
-bootstrap rounds $1$ & $81$ [1] / $3$ / $3.0$ & $53$ / $3$ / $1.0$\\
-bootstrap rounds $3$ & $15$ / $8$ / \New $0.7$ & $13$ / $7$ / $0.5$\\
+test vectors $48$ & $10$ / $13$ / $0.7$ & $11$ / $10$ / $0.6$\\
+smoother $\nu=4$ & $16$ / $7$ / $0.6$ & $110$--$133$ [2] / $15$ / $2.4$\\
+smoother $\nu=6$ & $14$ / $5$ / $0.5$ & $19$ / $9$ / $0.6$\\
+smoother $\nu=12$ & $11$ / $6$ / $0.5$ & (base)\\
+smoother $\nu=16$ & $10$ / $7$ / $0.5$ & $12$ / $6$ / $0.4$\\
+bootstrap rounds $1$ & $33$ [1] / $3$ / $1.2$ & $54$ / $4$ / $1.0$\\
+bootstrap rounds $3$ & $14$ / $8$ / $0.7$ & $13$ / $7$ / $0.5$\\
 \bottomrule
 \end{tabular}
 \end{table}

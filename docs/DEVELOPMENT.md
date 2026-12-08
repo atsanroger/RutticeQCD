@@ -163,15 +163,19 @@ should come from a release of `main`.
 
 The domain-wall multigrid is still changing. The multigrid note
 (`docs/mg_background/MDWF_MULTIGRID_NOTE`, Sec. III) defines two coarse operators of the quark
-factor. The first is P† D P, the coarsening of D itself, which `main` runs by default and
-which gives the benchmarks at L_s = 8. The second is P† D B5⁻¹ P, with B5 = b − cY, which
-`RUTTICE_DSYM=1` switches on; the note compares the two at L_s = 8 and 16. The branch
-`exp/dsym` makes the second the default, under the key `MultiGrid.coarse_quark_operator`,
-and is not merged.
+factor. The first is P† D P with one basis shared by the quark and Pauli–Villars factors, the
+coarsening of D itself; `main` runs it by default, and the note uses it for every result at
+L_s = 8 (32 test vectors). The second is P_q† D B5⁻¹ P_q, with B5 = b − cY and separate bases
+for the two factors (the split basis), switched on by `RUTTICE_DSYM=1 RUTTICE_SPLIT=1`; the
+note uses it at L_s = 16 in setup B (M5 = 1.8, bare links), where the shared basis stalls, and
+compares the two at L_s = 8 and 16 (Sec. V.G). The branch `exp/dsym` makes the second the
+default, under the key `MultiGrid.coarse_quark_operator`, and is not merged. The bootstrap of
+the note is the automatic rule with rounds added where GCR stalls
+(`Setup.bootstrap_maximum_number_of_rounds : 8`, [USAGE.md](USAGE.md)).
 
-The other `RUTTICE_*` variables of the multigrid, for example `RUTTICE_SPLIT`,
-`RUTTICE_MR_*`, `RUTTICE_GHOST_DIAG`, `RUTTICE_DUMP_QUARK`, `RUTTICE_REPAIR*`,
-`RUTTICE_DAGGER_TEST`, `RUTTICE_ROUND_PROBE` and `RUTTICE_MEMDIAG`, belong to those
+The other `RUTTICE_*` variables of the multigrid, for example `RUTTICE_MR_*`,
+`RUTTICE_GHOST_DIAG`, `RUTTICE_DUMP_QUARK`, `RUTTICE_REPAIR*`, `RUTTICE_DAGGER_TEST`,
+`RUTTICE_ROUND_PROBE`, `RUTTICE_ROUND_PROBE_OUTER` and `RUTTICE_MEMDIAG`, belong to those
 experiments. They are not part of the method and may be removed. The variables for tuning
 listed in [USAGE.md](USAGE.md) stay.
 

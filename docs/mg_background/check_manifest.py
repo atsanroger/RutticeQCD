@@ -177,8 +177,9 @@ def tsv(name):
 
 # ---------------------------------------------------------------- logs
 P_SOLVE = re.compile(r"(GCR|CG(?: \(mixed precision\))?|BiCGStab) (\d+)(!?) iterations on the device; "
-                     r"(?:(\d+) coarse applications; )?worst \|Dx−b\|² (\S+); ([\d.]+) s")
+                     r"(?:(\d+) coarse applications; )?(?:bootstrap rounds added \d+ \(\d+ s\); )?worst \|Dx−b\|² (\S+); ([\d.]+) s")
 P_SETUP = re.compile(r"setup on the device: (\d+) s")
+P_ADDED = re.compile(r"bootstrap rounds added \d+ \((\d+) s\)")
 P_ROUND = re.compile(r"bootstrap round (\d+): lowest Ritz value of \S+ ([\d.e+-]+)")
 P_PEAK = re.compile(r"device [\d.]+ GB, peak ([\d.]+) GB")
 _logc = {}
@@ -216,8 +217,10 @@ def solves(path):
 
 
 def setup_s(path):
+    """Setup seconds; rounds added after a stall count into the setup (as in the data files)."""
     m = P_SETUP.findall(log(path))
-    return int(m[-1]) if m else None
+    added = sum(int(x) for x in P_ADDED.findall(log(path)))
+    return int(m[-1]) + added if m else None
 
 
 def rounds(path):
@@ -240,6 +243,26 @@ def cfgs(vol):
 # ---------------------------------------------------------------- checks
 CHECKS = {}
 
+
+
+def tklog(p):
+    """The Tikhonov runs were rerun with the stall rounds of the method (fflowHPC_T71,
+    ls16paper/T71t_<directory>_<name>): the log of an old tikhonov/tikhonov2/noshift16 path."""
+    d, n = p.rsplit("/", 2)[-2:]
+    return f"{AR}/ls16paper/T71t_{d}_{n}"
+
+
+def newlog(p):
+    """The multigrid runs of the tables were rerun with the adopted method (shared P^dag D P, auto +
+    stall rounds; S fflowHPC_T72, ls16paper/T72_*; B fflowHPC_T74, ls16paper/T74_*, the same
+    binary): the log of an old rerunT/psT path."""
+    d, n = p.rsplit("/", 1)
+    n = re.sub(r"^T_ms_S_", "T72_ms_sharedS_", n)
+    n = re.sub(r"^T_ms_B_", "T74_ms_sharedB_", n)
+    n = re.sub(r"^T_sens_stout_", "T72_sens_S_", n)
+    n = re.sub(r"^T_sens_m18_", "T74_sens_B_", n)
+    n = re.sub(r"^T_(ps|vol|gcrk12)_([^_]+)_", lambda m: f"{'T74' if m.group(2).startswith('B') else 'T72'}_{m.group(1)}_{m.group(2)}_", n)
+    return f"{AR}/ls16paper/{n}"
 
 def check(name):
     def deco(f):
@@ -312,7 +335,7 @@ def _():
     for r in ms_rows():
         c = cfgs("2448")[int(r["config"]) - 1]
         if r["solver"] == "MG":
-            p = f"{AR}/rerunT/T_ms_{r['setup']}_m{r['mass']}_a{r['alpha']}__{c}.log"
+            p = newlog(f"{AR}/rerunT/T_ms_{r['setup']}_m{r['mass']}_a{r['alpha']}__{c}.log")
             s = solves(p)[0]
             got = (s["it"], hu(s["s"], 1), setup_s(p), s["coarse"])
             want = (int(r["iterations"]), hu(float(r["solve_s"]), 1), int(r["setup_s"]), int(r["coarse_apps"]))
@@ -353,7 +376,7 @@ def _():
     for s in "SB":
         cg, mg = ms_sel(s, "CGNE_mixed", "0.6", "0.001"), ms_sel(s, "MG", "0.6", "0.001")
         v += [float(c["solve_s"]) / float(x["solve_s"]) for c in cg for x in mg if c["config"] == x["config"]]
-    return [] if rng(v, 1) == "6.4-10.9" else [f"speed-up {rng(v, 1)}"]
+    return [] if rng(v, 1) == "6.5-10.6" else [f"speed-up {rng(v, 1)}"]
 
 
 @check("text.payback")
@@ -363,7 +386,7 @@ def _():
         cg, mg = ms_sel(s, "CGNE_mixed", "0.6", "0.001"), ms_sel(s, "MG", "0.6", "0.001")
         v += [float(x["setup_s"]) / (float(c["solve_s"]) - float(x["solve_s"])) for c in cg for x in mg
               if c["config"] == x["config"]]
-    return [] if rng(v, 1) == "2.5-4.8" else [f"payback {rng(v, 1)}"]
+    return [] if rng(v, 1) == "2.5-4.7" else [f"payback {rng(v, 1)}"]
 
 
 @check("text.payback.ps")
@@ -390,22 +413,35 @@ def _():
     bad = []
     for s in "SB":
         for t in ms_table(s):
-            # the text states the one exception: setup S at m=0.1 (3.4 vs 3.2 s)
-            if float(t[9].split("-")[0]) <= 1 and not (s == "S" and t[0] == "0.1"):
+            # the text states m = 0.1 apart: similar times (S 3.5 vs 3.2 s, B 3.8 vs 3.9 s)
+            if t[0] == "0.1":
+                if (t[2], t[4]) != {"S": ("3.2", "3.5"), "B": ("3.9", "3.8")}[s]:
+                    bad.append(f"{s} m=0.1: CGNE {t[2]} s, MG {t[4]} s (text)")
+            elif float(t[9].split("-")[0]) <= 1:
                 bad.append(f"{s} m={t[0]} speed-up {t[9]}")
     return bad
 
 
 # ---- memory
 def mg2448_logs():
-    return sorted(glob.glob(f"{AR}/rerunT/T_ms_*.log"))
+    return sorted(glob.glob(f"{AR}/ls16paper/T72_ms_sharedS_*.log") + glob.glob(f"{AR}/ls16paper/T74_ms_sharedB_*.log"))
+
+
+def ps2448_logs():
+    return sorted(glob.glob(f"{AR}/ls16paper/T72_ps_S*.log") + glob.glob(f"{AR}/ls16paper/T74_ps_B*.log"))
 
 
 @check("text.memory.mg")
 def _():
-    v = [peak(p) for p in mg2448_logs() + sorted(glob.glob(f"{AR}/rerunT/T_ps_*.log"))]
+    v = [peak(p) for p in mg2448_logs() + ps2448_logs()]
     r = f"{min(v):.1f}-{max(v):.1f}"
     return [] if (round(min(v)) >= 20 and math.ceil(max(v)) <= 23) else [f"device peak of 24^3x48 MG runs {r} GB"]
+
+
+@check("text.memory.k")
+def _():
+    v = [peak(p) for p in mg2448_logs() + ps2448_logs()]
+    return [] if (round(min(v)) == 18 and math.ceil(max(v)) == 21) else [f"device peak of 24^3x48 MG runs {min(v):.1f}-{max(v):.1f} GB (text 18-21)"]
 
 
 @check("text.memory.cg")
@@ -499,7 +535,7 @@ def _():
         t = ps_row(s, "0.001")
         su, it, sec = [], [], []
         for c in cfgs("2448"):
-            p = f"{AR}/rerunT/T_ps_{s}__{c}.log"
+            p = newlog(f"{AR}/rerunT/T_ps_{s}__{c}.log")
             su.append(setup_s(p))
             sv = solves(p)
             it += [x["it"] for x in sv]
@@ -516,7 +552,7 @@ def _():
     bad = []
     for s in "SB":
         t = ps_row(s, "0.01")
-        p = f"{AR}/psT/T_ps_{s}_m0.01__v2.log"
+        p = newlog(f"{AR}/psT/T_ps_{s}_m0.01__v2.log")
         sv = solves(p)
         comp = [str(setup_s(p)), rng([x["it"] for x in sv]), rng([x["s"] for x in sv], 1)]
         for j, v in zip((2, 3, 4), comp):
@@ -567,7 +603,7 @@ def _():
         if m == "0.001":
             off = []
             for i, c in enumerate(cfgs("2448")):
-                p = f"{AR}/rerunT/T_ps_{s}__{c}.log"
+                p = newlog(f"{AR}/rerunT/T_ps_{s}__{c}.log")
                 off.append(mg[str(i + 1)] - setup_s(p) - sum(x["s"] for x in solves(p)))
                 off.append(cg[str(i + 1)] - sum(x["s"] for x in solves(ps_cg_logs(s, m)[i])))
             bad.append(f"INFO: {s} wall_s minus (setup + 12 solves) of the logs: {min(off):.0f}..{max(off):.0f} s "
@@ -581,8 +617,8 @@ def _():
     for s in "SB":
         mg, cg = ps_wall(s, "0.001")
         v += [mg[c] / cg[c] for c in mg]
-    out = [] if rng(v, 2) == "0.27-0.49" else [f"0.001 ratio {rng(v, 2)}"]
-    for s, want in (("S", "0.79"), ("B", "0.84")):
+    out = [] if rng(v, 2) == "0.29-0.48" else [f"0.001 ratio {rng(v, 2)}"]
+    for s, want in (("S", "0.79"), ("B", "0.88")):
         mg, cg = ps_wall(s, "0.01")
         if hu(mg["1"] / cg["1"], 2) != want:
             out.append(f"{s} m=0.01 ratio {mg['1']/cg['1']:.3f}")
@@ -646,7 +682,7 @@ def _():
             continue
         c = cfgs(r["volume"])[int(r["config"]) - 1]
         if r["method"] == "mg":
-            p = f"{AR}/rerunT/T_vol_{r['setup']}_{r['volume']}__{c}.log"
+            p = newlog(f"{AR}/rerunT/T_vol_{r['setup']}_{r['volume']}__{c}.log")
         else:
             kind = "mixed" if r["method"] == "cgm" else "double"
             p = f"{AR}/final/C_{r['volume']}_{r['setup']}_0.001_{kind}__{r['config']}.log"
@@ -718,7 +754,7 @@ def _():
     bad = []
     for r in tsv("sensitivity_12_configs.tsv"):
         c = cfgs("12")[int(r["config"]) - 1]
-        p = f"{AR}/rerunT/T_sens_{r['change']}__{c}.log"
+        p = newlog(f"{AR}/rerunT/T_sens_{r['change']}__{c}.log")
         s = solves(p)[0]
         it = f"{s['it']}{'' if s['ok'] else '!'}"
         if (it, setup_s(p), hu(s["s"], 1)) != (r["iterations"], int(r["setup_s"]), hu(float(r["solve_s"]), 1)):
@@ -730,7 +766,7 @@ def _():
 def _():
     out = []
     for s, pre, want in (("S", "stout", 2), ("B", "m18", 3)):
-        n = [len(rounds(f"{AR}/rerunT/T_sens_{pre}_base__{c}.log")) for c in cfgs("12")]
+        n = [len(rounds(newlog(f"{AR}/rerunT/T_sens_{pre}_base__{c}.log"))) for c in cfgs("12")]
         if set(n) != {want}:
             out.append(f"{s}: rounds {n}")
     return out
@@ -800,9 +836,9 @@ def _():
 
 @check("text.blocks6")
 def _():
-    th = rounds(f"{AR}/rerunT/T_sens_stout_block_6__502.log")
+    th = rounds(newlog(f"{AR}/rerunT/T_sens_stout_block_6__502.log"))
     g2, g3 = th[0] / th[1], th[1] / th[2]
-    return [] if (hu(g2, 1), hu(g3, -1)) == ("3.5", "280") else [f"gains {g2:.2f} {g3:.0f}"]
+    return [] if (hu(g2, 1), hu(g3, -1)) == ("3.2", "310") else [f"gains {g2:.2f} {g3:.0f}"]
 
 
 # ---- probe pairs (two.sh reran the jobs that ended after one round; old logs in old1/)
@@ -837,12 +873,12 @@ def _():
     out = []
     for s in "SB":
         for m in MASSES:
-            n = [len(rounds(f"{AR}/rerunT/T_ms_{s}_m{m}_a0.6__{c}.log")) for c in cfgs("2448")]
+            n = [len(rounds(newlog(f"{AR}/rerunT/T_ms_{s}_m{m}_a0.6__{c}.log"))) for c in cfgs("2448")]
             fm = float(m)
             if fm >= 0.02 and set(n) != {2} or fm <= 0.002 and set(n) != {3}:
                 out.append(f"{s} m={m}: rounds {n}")
-    its = {s: [solves(f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log")[0]["it"] for c in cfgs("2448")] for s in "SB"}
-    if (rng(its["S"]), rng(its["B"])) != ("18-22", "16-18"):
+    its = {s: [solves(newlog(f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log"))[0]["it"] for c in cfgs("2448")] for s in "SB"}
+    if (rng(its["S"]), rng(its["B"])) != ("18-22", "16-17"):
         out.append(f"m=0.001 iterations {its}")
     return out
 
@@ -852,10 +888,10 @@ def _():
     out = []
     ff = re.compile(r"filter on the device: Ritz values of \S+ ([\d.e+-]+) \.\.")
     for s in "SB":
-        th0 = [float(ff.search(log(p)).group(1)) for p in glob.glob(f"{AR}/rerunT/T_ms_{s}_*_a0.6__*.log")]
+        th0 = [float(ff.search(log(p)).group(1)) for p in glob.glob(newlog(f"{AR}/rerunT/T_ms_{s}_") + "*_a0.6__*.log")]
         out.append(f"{s}: theta_0 {min(th0):.1e}..{max(th0):.1e}")
     for m in ("0.1", "0.001"):
-        last = [rounds(f"{AR}/rerunT/T_ms_S_m{m}_a0.6__{c}.log")[-1] for c in cfgs("2448")]
+        last = [rounds(newlog(f"{AR}/rerunT/T_ms_S_m{m}_a0.6__{c}.log"))[-1] for c in cfgs("2448")]
         out.append(f"S m={m}: last theta {min(last):.1e}..{max(last):.1e}")
     return out
 
@@ -875,13 +911,16 @@ def _():
                 bad.append(f"{case} k={k}: tex '{t[j]}' vs median {c}")
             for r in rows:
                 if r["case"] == f"{case}_k{k}":
-                    p = f"{AR}/rerunT/T_gcrk12_{case}_k{k}__{cfgs('12')[int(r['config'])-1]}.log"
+                    p = newlog(f"{AR}/rerunT/T_gcrk12_{case}_k{k}__{cfgs('12')[int(r['config'])-1]}.log")
                     if solves(p)[0]["it"] != int(r["iterations"]):
                         bad.append(f"{hide(p)} {solves(p)[0]['it']} vs tsv {r['iterations']}")
     return bad
 
 
 # ---- test vectors
+TV = {"S": "T72", "B": "T74"}
+
+
 @check("tvscan.table")
 def _():
     bad = []
@@ -889,10 +928,10 @@ def _():
         t = cells("results_tables.tex", 210 + i)
         for j, vol in ((2, "24"), (3, "2448")):
             if nv == 32:
-                ps = ([f"{AR}/rerunT/T_vol_{s}_24__{c}.log" for c in cfgs("24")] if vol == "24" else
-                      [f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log" for c in cfgs("2448")])
+                ps = ([newlog(f"{AR}/rerunT/T_vol_{s}_24__{c}.log") for c in cfgs("24")] if vol == "24" else
+                      [newlog(f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log") for c in cfgs("2448")])
             else:
-                ps = [f"{AR}/tvscanT/T_tv{vol}_{s}_nv{nv}__{c}.log" for c in cfgs(vol)]
+                ps = [f"{AR}/ls16paper/{TV[s]}_tv{vol}_{s}_nv{nv}__{c}.log" for c in cfgs(vol)]
             ps = [p for p in ps if has(p)]
             if not ps:
                 c = "not run"
@@ -914,20 +953,20 @@ def _():
     rows = tsv("gcrk12_configs.tsv")
     m = lambda case, k: hu(med([int(r["iterations"]) for r in rows if r["case"] == f"{case}_k{k}"]))
     got = {c: (m(c + "_1.0e-2", 2), m(c + "_1.0e-2", 32)) for c in ("S_L", "S_R", "B_L", "B_R")}
-    want = {"S_L": ("12", "11"), "S_R": ("12", "11"), "B_L": ("13", "12"), "B_R": ("15", "14")}
+    want = {"S_L": ("13", "11"), "S_R": ("13", "12"), "B_L": ("13", "12"), "B_R": ("15", "14")}
     bad = [f"{c} GCR(2) vs GCR(32): {got[c]} (text {want[c]})" for c in want if got[c] != want[c]]
     tight = (m("S_L_1.0e-8", 2), m("S_L_1.0e-8", 8), m("S_L_1.0e-8", 16), m("S_L_1.0e-8", 32), m("S_L_1.0e-8", 64))
-    if tight != ("20", "16", "15", "15", "15"):
-        bad.append(f"S_L 1e-8, GCR(2, 8, 16, 32, 64): {tight} (text 20, 16, 15 for k>=16)")
+    if tight != ("19", "16", "15", "15", "15"):
+        bad.append(f"S_L 1e-8, GCR(2, 8, 16, 32, 64): {tight} (text 19, 16, 15 for k>=16)")
     return bad
 
 
 def tv_cell(s, nv, vol):
     if nv == 32:
-        ps = ([f"{AR}/rerunT/T_vol_{s}_24__{c}.log" for c in cfgs("24")] if vol == "24" else
-              [f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log" for c in cfgs("2448")])
+        ps = ([newlog(f"{AR}/rerunT/T_vol_{s}_24__{c}.log") for c in cfgs("24")] if vol == "24" else
+              [newlog(f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__{c}.log") for c in cfgs("2448")])
     else:
-        ps = [f"{AR}/tvscanT/T_tv{vol}_{s}_nv{nv}__{c}.log" for c in cfgs(vol)]
+        ps = [f"{AR}/ls16paper/{TV[s]}_tv{vol}_{s}_nv{nv}__{c}.log" for c in cfgs(vol)]
     sv = [solves(p)[0] for p in ps if has(p)]
     return [x["it"] for x in sv if x["ok"]], sum(not x["ok"] for x in sv), len(sv)
 
@@ -943,10 +982,25 @@ def _():
     b32 = tv_cell("B", 32, "24")[0] + tv_cell("B", 32, "2448")[0]
     s32 = tv_cell("S", 32, "24")[0] + tv_cell("S", 32, "2448")[0]
     bad = []
-    if rng(b32) != "15-18":
-        bad.append(f"B n_v=32 on 24^4 and 24^3x48: {rng(b32)} (text 15-18)")
-    if rng(s32) != "13-22":
-        bad.append(f"S n_v=32 on 24^4 and 24^3x48: {rng(s32)} (text 13-22)")
+    if rng(b32) != "15-17":
+        bad.append(f"B n_v=32 on 24^4 and 24^3x48: {rng(b32)} (text 15-17)")
+    if rng(s32) != "14-22":
+        bad.append(f"S n_v=32 on 24^4 and 24^3x48: {rng(s32)} (text 14-22)")
+    want = {("S", 24): "26-96", ("B", 24): "23-33", ("B", 16): "51-70"}
+    for (s, nv), w in want.items():
+        v = tv_cell(s, nv, "24")[0] + tv_cell(s, nv, "2448")[0]
+        if rng(v) != w:
+            bad.append(f"{s} n_v={nv}: {rng(v)} (text {w})")
+    nc16 = tv_cell("S", 16, "24")[1] + tv_cell("S", 16, "2448")[1]
+    if nc16 != 5:
+        bad.append(f"S n_v=16: {nc16} of 8 not converged (text five)")
+    v48 = tv_cell("S", 48, "24")[0] + tv_cell("B", 48, "24")[0]
+    if rng(v48) != "10-11":
+        bad.append(f"n_v=48 on 24^4: {rng(v48)} (text 10-11)")
+    pk = max(float(x) for c in cfgs("24") for t in "SB"
+             for x in re.findall(r"device [0-9.]+ GB, peak ([0-9.]+) GB", log(f"{AR}/ls16paper/{TV[t]}_tv24_{t}_nv48__{c}.log")))
+    if f"{pk:.1f}" != "15.6":
+        bad.append(f"n_v=48 on 24^4 device peak {pk:.1f} GB (text 15.6)")
     return bad + ["INFO: " + x for x in out]
 
 
@@ -1060,21 +1114,21 @@ def _():
     bad = []
     for i, (row, ns, tk) in enumerate(TK_ROWS):
         t = table_rows_of("tikhonov", 0)[i]
-        comp = [it_str(f"{AR}/noshift16/{ns}.log") if ns else it_str(f"{AR}/tikhonov/{tk}_none.log")]
+        comp = [it_str(tklog(f"{AR}/noshift16/{ns}.log")) if ns else it_str(tklog(f"{AR}/tikhonov/{tk}_none.log"))]
         for tau in TAUS:
             if ns and tk is None:
                 p = f"{AR}/tikhonov2/{ns}_{tau}.log"
             else:
                 pre = "" if tau in ("1e-3", "1e-2", "3e-2") else "e"
                 p = f"{AR}/tikhonov/{tk}_{pre}{tau}.log"
-            comp.append(it_str(p))
+            comp.append(it_str(tklog(p)))
         for j, c in zip(range(1, 8), comp):
             if norm(t[j]) != c:
                 bad.append(f"row {row} col {j}: tex {t[j]} vs log {c}")
     for i, (sm, pre) in enumerate([("16", "NS16_S"), ("12none", "NS12_S0")]):
         for k, c in enumerate(cfgs("12")):
             t = table_rows_of("tikhonov", 1 if sm == "16" else 2)[k]
-            comp = [it_str(f"{AR}/noshift16/{pre}__{c}.log")] + [it_str(f"{AR}/tikhonov2/{pre}__{c}_{tau}.log") for tau in TAUS]
+            comp = [it_str(tklog(f"{AR}/noshift16/{pre}__{c}.log"))] + [it_str(tklog(f"{AR}/tikhonov2/{pre}__{c}_{tau}.log")) for tau in TAUS]
             for j, cc in zip(range(1, 8), comp):
                 if norm(t[j]) != cc:
                     bad.append(f"{sm} config {k+1} col {j}: tex {t[j]} vs log {cc}")
@@ -1084,9 +1138,7 @@ def _():
 @check("text.tikhonov.seeds")
 def _():
     v = [int(r["iterations"]) for r in tsv("tikhonov_seeds_12.tsv") if r["setup"] == "S"]
-    inside = [x for x in v if 11 <= x <= 21]
-    out = [x for x in v if not 11 <= x <= 21]
-    return [] if (len(v), len(inside), out) == (40, 39, [46]) else [f"{len(v)} seeds, {len(inside)} in 11-21, others {out}"]
+    return [] if (len(v), min(v), max(v)) == (40, 10, 29) else [f"{len(v)} seeds, {min(v)}-{max(v)}"]
 
 
 @check("text.tikhonov.tau")
@@ -1096,8 +1148,7 @@ def _():
         for t in table_rows_of("tikhonov", b):
             v += t[2:8]
     n = [int(x) for x in v]
-    out = [x for x in n if not 11 <= x <= 23]
-    return [] if len(out) == 2 else [f"outside 11-23: {out}"]
+    return [] if (min(n), max(n)) == (11, 29) else [f"tau columns {min(n)}-{max(n)}"]
 
 
 # ---- singular values
@@ -1492,15 +1543,19 @@ def _():
     return out
 
 
+MS_T72 = {"S": "T72_ms_sharedS", "B": "T74_ms_sharedB"}
+
+
 @check("params.setups")
 def _():
     bad = []
     for s in "SB":
-        y = open(f"{AR}/rerunT/T_ms_{s}_m0.001_a0.6__v2.yaml").read()
+        y = open(f"{AR}/ls16paper/{MS_T72[s]}_m0.001_a0.6__v2.yaml").read()
         want = {"domain_wall_height": "1.0" if s == "S" else "1.8", "number_of_steps": "8" if s == "S" else "12",
                 "interval_ratio": "10" if s == "S" else "30", "coefficient_b": "1.5", "coefficient_c": "0.5",
                 "extent_of_5th_dimension": "8", "quark_mass_PauliVillars": "1.0", "neff_alpha": "0.6",
-                "block_size": "[4, 4, 4, 4]", "number_of_test_vectors": "32", "filter_number_of_vectors": "16",
+                "block_size": "[4, 4, 4, 4]", "number_of_test_vectors": "32",
+                "filter_number_of_vectors": "16",
                 "filter_number_of_rounds": "2", "bootstrap_number_of_steps": "4", "bootstrap_number_of_rounds": "auto",
                 "tikhonov_epsilon": "1.0e-3", "number_of_kept_directions": "2", "seed": "21",
                 "boundary_condition": "[1, 1, 1, -1]"}
