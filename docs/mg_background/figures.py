@@ -126,7 +126,7 @@ def spectrum():
         ax.set_xlabel(r"Re $z$")
         title = NAMES["S" if setup.startswith("S") else "B"] + r", $12^4$"
         ax.set_title(title, fontsize=9)
-        note = r"Re $F(\tilde A\mathcal{M})\in[%.3g,\,%.3g]$" % (fov[0], fov[1])
+        note = r"Re $F(\tilde A_R\mathcal{M})\in[%.3g,\,%.3g]$" % (fov[0], fov[1])
         for z in outside:
             ax.annotate(r"outlier $%.2f%+.2fi$" % z, xy=(2.58, 0.86),
                         xytext=(1.2, 1.0), fontsize=7, va="center",
@@ -139,7 +139,7 @@ def spectrum():
                labels + ["origin"], loc="lower center", ncol=3, frameon=False,
                bbox_to_anchor=(0.45, 0.04))
     cb = fig.colorbar(sc, ax=axes, shrink=0.85, pad=0.02)
-    cb.set_label(r"$\sigma_{\min}(z-\tilde A\mathcal{M})$")
+    cb.set_label(r"$\sigma_{\min}(z-\tilde A_R\mathcal{M})$")
     fig.savefig(os.path.join(HERE, "fig_spectrum.pdf"), bbox_inches="tight")
 
 
