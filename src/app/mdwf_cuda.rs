@@ -411,9 +411,11 @@ pub(super) fn run(
     };
     // RUTTICE_DAGGER_TEST: instead of the sources, the solves with D† of the note (Sec. IV) on
     // this lattice, with the multigrid of D: a random b (seed 91) and the residual
-    // r = b − D†D x0 of one sweep of the normal equations (D† w0 = b and D x0 = w0 to 1e-10),
-    // each solved with D by GCR(k) on Ã with the cycle M, and with D† by GCR(k) on K† with
-    // Γ5 M Γ5 (`adjoint_by_gamma5`, as in HMC), one cycle per step, to 1e-10.
+    // r = b − D†D x0 of one sweep of the normal equations (D† w0 = b and D x0 = w0 to 1e-10 on
+    // their even-site systems), each solved with D by GCR(k) on Ã with the cycle M, and with D†
+    // by GCR(k) on K† with Γ5 M Γ5 (`adjoint_by_gamma5`, as in HMC), one cycle per step. These
+    // solves stop as the solves of the sources: |X x − b|²/|b|² of the parameter file on the
+    // whole lattice, X = D or D†, with corrections X δ = b − X x after the first solve.
     if crate::env::switch("RUTTICE_DAGGER_TEST") {
         if form != crate::fermion::EoForm::Right || ops.op.alpha() != 1.0 {
             return Err(
@@ -435,7 +437,8 @@ pub(super) fn run(
         let solve_d = |m: &mut dyn LinearFn<DeviceSpinor>,
                        x: &mut DeviceSpinor,
                        b: &DeviceSpinor,
-                       max: usize| {
+                       max: usize,
+                       tol: f64| {
             let mut a = PvRatio::new(d, pv, crate::fermion::EoForm::Right, even, odd);
             let mut rhs = even.zeros_with(b.num_vectors());
             a.right_hand_side(&DeviceParities, &mut rhs, b);
@@ -443,7 +446,7 @@ pub(super) fn run(
             // The true residual is recomputed and GCR restarted every 100 steps, as in the
             // solves of the sources (`maximum_number_of_iteration` of the files).
             let stop = Stop {
-                tolerance_sqr: 1e-10,
+                tolerance_sqr: tol,
                 max_iterations: max.min(100),
                 max_restarts: max.div_ceil(100).saturating_sub(1),
             };
@@ -463,11 +466,13 @@ pub(super) fn run(
         let solve_dag = |m: &mut dyn LinearFn<DeviceSpinor>,
                          w: &mut DeviceSpinor,
                          b: DeviceSpinor,
-                         max: usize|
+                         max: usize,
+                         tol: f64,
+                         k: usize|
          -> Result<(DeviceSpinor, (usize, bool)), Box<dyn Error>> {
             let rhs = crate::fermion::adjoint_by_gamma5_rhs(d, &DeviceParities, &b);
             let parked = b.stash()?;
-            let mut gcr = crate::solver::Gcr::new(Stop::simple(1e-10, max), k);
+            let mut gcr = crate::solver::Gcr::new(Stop::simple(tol, max), k);
             let (mut x_e, mut z) = (rhs.zeros_like(), rhs.zeros_like());
             let info = crate::fermion::adjoint_by_gamma5_even(
                 (d, pv),
@@ -519,25 +524,61 @@ pub(super) fn run(
             d.mult_gamma5_on(&mut out, x);
             out
         };
-        // |X x − b|²/|b|² with X = D or D†.
-        let relative = |variant: crate::fermion::Variant, x: &DeviceSpinor, b: &DeviceSpinor| {
-            let mut ax = b.zeros_like();
-            d.mult(&mut d.work(), &mut ax, x, variant);
-            ax.axpy(&[C64::new(-1.0, 0.0)], b);
-            let (mut n, mut nb) = ([0.0], [0.0]);
-            ax.norm_sqr(&mut n);
-            b.norm_sqr(&mut nb);
-            n[0] / nb[0]
+        // X x = b to |X x − b|²/|b|² < `tolerance` on the whole lattice, from b on the host: the
+        // first solve by `step` to `tolerance` on its own system, then at most MAX_CORRECTIONS
+        // corrections X δ = b − X x to `correction_tolerance`, all within `max` iterations. The
+        // solution waits on the host during a solve. Returns the iterations of all the solves,
+        // whether the tolerance was reached and |X x − b|²/|b|².
+        let tolerance = s.stop().tolerance_sqr;
+        type Step<'a> = dyn FnMut(DeviceSpinor, f64, usize) -> Result<(DeviceSpinor, (usize, bool)), Box<dyn Error>>
+            + 'a;
+        let corrected = |variant: crate::fermion::Variant,
+                         b_host: &crate::backend::cuda_bridge::Stashed<f64>,
+                         max: usize,
+                         step: &mut Step<'_>|
+         -> Result<(usize, bool, f64), Box<dyn Error>> {
+            let mut bb = [0.0];
+            b_host.restore()?.norm_sqr(&mut bb);
+            let (mut its, mut tol, mut corrections) = (0, tolerance, 0);
+            let mut target = b_host.restore()?;
+            let mut x_host: Option<crate::backend::cuda_bridge::Stashed<f64>> = None;
+            loop {
+                let (delta, (it, ok)) = step(target, tol, max - its)?;
+                its += it;
+                let x = match x_host.take() {
+                    None => delta,
+                    Some(h) => {
+                        let mut x = h.restore()?;
+                        x.axpy(&[C64::new(1.0, 0.0)], &delta);
+                        x
+                    }
+                };
+                let b = b_host.restore()?;
+                let mut r = b.zeros_like();
+                d.mult(&mut d.work(), &mut r, &x, variant);
+                r.aypx(&[C64::new(-1.0, 0.0)], &b);
+                drop(b);
+                let mut rr = [0.0];
+                r.norm_sqr(&mut rr);
+                let rel = rr[0] / bb[0];
+                if rel <= tolerance || !ok || its >= max || corrections >= super::MAX_CORRECTIONS {
+                    return Ok((its, rel <= tolerance, rel));
+                }
+                x_host = Some(x.stash()?);
+                tol = super::correction_tolerance(tolerance, &rr, &bb);
+                target = r;
+                corrections += 1;
+            }
         };
         let b = DeviceSpinor::from_host(&random_fifth(lat, ls, 91))?;
         let b_host = b.stash()?;
         // The sweep.
         let b = b_host.restore()?;
         let mut w0 = b.zeros_like();
-        let (b, (it_w, ok_w)) = solve_dag(m, &mut w0, b, 2000)?;
+        let (b, (it_w, ok_w)) = solve_dag(m, &mut w0, b, 2000, 1e-10, k)?;
         drop(b);
         let mut x0 = w0.zeros_like();
-        let (it_x, ok_x) = solve_d(m, &mut x0, &w0, 2000);
+        let (it_x, ok_x) = solve_d(m, &mut x0, &w0, 2000, 1e-10);
         drop(w0);
         let mut dx = x0.zeros_like();
         d.mult(&mut d.work(), &mut dx, &x0, crate::fermion::Variant::D);
@@ -558,13 +599,18 @@ pub(super) fn run(
             nr[0] / nb[0]
         )?;
         for (name, host) in [("random b", &b_host), ("sweep residual r", &r_host)] {
-            let rhs = host.restore()?;
             let before = cycles.as_ref().map_or(0, |c| c.coarse_applications());
             let t = Instant::now();
-            let mut x = rhs.zeros_like();
-            let (it, ok) = solve_d(m, &mut x, &rhs, 300);
-            let rel = relative(crate::fermion::Variant::D, &x, &rhs);
-            drop(x);
+            let (it, ok, rel) = corrected(
+                crate::fermion::Variant::D,
+                host,
+                300,
+                &mut |target, tol, max| {
+                    let mut x = target.zeros_like();
+                    let r = solve_d(&mut *m, &mut x, &target, max, tol);
+                    Ok((x, r))
+                },
+            )?;
             let after = cycles.as_ref().map_or(0, |c| c.coarse_applications());
             writeln!(
                 out,
@@ -574,10 +620,16 @@ pub(super) fn run(
                 after - before
             )?;
             let t = Instant::now();
-            let mut w = rhs.zeros_like();
-            let (rhs, (it, ok)) = solve_dag(m, &mut w, rhs, 300)?;
-            let rel = relative(crate::fermion::Variant::Dagger, &w, &rhs);
-            drop(w);
+            let (it, ok, rel) = corrected(
+                crate::fermion::Variant::Dagger,
+                host,
+                300,
+                &mut |target, tol, max| {
+                    let mut w = target.zeros_like();
+                    let (_, r) = solve_dag(&mut *m, &mut w, target, max, tol, k)?;
+                    Ok((w, r))
+                },
+            )?;
             let later = cycles.as_ref().map_or(0, |c| c.coarse_applications());
             writeln!(
                 out,
@@ -587,16 +639,43 @@ pub(super) fn run(
                 later - after,
                 memory()
             )?;
+            // The same with eight kept directions (Sec. V.B.2 of the note: a larger Krylov space
+            // against the stall of GCR(2)).
+            let t = Instant::now();
+            let (it, ok, rel) = corrected(
+                crate::fermion::Variant::Dagger,
+                host,
+                300,
+                &mut |target, tol, max| {
+                    let mut w = target.zeros_like();
+                    let (_, r) = solve_dag(&mut *m, &mut w, target, max, tol, 8)?;
+                    Ok((w, r))
+                },
+            )?;
+            let eighth = cycles.as_ref().map_or(0, |c| c.coarse_applications());
+            writeln!(
+                out,
+                "  {name}: D† by GCR(8) with Γ5 M Γ5: {it:4} its{}  |D†w − b|²/|b|² {rel:.1e}  {:.1} s  {} coarse applications",
+                if ok { "" } else { " (not converged)" },
+                t.elapsed().as_secs_f64(),
+                eighth - later
+            )?;
+            let later = eighth;
             // The same D† w = b by one solve with D.
             let t = Instant::now();
-            let src = b5_apply(&g5_of(&rhs), true);
-            let mut y = src.zeros_like();
-            let (it, ok) = solve_d(m, &mut y, &src, 300);
-            drop(src);
-            let w = g5_of(&b5_apply(&y, false));
-            drop(y);
-            let rel = relative(crate::fermion::Variant::Dagger, &w, &rhs);
-            drop(w);
+            let (it, ok, rel) = corrected(
+                crate::fermion::Variant::Dagger,
+                host,
+                300,
+                &mut |target, tol, max| {
+                    let src = b5_apply(&g5_of(&target), true);
+                    drop(target);
+                    let mut y = src.zeros_like();
+                    let r = solve_d(&mut *m, &mut y, &src, max, tol);
+                    drop(src);
+                    Ok((g5_of(&b5_apply(&y, false)), r))
+                },
+            )?;
             let last = cycles.as_ref().map_or(0, |c| c.coarse_applications());
             writeln!(
                 out,
