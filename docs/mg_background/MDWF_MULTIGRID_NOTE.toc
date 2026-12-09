@@ -56,9 +56,9 @@
 \contentsline {subsubsection}{\numberline {1}Smoother}{18}{subsubsection.3.3.1}%
 \contentsline {subsubsection}{\numberline {2}Cycle}{19}{subsubsection.3.3.2}%
 \contentsline {subsection}{\numberline {D}Setup}{19}{subsection.3.4}%
-\contentsline {subsubsection}{\numberline {1}Chebyshev-filtered subspace iteration}{20}{subsubsection.3.4.1}%
+\contentsline {subsubsection}{\numberline {1}Chebyshev-filtered subspace iteration}{19}{subsubsection.3.4.1}%
 \contentsline {subsubsection}{\numberline {2}Bootstrap}{20}{subsubsection.3.4.2}%
-\contentsline {paragraph}{\New Number of rounds.}{21}{section*.34}%
+\contentsline {paragraph}{\New Number of rounds.}{20}{section*.34}%
 \contentsline {subsection}{\numberline {E}The outer solver}{22}{subsection.3.5}%
 \contentsline {subsection}{\numberline {F}\New A split basis for the quark factor}{23}{subsection.3.6}%
 \contentsline {paragraph}{The operator.}{23}{section*.35}%
@@ -89,10 +89,10 @@
 \contentsline {paragraph}{\New Automatic number of rounds.}{31}{section*.45}%
 \contentsline {subsection}{\numberline {D}Field of values and truncated GCR}{32}{subsection.5.4}%
 \contentsline {subsubsection}{\numberline {1}The field of values of the cycle}{32}{subsubsection.5.4.1}%
-\contentsline {subsubsection}{\numberline {2}Truncated GCR and inexact coarse solves}{34}{subsubsection.5.4.2}%
-\contentsline {subsection}{\numberline {E}\New Shared and split bases at larger $L_s$}{34}{subsection.5.5}%
-\contentsline {paragraph}{The ratio $\xi _i$.}{34}{section*.46}%
-\contentsline {paragraph}{Wrong-wall ghosts.}{35}{section*.47}%
+\contentsline {subsubsection}{\numberline {2}Truncated GCR and inexact coarse solves}{33}{subsubsection.5.4.2}%
+\contentsline {subsection}{\numberline {E}\New Shared and split bases at larger $L_s$}{33}{subsection.5.5}%
+\contentsline {paragraph}{The ratio $\xi _i$.}{33}{section*.46}%
+\contentsline {paragraph}{Wrong-wall ghosts.}{34}{section*.47}%
 \contentsline {section}{\numberline {VI}Summary}{37}{section.6}%
 \contentsline {paragraph}{Code.}{37}{section*.48}%
 \contentsline {section}{\numberline {VII}\New Future work}{37}{section.7}%

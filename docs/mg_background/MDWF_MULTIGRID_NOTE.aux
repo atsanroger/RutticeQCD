@@ -81,8 +81,8 @@
 \citation{KCM2024}
 \citation{BNO}
 \citation{BNO}
-\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Left: spectrum of the preconditioned operator $A'$, defined in Sec.~\ref {sec:prec}, on a JLQCD $2+1$-flavor configuration at the physical point; all real parts are positive. Right: the same with $D_{\mathrm  {PV}}$ replaced by its block-diagonal approximation $B_{\mathrm  {PV}}$; negative real parts reappear. From Ref.~\cite  {KCM2024}, Fig.~4.}}{6}{figure.2}\protected@file@percent }
-\newlabel{fig:A}{{2}{6}{Left: spectrum of the preconditioned operator $A'$, defined in Sec.~\ref {sec:prec}, on a JLQCD $2+1$-flavor configuration at the physical point; all real parts are positive. Right: the same with $\Dpv $ replaced by its block-diagonal approximation $\Bpv $; negative real parts reappear. From Ref.~\cite {KCM2024}, Fig.~4}{figure.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Left: spectrum of the preconditioned operator $A'$, defined in Sec.~\ref {sec:prec}, on a JLQCD $2+1$-flavor configuration at the physical point; all real parts are positive. Right: the same with $D_{\mathrm  {PV}}$ replaced by its block-diagonal approximation $B_{\mathrm  {PV}}$; negative real parts reappear. From Ref.~\cite  {KCM2024}, Fig.~4; in its legend $C$ and $C_{\rm  PV}$ denote $D_{\mathrm  {diag}}$ and $D_{\mathrm  {PV},\mathrm  {diag}}$.}}{6}{figure.2}\protected@file@percent }
+\newlabel{fig:A}{{2}{6}{Left: spectrum of the preconditioned operator $A'$, defined in Sec.~\ref {sec:prec}, on a JLQCD $2+1$-flavor configuration at the physical point; all real parts are positive. Right: the same with $\Dpv $ replaced by its block-diagonal approximation $\Bpv $; negative real parts reappear. From Ref.~\cite {KCM2024}, Fig.~4; in its legend $C$ and $C_{\rm PV}$ denote $D_{\mathrm {diag}}$ and $\Cpv $}{figure.2}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {B}The operator and Pauli--Villars preconditioning}{6}{subsection.2.2}\protected@file@percent }
 \newlabel{sec:operator}{{II.B}{6}{The operator and Pauli--Villars preconditioning}{subsection.2.2}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {1}The M\"obius operator}{6}{subsubsection.2.2.1}\protected@file@percent }
@@ -183,12 +183,12 @@
 \@writefile{toc}{\contentsline {paragraph}{The two lifts.}{14}{section*.27}\protected@file@percent }
 \newlabel{eq:lifts}{{3.5}{14}{The two lifts}{equation.3.5}{}}
 \citation{Babich}
+\citation{CholQR2}
 \@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces One coarse correction, Eq.~\eqref  {eq:corrplain} in its second line, from $r$ (left) to $e$ (right) on its three lattices: the Pauli--Villars coarse solve in orange, the quark solve in green, the coarse matrix $M_c$ in purple. $c_1$ is the result of the first coarse solve, $c_2=M_cc_1$ the right-hand side of the second, and $v$ its result on all lattice sites. In blue are the values for $r=\tilde  A_{R}y$ in the right form with exact coarse solves ($O_R=D_{\mathrm  {PV},ee}^{\dagger }$, $O_M=1$, $O_L=D_{ee}$), with the lifts $\hat  s$ and $\hat  t$ of Eq.~\eqref  {eq:lifts}.}}{15}{figure.3}\protected@file@percent }
 \newlabel{fig:correction}{{3}{15}{One coarse correction, Eq.~\eqref {eq:corrplain} in its second line, from $r$ (left) to $e$ (right) on its three lattices: the Pauli--Villars coarse solve in orange, the quark solve in green, the coarse matrix $M_c$ in purple. $c_1$ is the result of the first coarse solve, $c_2=M_cc_1$ the right-hand side of the second, and $v$ its result on all lattice sites. In blue are the values for $r=\AR y$ in the right form with exact coarse solves ($O_R=\Cpve \dg $, $O_M=1$, $O_L=\Ce $), with the lifts $\hat s$ and $\hat t$ of Eq.~\eqref {eq:lifts}}{figure.3}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {3}Aggregation and prolongation}{15}{subsubsection.3.1.3}\protected@file@percent }
 \newlabel{sec:agg}{{III.A.3}{15}{Aggregation and prolongation}{subsubsection.3.1.3}{}}
 \newlabel{eq:Pdef}{{3.6}{15}{Aggregation and prolongation}{equation.3.6}{}}
-\citation{CholQR2}
 \@writefile{toc}{\contentsline {paragraph}{\New  CholeskyQR2.}{16}{section*.28}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {4}\New  Exactness on the setup vectors}{16}{subsubsection.3.1.4}\protected@file@percent }
 \newlabel{sec:exactness}{{III.A.4}{16}{\New Exactness on the setup vectors}{subsubsection.3.1.4}{}}
@@ -209,26 +209,27 @@
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {2}The Pauli--Villars factor}{17}{subsubsection.3.2.2}\protected@file@percent }
 \citation{Manteuffel}
 \citation{Saad}
+\citation{Saad}
 \newlabel{eq:tikhonov}{{3.9}{18}{The Pauli--Villars factor}{equation.3.9}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {3}Levels below the coarse lattice}{18}{subsubsection.3.2.3}\protected@file@percent }
+\newlabel{sec:levels}{{III.B.3}{18}{Levels below the coarse lattice}{subsubsection.3.2.3}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {C}The Chebyshev smoother and the cycle}{18}{subsection.3.3}\protected@file@percent }
 \newlabel{sec:smoother}{{III.C}{18}{The Chebyshev smoother and the cycle}{subsection.3.3}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {1}Smoother}{18}{subsubsection.3.3.1}\protected@file@percent }
-\citation{Saad}
 \citation{Manteuffel}
 \citation{BY}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Cycle}{19}{subsubsection.3.3.2}\protected@file@percent }
 \newlabel{alg:cycle}{{1}{19}{Cycle}{alg.1}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {D}Setup}{19}{subsection.3.4}\protected@file@percent }
 \newlabel{sec:setup}{{III.D}{19}{Setup}{subsection.3.4}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1}Chebyshev-filtered subspace iteration}{19}{subsubsection.3.4.1}\protected@file@percent }
+\newlabel{sec:filter}{{III.D.1}{19}{Chebyshev-filtered subspace iteration}{subsubsection.3.4.1}{}}
 \citation{SaadFGMRES}
-\@writefile{toc}{\contentsline {subsubsection}{\numberline {1}Chebyshev-filtered subspace iteration}{20}{subsubsection.3.4.1}\protected@file@percent }
-\newlabel{sec:filter}{{III.D.1}{20}{Chebyshev-filtered subspace iteration}{subsubsection.3.4.1}{}}
 \newlabel{alg:lowmodes}{{2}{20}{Chebyshev-filtered subspace iteration}{alg.2}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Bootstrap}{20}{subsubsection.3.4.2}\protected@file@percent }
 \newlabel{sec:bootstrap}{{III.D.2}{20}{Bootstrap}{subsubsection.3.4.2}{}}
-\newlabel{sec:autoboot}{{III.D.2}{21}{\New Number of rounds}{section*.34}{}}
-\@writefile{toc}{\contentsline {paragraph}{\New  Number of rounds.}{21}{section*.34}\protected@file@percent }
+\newlabel{sec:autoboot}{{III.D.2}{20}{\New Number of rounds}{section*.34}{}}
+\@writefile{toc}{\contentsline {paragraph}{\New  Number of rounds.}{20}{section*.34}\protected@file@percent }
 \newlabel{eq:probe}{{3.11}{21}{\New Number of rounds}{equation.3.11}{}}
 \citation{SaadFGMRES}
 \citation{ESS}
@@ -281,8 +282,8 @@
 \@writefile{toc}{\contentsline {paragraph}{Mass dependence.}{27}{section*.41}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{A point-source propagator.}{27}{section*.42}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Volume.}{27}{section*.43}\protected@file@percent }
-\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces \New  Iterations (top) and elapsed time per right-hand side (bottom) against the quark mass on $24^3\times 48$: the multigrid of Table~\ref {tab:massscan}, mixed-precision CGNE, and Krylov solvers on $\tilde  A_{L}$ without the multigrid (Sec.~\ref {sec:nomg}). CGNE and the multigrid show the mean over the four configurations with its standard error. The solvers without the multigrid use configuration~1. ``Solve + setup/12'' spreads the setup over the 12 columns of one point-source propagator.}}{28}{figure.5}\protected@file@percent }
-\newlabel{fig:massscan}{{5}{28}{\New Iterations (top) and elapsed time per right-hand side (bottom) against the quark mass on $24^3\times 48$: the multigrid of Table~\ref {tab:massscan}, mixed-precision CGNE, and Krylov solvers on $\AL $ without the multigrid (Sec.~\ref {sec:nomg}). CGNE and the multigrid show the mean over the four configurations with its standard error. The solvers without the multigrid use configuration~1. ``Solve + setup/12'' spreads the setup over the 12 columns of one point-source propagator}{figure.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces \New  Iterations (top) and elapsed time per right-hand side (bottom) against the quark mass on $24^3\times 48$: the multigrid of Table~\ref {tab:massscan}, mixed-precision CGNE, and Krylov solvers on $\tilde  A_{L}$ without the multigrid (Sec.~\ref {sec:nomg}). CGNE and the multigrid show the mean over the four configurations with its standard error; error bars smaller than the symbols are hidden. The solvers without the multigrid use configuration~1. ``Solve + setup/12'' spreads the setup over the 12 columns of one point-source propagator.}}{28}{figure.5}\protected@file@percent }
+\newlabel{fig:massscan}{{5}{28}{\New Iterations (top) and elapsed time per right-hand side (bottom) against the quark mass on $24^3\times 48$: the multigrid of Table~\ref {tab:massscan}, mixed-precision CGNE, and Krylov solvers on $\AL $ without the multigrid (Sec.~\ref {sec:nomg}). CGNE and the multigrid show the mean over the four configurations with its standard error; error bars smaller than the symbols are hidden. The solvers without the multigrid use configuration~1. ``Solve + setup/12'' spreads the setup over the 12 columns of one point-source propagator}{figure.5}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Solves with $D^{\dagger }$}{28}{subsubsection.5.2.2}\protected@file@percent }
 \newlabel{sec:daggerresults}{{V.B.2}{28}{Solves with $D\dg $}{subsubsection.5.2.2}{}}
 \@writefile{toc}{\contentsline {paragraph}{Single solves.}{28}{section*.44}\protected@file@percent }
@@ -302,8 +303,8 @@
 \newlabel{sec:sensitivity}{{V.C.4}{30}{Sensitivity to the parameters}{subsubsection.5.3.4}{}}
 \citation{ESS}
 \citation{ESS}
-\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces \New  Iterations (top) and elapsed time of the solve (bottom) at $m=0.001$ against the volume, one random right-hand side. Mixed-precision CGNE and the multigrid show the mean over the four configurations with its standard error; BiCGStab on $\tilde  A_{L}$ uses configuration~1.}}{31}{figure.6}\protected@file@percent }
-\newlabel{fig:volume}{{6}{31}{\New Iterations (top) and elapsed time of the solve (bottom) at $m=0.001$ against the volume, one random right-hand side. Mixed-precision CGNE and the multigrid show the mean over the four configurations with its standard error; BiCGStab on $\AL $ uses configuration~1}{figure.6}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces \New  Iterations (top) and elapsed time of the solve (bottom) at $m=0.001$ against the volume, one random right-hand side. Mixed-precision CGNE and the multigrid show the mean over the four configurations with its standard error, hidden where smaller than the symbols; BiCGStab on $\tilde  A_{L}$ uses configuration~1.}}{31}{figure.6}\protected@file@percent }
+\newlabel{fig:volume}{{6}{31}{\New Iterations (top) and elapsed time of the solve (bottom) at $m=0.001$ against the volume, one random right-hand side. Mixed-precision CGNE and the multigrid show the mean over the four configurations with its standard error, hidden where smaller than the symbols; BiCGStab on $\AL $ uses configuration~1}{figure.6}{}}
 \newlabel{sec:autorounds}{{V.C.4}{31}{\New Automatic number of rounds}{section*.45}{}}
 \@writefile{toc}{\contentsline {paragraph}{\New  Automatic number of rounds.}{31}{section*.45}\protected@file@percent }
 \citation{EickMawhinney}
@@ -315,24 +316,24 @@
 \newlabel{sec:why}{{V.D}{32}{Field of values and truncated GCR}{subsection.5.4}{}}
 \@writefile{toc}{\contentsline {subsubsection}{\numberline {1}The field of values of the cycle}{32}{subsubsection.5.4.1}\protected@file@percent }
 \citation{ESS}
-\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces \New  GCR(2) iterations on $\tilde  A_{L}$ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. The row ``base'' uses the parameters of Table~\ref {tab:setups}, with the number of bootstrap rounds chosen automatically (two in action~S and three in action~B on all four configurations); every other row changes one of them. The columns under ``configuration'' give the iterations on each of the four configurations; ``st.'' means that GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot}), and ``n.c.'' that the solve does not converge in $1000$ iterations. The last two columns of each action give the elapsed time of the setup, median over the four configurations, and of the solve, median over the converged ones, in seconds. $n_v$ test vectors are the lifts $\{\hat  s_j,\hat  t_j\}$ of $n_v/2$ setup vectors $y_j$ (Sec.~\ref {sec:basis}); the coarse tolerance is the $|r|^2/|b|^2$ of the coarse solve.}}{33}{table.8}\protected@file@percent }
-\newlabel{tab:sensitivity}{{8}{33}{\New GCR(2) iterations on $\AL $ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. The row ``base'' uses the parameters of Table~\ref {tab:setups}, with the number of bootstrap rounds chosen automatically (two in action~S and three in action~B on all four configurations); every other row changes one of them. The columns under ``configuration'' give the iterations on each of the four configurations; ``st.'' means that GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot}), and ``n.c.'' that the solve does not converge in $1000$ iterations. The last two columns of each action give the elapsed time of the setup, median over the four configurations, and of the solve, median over the converged ones, in seconds. $n_v$ test vectors are the lifts $\{\hat s_j,\hat t_j\}$ of $n_v/2$ setup vectors $y_j$ (Sec.~\ref {sec:basis}); the coarse tolerance is the $|r|^2/|b|^2$ of the coarse solve}{table.8}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Truncated GCR and inexact coarse solves}{33}{subsubsection.5.4.2}\protected@file@percent }
+\newlabel{sec:gcrk}{{V.D.2}{33}{Truncated GCR and inexact coarse solves}{subsubsection.5.4.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {E}\New  Shared and split bases at larger $L_s$}{33}{subsection.5.5}\protected@file@percent }
+\newlabel{sec:ls16comp}{{V.E}{33}{\New Shared and split bases at larger $L_s$}{subsection.5.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{The ratio $\xi _i$.}{33}{section*.46}\protected@file@percent }
 \citation{BY}
 \citation{BrowerStag}
 \citation{LevitinShargorodsky}
 \citation{BCHW}
-\@writefile{toc}{\contentsline {subsubsection}{\numberline {2}Truncated GCR and inexact coarse solves}{34}{subsubsection.5.4.2}\protected@file@percent }
-\newlabel{sec:gcrk}{{V.D.2}{34}{Truncated GCR and inexact coarse solves}{subsubsection.5.4.2}{}}
-\@writefile{toc}{\contentsline {subsection}{\numberline {E}\New  Shared and split bases at larger $L_s$}{34}{subsection.5.5}\protected@file@percent }
-\newlabel{sec:ls16comp}{{V.E}{34}{\New Shared and split bases at larger $L_s$}{subsection.5.5}{}}
-\@writefile{toc}{\contentsline {paragraph}{The ratio $\xi _i$.}{34}{section*.46}\protected@file@percent }
 \newlabel{eq:ratio_r}{{5.1}{34}{The ratio $\xi _i$}{equation.5.1}{}}
 \newlabel{eq:pollution}{{5.2}{34}{The ratio $\xi _i$}{equation.5.2}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces \New  Shared basis ($n=16$, $64$ components per coarse site) and split basis ($n=20$ per factor, $40$ components per coarse site) at $L_s=8$, $m=0.001$, $4^4$ blocks. ``Rounds'' is the number of bootstrap rounds, automatic (Sec.~\ref {sec:autoboot}) or fixed. GCR(2) gives the range of iterations over the four configurations. $\xi _{\rm  med}$ and $\xi _{\max }$ are the median and the largest $\xi _i$ (Eq.~\eqref  {eq:ratio_r}) over the $16$ smallest singular values of $\mathcal  D_{\mathrm  c}$, as ranges over the configurations of the last column; an empty cell has no entry.}}{35}{table.9}\protected@file@percent }
-\newlabel{tab:ls8comp}{{9}{35}{\New Shared basis ($n=16$, $64$ components per coarse site) and split basis ($n=20$ per factor, $40$ components per coarse site) at $L_s=8$, $m=0.001$, $4^4$ blocks. ``Rounds'' is the number of bootstrap rounds, automatic (Sec.~\ref {sec:autoboot}) or fixed. GCR(2) gives the range of iterations over the four configurations. $\xi _{\rm med}$ and $\xi _{\max }$ are the median and the largest $\xi _i$ (Eq.~\eqref {eq:ratio_r}) over the $16$ smallest singular values of $\Dc $, as ranges over the configurations of the last column; an empty cell has no entry}{table.9}{}}
-\@writefile{toc}{\contentsline {paragraph}{Wrong-wall ghosts.}{35}{section*.47}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces \New  The two bases of Table~\ref {tab:ls8comp} at $L_s=12$, $16$ and $20$, $m=0.001$, three fixed bootstrap rounds. GCR(2) gives the iterations on the configurations of its left column; ``stall'' marks a solve that does not reach $|r|^2/|b|^2<10^{-18}$ within $300$ iterations ($2000$ for the split basis in action~S on $24^4$). $\xi _{\rm  med}$, $\xi _{\max }$ and empty cells as in Table~\ref {tab:ls8comp}.}}{36}{table.10}\protected@file@percent }
-\newlabel{tab:ls16comp}{{10}{36}{\New The two bases of Table~\ref {tab:ls8comp} at $L_s=12$, $16$ and $20$, $m=0.001$, three fixed bootstrap rounds. GCR(2) gives the iterations on the configurations of its left column; ``stall'' marks a solve that does not reach $|r|^2/|b|^2<10^{-18}$ within $300$ iterations ($2000$ for the split basis in action~S on $24^4$). $\xi _{\rm med}$, $\xi _{\max }$ and empty cells as in Table~\ref {tab:ls8comp}}{table.10}{}}
+\@writefile{toc}{\contentsline {paragraph}{Wrong-wall ghosts.}{34}{section*.47}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces \New  GCR(2) iterations on $\tilde  A_{L}$ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. The row ``base'' uses the parameters of Table~\ref {tab:setups}, with the number of bootstrap rounds chosen automatically (two in action~S and three in action~B on all four configurations); every other row changes one of them. The columns under ``configuration'' give the iterations on each of the four configurations; ``st.'' means that GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot}), and ``n.c.'' that the solve does not converge in $1000$ iterations. The last two columns of each action give the elapsed time of the setup, median over the four configurations, and of the solve, median over the converged ones, in seconds. $n_v$ test vectors are the lifts $\{\hat  s_j,\hat  t_j\}$ of $n_v/2$ setup vectors $y_j$ (Sec.~\ref {sec:basis}); the coarse tolerance is the $|r|^2/|b|^2$ of the coarse solve.}}{35}{table.8}\protected@file@percent }
+\newlabel{tab:sensitivity}{{8}{35}{\New GCR(2) iterations on $\AL $ when one parameter of Table~\ref {tab:setups} is changed, $12^4$, $m=0.001$, one random right-hand side. The row ``base'' uses the parameters of Table~\ref {tab:setups}, with the number of bootstrap rounds chosen automatically (two in action~S and three in action~B on all four configurations); every other row changes one of them. The columns under ``configuration'' give the iterations on each of the four configurations; ``st.'' means that GCR stalls at the maximum of $8$ bootstrap rounds (Sec.~\ref {sec:autoboot}), and ``n.c.'' that the solve does not converge in $1000$ iterations. The last two columns of each action give the elapsed time of the setup, median over the four configurations, and of the solve, median over the converged ones, in seconds. $n_v$ test vectors are the lifts $\{\hat s_j,\hat t_j\}$ of $n_v/2$ setup vectors $y_j$ (Sec.~\ref {sec:basis}); the coarse tolerance is the $|r|^2/|b|^2$ of the coarse solve}{table.8}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces \New  Shared basis ($n=16$, $64$ components per coarse site) and split basis ($n=20$ per factor, $40$ components per coarse site) at $L_s=8$, $m=0.001$, $4^4$ blocks. ``Rounds'' is the number of bootstrap rounds, automatic (Sec.~\ref {sec:autoboot}) or fixed. GCR(2) gives the range of iterations over the four configurations. $\xi _{\rm  med}$ and $\xi _{\max }$ are the median and the largest $\xi _i$ (Eq.~\eqref  {eq:ratio_r}) over the $16$ smallest singular values of $\mathcal  D_{\mathrm  c}$, as ranges over the configurations of the last column; ``--'' marks a row without $\xi $.}}{36}{table.9}\protected@file@percent }
+\newlabel{tab:ls8comp}{{9}{36}{\New Shared basis ($n=16$, $64$ components per coarse site) and split basis ($n=20$ per factor, $40$ components per coarse site) at $L_s=8$, $m=0.001$, $4^4$ blocks. ``Rounds'' is the number of bootstrap rounds, automatic (Sec.~\ref {sec:autoboot}) or fixed. GCR(2) gives the range of iterations over the four configurations. $\xi _{\rm med}$ and $\xi _{\max }$ are the median and the largest $\xi _i$ (Eq.~\eqref {eq:ratio_r}) over the $16$ smallest singular values of $\Dc $, as ranges over the configurations of the last column; ``--'' marks a row without $\xi $}{table.9}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces \New  The two bases of Table~\ref {tab:ls8comp} at $L_s=12$, $16$ and $20$, $m=0.001$, three fixed bootstrap rounds. GCR(2) gives the iterations on the configurations of its left column; ``stall'' marks a solve that does not reach $|r|^2/|b|^2<10^{-18}$ within $300$ iterations ($2000$ for the split basis in action~S on $24^4$). $\xi _{\rm  med}$, $\xi _{\max }$ and ``--'' as in Table~\ref {tab:ls8comp}.}}{36}{table.10}\protected@file@percent }
+\newlabel{tab:ls16comp}{{10}{36}{\New The two bases of Table~\ref {tab:ls8comp} at $L_s=12$, $16$ and $20$, $m=0.001$, three fixed bootstrap rounds. GCR(2) gives the iterations on the configurations of its left column; ``stall'' marks a solve that does not reach $|r|^2/|b|^2<10^{-18}$ within $300$ iterations ($2000$ for the split basis in action~S on $24^4$). $\xi _{\rm med}$, $\xi _{\max }$ and ``--'' as in Table~\ref {tab:ls8comp}}{table.10}{}}
 \citation{BY}
 \citation{ESS}
 \citation{BridgeUeda}
@@ -373,8 +374,8 @@
 \citation{ESS}
 \citation{SaadFGMRES}
 \citation{Saad}
-\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces The gauge configurations: plaquette, $t_0/a^2$, and the topological charge at $t_0$ from the clover and the improved field strength; $Q_{\rm  top}$ is $Q_{\rm  imp}$ rounded to an integer. The second column numbers the configurations of each lattice.}}{41}{table.12}\protected@file@percent }
-\newlabel{tab:configs}{{12}{41}{The gauge configurations: plaquette, $t_0/a^2$, and the topological charge at $t_0$ from the clover and the improved field strength; $Q_{\rm top}$ is $Q_{\rm imp}$ rounded to an integer. The second column numbers the configurations of each lattice}{table.12}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces The gauge configurations: plaquette, $t_0/a^2$, and the topological charge at $t_0$ from the clover and the improved field strength; $Q_{\rm  top}$ is $Q_{\rm  imp}$ rounded to an integer, and both integers are given where $Q_{\rm  clover}$ and $Q_{\rm  imp}$ round differently. The second column numbers the configurations of each lattice.}}{41}{table.12}\protected@file@percent }
+\newlabel{tab:configs}{{12}{41}{The gauge configurations: plaquette, $t_0/a^2$, and the topological charge at $t_0$ from the clover and the improved field strength; $Q_{\rm top}$ is $Q_{\rm imp}$ rounded to an integer, and both integers are given where $Q_{\rm clover}$ and $Q_{\rm imp}$ round differently. The second column numbers the configurations of each lattice}{table.12}{}}
 \@writefile{toc}{\contentsline {section}{\numberline {C}Krylov solvers and Chebyshev iteration}{41}{appendix.C}\protected@file@percent }
 \newlabel{sec:cgform}{{C}{41}{Krylov solvers and Chebyshev iteration}{appendix.C}{}}
 \@writefile{toc}{\contentsline {paragraph}{Flexible GCR($k$).}{41}{section*.50}\protected@file@percent }

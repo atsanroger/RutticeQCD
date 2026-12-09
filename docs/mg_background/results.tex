@@ -74,7 +74,7 @@ outperforms CGNE by a factor of $6.5$--$10.6$, and the setup overhead is amortiz
 \caption{\New Iterations (top) and elapsed time per right-hand side (bottom) against the quark mass on
 $24^3\times48$: the multigrid of Table~\ref{tab:massscan}, mixed-precision CGNE, and Krylov solvers on
 $\AL$ without the multigrid (Sec.~\ref{sec:nomg}). CGNE and the multigrid show the mean over the four
-configurations with its standard error. The solvers without the multigrid
+configurations with its standard error; error bars smaller than the symbols are hidden. The solvers without the multigrid
 use configuration~1. ``Solve + setup/12'' spreads the setup over the 12 columns of one point-source
 propagator.}
 \label{fig:massscan}
@@ -154,6 +154,7 @@ for configuration~1. \New Both solvers stop at $|D\psi-\eta|^2/|\eta|^2<10^{-18}
 Each propagator performs its own multigrid setup. The whole run also includes reading and smearing
 the configuration, the initialization and the correlator.}
 \label{tab:pointsource}
+\vspace{4pt}
 \renewcommand{\arraystretch}{1.12}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lc ccc cc cc@{}}
@@ -182,7 +183,7 @@ multigrid (Table~\ref{tab:massscan}), as Sec.~\ref{sec:eo} expects.
 \includegraphics[width=\linewidth]{fig_volume}
 \caption{\New Iterations (top) and elapsed time of the solve (bottom) at $m=0.001$ against the
 volume, one random right-hand side. Mixed-precision CGNE and the multigrid show the mean over the
-four configurations with its standard error; BiCGStab on $\AL$ uses
+four configurations with its standard error, hidden where smaller than the symbols; BiCGStab on $\AL$ uses
 configuration~1.}
 \label{fig:volume}
 \end{figure}
@@ -349,10 +350,11 @@ over the four configurations, and of the solve, median over the converged ones, 
 test vectors are the lifts $\{\hat s_j,\hat t_j\}$ of $n_v/2$ setup vectors $y_j$
 (Sec.~\ref{sec:basis}); the coarse tolerance is the $|r|^2/|b|^2$ of the coarse solve.}
 \label{tab:sensitivity}
+\vspace{4pt}
 \footnotesize
 \setlength{\tabcolsep}{2.6pt}
 \renewcommand{\arraystretch}{1.1}
-\begin{tabular}{@{}ll rrrr rr rrrr rr@{}}
+\begin{tabular}{@{}ll rrrr@{\hspace{3\tabcolsep}}rr@{\hspace{4\tabcolsep}}rrrr@{\hspace{3\tabcolsep}}rr@{}}
 \toprule
  & & \multicolumn{6}{c}{action S} & \multicolumn{6}{c}{action B}\\
 \cmidrule(lr){3-8}\cmidrule(lr){9-14}
@@ -509,7 +511,7 @@ factor, $40$ components per coarse site) at $L_s=8$, $m=0.001$, $4^4$ blocks. ``
 number of bootstrap rounds, automatic (Sec.~\ref{sec:autoboot}) or fixed. GCR(2) gives the range of
 iterations over the four configurations. $\xi_{\rm med}$ and $\xi_{\max}$ are the median and the
 largest $\xi_i$ (Eq.~\eqref{eq:ratio_r}) over the $16$ smallest singular values of $\Dc$, as ranges
-over the configurations of the last column; an empty cell has no entry.}
+over the configurations of the last column; ``--'' marks a row without $\xi$.}
 \label{tab:ls8comp}
 \footnotesize
 \renewcommand{\arraystretch}{1.08}
@@ -519,7 +521,7 @@ over the configurations of the last column; an empty cell has no entry.}
 lattice & action & basis & rounds & GCR(2) & $\xi_{\mathrm{med}}$ & $\xi_{\max}$ & configurations of $\xi$\\
 \midrule
 $12^4$ & S & shared & auto & $11$--$15$ & $6.6$--$8.6$ & $258$--$440$ & 1, 4\\
- & S & split & 3 & $11$--$14$ & & & \\
+ & S & split & 3 & $11$--$14$ & -- & -- & --\\
  & B & shared & auto & $12$--$13$ & $20.8$ & $35.8$ & 1\\
  & B & split & 3 & $13$--$14$ & $11.9$--$13.0$ & $20.5$--$21.9$ & 1, 4\\
 \addlinespace[2pt]
@@ -546,7 +548,7 @@ $24^3\times48$ & S & shared & auto & $18$--$22$ & $25.3$--$35.5$ & $36.7$--$80.0
 \caption{\New The two bases of Table~\ref{tab:ls8comp} at $L_s=12$, $16$ and $20$, $m=0.001$, three
 fixed bootstrap rounds. GCR(2) gives the iterations on the configurations of its left column;
 ``stall'' marks a solve that does not reach $|r|^2/|b|^2<10^{-18}$ within $300$ iterations
-($2000$ for the split basis in action~S on $24^4$). $\xi_{\rm med}$, $\xi_{\max}$ and empty cells as in
+($2000$ for the split basis in action~S on $24^4$). $\xi_{\rm med}$, $\xi_{\max}$ and ``--'' as in
 Table~\ref{tab:ls8comp}.}
 \label{tab:ls16comp}
 \footnotesize
@@ -558,7 +560,7 @@ lattice & $L_s$ & action & basis & blocks & \hd{GCR(2)}{conf.} & GCR(2) & $\xi_{
 \midrule
 $16^4$ & $12$ & S & shared & $4^4$ & 4 & $15$ & $12.5$ & $93.6$ & 4\\
  & & S & split & $4^4$ & 4 & stall & $17.1$ & $2402$ & 4\\
-$24^4$ & $12$ & S & shared & $4^4$ & 1--4 & $15$--$25$ & & & \\
+$24^4$ & $12$ & S & shared & $4^4$ & 1--4 & $15$--$25$ & -- & -- & --\\
 \addlinespace[2pt]
 $16^4$ & $16$ & S & shared & $4^4$ & 1--4 & $11$--$20$ & $14.1$--$17.5$ & $83.1$--$89.7$ & 1, 4\\
  & & S & split & $4^4$ & 1--4 & $11$--$65$ & $23.8$ & $1197$ & 4\\
@@ -570,7 +572,7 @@ $24^4$ & $16$ & S & shared & $4^4$ & 1--4 & $18$--$33$ & $50.7$--$53.9$ & $146$-
  & & B & shared & $4^3\times2$ & 1, 2, 3 & stall, $26$, stall & $264$ & $704$ & 1\\
  & & B & split & $4^4$ & 1--4 & $23$--$29$ & $117$--$132$ & $299$--$416$ & 1, 4\\
 \addlinespace[2pt]
-$24^4$ & $20$ & B & split, $n=16$ & $4^3\times2$ & 1 & $54$ & & & \\
+$24^4$ & $20$ & B & split, $n=16$ & $4^3\times2$ & 1 & $54$ & -- & -- & --\\
 \bottomrule
 \end{tabular}
 \end{table}

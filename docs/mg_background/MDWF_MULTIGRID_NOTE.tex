@@ -347,7 +347,7 @@ fine lattice and approximates it only through its Galerkin coarse operator
 \caption{Left: spectrum of the preconditioned operator $A'$, defined in Sec.~\ref{sec:prec}, on a JLQCD
 $2+1$-flavor configuration at the physical point; all real parts are positive. Right: the same
 with $\Dpv$ replaced by its block-diagonal approximation $\Bpv$; negative real parts reappear.
-From Ref.~\cite{KCM2024}, Fig.~4.}
+From Ref.~\cite{KCM2024}, Fig.~4; in its legend $C$ and $C_{\rm PV}$ denote $D_{\mathrm{diag}}$ and $\Cpv$.}
 \label{fig:A}
 \end{figure}
 
@@ -362,7 +362,7 @@ follows Ref.~\cite{BNO} except where stated; Appendix~\ref{sec:notation} relates
 Ref.~\cite{KCM2024} and to Bridge++ symbol by symbol.
 
 \subsubsection{The M\"obius operator}
-\paragraph{Ingredients.} $\psi$ is a field on the four-dimensional lattice with an extra
+\paragraph{Ingredients.} The field $\psi$ is defined on the four-dimensional lattice with an extra
 index $s=0,\dots,L_s-1$, the fifth dimension; $\psi_s$ is an ordinary Dirac field for each
 $s$. $P_\pm=\tfrac12(1\pm\gamma_5)$ are the chiral projectors. The Wilson hopping term is
 \begin{equation}
@@ -610,7 +610,7 @@ $m_{\mathrm{PV}}=1$, following JLQCD~\cite{JLQCDBpi} and RBC/UKQCD~\cite{Arthur2
 sets $M_5=1.0$.
 \item \emph{Action~B (bare)} uses unsmeared links and sets $M_5=1.8$.
 \end{itemize}
-Table~\ref{tab:setups} lists the full solver and smoother parameters for both actions.
+Table~\ref{tab:setups} in Sec.~\ref{sec:setups} lists the full solver and smoother parameters for both actions.
 
 \subsubsection{Neff's \texorpdfstring{$\alpha$}{alpha}}
 Neff's form of the domain-wall matrix~\cite{Neff,CKMN} is $D^{(\alpha)}=DQ$ with a
@@ -755,7 +755,9 @@ prolongation, coarse operators, coarse solvers, and two-grid cycle for an arbitr
 $n$ \emph{setup vectors} $y_1,\dots,y_n$, even-site vectors approximating the low modes of $\AR$;
 Sec.~\ref{sec:basis} builds the test vectors from them. The setup procedure that
 generates and iteratively refines these vectors via Chebyshev filtering and bootstrapping is
-detailed in Sec.~\ref{sec:setup}.
+detailed in Sec.~\ref{sec:setup}. \New The levels below the coarse lattice (Sec.~\ref{sec:levels})
+only precondition the quark coarse solve, so the cycle on the fine lattice is two-grid.
+Sec.~\ref{sec:split} gives the split-basis variant, used only in action~B at $L_s=16$.
 
 \subsection{The factorized coarse-grid correction and the prolongation}
 \label{sec:correction}
@@ -982,7 +984,6 @@ through the correction.
   lane/.style={font=\footnotesize\itshape,text=black!60,anchor=east},
   panel/.style={font=\small\bfseries,anchor=west}]
   % Panel (a): shared basis
-  \node[panel] at (-0.9,0.58) {Eq.~\eqref{eq:corrplain}};
   \foreach \y/\name in {0/even sites, -1/all sites, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]     (ar)  at (0,0)       {$r$\exactval{=\AR y}};
@@ -1216,6 +1217,7 @@ $\sigma_i/(\sigma_i^2+\tau)$ at $1/(2\sqrt\tau)$ (about $16$ at $\tau=10^{-3}$).
 even-odd reduction nor further coarse levels for this factor.
 
 \subsubsection{Levels below the coarse lattice}
+\label{sec:levels}
 \New On large volumes, we precondition the quark coarse system by further aggregation levels below
 the coarse lattice; inverting the last level exactly by double-precision LU treats every mode that
 reaches it without computing eigenvectors for explicit deflation. Labeling the coarse lattice as
@@ -1258,15 +1260,15 @@ of degree $\nu-1$. The polynomial is defined by an interval $[\lambda_{\rm lo},\
 the real axis, where $\lambda_{\rm hi}$ lies slightly above an estimate of the spectral radius of
 $\tilde A$ from a power iteration and $\lambda_{\rm lo}=\lambda_{\rm hi}/\kappa_s$ for a chosen
 ratio $\kappa_s$. With \New $\bar\lambda=\frac12(\lambda_{\rm hi}+\lambda_{\rm lo})$,
-$\delta=\frac12(\lambda_{\rm hi}-\lambda_{\rm lo})$ and $\sigma=\bar\lambda/\delta$, the residual after
+$\delta=\frac12(\lambda_{\rm hi}-\lambda_{\rm lo})$ and $\tau_c=\bar\lambda/\delta$, the residual after
 the $\nu$ steps is $b-\tilde Ax=q_\nu(\tilde A)\,b$ with
 \begin{equation*}
-q_\nu(\lambda)=\frac{T_\nu\big((\bar\lambda-\lambda)/\delta\big)}{T_\nu(\sigma)}
+q_\nu(\lambda)=\frac{T_\nu\big((\bar\lambda-\lambda)/\delta\big)}{T_\nu(\tau_c)}
 \end{equation*}
 \cite{Saad}, \New where $T_\nu$ is the Chebyshev polynomial of the first kind of degree $\nu$. For $\lambda$ in
 $[\lambda_{\rm lo},\lambda_{\rm hi}]$ the argument $(\bar\lambda-\lambda)/\delta$ lies in $[-1,1]$, so
-$|q_\nu(\lambda)|\le1/T_\nu(\sigma)$, while $q_\nu(0)=1$. For real eigenvalues the smoother thus
-multiplies the components in the interval by at most $1/T_\nu(\sigma)$, about $1/94$ for $\nu=8$
+$|q_\nu(\lambda)|\le1/T_\nu(\tau_c)$, while $q_\nu(0)=1$. For real eigenvalues the smoother thus
+multiplies the components in the interval by at most $1/T_\nu(\tau_c)$, about $1/94$ for $\nu=8$
 and $\kappa_s=10$ and $1/42$ for $\nu=12$ and $\kappa_s=30$, and leaves those near $0$ almost
 unchanged.
 
@@ -1547,8 +1549,8 @@ components per coarse site. The setup gets $B_5\hat s$ from $\hat s$ by the site
 
 The order of $B_5$ and the chirality split matters. At $c\neq0$, $\Gfive B_5\Gfive=B_5\dg\neq B_5$
 (Sec.~\ref{sec:C}), so $B_5$ does not commute with the projections $\frac12(1\pm\Gfive)$. For one
-lift, splitting $B_5\hat s$ by $\Gfive$ spans $\operatorname{span}\{B_5\hat s,\;\Gfive B_5\hat s\}$,
-whereas splitting $\hat s$ first and then multiplying by $B_5$ spans
+lift, splitting $B_5\hat s$ by $\Gfive$ gives $\operatorname{span}\{B_5\hat s,\;\Gfive B_5\hat s\}$,
+whereas splitting $\hat s$ first and then multiplying by $B_5$ gives
 $\operatorname{span}\{B_5\hat s,\;B_5\Gfive\hat s\}$, a different subspace. The near-null vectors
 of the $\Gfive$-Hermitian $\Dsym$ are $B_5\hat s$, so the split acts on $B_5\hat s$ in $\Pq$. The
 adjoint Pauli--Villars factor $\Dpv\dg=B_{\mathrm{PV},5}\dg(\Dpv B_{\mathrm{PV},5}^{-1})\dg$, with
@@ -1589,7 +1591,6 @@ two bases.
   lab/.style={font=\footnotesize,fill=white,inner sep=0.5pt},
   lane/.style={font=\footnotesize\itshape,text=black!60,anchor=east},
   panel/.style={font=\small\bfseries,anchor=west}]
-  \node[panel] at (-0.9,0.58) {Eq.~\eqref{eq:corr}};
   \foreach \y/\name in {0/even sites, -1/all sites, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
   \node[val]     (r)  at (0,0)       {$r$\exactval{=\AR y}};
@@ -2032,7 +2033,7 @@ improved with rectangles ($c_{\rm plaq}=5/3$, $c_{\rm rect}=-1/12$).
 \begin{table}[tbp]
 \centering
 \caption{The gauge configurations: plaquette, $t_0/a^2$, and the topological charge at $t_0$ from
-the clover and the improved field strength; $Q_{\rm top}$ is $Q_{\rm imp}$ rounded to an integer.
+the clover and the improved field strength; $Q_{\rm top}$ is $Q_{\rm imp}$ rounded to an integer, and both integers are given where $Q_{\rm clover}$ and $Q_{\rm imp}$ round differently.
 The second column numbers the configurations of each lattice.}
 \label{tab:configs}
 \vspace{4pt}
@@ -2117,14 +2118,14 @@ Sec.~\ref{sec:nomg}.\fi
 \paragraph{Chebyshev iteration.} \New The smoother of Sec.~\ref{sec:smoother} evaluates
 $x=p(\tilde A)b$ for $\tilde Ax=b$ on $[\lambda_{\rm lo},\lambda_{\rm hi}]$, with
 $\bar\lambda=\frac12(\lambda_{\rm hi}+\lambda_{\rm lo})$,
-$\delta=\frac12(\lambda_{\rm hi}-\lambda_{\rm lo})$ and $\sigma=\bar\lambda/\delta$, by the
-Chebyshev recurrence~\cite{Saad}. Defining $\varrho_k=T_k(\sigma)/T_{k+1}(\sigma)$ and dividing
-$T_{k+2}(\sigma)=2\sigma T_{k+1}(\sigma)-T_k(\sigma)$ by $T_{k+2}(\sigma)$ gives
-$\varrho_{k+1}=1/(2\sigma-\varrho_k)$, starting from $\varrho_0=T_0(\sigma)/T_1(\sigma)=1/\sigma$.
+$\delta=\frac12(\lambda_{\rm hi}-\lambda_{\rm lo})$ and $\tau_c=\bar\lambda/\delta$, by the
+Chebyshev recurrence~\cite{Saad}. Defining $\varrho_k=T_k(\tau_c)/T_{k+1}(\tau_c)$ and dividing
+$T_{k+2}(\tau_c)=2\tau_c\,T_{k+1}(\tau_c)-T_k(\tau_c)$ by $T_{k+2}(\tau_c)$ gives
+$\varrho_{k+1}=1/(2\tau_c-\varrho_k)$, starting from $\varrho_0=T_0(\tau_c)/T_1(\tau_c)=1/\tau_c$.
 With $x=0$, $r_0=b$ and $d_0=r_0/\bar\lambda$, step $k=0,\dots,\nu-1$ is
 \begin{equation}
 x\leftarrow x+d_k,\quad r_{k+1}=r_k-\tilde Ad_k,\quad
-\varrho_{k+1}=\frac{1}{2\sigma-\varrho_k},\quad
+\varrho_{k+1}=\frac{1}{2\tau_c-\varrho_k},\quad
 d_{k+1}=\varrho_{k+1}\varrho_k\,d_k+\frac{2\varrho_{k+1}}{\delta}\,r_{k+1}.
 \label{eq:cheb_rec}
 \end{equation}
@@ -2211,11 +2212,11 @@ everywhere on $\Gamma$, then for any polynomial $p_k$ satisfying $p_k(0)=1$,
 \end{equation}
 An isolated outlier $\lambda_o$ outside $\Gamma$ is removed by the factor $(1-z/\lambda_o)$ of
 $p_k$, so that $p_k(X)=p_k(X)(I-P_o)$ with $P_o$ the spectral projector and
-$\|(z-X)^{-1}(I-P_o)\|\le\kappa_o/\varepsilon$. On a circle $|z-c|=r$ with
+$\|(z-X)^{-1}(I-P_o)\|\le\kappa_o/\varepsilon$. On a circle $|z-c|=R$ with
 $p_k(z)=(1-z/\lambda_o)(1-z/c)^{k-1}$, this gives
 \begin{equation}
-\frac{\|r_k\|}{\|r_0\|}\le\kappa_o\,\frac{r}{\varepsilon}\,
-\frac{|\lambda_o-c|+r}{|\lambda_o|}\Big(\frac rc\Big)^{k-1}.
+\frac{\|r_k\|}{\|r_0\|}\le\kappa_o\,\frac{R}{\varepsilon}\,
+\frac{|\lambda_o-c|+R}{|\lambda_o|}\Big(\frac Rc\Big)^{k-1}.
 \label{eq:outlierbound}
 \end{equation}
 When the circle is sampled at points $z_i$ with spacing $h$, because $\sigma_{\min}(z-X)$ is
@@ -2226,9 +2227,9 @@ whole circle.
 $\|r_k\|/\|r_0\|<10^{-9}$ within $55$ iterations in action~S and $57$ in action~B
 (Fig.~\ref{fig:spectrum}). In action~S, the circle $|z-1|=0.6$ sampled at $160$ points gives
 $\min_i\sigma_{\min}=0.0180$ and $\varepsilon\ge0.0062$; with the outlier $\lambda_o=1.83+0.06i$
-($\kappa_o=9.0$), Eq.~\eqref{eq:outlierbound} gives rate $r/c=0.6$ and prefactor $682$. In action~B,
+($\kappa_o=9.0$), Eq.~\eqref{eq:outlierbound} gives rate $R/c=0.6$ and prefactor $682$. In action~B,
 the circle $|z-1.4|=0.93$ at $96$ points gives $\min_i\sigma_{\min}=0.1144$ and
-$\varepsilon\ge0.0840$, and Eq.~\eqref{eq:pseudobound} gives rate $r/c=0.66$ and prefactor $11.1$.
+$\varepsilon\ge0.0840$, and Eq.~\eqref{eq:pseudobound} gives rate $R/c=0.66$ and prefactor $11.1$.
 
 \begin{figure}[t]
 \centering
@@ -2241,7 +2242,7 @@ $|z-1.4|=0.93$ (B). The corner gives the real range of the field of values.}
 \label{fig:spectrum}
 \end{figure}
 
-On the dense circles the bound gives convergence at a fixed rate, $r/c$ per iteration, with no
+On the dense circles the bound gives convergence at a fixed rate, $R/c$ per iteration, with no
 stagnation. On $24^3\times48$, a larger lattice, in action~S at $m=0.001$ and $\alpha=1$ on
 configuration~1, the median per-step reduction factor of $|r|$ is $0.42$ and the largest over all
 $19$ steps is $0.46$ (no plateau), below the rate $r/c=0.6$ of the bound on the dense circle of action~S.
