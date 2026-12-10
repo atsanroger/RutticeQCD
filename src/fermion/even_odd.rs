@@ -303,6 +303,8 @@ pub struct PvRatio<'a, F: EvenOdd<H>, H> {
     kept: Option<Option<(H, Vec<f64>)>>,
     /// With `release_scratch`: the work fields are given back after each product.
     release: bool,
+    /// With `on_schur_complement`: Ŝ†Ŝ in place of K†K.
+    schur: bool,
 }
 
 impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
@@ -318,7 +320,21 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
             even: [like_even.zeros_like(), like_even.zeros_like()],
             kept: None,
             release: false,
+            schur: false,
         }
+    }
+
+    /// The normal equations of the Schur complement Ŝ = M_ee K in place of those of the left
+    /// factor K, for the left form with the operator as its own second factor (CG on
+    /// `Normal_left`): the product K† M_ee† M_ee K = Ŝ†Ŝ and the right-hand side
+    /// K† M_ee† b′_e = Ŝ† b′_e. The solution x_e = y and `true_residual` stay as they are.
+    pub fn on_schur_complement(mut self) -> Self {
+        assert!(
+            self.form == EoForm::Left && std::ptr::eq(self.op, self.pv),
+            "Ŝ†Ŝ is for the left form with the operator as its own second factor"
+        );
+        self.schur = true;
+        self
     }
 
     /// The work fields made for each product and given back after it, for an operator whose
@@ -357,6 +373,11 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
             let scratch = (&mut self.odd, &mut *e0);
             if which == 0 {
                 schur_factor(op, work, self.form, scratch, e1, inp, dagger);
+                if self.schur {
+                    // Ŝ†Ŝ = K† M_ee† M_ee K; the two factors here are those of the operator.
+                    op.diag(work, e0, e1, Parity::Even, Dagger::No);
+                    op.diag(work, e1, e0, Parity::Even, Dagger::Yes);
+                }
             } else {
                 schur_factor(op, work, self.form, scratch, out, e1, dagger);
             }
@@ -423,8 +444,14 @@ impl<F: EvenOdd<H>, H: Vector> PvRatio<'_, F, H> {
         let even = Parity::Even;
         if self.form == EoForm::Left {
             let mut spare = spare.unwrap_or_else(|| t_e.zeros_like());
-            self.op
-                .diag_inv(&mut self.work, &mut spare, &t_e, even, Dagger::No);
+            // K† M_ee⁻¹ b′_e for K†K, Ŝ† b′_e = K† M_ee† b′_e for Ŝ†Ŝ.
+            if self.schur {
+                self.op
+                    .diag(&mut self.work, &mut spare, &t_e, even, Dagger::Yes);
+            } else {
+                self.op
+                    .diag_inv(&mut self.work, &mut spare, &t_e, even, Dagger::No);
+            }
             t_e = spare;
         }
         self.fit_all(&t_e);

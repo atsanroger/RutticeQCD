@@ -392,9 +392,35 @@ pub(super) fn run(
     )?;
 
     let op = &ops.op;
+    // RUTTICE_CGNE_SCHUR: CG on Ŝ†Ŝ, Ŝ = M_ee K the Schur complement, in place of K†K (the
+    // comparison of the two normal equations, Fig. cgform of the note). RUTTICE_CGNE_NORMAL_STOP:
+    // CG stops on |r|²/|b|² of its normal equations, without the check of |D x − b|² and without
+    // corrections, the rule of that comparison.
+    let schur_normal = crate::env::switch("RUTTICE_CGNE_SCHUR");
+    let normal_stop = crate::env::switch("RUTTICE_CGNE_NORMAL_STOP");
+    if (schur_normal || normal_stop)
+        && (s.solver_type != SolverType::Cg
+            || pre.is_some()
+            || s.mixed().is_some()
+            || form != crate::fermion::EoForm::Left
+            || ops.pv.is_some())
+    {
+        return Err("RUTTICE_CGNE_SCHUR and RUTTICE_CGNE_NORMAL_STOP are for CG on Normal_left in double precision without a preconditioner".into());
+    }
     let mut a = operator();
-    // The solvers stop on |D x − b|²/|b|² (one more field on the even sites).
-    a.keep_true_residual();
+    if schur_normal {
+        a = a.on_schur_complement();
+        writeln!(out, "  CG on Ŝ†Ŝ (RUTTICE_CGNE_SCHUR), not K†K")?;
+    }
+    if normal_stop {
+        writeln!(
+            out,
+            "  CG stops on its normal equations, no corrections (RUTTICE_CGNE_NORMAL_STOP)"
+        )?;
+    } else {
+        // The solvers stop on |D x − b|²/|b|² (one more field on the even sites).
+        a.keep_true_residual();
+    }
     // Mixed precision (CGNE only): CG in single precision on K†K, K the left Schur factor of the
     // operator in single precision on the links of `op`, with reliable updates in double
     // precision each time |r|² has fallen by `drop_sqr`.
@@ -827,7 +853,10 @@ pub(super) fn run(
             let done = built.as_ref().map_or(0, |(_, _, m)| m.bootstrap.rounds);
             let more = stalled && worst > tolerance && stall_rounds.is_some_and(|n| done < n);
             if !more
-                && (failed || worst <= tolerance || results.len() - added > super::MAX_CORRECTIONS)
+                && (failed
+                    || worst <= tolerance
+                    || normal_stop
+                    || results.len() - added > super::MAX_CORRECTIONS)
             {
                 break x;
             }
