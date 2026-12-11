@@ -1,24 +1,78 @@
 #include "multigrid/fold.cuh"
 #include "bridge_cuda.h"
 
+#include <atomic>
+
 namespace {
     constexpr int BLOCK_SIZE = 256;
+    constexpr size_t DefaultShared = 48 * 1024;
 
     // The groups of vectors the kernels of P take.
     inline int groups(int vectors) {
         return (vectors + bridge_cuda::FoldVectors - 1) / bridge_cuda::FoldVectors;
     }
 
-    // Let `kernel` take `shared` bytes of dynamic shared memory, above the default 48 kB.
-    // `allowed` is what it was last allowed (a static of its launcher: one device per process,
-    // `device_of_this_process`). It grows only when the attribute is set; on a failure the error
-    // stays for the next cudaGetLastError, and the launch that follows fails as well.
+    // The launchers below keep two things they asked the device: its opt-in limit of shared
+    // memory, and how much shared memory a kernel was allowed. Both belong to a device (a
+    // function attribute set on one device does not hold on another), and launchers are called
+    // from several host threads at once (LocalComm runs its ranks as threads). So each is kept
+    // per device, in atomics; a device numbered MaxDevices or above is asked every time.
+    constexpr int MaxDevices = 64;
+
+    // The device of the calling thread, or -1 if the runtime cannot say.
+    inline int current_device() {
+        int device = 0;
+        if (cudaGetDevice(&device) != cudaSuccess) {
+            cudaGetLastError();  // the failed query is not an error of the kernels
+            return -1;
+        }
+        return device;
+    }
+
+    // The most dynamic shared memory a block may take on the current device (the opt-in limit);
+    // the default 48 kB if the device cannot be asked.
+    inline size_t shared_optin() {
+        static std::atomic<int> most[MaxDevices];  // static, so zero: not asked yet
+        const int device = current_device();
+        if (device < 0) return DefaultShared;
+        const bool kept = device < MaxDevices;
+        if (kept) {
+            const int m = most[device].load(std::memory_order_relaxed);
+            if (m > 0) return static_cast<size_t>(m);
+        }
+        int m = 0;
+        if (cudaDeviceGetAttribute(&m, cudaDevAttrMaxSharedMemoryPerBlockOptin, device) != cudaSuccess || m <= 0) {
+            cudaGetLastError();
+            return DefaultShared;
+        }
+        if (kept) most[device].store(m, std::memory_order_relaxed);
+        return static_cast<size_t>(m);
+    }
+
+    // What one kernel was allowed on each device, in bytes of dynamic shared memory; zero is the
+    // default 48 kB. A launcher keeps one as a static for each kernel it launches.
+    struct Allowed {
+        std::atomic<size_t> bytes[MaxDevices];  // static, so zero
+    };
+
+    // Let `kernel` take `shared` bytes of dynamic shared memory on the current device, above the
+    // default 48 kB. What it was allowed grows only after the attribute is set, so a thread that
+    // reads it may launch at once; on a failure the error stays for the next cudaGetLastError,
+    // and the launch that follows fails as well.
     template <typename Kernel>
-    void allow_shared(Kernel kernel, size_t shared, size_t& allowed) {
-        if (shared <= allowed) return;
+    void allow_shared(Kernel kernel, size_t shared, Allowed& allowed) {
+        if (shared <= DefaultShared) return;
+        const int device = current_device();
+        std::atomic<size_t>* mine = (device >= 0 && device < MaxDevices) ? &allowed.bytes[device] : nullptr;
+        if (mine != nullptr && shared <= mine->load(std::memory_order_acquire)) return;
         if (cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
-                                 static_cast<int>(shared)) == cudaSuccess)
-            allowed = shared;
+                                 static_cast<int>(shared)) != cudaSuccess)
+            return;
+        if (mine == nullptr) return;
+        size_t now = mine->load(std::memory_order_relaxed);
+        while (now < shared && !mine->compare_exchange_weak(now, shared, std::memory_order_release,
+                                                            std::memory_order_relaxed)) {
+        }
     }
 
     // dims: the extents of the fine lattice; fold: col[4] and sign[4] of gamma_5, then whether P
@@ -53,14 +107,9 @@ namespace {
         const int per_site = vectors < bridge_cuda::FoldVectors ? vectors : bridge_cuda::FoldVectors;
         const size_t shared =
             bridge_cuda::fold_restrict_shared<Float, Stored>(sites_at_once, dim, kept, per_site, block_volume);
-        static int most = -1;
-        static size_t allowed = 48 * 1024;
-        if (most < 0) {
-            int device = 0;
-            cudaGetDevice(&device);
-            cudaDeviceGetAttribute(&most, cudaDevAttrMaxSharedMemoryPerBlockOptin, device);
-        }
-        if (threads > 1024 || shared > static_cast<size_t>(most)) {
+        static Allowed allowed;
+        const size_t most = shared_optin();
+        if (threads > 1024 || shared > most) {
             dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, groups(vectors));
             bridge_cuda::fold_restrict_kernel<Float, Stored><<<grid, BLOCK_SIZE, 0, stream>>>(
                 d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, n, vectors, g);
@@ -82,7 +131,7 @@ namespace {
                                const Float* d_ghost, int n_ghost, cudaStream_t stream)
     {
         const size_t shared = bridge_cuda::coarse_pass_shared<Float>(dim, Hops);
-        static size_t allowed = 48 * 1024;
+        static Allowed allowed;
         allow_shared(bridge_cuda::coarse_pass_kernel<Float, Hops>, shared, allowed);
         dim3 grid(n_coarse, vectors);
         const int threads = bridge_cuda::WarpSize * bridge_cuda::coarse_pass_warps(dim);
@@ -99,7 +148,7 @@ namespace {
                                     cudaStream_t stream)
     {
         const size_t shared = bridge_cuda::coarse_adjoint_pass_shared<Float>(dim);
-        static size_t allowed = 48 * 1024;
+        static Allowed allowed;
         allow_shared(bridge_cuda::coarse_adjoint_pass_kernel<Float>, shared, allowed);
         dim3 grid(n_coarse, vectors);
         const int threads = bridge_cuda::WarpSize * bridge_cuda::coarse_pass_warps(dim);
@@ -113,7 +162,7 @@ namespace {
     void abs_inverse_rounds(double* d_out, const double* d_a, double* d_scratch, int n_sites, int dim,
                             int gamma5, double cutoff, size_t shared, cudaStream_t stream)
     {
-        static size_t allowed = 48 * 1024;
+        static Allowed allowed;
         allow_shared(bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared>, shared, allowed);
         bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared><<<n_sites, dim, shared, stream>>>(
             d_out, d_a, d_scratch, dim, gamma5, cutoff);
@@ -122,17 +171,12 @@ namespace {
     void abs_inverse_launch(double* d_out, const double* d_a, double* d_scratch, int n_sites, int dim,
                             int gamma5, double cutoff, cudaStream_t stream)
     {
-        static int most = -1;
-        if (most < 0) {
-            int device = 0;
-            cudaGetDevice(&device);
-            cudaDeviceGetAttribute(&most, cudaDevAttrMaxSharedMemoryPerBlockOptin, device);
-        }
+        const size_t most = shared_optin();
         const size_t both = bridge_cuda::abs_inverse_shared(dim, true);
         const size_t h_only = bridge_cuda::abs_inverse_shared(dim, false);
-        if (dim <= 1024 && both <= static_cast<size_t>(most)) {
+        if (dim <= 1024 && both <= most) {
             abs_inverse_rounds<true>(d_out, d_a, d_scratch, n_sites, dim, gamma5, cutoff, both, stream);
-        } else if (dim <= 1024 && h_only <= static_cast<size_t>(most)) {
+        } else if (dim <= 1024 && h_only <= most) {
             abs_inverse_rounds<false>(d_out, d_a, d_scratch, n_sites, dim, gamma5, cutoff, h_only, stream);
         } else {
             bridge_cuda::blocks_abs_inverse_gamma5_kernel<<<n_sites, dim, 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
@@ -286,12 +330,12 @@ void bridge_cuda_fold_orthonormalise_cholesky(
 {
     const size_t shared = bridge_cuda::fold_cholesky_shared(n);
     if (half) {
-        static size_t allowed = 48 * 1024;
+        static Allowed allowed;
         allow_shared(bridge_cuda::fold_orthonormalise_cholesky_kernel<__half>, shared, allowed);
         bridge_cuda::fold_orthonormalise_cholesky_kernel<__half><<<2 * count, bridge_cuda::FoldThreads, shared, stream>>>(
             static_cast<__half*>(d_p), d_w, d_sites, d_fail, first_site, block_volume, n, kept, scale);
     } else {
-        static size_t allowed = 48 * 1024;
+        static Allowed allowed;
         allow_shared(bridge_cuda::fold_orthonormalise_cholesky_kernel<float>, shared, allowed);
         bridge_cuda::fold_orthonormalise_cholesky_kernel<float><<<2 * count, bridge_cuda::FoldThreads, shared, stream>>>(
             static_cast<float*>(d_p), d_w, d_sites, d_fail, first_site, block_volume, n, kept, scale);
