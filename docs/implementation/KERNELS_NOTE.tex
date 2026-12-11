@@ -268,7 +268,7 @@ $D\psi = T\psi + H\psi$ in one pass: \code{hop\_kernel} with \code{Clover} (Sec.
 
 \subsection{\code{clover\_blocks\_kernel}: $T_\pm$, $T_\pm^{-1}$ and $\ln|\det T_\pm|$ from the links}
 
-One thread for each pair (site, sign $s=\pm1$); in double precision; the links extended one site
+Each pair (site, sign $s=\pm1$) is handled by one thread; in double precision; the links extended one site
 deep (Sec.~5). First the field strength of each plane $\mu<\nu$ from the four leaves at $x$,
 \begin{align}
 Q_{\mu\nu}(x) &= \sum_{\ell=1}^{4} W_\ell(x),\qquad
@@ -336,7 +336,7 @@ The entries of the $12\times12$ $T^{-1}$ come from its packed blocks (\code{clov
 (T^{-1})_{(a,i),(b,j)} = \sum_{s=\pm}\tfrac12\,s^{[a\ge2]}s^{[b\ge2]}\,(T_s^{-1})_{i+3(a\bmod2),\,j+3(b\bmod2)} .
 \end{equation}
 
-\paragraph{\code{clover\_leaves\_kernel}.} Once for all pairs: one thread a link $(x,\rho)$. Every
+\paragraph{\code{clover\_leaves\_kernel}.} Once for all pairs: each link $(x,\rho)$ is handled by one thread. Every
 leaf of a plane containing $\rho$ that passes the link contributes. Cut the leaf at the link:
 $W_1$ runs from the link to the leaf's corner, $B$ of that corner is inserted, $W_2$ runs back,
 \begin{equation}
@@ -363,7 +363,7 @@ $\gamma_5\zeta$. Then the outer products, color by color:
 (ab\dg)_{ij} = a_i\overline{b_j},\qquad
 \mathrm{Re}=a^r_ib^r_j + a^i_ib^i_j,\quad \mathrm{Im}=a^i_ib^r_j - a^r_ib^i_j .
 \end{equation}
-A thread per site, a loop over $\mu$ and $s$; $M$ in the layout of the gauge fields (Sec.~5).
+Each site is handled by one thread, with a loop over $\mu$ and $s$; $M$ in the layout of the gauge fields (Sec.~5).
 
 %======================================================================
 \section{The gauge field}
@@ -372,6 +372,13 @@ A thread per site, a loop over $\mu$ and $s$; $M$ in the layout of the gauge fie
 
 Links and fields of matrices (staples, $\Sigma$, forces) are whole $3\times3$ complex matrices,
 18 reals per direction, 72 per site, in blocks of 32 sites (Eq.~\eqref{eq:aosoa} with $N_c=72$), all in double precision.
+The kernels of this section, the clover kernels of Sec.~3 (\code{clover\_blocks},
+\code{clover\_insertion}, \code{clover\_leaves}) and \code{hop\_force} of Sec.~4 treat their
+elements (a link, a site, or a pair of a site and a sign) independently. Each walks them by the
+grid-stride loop \code{GridStride} of \code{base/aosoa.cuh}: thread $t$ of a grid of $T$ threads
+takes elements $t, t+T, t+2T,\dots$. The grid is capped at $2^{18}$ threads (1024 blocks of 256,
+the cap of the BLAS kernels), so on a large lattice one thread takes several elements;
+consecutive threads still take consecutive elements, so the reads of a warp stay coalesced.
 
 \subsection{\code{stout\_step\_kernel}: $V = e^{iQ}U$}
 

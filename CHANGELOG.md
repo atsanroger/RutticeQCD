@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Device: the kernels over independent links or sites (the gauge, stout and clover kernels,
+  `hop_force`, `level_dense`, `coarse_adjoint`, the dense helpers, `fifth_gemm_columns`) walk
+  their elements by `GridStride` with a grid capped at 2^18 threads, as the BLAS kernels do. The
+  launchers of `fold.cu` keep the shared-memory limit and each kernel's allowed shared memory
+  per device, in atomics, so that two devices or several host threads (`LocalComm`) do not
+  share one cached value. The results are unchanged.
 - Domain-wall propagator runs: `MultiGrid.Setup.bootstrap_maximum_number_of_rounds : n`. Where
   GCR stalls (|r|²/|b|² falls by less than 10 over 10 steps), one more bootstrap round of the
   kept test vectors, P and the coarse parts made again, and the solve goes on from its

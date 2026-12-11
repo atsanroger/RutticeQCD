@@ -116,137 +116,137 @@ __global__ void clover_blocks_kernel(
     double* __restrict__ t, double* __restrict__ t_inv, double* __restrict__ ln_det,
     double* __restrict__ singular, const double* __restrict__ u, double kappa_csw, StoutGeometry g)
 {
-    const size_t id = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (id >= Chiralities * static_cast<size_t>(g.vol)) return;
-    const int w = static_cast<int>(id / g.vol);
-    const size_t here = id % g.vol, x = extended(here, g);
-    const double s = (w == 0) ? 1.0 : -1.0;
+    for (const size_t id : GridStride(Chiralities * static_cast<size_t>(g.vol))) {
+        const int w = static_cast<int>(id / g.vol);
+        const size_t here = id % g.vol, x = extended(here, g);
+        const double s = (w == 0) ? 1.0 : -1.0;
 
-    double ar[Nblock][Nblock], ai[Nblock][Nblock];
-    #pragma unroll
-    for (int r = 0; r < Nblock; ++r)
+        double ar[Nblock][Nblock], ai[Nblock][Nblock];
         #pragma unroll
-        for (int c = 0; c < Nblock; ++c) {
-            ar[r][c] = (r == c) ? 1.0 : 0.0;
-            ai[r][c] = 0.0;
-        }
-    for (int plane = 0; plane < Nplanes; ++plane) {
-        int mu, nu;
-        plane_of(plane, mu, nu);
-        const M3 fs = field_strength(u, x, mu, nu, g);
-        int col[Nspin];
-        double gre[Nspin], gim[Nspin];
-        gamma_pair(mu, nu, col, gre, gim);
-        // The 2 x 2 block of gamma_mu gamma_nu between the chiral vectors of sign s:
-        // h_ab = (G_ab + s G_a,b+2 + s G_a+2,b + G_a+2,b+2) / 2.
-        double hr[Nspin2][Nspin2] = {{0, 0}, {0, 0}}, hi[Nspin2][Nspin2] = {{0, 0}, {0, 0}};
-        #pragma unroll
-        for (int r = 0; r < Nspin; ++r) {
-            const double f = 0.5 * ((r >= Nspin2) ? s : 1.0) * ((col[r] >= Nspin2) ? s : 1.0);
-            hr[r % Nspin2][col[r] % Nspin2] += f * gre[r];
-            hi[r % Nspin2][col[r] % Nspin2] += f * gim[r];
-        }
-        #pragma unroll
-        for (int a = 0; a < Nspin2; ++a)
+        for (int r = 0; r < Nblock; ++r)
             #pragma unroll
-            for (int b = 0; b < Nspin2; ++b)
+            for (int c = 0; c < Nblock; ++c) {
+                ar[r][c] = (r == c) ? 1.0 : 0.0;
+                ai[r][c] = 0.0;
+            }
+        for (int plane = 0; plane < Nplanes; ++plane) {
+            int mu, nu;
+            plane_of(plane, mu, nu);
+            const M3 fs = field_strength(u, x, mu, nu, g);
+            int col[Nspin];
+            double gre[Nspin], gim[Nspin];
+            gamma_pair(mu, nu, col, gre, gim);
+            // The 2 x 2 block of gamma_mu gamma_nu between the chiral vectors of sign s:
+            // h_ab = (G_ab + s G_a,b+2 + s G_a+2,b + G_a+2,b+2) / 2.
+            double hr[Nspin2][Nspin2] = {{0, 0}, {0, 0}}, hi[Nspin2][Nspin2] = {{0, 0}, {0, 0}};
+            #pragma unroll
+            for (int r = 0; r < Nspin; ++r) {
+                const double f = 0.5 * ((r >= Nspin2) ? s : 1.0) * ((col[r] >= Nspin2) ? s : 1.0);
+                hr[r % Nspin2][col[r] % Nspin2] += f * gre[r];
+                hi[r % Nspin2][col[r] % Nspin2] += f * gim[r];
+            }
+            #pragma unroll
+            for (int a = 0; a < Nspin2; ++a)
                 #pragma unroll
-                for (int i = 0; i < Nc; ++i)
+                for (int b = 0; b < Nspin2; ++b)
                     #pragma unroll
-                    for (int j = 0; j < Nc; ++j) {
-                        const double zr = hr[a][b] * fs.re[i][j] - hi[a][b] * fs.im[i][j];
-                        const double zi = hr[a][b] * fs.im[i][j] + hi[a][b] * fs.re[i][j];
-                        ar[i + Nc * a][j + Nc * b] -= kappa_csw * zr;
-                        ai[i + Nc * a][j + Nc * b] -= kappa_csw * zi;
-                    }
-    }
+                    for (int i = 0; i < Nc; ++i)
+                        #pragma unroll
+                        for (int j = 0; j < Nc; ++j) {
+                            const double zr = hr[a][b] * fs.re[i][j] - hi[a][b] * fs.im[i][j];
+                            const double zi = hr[a][b] * fs.im[i][j] + hi[a][b] * fs.re[i][j];
+                            ar[i + Nc * a][j + Nc * b] -= kappa_csw * zr;
+                            ai[i + Nc * a][j + Nc * b] -= kappa_csw * zi;
+                        }
+        }
 
-    // Pack T before the elimination overwrites it.
-    double scale_of = 0.0;
-    int k = Nblock;
-    #pragma unroll
-    for (int r = 0; r < Nblock; ++r) {
-        t[block_at(w, r, here)] = ar[r][r];
+        // Pack T before the elimination overwrites it.
+        double scale_of = 0.0;
+        int k = Nblock;
         #pragma unroll
-        for (int c = r + 1; c < Nblock; ++c) {
-            t[block_at(w, k, here)] = ar[r][c];
-            t[block_at(w, k + 1, here)] = ai[r][c];
-            k += Ncomplex;
-        }
-        #pragma unroll
-        for (int c = 0; c < Nblock; ++c) scale_of = fmax(scale_of, fmax(fabs(ar[r][c]), fabs(ai[r][c])));
-    }
-
-    double br[Nblock][Nblock], bi[Nblock][Nblock];
-    #pragma unroll
-    for (int r = 0; r < Nblock; ++r)
-        #pragma unroll
-        for (int c = 0; c < Nblock; ++c) {
-            br[r][c] = (r == c) ? 1.0 : 0.0;
-            bi[r][c] = 0.0;
-        }
-    double log_det = 0.0;
-    for (int col = 0; col < Nblock; ++col) {
-        int pivot = col;
-        double best = 0.0;
-        for (int r = col; r < Nblock; ++r) {
-            const double size = ar[r][col] * ar[r][col] + ai[r][col] * ai[r][col];
-            if (size > best) {
-                best = size;
-                pivot = r;
-            }
-        }
-        if (sqrt(best) <= scale_of * 2.220446049250313e-16 * Nblock) {
-            *singular = static_cast<double>(here + 1);
-            best = 1.0;
-        }
-        if (pivot != col) {
-            for (int c = 0; c < Nblock; ++c) {
-                double tmp;
-                tmp = ar[pivot][c]; ar[pivot][c] = ar[col][c]; ar[col][c] = tmp;
-                tmp = ai[pivot][c]; ai[pivot][c] = ai[col][c]; ai[col][c] = tmp;
-                tmp = br[pivot][c]; br[pivot][c] = br[col][c]; br[col][c] = tmp;
-                tmp = bi[pivot][c]; bi[pivot][c] = bi[col][c]; bi[col][c] = tmp;
-            }
-        }
-        log_det += 0.5 * log(best);
-        // The pivot row times 1/pivot = conj(pivot)/|pivot|^2.
-        const double ir = ar[col][col] / best, ii = -ai[col][col] / best;
-        for (int c = 0; c < Nblock; ++c) {
-            double xr = ar[col][c], xi = ai[col][c];
-            ar[col][c] = xr * ir - xi * ii;
-            ai[col][c] = xr * ii + xi * ir;
-            xr = br[col][c];
-            xi = bi[col][c];
-            br[col][c] = xr * ir - xi * ii;
-            bi[col][c] = xr * ii + xi * ir;
-        }
         for (int r = 0; r < Nblock; ++r) {
-            if (r == col) continue;
-            const double fr = ar[r][col], fi = ai[r][col];
-            if (fr == 0.0 && fi == 0.0) continue;
+            t[block_at(w, r, here)] = ar[r][r];
+            #pragma unroll
+            for (int c = r + 1; c < Nblock; ++c) {
+                t[block_at(w, k, here)] = ar[r][c];
+                t[block_at(w, k + 1, here)] = ai[r][c];
+                k += Ncomplex;
+            }
+            #pragma unroll
+            for (int c = 0; c < Nblock; ++c) scale_of = fmax(scale_of, fmax(fabs(ar[r][c]), fabs(ai[r][c])));
+        }
+
+        double br[Nblock][Nblock], bi[Nblock][Nblock];
+        #pragma unroll
+        for (int r = 0; r < Nblock; ++r)
+            #pragma unroll
             for (int c = 0; c < Nblock; ++c) {
-                ar[r][c] -= fr * ar[col][c] - fi * ai[col][c];
-                ai[r][c] -= fr * ai[col][c] + fi * ar[col][c];
-                br[r][c] -= fr * br[col][c] - fi * bi[col][c];
-                bi[r][c] -= fr * bi[col][c] + fi * br[col][c];
+                br[r][c] = (r == c) ? 1.0 : 0.0;
+                bi[r][c] = 0.0;
+            }
+        double log_det = 0.0;
+        for (int col = 0; col < Nblock; ++col) {
+            int pivot = col;
+            double best = 0.0;
+            for (int r = col; r < Nblock; ++r) {
+                const double size = ar[r][col] * ar[r][col] + ai[r][col] * ai[r][col];
+                if (size > best) {
+                    best = size;
+                    pivot = r;
+                }
+            }
+            if (sqrt(best) <= scale_of * 2.220446049250313e-16 * Nblock) {
+                *singular = static_cast<double>(here + 1);
+                best = 1.0;
+            }
+            if (pivot != col) {
+                for (int c = 0; c < Nblock; ++c) {
+                    double tmp;
+                    tmp = ar[pivot][c]; ar[pivot][c] = ar[col][c]; ar[col][c] = tmp;
+                    tmp = ai[pivot][c]; ai[pivot][c] = ai[col][c]; ai[col][c] = tmp;
+                    tmp = br[pivot][c]; br[pivot][c] = br[col][c]; br[col][c] = tmp;
+                    tmp = bi[pivot][c]; bi[pivot][c] = bi[col][c]; bi[col][c] = tmp;
+                }
+            }
+            log_det += 0.5 * log(best);
+            // The pivot row times 1/pivot = conj(pivot)/|pivot|^2.
+            const double ir = ar[col][col] / best, ii = -ai[col][col] / best;
+            for (int c = 0; c < Nblock; ++c) {
+                double xr = ar[col][c], xi = ai[col][c];
+                ar[col][c] = xr * ir - xi * ii;
+                ai[col][c] = xr * ii + xi * ir;
+                xr = br[col][c];
+                xi = bi[col][c];
+                br[col][c] = xr * ir - xi * ii;
+                bi[col][c] = xr * ii + xi * ir;
+            }
+            for (int r = 0; r < Nblock; ++r) {
+                if (r == col) continue;
+                const double fr = ar[r][col], fi = ai[r][col];
+                if (fr == 0.0 && fi == 0.0) continue;
+                for (int c = 0; c < Nblock; ++c) {
+                    ar[r][c] -= fr * ar[col][c] - fi * ai[col][c];
+                    ai[r][c] -= fr * ai[col][c] + fi * ar[col][c];
+                    br[r][c] -= fr * br[col][c] - fi * bi[col][c];
+                    bi[r][c] -= fr * bi[col][c] + fi * br[col][c];
+                }
             }
         }
-    }
 
-    // The inverse of a Hermitian matrix is Hermitian up to rounding: pack its upper triangle.
-    k = Nblock;
-    #pragma unroll
-    for (int r = 0; r < Nblock; ++r) {
-        t_inv[block_at(w, r, here)] = br[r][r];
+        // The inverse of a Hermitian matrix is Hermitian up to rounding: pack its upper triangle.
+        k = Nblock;
         #pragma unroll
-        for (int c = r + 1; c < Nblock; ++c) {
-            t_inv[block_at(w, k, here)] = br[r][c];
-            t_inv[block_at(w, k + 1, here)] = bi[r][c];
-            k += Ncomplex;
+        for (int r = 0; r < Nblock; ++r) {
+            t_inv[block_at(w, r, here)] = br[r][r];
+            #pragma unroll
+            for (int c = r + 1; c < Nblock; ++c) {
+                t_inv[block_at(w, k, here)] = br[r][c];
+                t_inv[block_at(w, k + 1, here)] = bi[r][c];
+                k += Ncomplex;
+            }
         }
+        ln_det[id] = log_det;
     }
-    ln_det[id] = log_det;
 }
 
 // B += coef (A - A^dag) for the six planes, A_ij = sum_s (G eta)_(s,i) conj(zeta_(s,j)), G =
@@ -256,43 +256,44 @@ __global__ void clover_insertion_kernel(
     double* __restrict__ b_lo, double* __restrict__ b_hi,
     const double* __restrict__ zeta, const double* __restrict__ eta, double coef, int vol)
 {
-    const int here = blockIdx.x * blockDim.x + threadIdx.x;
-    if (here >= vol) return;
-    double er[Nspin][Nc], ei[Nspin][Nc], zr[Nspin][Nc], zi[Nspin][Nc];
-    #pragma unroll
-    for (int s = 0; s < Nspin; ++s)
+    for (const size_t index : GridStride(vol)) {
+        const int here = static_cast<int>(index);
+        double er[Nspin][Nc], ei[Nspin][Nc], zr[Nspin][Nc], zi[Nspin][Nc];
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
-            er[s][c] = eta[aosoa_spinor_idx(c, s, 0, here)];
-            ei[s][c] = eta[aosoa_spinor_idx(c, s, 1, here)];
-            zr[s][c] = zeta[aosoa_spinor_idx(c, s, 0, here)];
-            zi[s][c] = zeta[aosoa_spinor_idx(c, s, 1, here)];
-        }
-    for (int plane = 0; plane < Nplanes; ++plane) {
-        int mu, nu;
-        plane_of(plane, mu, nu);
-        int col[Nspin];
-        double gre[Nspin], gim[Nspin];
-        gamma_pair(mu, nu, col, gre, gim);
-        M3 a = m3_zero();
-        #pragma unroll
-        for (int s = 0; s < Nspin; ++s) {
-            const int t = col[s];
+        for (int s = 0; s < Nspin; ++s)
             #pragma unroll
-            for (int i = 0; i < Nc; ++i) {
-                const double gr = gre[s] * er[t][i] - gim[s] * ei[t][i];
-                const double gi = gre[s] * ei[t][i] + gim[s] * er[t][i];
+            for (int c = 0; c < Nc; ++c) {
+                er[s][c] = eta[aosoa_spinor_idx(c, s, 0, here)];
+                ei[s][c] = eta[aosoa_spinor_idx(c, s, 1, here)];
+                zr[s][c] = zeta[aosoa_spinor_idx(c, s, 0, here)];
+                zi[s][c] = zeta[aosoa_spinor_idx(c, s, 1, here)];
+            }
+        for (int plane = 0; plane < Nplanes; ++plane) {
+            int mu, nu;
+            plane_of(plane, mu, nu);
+            int col[Nspin];
+            double gre[Nspin], gim[Nspin];
+            gamma_pair(mu, nu, col, gre, gim);
+            M3 a = m3_zero();
+            #pragma unroll
+            for (int s = 0; s < Nspin; ++s) {
+                const int t = col[s];
                 #pragma unroll
-                for (int j = 0; j < Nc; ++j) {
-                    // (gr + i gi) conj(zr + i zi)
-                    a.re[i][j] += gr * zr[s][j] + gi * zi[s][j];
-                    a.im[i][j] += gi * zr[s][j] - gr * zi[s][j];
+                for (int i = 0; i < Nc; ++i) {
+                    const double gr = gre[s] * er[t][i] - gim[s] * ei[t][i];
+                    const double gi = gre[s] * ei[t][i] + gim[s] * er[t][i];
+                    #pragma unroll
+                    for (int j = 0; j < Nc; ++j) {
+                        // (gr + i gi) conj(zr + i zi)
+                        a.re[i][j] += gr * zr[s][j] + gi * zi[s][j];
+                        a.im[i][j] += gi * zr[s][j] - gr * zi[s][j];
+                    }
                 }
             }
+            double* b = (plane < Ndim) ? b_lo : b_hi;
+            const int p = plane % Ndim;
+            store(b, p, here, add(load(b, p, here), scale(sub(a, adj(a)), coef)));
         }
-        double* b = (plane < Ndim) ? b_lo : b_hi;
-        const int p = plane % Ndim;
-        store(b, p, here, add(load(b, p, here), scale(sub(a, adj(a)), coef)));
     }
 }
 
@@ -304,37 +305,38 @@ __global__ void clover_log_det_insertion_kernel(
     double* __restrict__ b_lo, double* __restrict__ b_hi,
     const double* __restrict__ t_inv, double coef, int parity, StoutGeometry g)
 {
-    const int here = blockIdx.x * blockDim.x + threadIdx.x;
-    if (here >= g.vol) return;
-    int c[Ndim], r = here, sum = 0;
-    #pragma unroll
-    for (int mu = 0; mu < Ndim; ++mu) {
-        c[mu] = r % g.local[mu];
-        r /= g.local[mu];
-        sum += c[mu];
-    }
-    if (sum % 2 != parity) return;
-    for (int plane = 0; plane < Nplanes; ++plane) {
-        int mu, nu;
-        plane_of(plane, mu, nu);
-        int col[Nspin];
-        double gre[Nspin], gim[Nspin];
-        gamma_pair(mu, nu, col, gre, gim);
-        M3 a = m3_zero();
+    for (const size_t index : GridStride(g.vol)) {
+        const int here = static_cast<int>(index);
+        int c[Ndim], r = here, sum = 0;
         #pragma unroll
-        for (int s = 0; s < Nspin; ++s)
+        for (int mu = 0; mu < Ndim; ++mu) {
+            c[mu] = r % g.local[mu];
+            r /= g.local[mu];
+            sum += c[mu];
+        }
+        if (sum % 2 != parity) continue;
+        for (int plane = 0; plane < Nplanes; ++plane) {
+            int mu, nu;
+            plane_of(plane, mu, nu);
+            int col[Nspin];
+            double gre[Nspin], gim[Nspin];
+            gamma_pair(mu, nu, col, gre, gim);
+            M3 a = m3_zero();
             #pragma unroll
-            for (int i = 0; i < Nc; ++i)
+            for (int s = 0; s < Nspin; ++s)
                 #pragma unroll
-                for (int j = 0; j < Nc; ++j) {
-                    const C z = clover_entry(t_inv, here, s, j, col[s], i);
-                    // (gre + i gim) conj(z)
-                    a.re[i][j] += gre[s] * z.re + gim[s] * z.im;
-                    a.im[i][j] += gim[s] * z.re - gre[s] * z.im;
-                }
-        double* b = (plane < Ndim) ? b_lo : b_hi;
-        const int p = plane % Ndim;
-        store(b, p, here, add(load(b, p, here), scale(sub(a, adj(a)), coef)));
+                for (int i = 0; i < Nc; ++i)
+                    #pragma unroll
+                    for (int j = 0; j < Nc; ++j) {
+                        const C z = clover_entry(t_inv, here, s, j, col[s], i);
+                        // (gre + i gim) conj(z)
+                        a.re[i][j] += gre[s] * z.re + gim[s] * z.im;
+                        a.im[i][j] += gim[s] * z.re - gre[s] * z.im;
+                    }
+            double* b = (plane < Ndim) ? b_lo : b_hi;
+            const int p = plane % Ndim;
+            store(b, p, here, add(load(b, p, here), scale(sub(a, adj(a)), coef)));
+        }
     }
 }
 
@@ -346,30 +348,30 @@ __global__ void clover_leaves_kernel(
     double* __restrict__ m, const double* __restrict__ u,
     const double* __restrict__ b_lo, const double* __restrict__ b_hi, StoutGeometry g)
 {
-    const size_t id = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (id >= Ndim * static_cast<size_t>(g.vol)) return;
-    const int rho = static_cast<int>(id / g.vol);
-    const size_t here = id % g.vol, e = extended(here, g);
-    M3 acc = m3_zero();
-    for (int plane = 0; plane < Nplanes; ++plane) {
-        int mu, nu;
-        plane_of(plane, mu, nu);
-        if (rho != mu && rho != nu) continue;
-        int d[Leaves][LeafLinks], f[Leaves][LeafLinks];
-        leaves_of(mu, nu, d, f);
-        const double* b = (plane < Ndim) ? b_lo : b_hi;
-        for (int l = 0; l < Leaves; ++l)
-            for (int k = 0; k < LeafLinks; ++k) {
-                if (d[l][k] != rho) continue;
-                const int cut = f[l][k] ? k : k + 1;
-                size_t corner;
-                const M3 w1 = walk(u, e, d[l] + cut, f[l] + cut, LeafLinks - cut, g, &corner);
-                const M3 w2 = walk(u, corner, d[l], f[l], cut, g);
-                const M3 term = mul(mul(w1, load(b, plane % Ndim, corner)), w2);
-                acc = f[l][k] ? add(acc, term) : sub(acc, term);
-            }
+    for (const size_t id : GridStride(Ndim * static_cast<size_t>(g.vol))) {
+        const int rho = static_cast<int>(id / g.vol);
+        const size_t here = id % g.vol, e = extended(here, g);
+        M3 acc = m3_zero();
+        for (int plane = 0; plane < Nplanes; ++plane) {
+            int mu, nu;
+            plane_of(plane, mu, nu);
+            if (rho != mu && rho != nu) continue;
+            int d[Leaves][LeafLinks], f[Leaves][LeafLinks];
+            leaves_of(mu, nu, d, f);
+            const double* b = (plane < Ndim) ? b_lo : b_hi;
+            for (int l = 0; l < Leaves; ++l)
+                for (int k = 0; k < LeafLinks; ++k) {
+                    if (d[l][k] != rho) continue;
+                    const int cut = f[l][k] ? k : k + 1;
+                    size_t corner;
+                    const M3 w1 = walk(u, e, d[l] + cut, f[l] + cut, LeafLinks - cut, g, &corner);
+                    const M3 w2 = walk(u, corner, d[l], f[l], cut, g);
+                    const M3 term = mul(mul(w1, load(b, plane % Ndim, corner)), w2);
+                    acc = f[l][k] ? add(acc, term) : sub(acc, term);
+                }
+        }
+        store(m, rho, here, acc);
     }
-    store(m, rho, here, acc);
 }
 
 } // namespace bridge_cuda
