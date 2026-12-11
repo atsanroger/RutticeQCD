@@ -245,8 +245,7 @@ __global__ void fifth_gemm_columns_kernel(
     __syncthreads();
 
     const size_t columns = static_cast<size_t>(blocks) * FifthColumns;
-    for (size_t column = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x; column < columns;
-         column += static_cast<size_t>(blockDim.x) * gridDim.x) {
+    for (const size_t column : GridStride(columns)) {
         const size_t base = column / FifthColumns * rows * FifthColumns + column % FifthColumns;
         Float acc[8 * NT];
         #pragma unroll

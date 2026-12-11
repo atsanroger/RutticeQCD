@@ -1,10 +1,13 @@
 #include "multigrid/levels.cuh"
 #include "bridge_cuda.h"
+#include <algorithm>
 
 namespace {
     constexpr int BLOCK_SIZE = 256;
 
     inline int blocks_for(int n) { return (n + BLOCK_SIZE - 1) / BLOCK_SIZE; }
+    // The blocks of a launch over n elements by GridStride, capped (a thread may take several).
+    inline int get_grid_size(size_t n) { return static_cast<int>(std::min<size_t>((n + BLOCK_SIZE - 1) / BLOCK_SIZE, 1024)); }
 
     template <typename Float>
     void restrict_any(Float* d_out, const Float* d_v, const Float* d_q, const unsigned* d_members,
@@ -105,20 +108,20 @@ void bridge_cuda_dense_apply_f64(double* d_out, const double* d_r, const double*
 void bridge_cuda_coarse_adjoint_f32(float* d_out, const float* d_m, const unsigned* d_from, int dirs, int n_coarse, int dim, cudaStream_t stream)
 {
     const size_t entries = static_cast<size_t>(dim) * dim * n_coarse * dirs;
-    bridge_cuda::coarse_adjoint_kernel<float><<<blocks_for(static_cast<int>(entries)), BLOCK_SIZE, 0, stream>>>(d_out, d_m, d_from, dirs, n_coarse, dim);
+    bridge_cuda::coarse_adjoint_kernel<float><<<get_grid_size(entries), BLOCK_SIZE, 0, stream>>>(d_out, d_m, d_from, dirs, n_coarse, dim);
 }
 
 void bridge_cuda_coarse_adjoint_f64(double* d_out, const double* d_m, const unsigned* d_from, int dirs, int n_coarse, int dim, cudaStream_t stream)
 {
     const size_t entries = static_cast<size_t>(dim) * dim * n_coarse * dirs;
-    bridge_cuda::coarse_adjoint_kernel<double><<<blocks_for(static_cast<int>(entries)), BLOCK_SIZE, 0, stream>>>(d_out, d_m, d_from, dirs, n_coarse, dim);
+    bridge_cuda::coarse_adjoint_kernel<double><<<get_grid_size(entries), BLOCK_SIZE, 0, stream>>>(d_out, d_m, d_from, dirs, n_coarse, dim);
 }
 
 void bridge_cuda_level_dense(
     double* d_dense, const double* d_diag, const double* d_links, const unsigned* d_neighbours,
     unsigned used, int n_sites, int nq, cudaStream_t stream)
 {
-    bridge_cuda::level_dense_kernel<<<blocks_for(n_sites * nq), BLOCK_SIZE, 0, stream>>>(
+    bridge_cuda::level_dense_kernel<<<get_grid_size(static_cast<size_t>(n_sites) * nq), BLOCK_SIZE, 0, stream>>>(
         d_dense, d_diag, d_links, d_neighbours, used, n_sites, nq);
 }
 

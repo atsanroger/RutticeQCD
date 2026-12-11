@@ -1,5 +1,6 @@
 #include "fermion/force.cuh"
 #include "bridge_cuda.h"
+#include <algorithm>
 
 namespace {
     bridge_cuda::Halo<double> halo_of(const BridgeCudaHalo* h) {
@@ -22,7 +23,9 @@ void bridge_cuda_hop_force(
 {
     const int sites = dims[0] * dims[1] * dims[2] * dims[3];
     constexpr int threads = 64;
-    const int blocks = (sites + threads - 1) / threads;
+    // hop_force_kernel walks the sites by GridStride: the grid is capped at 2^18 threads, the
+    // cap of the other GridStride launches (1024 blocks of 256).
+    const int blocks = std::min((sites + threads - 1) / threads, (1 << 18) / threads);
     if (h_eta == nullptr) {
         bridge_cuda::hop_force_kernel<false><<<blocks, threads, 0, stream>>>(
             d_m, d_zeta, d_eta, d_g5zeta, d_g5eta, d_gauge, link_rows,

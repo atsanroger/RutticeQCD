@@ -4,9 +4,11 @@
 
 #include "bridge_cuda.h"
 #include "base/alloc.cuh"
+#include "base/aosoa.cuh"
 #include <cublas_v2.h>
 #include <cuComplex.h>
 #include <cusolverDn.h>
+#include <algorithm>
 
 namespace {
 
@@ -28,23 +30,24 @@ cublasHandle_t blas()
 
 constexpr int THREADS = 256;
 
-inline int blocks_for(size_t n) { return static_cast<int>((n + THREADS - 1) / THREADS); }
+// The blocks of a launch over n elements by GridStride, capped (a thread may take several).
+inline int get_grid_size(size_t n) { return static_cast<int>(std::min<size_t>((n + THREADS - 1) / THREADS, 1024)); }
 
 __global__ void identity_kernel(cuDoubleComplex* b, int n)
 {
-    const size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i >= static_cast<size_t>(n) * n) return;
-    b[i] = make_cuDoubleComplex((i / n == i % n) ? 1.0 : 0.0, 0.0);
+    for (const size_t i : bridge_cuda::GridStride(static_cast<size_t>(n) * n)) {
+        b[i] = make_cuDoubleComplex((i / n == i % n) ? 1.0 : 0.0, 0.0);
+    }
 }
 
 // h = (a + a^dag) / 2.
 __global__ void hermitian_part_kernel(cuDoubleComplex* h, const cuDoubleComplex* a, int n)
 {
-    const size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i >= static_cast<size_t>(n) * n) return;
-    const size_t r = i / n, c = i % n;
-    const cuDoubleComplex x = a[r * n + c], y = cuConj(a[c * n + r]);
-    h[i] = make_cuDoubleComplex(0.5 * (x.x + y.x), 0.5 * (x.y + y.y));
+    for (const size_t i : bridge_cuda::GridStride(static_cast<size_t>(n) * n)) {
+        const size_t r = i / n, c = i % n;
+        const cuDoubleComplex x = a[r * n + c], y = cuConj(a[c * n + r]);
+        h[i] = make_cuDoubleComplex(0.5 * (x.x + y.x), 0.5 * (x.y + y.y));
+    }
 }
 
 // w_j = 1 / |lambda_j| where |lambda_j| > cutoff max |lambda|, else 0. One thread.
@@ -61,10 +64,10 @@ __global__ void weights_kernel(double* w, const double* lambda, int n, double cu
 // Column j of the column-major v times w_j.
 __global__ void scale_columns_kernel(cuDoubleComplex* out, const cuDoubleComplex* v, const double* w, int n)
 {
-    const size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i >= static_cast<size_t>(n) * n) return;
-    const double s = w[i / n];
-    out[i] = make_cuDoubleComplex(s * v[i].x, s * v[i].y);
+    for (const size_t i : bridge_cuda::GridStride(static_cast<size_t>(n) * n)) {
+        const double s = w[i / n];
+        out[i] = make_cuDoubleComplex(s * v[i].x, s * v[i].y);
+    }
 }
 
 // The info of a cuSOLVER call; -1 if it cannot be read.
@@ -103,7 +106,7 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n)
         result = -1;
         goto done;
     }
-    identity_kernel<<<blocks_for(count), THREADS>>>(inverse, n);
+    identity_kernel<<<get_grid_size(count), THREADS>>>(inverse, n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZgetrf_bufferSize(solver(), n, n, lu, n, &lwork);
     if (status != CUSOLVER_STATUS_SUCCESS) { result = -100 - static_cast<int>(status); goto done; }
@@ -153,7 +156,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
     }
     if (solver() == nullptr) { result = -100 - static_cast<int>(CUSOLVER_STATUS_NOT_INITIALIZED); goto done; }
     if (blas() == nullptr) { result = -200 - static_cast<int>(CUBLAS_STATUS_NOT_INITIALIZED); goto done; }
-    hermitian_part_kernel<<<blocks_for(count), THREADS>>>(h, reinterpret_cast<const cuDoubleComplex*>(d_a), n);
+    hermitian_part_kernel<<<get_grid_size(count), THREADS>>>(h, reinterpret_cast<const cuDoubleComplex*>(d_a), n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZheevd_bufferSize(solver(), CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
                                          n, h, n, lambda, &lwork);
@@ -169,7 +172,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
     if (result != 0) goto done;
     // h now holds the eigenvectors V (columns): out = (V w) V^dag.
     weights_kernel<<<1, 1>>>(weights, lambda, n, cutoff);
-    scale_columns_kernel<<<blocks_for(count), THREADS>>>(scaled, h, weights, n);
+    scale_columns_kernel<<<get_grid_size(count), THREADS>>>(scaled, h, weights, n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     blas_status = cublasZgemm(blas(), CUBLAS_OP_N, CUBLAS_OP_C, n, n, n, &one, scaled, n, h, n, &zero,
                               reinterpret_cast<cuDoubleComplex*>(d_out), n);

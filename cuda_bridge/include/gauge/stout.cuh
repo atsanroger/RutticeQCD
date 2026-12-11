@@ -1,6 +1,7 @@
 #ifndef BRIDGE_CUDA_GAUGE_STOUT_CUH
 #define BRIDGE_CUDA_GAUGE_STOUT_CUH
 
+#include "../base/aosoa.cuh"
 #include "../base/constant.h"
 #include <cuda_runtime.h>
 
@@ -347,13 +348,13 @@ __device__ __forceinline__ M3 staples(const double* u, int mu, size_t x, const S
 // v = exp(iQ) U for every link: a thread for each (site, direction).
 __global__ void stout_step_kernel(double* __restrict__ v, const double* __restrict__ u, StoutGeometry g)
 {
-    const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (t >= static_cast<size_t>(g.vol) * 4) return;
-    const int mu = static_cast<int>(t / g.vol);
-    const size_t here = t % g.vol, x = extended(here, g);
-    const M3 link = load(u, mu, x);
-    const StoutExp e(staples(u, mu, x, g), link);
-    store(v, mu, here, mul(e.exp(), link));
+    for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
+        const int mu = static_cast<int>(t / g.vol);
+        const size_t here = t % g.vol, x = extended(here, g);
+        const M3 link = load(u, mu, x);
+        const StoutExp e(staples(u, mu, x, g), link);
+        store(v, mu, here, mul(e.exp(), link));
+    }
 }
 
 // The local part of a step of the chain rule: Sigma = Sigma' exp(iQ) + C^dag i Lambda and
@@ -362,15 +363,15 @@ __global__ void stout_chain_local_kernel(
     double* __restrict__ sigma, double* __restrict__ itheta, const double* __restrict__ sigma_prime,
     const double* __restrict__ u, StoutGeometry g)
 {
-    const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (t >= static_cast<size_t>(g.vol) * 4) return;
-    const int mu = static_cast<int>(t / g.vol);
-    const size_t here = t % g.vol, x = extended(here, g);
-    const M3 link = load(u, mu, x), c = staples(u, mu, x, g), s = load(sigma_prime, mu, here);
-    const StoutExp e(c, link);
-    const M3 lambda = e.lambda(s, link);
-    store(itheta, mu, here, mul(lambda, link));
-    store(sigma, mu, here, add(mul(s, e.exp()), mul(adj(c), lambda)));
+    for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
+        const int mu = static_cast<int>(t / g.vol);
+        const size_t here = t % g.vol, x = extended(here, g);
+        const M3 link = load(u, mu, x), c = staples(u, mu, x, g), s = load(sigma_prime, mu, here);
+        const StoutExp e(c, link);
+        const M3 lambda = e.lambda(s, link);
+        store(itheta, mu, here, mul(lambda, link));
+        store(sigma, mu, here, add(mul(s, e.exp()), mul(adj(c), lambda)));
+    }
 }
 
 // The terms of Sigma from the links whose staples contain U_mu(x), added to it (u and itheta
@@ -379,32 +380,32 @@ __global__ void stout_chain_staples_kernel(
     double* __restrict__ sigma, const double* __restrict__ u, const double* __restrict__ itheta,
     StoutGeometry g)
 {
-    const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (t >= static_cast<size_t>(g.vol) * 4) return;
-    const int mu = static_cast<int>(t / g.vol);
-    const size_t here = t % g.vol, x = extended(here, g);
-    M3 acc = load(sigma, mu, here);
-    for (int nu = 0; nu < 4; ++nu) {
-        if (nu == mu) continue;
-        const double r = g.rho[mu][nu];
-        if (r == 0.0) continue;
-        const size_t xm = shift(x, mu, 1, g), xn = shift(x, nu, 1, g), y = shift(x, nu, -1, g);
-        const size_t ym = shift(y, mu, 1, g);
-        const M3 vnu_xm = load(u, nu, xm);
-        const M3 vmu_xn_d = adj(load(u, mu, xn));
-        const M3 vnu_d = adj(load(u, nu, x));
-        const M3 vnu_ym_d = adj(load(u, nu, ym));
-        const M3 vmu_y_d = adj(load(u, mu, y));
-        const M3 vnu_y = load(u, nu, y);
-        M3 each = mul(mul(vnu_xm, vmu_xn_d), adj(load(itheta, nu, x)));
-        each = add(each, mul(mul(vnu_ym_d, adj(load(itheta, mu, y))), vnu_y));
-        each = add(each, mul(mul(vnu_ym_d, vmu_y_d), load(itheta, nu, y)));
-        each = add(each, mul(mul(adj(load(itheta, nu, ym)), vmu_y_d), vnu_y));
-        each = add(each, mul(mul(load(itheta, nu, xm), vmu_xn_d), vnu_d));
-        each = add(each, mul(mul(vnu_xm, adj(load(itheta, mu, xn))), vnu_d));
-        acc = add(acc, scale(each, r));
+    for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
+        const int mu = static_cast<int>(t / g.vol);
+        const size_t here = t % g.vol, x = extended(here, g);
+        M3 acc = load(sigma, mu, here);
+        for (int nu = 0; nu < 4; ++nu) {
+            if (nu == mu) continue;
+            const double r = g.rho[mu][nu];
+            if (r == 0.0) continue;
+            const size_t xm = shift(x, mu, 1, g), xn = shift(x, nu, 1, g), y = shift(x, nu, -1, g);
+            const size_t ym = shift(y, mu, 1, g);
+            const M3 vnu_xm = load(u, nu, xm);
+            const M3 vmu_xn_d = adj(load(u, mu, xn));
+            const M3 vnu_d = adj(load(u, nu, x));
+            const M3 vnu_ym_d = adj(load(u, nu, ym));
+            const M3 vmu_y_d = adj(load(u, mu, y));
+            const M3 vnu_y = load(u, nu, y);
+            M3 each = mul(mul(vnu_xm, vmu_xn_d), adj(load(itheta, nu, x)));
+            each = add(each, mul(mul(vnu_ym_d, adj(load(itheta, mu, y))), vnu_y));
+            each = add(each, mul(mul(vnu_ym_d, vmu_y_d), load(itheta, nu, y)));
+            each = add(each, mul(mul(adj(load(itheta, nu, ym)), vmu_y_d), vnu_y));
+            each = add(each, mul(mul(load(itheta, nu, xm), vmu_xn_d), vnu_d));
+            each = add(each, mul(mul(vnu_xm, adj(load(itheta, mu, xn))), vnu_d));
+            acc = add(acc, scale(each, r));
+        }
+        store(sigma, mu, here, acc);
     }
-    store(sigma, mu, here, acc);
 }
 
 } // namespace bridge_cuda

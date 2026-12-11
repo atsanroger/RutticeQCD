@@ -1,6 +1,7 @@
 #ifndef BRIDGE_CUDA_MULTIGRID_LEVELS_CUH
 #define BRIDGE_CUDA_MULTIGRID_LEVELS_CUH
 
+#include "../base/aosoa.cuh"
 #include "../base/constant.h"
 #include <cuda_runtime.h>
 
@@ -253,24 +254,25 @@ __global__ void level_dense_kernel(
     const double* __restrict__ d_links, const unsigned* __restrict__ d_neighbours,
     unsigned used, int n_sites, int nq)
 {
-    const int row = blockIdx.x * blockDim.x + threadIdx.x;
     const int n = n_sites * nq;
-    if (row >= n) return;
-    const int t = row / nq, i = row % nq;
-    const size_t matrix = static_cast<size_t>(nq) * nq * 2;
-    double* out = d_dense + 2 * static_cast<size_t>(row) * n;
-    for (int c = 0; c < 2 * n; ++c) out[c] = 0;
-    auto add = [&](const double* m, int s) {
-        for (int j = 0; j < nq; ++j) {
-            out[2 * (s * nq + j)] += m[2 * (i * nq + j)];
-            out[2 * (s * nq + j) + 1] += m[2 * (i * nq + j) + 1];
+    for (const size_t index : GridStride(static_cast<size_t>(n))) {
+        const int row = static_cast<int>(index);
+        const int t = row / nq, i = row % nq;
+        const size_t matrix = static_cast<size_t>(nq) * nq * 2;
+        double* out = d_dense + 2 * static_cast<size_t>(row) * n;
+        for (int c = 0; c < 2 * n; ++c) out[c] = 0;
+        auto add = [&](const double* m, int s) {
+            for (int j = 0; j < nq; ++j) {
+                out[2 * (s * nq + j)] += m[2 * (i * nq + j)];
+                out[2 * (s * nq + j) + 1] += m[2 * (i * nq + j) + 1];
+            }
+        };
+        add(d_diag + matrix * t, t);
+        for (int dir = 0; dir < 8; ++dir) {
+            if (!((used >> dir) & 1u)) continue;
+            const size_t link = static_cast<size_t>(dir) * n_sites + t;
+            add(d_links + matrix * link, d_neighbours[link]);
         }
-    };
-    add(d_diag + matrix * t, t);
-    for (int dir = 0; dir < 8; ++dir) {
-        if (!((used >> dir) & 1u)) continue;
-        const size_t link = static_cast<size_t>(dir) * n_sites + t;
-        add(d_links + matrix * link, d_neighbours[link]);
     }
 }
 
@@ -285,15 +287,15 @@ __global__ void coarse_adjoint_kernel(
     int dirs, int n_coarse, int dim)
 {
     const size_t matrix = static_cast<size_t>(dim) * dim;
-    const size_t e = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (e >= matrix * n_coarse * dirs) return;
-    const size_t block = e / matrix, at = e % matrix;
-    const size_t d = block / n_coarse, X = block % n_coarse;
-    const size_t Y = (d_from != nullptr) ? d_from[d * n_coarse + X] : X;
-    const size_t i = at / dim, j = at % dim;
-    const Float* m = d_m + 2 * ((d * n_coarse + Y) * matrix + j * dim + i);
-    d_out[2 * e] = m[0];
-    d_out[2 * e + 1] = -m[1];
+    for (const size_t e : GridStride(matrix * n_coarse * dirs)) {
+        const size_t block = e / matrix, at = e % matrix;
+        const size_t d = block / n_coarse, X = block % n_coarse;
+        const size_t Y = (d_from != nullptr) ? d_from[d * n_coarse + X] : X;
+        const size_t i = at / dim, j = at % dim;
+        const Float* m = d_m + 2 * ((d * n_coarse + Y) * matrix + j * dim + i);
+        d_out[2 * e] = m[0];
+        d_out[2 * e + 1] = -m[1];
+    }
 }
 
 // -------------------------------------------------------------------------
