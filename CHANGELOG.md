@@ -8,6 +8,11 @@
   launchers of `fold.cu` keep the shared-memory limit and each kernel's allowed shared memory
   per device, in atomics, so that two devices or several host threads (`LocalComm`) do not
   share one cached value. The results are unchanged.
+- Device: the dense inverse and |H|⁻¹ of the last level (`dense.cu`) run on the caller's stream,
+  with scratch from the stream-ordered pool and cuSOLVER and cuBLAS handles for each thread and
+  device; each waits once, at its end, for the infos of cuSOLVER (before: `cudaMalloc`, the
+  default stream and two device-wide waits). A failed query of the device or a refused
+  allocation no longer clears an error a kernel left pending before it.
 - Domain-wall propagator runs: `MultiGrid.Setup.bootstrap_maximum_number_of_rounds : n`. Where
   GCR stalls (|r|²/|b|² falls by less than 10 over 10 steps), one more bootstrap round of the
   kept test vectors, P and the coarse parts made again, and the solve goes on from its

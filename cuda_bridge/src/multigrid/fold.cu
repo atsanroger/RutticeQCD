@@ -1,5 +1,6 @@
 #include "multigrid/fold.cuh"
 #include "bridge_cuda.h"
+#include "base/alloc.cuh"
 
 #include <algorithm>
 #include <atomic>
@@ -18,18 +19,9 @@ namespace {
     // memory, and how much shared memory a kernel was allowed. Both belong to a device (a
     // function attribute set on one device does not hold on another), and launchers are called
     // from several host threads at once (LocalComm runs its ranks as threads). So each is kept
-    // per device, in atomics; a device numbered MaxDevices or above is asked every time.
-    constexpr int MaxDevices = 64;
-
-    // The device of the calling thread, or -1 if the runtime cannot say.
-    inline int current_device() {
-        int device = 0;
-        if (cudaGetDevice(&device) != cudaSuccess) {
-            cudaGetLastError();  // the failed query is not an error of the kernels
-            return -1;
-        }
-        return device;
-    }
+    // per device (bridge_cuda::MaxDevices of them, base/alloc.cuh), in atomics.
+    using bridge_cuda::MaxDevices;
+    using bridge_cuda::current_device;
 
     // The most dynamic shared memory a block may take on the current device (the opt-in limit);
     // the default 48 kB if the device cannot be asked.
@@ -43,10 +35,12 @@ namespace {
             if (m > 0) return static_cast<size_t>(m);
         }
         int m = 0;
-        if (cudaDeviceGetAttribute(&m, cudaDevAttrMaxSharedMemoryPerBlockOptin, device) != cudaSuccess || m <= 0) {
-            cudaGetLastError();
+        const bridge_cuda::QuietFailure quiet;
+        if (cudaDeviceGetAttribute(&m, cudaDevAttrMaxSharedMemoryPerBlockOptin, device) != cudaSuccess) {
+            quiet.clear();
             return DefaultShared;
         }
+        if (m <= 0) return DefaultShared;
         if (kept) most[device].store(m, std::memory_order_relaxed);
         return static_cast<size_t>(m);
     }
@@ -64,6 +58,9 @@ namespace {
     // recorded one and `shared`. The record grows only after the set, so a thread that reads a
     // record of at least `shared` may launch at once. On a failure the error stays for the next
     // cudaGetLastError, and the launch that follows fails as well.
+    // The sets are rare: one lock for all kernels and devices.
+    std::mutex attribute_lock;
+
     template <typename Kernel>
     void allow_shared(Kernel kernel, size_t shared, Allowed& allowed) {
         if (shared <= DefaultShared) return;
@@ -74,8 +71,7 @@ namespace {
         }
         std::atomic<size_t>& mine = allowed.bytes[device];
         if (shared <= mine.load(std::memory_order_acquire)) return;
-        static std::mutex setting;  // the sets are rare: one lock for all kernels and devices
-        const std::lock_guard<std::mutex> hold(setting);
+        const std::lock_guard<std::mutex> hold(attribute_lock);
         const size_t want = std::max(shared, mine.load(std::memory_order_relaxed));
         if (cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
                                  static_cast<int>(want)) == cudaSuccess)

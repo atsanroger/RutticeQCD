@@ -86,8 +86,19 @@ pub trait LevelReal: DeviceReal {
 }
 
 extern "C" {
-    fn bridge_cuda_dense_inverse(inverse: *mut f64, a: *const f64, n: i32) -> i32;
-    fn bridge_cuda_dense_abs_inverse(out: *mut f64, a: *const f64, n: i32, cutoff: f64) -> i32;
+    fn bridge_cuda_dense_inverse(
+        inverse: *mut f64,
+        a: *const f64,
+        n: i32,
+        stream: *mut c_void,
+    ) -> i32;
+    fn bridge_cuda_dense_abs_inverse(
+        out: *mut f64,
+        a: *const f64,
+        n: i32,
+        cutoff: f64,
+        stream: *mut c_void,
+    ) -> i32;
     fn bridge_cuda_blocks_abs_inverse(
         out: *mut f64,
         a: *const f64,
@@ -910,8 +921,8 @@ impl<T: LevelReal> DeviceMultilevel<T> {
         let (dense, n) = dense_of(last, probed, lat)?;
         crate::solver::preconditioner::multigrid::count::invert_blocks(1, n);
         self.coarsest_inv = Some(dense_map(&dense, n, "the inverse", |out, a, n| {
-            // SAFETY: two n × n matrices.
-            unsafe { bridge_cuda_dense_inverse(out, a, n) }
+            // SAFETY: two n × n matrices on the device; STREAM is the stream of every kernel.
+            unsafe { bridge_cuda_dense_inverse(out, a, n, STREAM) }
         })?);
         self.coarsest_dim = n;
         Ok(())
@@ -1014,8 +1025,8 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
         let (dense, n) = dense_of(ops.last().expect("at least one level"), &probed, &parent)?;
         crate::solver::preconditioner::multigrid::count::abs_inverse_blocks(1, n);
         let coarsest_abs_inv = dense_map(&dense, n, "|H|⁻¹", |out, a, n| {
-            // SAFETY: two n × n matrices.
-            unsafe { bridge_cuda_dense_abs_inverse(out, a, n, ABS_CUTOFF) }
+            // SAFETY: two n × n matrices on the device; STREAM is the stream of every kernel.
+            unsafe { bridge_cuda_dense_abs_inverse(out, a, n, ABS_CUTOFF, STREAM) }
         })?;
         // |B_ℓ|⁻¹ of the levels but the last, by the Jacobi method on the device.
         let mut abs_blocks = Vec::new();
