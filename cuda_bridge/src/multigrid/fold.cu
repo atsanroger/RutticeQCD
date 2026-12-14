@@ -9,6 +9,13 @@
 namespace {
     constexpr int BLOCK_SIZE = 256;
     constexpr size_t DefaultShared = 48 * 1024;
+    // The most threads a block of the kernels with a thread for each row of a site's matrix
+    // takes: above, the rows are split (the restriction) or a thread takes several (the block
+    // inverses).
+    constexpr int MaxThreads = 256;
+
+    // The threads of a block for the block inverses: a thread for each row up to MaxThreads.
+    inline int block_threads(int dim) { return dim < MaxThreads ? dim : MaxThreads; }
 
     // The groups of vectors the kernels of P take.
     inline int groups(int vectors) {
@@ -97,31 +104,42 @@ namespace {
     }
 
     // coarse = P^dag fine: fold_restrict_tiled_kernel, a block for each coarse site with about
-    // 128 threads (dim of them for each of its sites at a time), or fold_restrict_kernel where
-    // its shared memory would not fit.
+    // 128 threads (dim of them for each of its sites at a time); where dim is above MaxThreads
+    // (more than 128 test vectors) the rows of P split into chunks of at most MaxThreads, a
+    // block for each (coarse site, chunk), one site at a time. A chunk is even, so that it starts
+    // a row of P on a 16-byte boundary. fold_restrict_kernel where the shared memory would not
+    // fit.
     template <typename Float, typename Stored>
     void restrict_launch(Float* d_coarse, const Float* d_fine, const Stored* d_p, const unsigned* d_sites,
                          int n_coarse, int block_volume, int n, int vectors,
                          const bridge_cuda::FoldGeometry& g, cudaStream_t stream)
     {
         const int dim = 2 * n, kept = 12 * g.Ls;
-        const int sites_at_once = dim < 128 ? 128 / dim : 1;
-        const int threads = sites_at_once * dim;
+        const int chunks = (dim + MaxThreads - 1) / MaxThreads;
+        const int chunk = chunks == 1 ? dim : ((dim + chunks - 1) / chunks + 1) / 2 * 2;
+        const int sites_at_once = chunk < 128 ? 128 / chunk : 1;
+        const int threads = sites_at_once * chunk;
         const int per_site = vectors < bridge_cuda::FoldVectors ? vectors : bridge_cuda::FoldVectors;
         const size_t shared =
-            bridge_cuda::fold_restrict_shared<Float, Stored>(sites_at_once, dim, kept, per_site, block_volume);
-        static Allowed allowed;
-        const size_t most = shared_optin();
-        if (threads > 1024 || shared > most) {
+            bridge_cuda::fold_restrict_shared<Float, Stored>(sites_at_once, chunk, kept, per_site, block_volume);
+        if (shared > shared_optin()) {
             dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, groups(vectors));
             bridge_cuda::fold_restrict_kernel<Float, Stored><<<grid, BLOCK_SIZE, 0, stream>>>(
                 d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, n, vectors, g);
             return;
         }
-        allow_shared(bridge_cuda::fold_restrict_tiled_kernel<Float, Stored>, shared, allowed);
-        dim3 grid(n_coarse, groups(vectors));
-        bridge_cuda::fold_restrict_tiled_kernel<Float, Stored><<<grid, threads, shared, stream>>>(
-            d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, n, vectors, per_site, g);
+        dim3 grid(n_coarse, groups(vectors), chunks);
+        if (chunks == 1) {
+            static Allowed allowed;
+            allow_shared(bridge_cuda::fold_restrict_tiled_kernel<Float, Stored, false>, shared, allowed);
+            bridge_cuda::fold_restrict_tiled_kernel<Float, Stored, false><<<grid, threads, shared, stream>>>(
+                d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, n, vectors, per_site, chunk, g);
+        } else {
+            static Allowed allowed;
+            allow_shared(bridge_cuda::fold_restrict_tiled_kernel<Float, Stored, true>, shared, allowed);
+            bridge_cuda::fold_restrict_tiled_kernel<Float, Stored, true><<<grid, threads, shared, stream>>>(
+                d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, n, vectors, per_site, chunk, g);
+        }
     }
 
     // One pass of the coarse operator (coarse_pass_kernel, with or without the hops), its shared
@@ -161,14 +179,24 @@ namespace {
 
     // |H|^-1 of the blocks: the kernel of the rounds of disjoint pairs with H and V in shared
     // memory, or H alone, where that fits; else the one of the pairs one at a time.
+    template <bool VShared, bool OneRow>
+    void abs_inverse_rounds_as(double* d_out, const double* d_a, double* d_scratch, int n_sites, int dim,
+                               int gamma5, double cutoff, size_t shared, cudaStream_t stream)
+    {
+        static Allowed allowed;
+        allow_shared(bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared, OneRow>, shared, allowed);
+        bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared, OneRow><<<n_sites, block_threads(dim), shared, stream>>>(
+            d_out, d_a, d_scratch, dim, gamma5, cutoff);
+    }
+
     template <bool VShared>
     void abs_inverse_rounds(double* d_out, const double* d_a, double* d_scratch, int n_sites, int dim,
                             int gamma5, double cutoff, size_t shared, cudaStream_t stream)
     {
-        static Allowed allowed;
-        allow_shared(bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared>, shared, allowed);
-        bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared><<<n_sites, dim, shared, stream>>>(
-            d_out, d_a, d_scratch, dim, gamma5, cutoff);
+        if (dim <= MaxThreads)
+            abs_inverse_rounds_as<VShared, true>(d_out, d_a, d_scratch, n_sites, dim, gamma5, cutoff, shared, stream);
+        else
+            abs_inverse_rounds_as<VShared, false>(d_out, d_a, d_scratch, n_sites, dim, gamma5, cutoff, shared, stream);
     }
 
     void abs_inverse_launch(double* d_out, const double* d_a, double* d_scratch, int n_sites, int dim,
@@ -182,7 +210,10 @@ namespace {
         } else if (dim <= 1024 && h_only <= most) {
             abs_inverse_rounds<false>(d_out, d_a, d_scratch, n_sites, dim, gamma5, cutoff, h_only, stream);
         } else {
-            bridge_cuda::blocks_abs_inverse_gamma5_kernel<<<n_sites, dim, 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
+            if (dim <= MaxThreads)
+                bridge_cuda::blocks_abs_inverse_gamma5_kernel<true><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
+            else
+                bridge_cuda::blocks_abs_inverse_gamma5_kernel<false><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
         }
     }
 
@@ -467,7 +498,10 @@ void bridge_cuda_blocks_inverse(
     double* d_out, const double* d_a, double* d_scratch, unsigned* d_fail,
     int n_sites, int dim, cudaStream_t stream)
 {
-    bridge_cuda::blocks_inverse_kernel<<<n_sites, dim, 0, stream>>>(d_out, d_a, d_scratch, d_fail, dim);
+    if (dim <= MaxThreads)
+        bridge_cuda::blocks_inverse_kernel<true><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, d_fail, dim);
+    else
+        bridge_cuda::blocks_inverse_kernel<false><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, d_fail, dim);
 }
 
 void bridge_cuda_blocks_abs_inverse_gamma5(

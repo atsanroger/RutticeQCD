@@ -1782,6 +1782,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         let inverse = DeviceBuffer::<f64>::uninitialised(diag_f64.len)?;
         let scratch = DeviceBuffer::<f64>::uninitialised(2 * diag_f64.len)?;
         let fail = DeviceTable::from_host(&vec![0; sites])?;
+        assert!(dim <= 1024, "blocks_inverse_kernel: dim {dim} above 1024");
         // SAFETY: the blocks of `sites` sites, as many places for the inverses and for the
         // failures, and the scratch the kernel asks for.
         unsafe {
@@ -1901,6 +1902,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         crate::solver::preconditioner::multigrid::count::abs_inverse_blocks(self.sites, self.dim);
         let out = DeviceBuffer::<f64>::uninitialised(self.diag_f64.len)?;
         let scratch = DeviceBuffer::<f64>::uninitialised(2 * self.diag_f64.len)?;
+        assert!(self.dim <= 1024, "the |H|⁻¹ kernels: dim {} above 1024", self.dim);
         // SAFETY: the blocks of the sites, as many places for the results, and the scratch the
         // kernel asks for.
         unsafe {

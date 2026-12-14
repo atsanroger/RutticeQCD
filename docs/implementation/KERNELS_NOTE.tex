@@ -518,8 +518,10 @@ The last line is what the kernel computes: one read of the folded P per pair $(s
 for each (coarse site, component), up to 8 vectors per read of P, which is most of the cost.
 The launcher uses \code{fold\_restrict\_tiled\_kernel} instead where it can: a block for each
 coarse site, with a thread for each row of P of a fine site, which reads P coalesced into shared
-memory. It needs $2n\le1024$ threads and its shared memory within the device's limit; otherwise
-the kernel above runs.
+memory. Where $2n>256$ the $2n$ rows split into $\lceil 2n/256\rceil$ chunks of an even number of
+rows, a block for each (coarse site, chunk). Each row is summed in the same order in every
+layout, so the result does not depend on the chunks. Where the shared memory exceeds the
+device's limit, the kernel above runs.
 
 \subsection{\code{fold\_prolong\_kernel}: fine $=P$coarse}
 
@@ -655,7 +657,8 @@ a row is the lanes' parts added by a fixed butterfly, so the result does not dep
 
 \subsection{\code{blocks\_inverse\_kernel}: Gauss–Jordan}
 
-For each site, $[A\,|\,1]\to[1\,|\,A^{-1}]$, thread $r$ holding row $r$:
+For each site, $[A\,|\,1]\to[1\,|\,A^{-1}]$. A block has $T=\min(\text{dim},256)$ threads, and
+thread $t$ holds the rows $t, t+T, t+2T,\dots$:
 \begin{align}
 &\text{for }k=0,\dots,\text{dim}-1:\\
 &\quad p = \arg\max_{r\ge k}|a_{rk}|,\ \text{swap rows }k,p,\\
@@ -676,6 +679,8 @@ repeated until the off-diagonal part vanishes, accumulating $V$. Then
 |H|^{-1} = V\,|\Lambda|^{-1}V\dg,
 \end{equation}
 with eigenvalues below a cutoff times the largest left out (they come from dependent vectors).
+The threads take the rows and columns as in Gauss–Jordan. The sums over the rows go in row
+order for any $T$, so the result does not depend on $T$.
 
 \subsection{The exact adjoint: \code{coarse\_adjoint\_kernel}}
 

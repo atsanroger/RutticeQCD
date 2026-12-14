@@ -214,7 +214,12 @@ __global__ void fold_restrict_kernel(
 
 // -------------------------------------------------------------------------
 // coarse = P^dag fine as fold_restrict_kernel, with P read coalesced: a block for each coarse
-// site, `groups` = blockDim.x / dim of its fine sites at a time. The block reads the P of those
+// site and each `chunk` of the dim rows of P (blockIdx.z; one chunk of all dim rows where dim
+// is at most 256, so that a block has at most 256 threads), `groups` = blockDim.x / chunk of its
+// fine sites at a time. Row 2 i + c of P gives output k = c n + i; with one chunk thread
+// (group, k) takes output k, with several thread (group, r) row row0 + r (row0 = blockIdx.z
+// chunk). A row is summed in the same order whatever the chunk, so the result does not depend
+// on it. The block reads the P of those
 // sites (dim rows of `kept` numbers each, one after the other in d_p) in 16-byte words into
 // shared memory, its rows fold_row_stride apart so that the threads of a warp, one row each,
 // read different banks; and the fine spinors of the sites folded by chirality,
@@ -253,19 +258,27 @@ __host__ __device__ __forceinline__ size_t fold_restrict_shared(int groups, int 
            static_cast<size_t>(2) * block_volume * sizeof(int);
 }
 
-template <typename Float, typename Stored>
+template <typename Float, typename Stored, bool Chunked>
 __global__ void fold_restrict_tiled_kernel(
     Float* __restrict__ d_coarse,
     const Float* __restrict__ d_fine,
     const Stored* __restrict__ d_p,
     const unsigned* __restrict__ d_sites,
-    int n_coarse, int block_volume, int n, int vectors, int per_site,
+    int n_coarse, int block_volume, int n, int vectors, int per_site, int chunk_rows,
     FoldGeometry g)
 {
     extern __shared__ __align__(16) unsigned char fold_shared[];
     const int dim = 2 * n, Ls = g.Ls, kept = 12 * Ls;
-    const int groups = blockDim.x / dim, stride = fold_row_stride<Stored>(kept);
-    const int tid = threadIdx.x, slot = tid / dim, k = tid % dim;
+    // Without Chunked the chunk is all dim rows, known to the compiler as such.
+    const int chunk = Chunked ? chunk_rows : dim;
+    const int groups = blockDim.x / chunk, stride = fold_row_stride<Stored>(kept);
+    const int tid = threadIdx.x, slot = tid / chunk, r = tid % chunk;
+    const int row0 = Chunked ? blockIdx.z * chunk : 0;
+    const int rows_here = Chunked ? ((dim - row0 < chunk) ? dim - row0 : chunk) : dim;
+    // One chunk: thread r gives output k = r (row 2 (r mod n) + r / n), which reads the rows of
+    // P two apart; several chunks: the rows of the chunk in order.
+    const int row = Chunked ? row0 + r : 2 * (r % n) + r / n;
+    const int c = row % 2, i = row / 2, k = c * n + i, local = row - row0;
     const int X = blockIdx.x;
     const bool half = (g.parity >= 0);
     const int sites = fold_fine_sites(g);
@@ -275,7 +288,7 @@ __global__ void fold_restrict_tiled_kernel(
     const Float* fine = d_fine + first * fine_reals;
 
     Stored* p_sh = reinterpret_cast<Stored*>(fold_shared);
-    const size_t p_bytes = fold_restrict_p_bytes<Float, Stored>(groups, dim, kept);
+    const size_t p_bytes = fold_restrict_p_bytes<Float, Stored>(groups, chunk, kept);
     Float* f_sh = reinterpret_cast<Float*>(fold_shared + p_bytes);
     const size_t f_bytes = fold_align(static_cast<size_t>(groups) * per_site * 2 * kept * sizeof(Float));
     int* active_x = reinterpret_cast<int*>(fold_shared + p_bytes + f_bytes);
@@ -315,7 +328,6 @@ __global__ void fold_restrict_tiled_kernel(
     }
     __syncthreads();
 
-    const int c = k / n, i = k % n, row = 2 * i + c;
     Float zr[FoldVectors], zi[FoldVectors];
     #pragma unroll
     for (int v = 0; v < FoldVectors; ++v) {
@@ -323,7 +335,7 @@ __global__ void fold_restrict_tiled_kernel(
         zi[v] = 0;
     }
     constexpr int per_word = 16 / sizeof(Stored);
-    const int words = dim * kept / per_word;
+    const int words = rows_here * kept / per_word;
     for (int a0 = 0; a0 < n_active; a0 += groups) {
         const int here = (n_active - a0 < groups) ? n_active - a0 : groups;
         // P of the sites, a 16-byte word at a time, copied to shared memory without going
@@ -334,9 +346,9 @@ __global__ void fold_restrict_tiled_kernel(
             const int s_slot = w / words, word = w % words;
             const size_t x = active_x[a0 + s_slot];
             const unsigned* from = reinterpret_cast<const unsigned*>(
-                reinterpret_cast<const uint4*>(d_p + x * dim * kept) + word);
-            const int e0 = word * per_word, r = e0 / kept, col = e0 % kept;
-            unsigned* to = reinterpret_cast<unsigned*>(p_sh + (static_cast<size_t>(s_slot) * dim + r) * stride + col);
+                reinterpret_cast<const uint4*>(d_p + (x * dim + row0) * kept) + word);
+            const int e0 = word * per_word, rr = e0 / kept, col = e0 % kept;
+            unsigned* to = reinterpret_cast<unsigned*>(p_sh + (static_cast<size_t>(s_slot) * chunk + rr) * stride + col);
             #pragma unroll
             for (int m = 0; m < 4; ++m) __pipeline_memcpy_async(to + m, from + m, sizeof(unsigned));
         }
@@ -356,8 +368,8 @@ __global__ void fold_restrict_tiled_kernel(
         }
         __pipeline_wait_prior(0);
         __syncthreads();
-        if (slot < here) {
-            const Stored* b = p_sh + (static_cast<size_t>(slot) * dim + row) * stride;
+        if (slot < here && r < rows_here) {
+            const Stored* b = p_sh + (static_cast<size_t>(slot) * chunk + local) * stride;
             const Float* fs = f_sh + (static_cast<size_t>(slot) * per_site * 2 + c) * kept;
             for (int e = 0; e < kept; e += 2) {
                 const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
@@ -376,23 +388,23 @@ __global__ void fold_restrict_tiled_kernel(
 
     // The groups added in order, through the space of P.
     Float* part = reinterpret_cast<Float*>(fold_shared);
-    if (slot < groups) {
+    if (slot < groups && r < rows_here) {
         #pragma unroll
         for (int v = 0; v < FoldVectors; ++v) {
             if (v < count) {
-                part[((static_cast<size_t>(slot) * dim + k) * FoldVectors + v) * 2] = zr[v];
-                part[((static_cast<size_t>(slot) * dim + k) * FoldVectors + v) * 2 + 1] = zi[v];
+                part[((static_cast<size_t>(slot) * chunk + r) * FoldVectors + v) * 2] = zr[v];
+                part[((static_cast<size_t>(slot) * chunk + r) * FoldVectors + v) * 2 + 1] = zi[v];
             }
         }
     }
     __syncthreads();
-    if (slot == 0) {
+    if (slot == 0 && r < rows_here) {
         const size_t q = coarse_index(static_cast<size_t>(X) * dim + k);
         for (int v = 0; v < count; ++v) {
             Float re = 0, im = 0;
             for (int s_slot = 0; s_slot < groups; ++s_slot) {
-                re += part[((static_cast<size_t>(s_slot) * dim + k) * FoldVectors + v) * 2];
-                im += part[((static_cast<size_t>(s_slot) * dim + k) * FoldVectors + v) * 2 + 1];
+                re += part[((static_cast<size_t>(s_slot) * chunk + r) * FoldVectors + v) * 2];
+                im += part[((static_cast<size_t>(s_slot) * chunk + r) * FoldVectors + v) * 2 + 1];
             }
             Float* coarse = d_coarse + (first + v) * coarse_reals(n_coarse, dim);
             coarse[q] = re;
@@ -1243,12 +1255,17 @@ __global__ void coarse_columns_kernel(Target* __restrict__ d_target, const Float
 
 // -------------------------------------------------------------------------
 // Dense matrices on the coarse sites, dim x dim complex numbers each, row-major (re, im), in
-// double precision. A block of dim threads for each site (dim at most 1024).
+// double precision. A block for each site (dim at most 1024), of at most 256 threads; thread t
+// takes the rows (or columns) t, t + T, t + 2T, ... (T the threads of the block). OneRow: a
+// block of dim threads, one row each, with T = dim known to the compiler, so the loops over the
+// rows are one pass. The sums over the rows go in row order whatever T is, so the result does
+// not depend on T.
 //
-// The inverses, by Gauss-Jordan elimination with a pivot in the column: thread r has row r of
-// [A | 1] (d_scratch: 4 dim^2 reals a site), and in the steps along a row column r and
-// dim + r. d_fail[site]: 1 where a pivot is zero.
+// The inverses, by Gauss-Jordan elimination with a pivot in the column: the rows of
+// [A | 1] (d_scratch: 4 dim^2 reals a site), each row a thread's; in the steps along a row the
+// columns. d_fail[site]: 1 where a pivot is zero.
 // -------------------------------------------------------------------------
+template <bool OneRow>
 __global__ void blocks_inverse_kernel(
     double* __restrict__ d_out,
     const double* __restrict__ d_a,
@@ -1259,24 +1276,28 @@ __global__ void blocks_inverse_kernel(
     __shared__ double size[1024];
     __shared__ double pivot_value[2];
     __shared__ int pivot_row;
-    const int r = threadIdx.x, wide = 2 * dim;
+    const int tid = threadIdx.x, T = OneRow ? dim : blockDim.x, wide = 2 * dim;
     const size_t site = blockIdx.x;
     double* m = d_scratch + site * dim * wide * 2;
     const double* a = d_a + site * dim * dim * 2;
-    for (int c = 0; c < dim; ++c) {
-        m[2 * (r * wide + c)] = a[2 * (r * dim + c)];
-        m[2 * (r * wide + c) + 1] = a[2 * (r * dim + c) + 1];
-        m[2 * (r * wide + dim + c)] = (r == c) ? 1.0 : 0.0;
-        m[2 * (r * wide + dim + c) + 1] = 0.0;
+    for (int r = tid; r < dim; r += T) {
+        for (int c = 0; c < dim; ++c) {
+            m[2 * (r * wide + c)] = a[2 * (r * dim + c)];
+            m[2 * (r * wide + c) + 1] = a[2 * (r * dim + c) + 1];
+            m[2 * (r * wide + dim + c)] = (r == c) ? 1.0 : 0.0;
+            m[2 * (r * wide + dim + c) + 1] = 0.0;
+        }
     }
-    if (r == 0) d_fail[site] = 0;
+    if (tid == 0) d_fail[site] = 0;
     __syncthreads();
 
     for (int k = 0; k < dim; ++k) {
-        const double re = m[2 * (r * wide + k)], im = m[2 * (r * wide + k) + 1];
-        size[r] = (r >= k) ? re * re + im * im : -1.0;
+        for (int r = tid; r < dim; r += T) {
+            const double re = m[2 * (r * wide + k)], im = m[2 * (r * wide + k) + 1];
+            size[r] = (r >= k) ? re * re + im * im : -1.0;
+        }
         __syncthreads();
-        if (r == 0) {
+        if (tid == 0) {
             int best = k;
             for (int i = k + 1; i < dim; ++i) {
                 if (size[i] > size[best]) best = i;
@@ -1286,13 +1307,12 @@ __global__ void blocks_inverse_kernel(
         __syncthreads();
         const int p = pivot_row;
         if (p < 0) {
-            if (r == 0) d_fail[site] = 1;
+            if (tid == 0) d_fail[site] = 1;
             return;
         }
-        // Rows k and p change places; thread r has columns r and dim + r of them.
+        // Rows k and p change places, a column at a time.
         if (p != k) {
-            #pragma unroll
-            for (int c = r; c < wide; c += dim) {
+            for (int c = tid; c < wide; c += T) {
                 #pragma unroll
                 for (int ri = 0; ri < 2; ++ri) {
                     const double t = m[2 * (k * wide + c) + ri];
@@ -1302,7 +1322,7 @@ __global__ void blocks_inverse_kernel(
             }
         }
         __syncthreads();
-        if (r == 0) {
+        if (tid == 0) {
             pivot_value[0] = m[2 * (k * wide + k)];
             pivot_value[1] = m[2 * (k * wide + k) + 1];
         }
@@ -1311,16 +1331,16 @@ __global__ void blocks_inverse_kernel(
         {
             const double pr = pivot_value[0], pi = pivot_value[1];
             const double inverse = 1.0 / (pr * pr + pi * pi);
-            #pragma unroll
-            for (int c = r; c < wide; c += dim) {
+            for (int c = tid; c < wide; c += T) {
                 const double x = m[2 * (k * wide + c)], y = m[2 * (k * wide + c) + 1];
                 m[2 * (k * wide + c)] = (x * pr + y * pi) * inverse;
                 m[2 * (k * wide + c) + 1] = (y * pr - x * pi) * inverse;
             }
         }
         __syncthreads();
-        // The other rows: column k away.
-        if (r != k) {
+        // The other rows: column k away (row k is only read here).
+        for (int r = tid; r < dim; r += T) {
+            if (r == k) continue;
             const double fr = m[2 * (r * wide + k)], fi = m[2 * (r * wide + k) + 1];
             for (int c = 0; c < wide; ++c) {
                 const double x = m[2 * (k * wide + c)], y = m[2 * (k * wide + c) + 1];
@@ -1332,9 +1352,11 @@ __global__ void blocks_inverse_kernel(
     }
 
     double* out = d_out + site * dim * dim * 2;
-    for (int c = 0; c < dim; ++c) {
-        out[2 * (r * dim + c)] = m[2 * (r * wide + dim + c)];
-        out[2 * (r * dim + c) + 1] = m[2 * (r * wide + dim + c) + 1];
+    for (int r = tid; r < dim; r += T) {
+        for (int c = 0; c < dim; ++c) {
+            out[2 * (r * dim + c)] = m[2 * (r * wide + dim + c)];
+            out[2 * (r * dim + c) + 1] = m[2 * (r * wide + dim + c) + 1];
+        }
     }
 }
 
@@ -1342,11 +1364,12 @@ __global__ void blocks_inverse_kernel(
 // |H|^-1 = V |Lambda|^-1 V^dag for H the Hermitian part of A Gamma_5 (Gamma_5: -1 on the
 // second half of the columns), or of A itself without `gamma5`, by the cyclic Jacobi method
 // as numerics::hermitian_eigen has it on the CPU: for every pair (p, q), a phase on column
-// and row q that makes a_pq real, then a rotation. Thread k has what the loops over k of that
-// method do. With cutoff > 0 the eigenvalues not above cutoff times the largest in magnitude
-// are left out (abs_inverse of levels.rs); else 1 / max(|lambda|, 1e-300). d_scratch: H and
-// V, 4 dim^2 reals a site.
+// and row q that makes a_pq real, then a rotation. Index k of the loops of that method is
+// taken by the threads as the rows of blocks_inverse_kernel. With cutoff > 0 the eigenvalues
+// not above cutoff times the largest in magnitude are left out (abs_inverse of levels.rs);
+// else 1 / max(|lambda|, 1e-300). d_scratch: H and V, 4 dim^2 reals a site.
 // -------------------------------------------------------------------------
+template <bool OneRow>
 __global__ void blocks_abs_inverse_gamma5_kernel(
     double* __restrict__ d_out,
     const double* __restrict__ d_a,
@@ -1354,68 +1377,62 @@ __global__ void blocks_abs_inverse_gamma5_kernel(
     int dim, int gamma5, double cutoff)
 {
     __shared__ double part[1024];
-    __shared__ double sums[2];
-    const int k = threadIdx.x, n = dim;
+    __shared__ double sum;
+    const int tid = threadIdx.x, T = OneRow ? dim : blockDim.x, n = dim;
     const size_t site = blockIdx.x;
     double* h = d_scratch + site * n * n * 4;
     double* v = h + static_cast<size_t>(n) * n * 2;
     const double* a = d_a + site * n * n * 2;
     auto flip = [&](int col) { return (gamma5 && col >= n / 2) ? -1.0 : 1.0; };
-    for (int c = 0; c < n; ++c) {
-        // ((A Gamma_5) + (A Gamma_5)^dag) / 2
-        h[2 * (k * n + c)] = 0.5 * (flip(c) * a[2 * (k * n + c)] + flip(k) * a[2 * (c * n + k)]);
-        h[2 * (k * n + c) + 1] = 0.5 * (flip(c) * a[2 * (k * n + c) + 1] - flip(k) * a[2 * (c * n + k) + 1]);
-        v[2 * (k * n + c)] = (k == c) ? 1.0 : 0.0;
-        v[2 * (k * n + c) + 1] = 0.0;
+    for (int k = tid; k < n; k += T) {
+        for (int c = 0; c < n; ++c) {
+            // ((A Gamma_5) + (A Gamma_5)^dag) / 2
+            h[2 * (k * n + c)] = 0.5 * (flip(c) * a[2 * (k * n + c)] + flip(k) * a[2 * (c * n + k)]);
+            h[2 * (k * n + c) + 1] = 0.5 * (flip(c) * a[2 * (k * n + c) + 1] - flip(k) * a[2 * (c * n + k) + 1]);
+            v[2 * (k * n + c)] = (k == c) ? 1.0 : 0.0;
+            v[2 * (k * n + c) + 1] = 0.0;
+        }
     }
     __syncthreads();
-    // The sum over the threads of two numbers, for all of them.
-    auto total = [&](double x, double y, double& sx, double& sy) {
-        part[k] = x;
+    // The sum over the rows k of row_value(k), in row order, for all threads.
+    auto total = [&](auto row_value) {
+        for (int k = tid; k < n; k += T) part[k] = row_value(k);
         __syncthreads();
-        if (k == 0) {
+        if (tid == 0) {
             double t = 0;
             for (int i = 0; i < n; ++i) t += part[i];
-            sums[0] = t;
+            sum = t;
         }
         __syncthreads();
-        part[k] = y;
+        const double t = sum;
         __syncthreads();
-        if (k == 0) {
-            double t = 0;
-            for (int i = 0; i < n; ++i) t += part[i];
-            sums[1] = t;
-        }
-        __syncthreads();
-        sx = sums[0];
-        sy = sums[1];
-        __syncthreads();
+        return t;
     };
-    double all = 0, off = 0;
-    {
+    const double all = total([&](int k) {
         double x = 0;
         for (int c = 0; c < n; ++c) x += h[2 * (k * n + c)] * h[2 * (k * n + c)] + h[2 * (k * n + c) + 1] * h[2 * (k * n + c) + 1];
-        total(x, 0.0, all, off);
-    }
+        return x;
+    });
 
     for (int sweep = 0; sweep < 100; ++sweep) {
-        {
-            double x = 0, unused;
+        const double off = total([&](int k) {
+            double x = 0;
             for (int c = k + 1; c < n; ++c) x += h[2 * (k * n + c)] * h[2 * (k * n + c)] + h[2 * (k * n + c) + 1] * h[2 * (k * n + c) + 1];
-            total(x, 0.0, off, unused);
-        }
+            return x;
+        });
         if (sqrt(off) <= 1e-15 * sqrt(all)) break;
         for (int p = 0; p < n; ++p) {
             for (int q = p + 1; q < n; ++q) {
                 const double gr = h[2 * (p * n + q)], gi = h[2 * (p * n + q) + 1];
                 const double g = sqrt(gr * gr + gi * gi);
-                // Every thread has read a_pq before thread p overwrites it below (h is in global
-                // memory and the block may be several warps); all of them then take the same branch.
+                // Every thread has read a_pq before the thread of row p overwrites it below (h is
+                // in global memory and the block may be several warps); all of them then take
+                // the same branch.
                 __syncthreads();
                 if (g <= 1e-300) continue;
                 // d = conj(a_pq) / |a_pq|: column q of H and V times d, then row q of H times conj(d).
                 const double dr = gr / g, di = -gi / g;
-                {
+                for (int k = tid; k < n; k += T) {
                     double* x = h + 2 * (k * n + q);
                     const double xr = x[0], xi = x[1];
                     x[0] = xr * dr - xi * di;
@@ -1426,7 +1443,7 @@ __global__ void blocks_abs_inverse_gamma5_kernel(
                     y[1] = yr * di + yi * dr;
                 }
                 __syncthreads();
-                {
+                for (int k = tid; k < n; k += T) {
                     double* x = h + 2 * (q * n + k);
                     const double xr = x[0], xi = x[1];
                     x[0] = xr * dr + xi * di;
@@ -1437,25 +1454,29 @@ __global__ void blocks_abs_inverse_gamma5_kernel(
                 const double t = ((theta >= 0.0) ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
                 const double c = 1.0 / sqrt(t * t + 1.0), s = t * c;
                 __syncthreads();
-                #pragma unroll
-                for (int which = 0; which < 2; ++which) {
-                    double* m = which == 0 ? h : v;
+                for (int k = tid; k < n; k += T) {
                     #pragma unroll
-                    for (int ri = 0; ri < 2; ++ri) {
-                        const double kp = m[2 * (k * n + p) + ri], kq = m[2 * (k * n + q) + ri];
-                        m[2 * (k * n + p) + ri] = c * kp - s * kq;
-                        m[2 * (k * n + q) + ri] = s * kp + c * kq;
+                    for (int which = 0; which < 2; ++which) {
+                        double* m = which == 0 ? h : v;
+                        #pragma unroll
+                        for (int ri = 0; ri < 2; ++ri) {
+                            const double kp = m[2 * (k * n + p) + ri], kq = m[2 * (k * n + q) + ri];
+                            m[2 * (k * n + p) + ri] = c * kp - s * kq;
+                            m[2 * (k * n + q) + ri] = s * kp + c * kq;
+                        }
                     }
                 }
                 __syncthreads();
-                #pragma unroll
-                for (int ri = 0; ri < 2; ++ri) {
-                    const double pk = h[2 * (p * n + k) + ri], qk = h[2 * (q * n + k) + ri];
-                    h[2 * (p * n + k) + ri] = c * pk - s * qk;
-                    h[2 * (q * n + k) + ri] = s * pk + c * qk;
+                for (int k = tid; k < n; k += T) {
+                    #pragma unroll
+                    for (int ri = 0; ri < 2; ++ri) {
+                        const double pk = h[2 * (p * n + k) + ri], qk = h[2 * (q * n + k) + ri];
+                        h[2 * (p * n + k) + ri] = c * pk - s * qk;
+                        h[2 * (q * n + k) + ri] = s * pk + c * qk;
+                    }
                 }
                 __syncthreads();
-                if (k == 0) {
+                if (tid == 0) {
                     h[2 * (p * n + q)] = 0.0;
                     h[2 * (p * n + q) + 1] = 0.0;
                     h[2 * (q * n + p)] = 0.0;
@@ -1466,22 +1487,24 @@ __global__ void blocks_abs_inverse_gamma5_kernel(
         }
     }
 
-    // out_ik = sum_j v_ij conj(v_kj) / |lambda_j|, row i = k of the thread.
+    // out_ik = sum_j v_ij conj(v_kj) / |lambda_j|, for the rows i = k of the thread.
     double top = 0;
     for (int j = 0; j < n; ++j) top = fmax(top, fabs(h[2 * (j * n + j)]));
     double* out = d_out + site * n * n * 2;
-    for (int col = 0; col < n; ++col) {
-        double re = 0, im = 0;
-        for (int j = 0; j < n; ++j) {
-            const double l = fabs(h[2 * (j * n + j)]);
-            const double w = (cutoff > 0) ? ((l > cutoff * top) ? 1.0 / l : 0.0) : 1.0 / fmax(l, 1e-300);
-            const double xr = v[2 * (k * n + j)], xi = v[2 * (k * n + j) + 1];
-            const double yr = v[2 * (col * n + j)], yi = v[2 * (col * n + j) + 1];
-            re += (xr * yr + xi * yi) * w;
-            im += (xi * yr - xr * yi) * w;
+    for (int k = tid; k < n; k += T) {
+        for (int col = 0; col < n; ++col) {
+            double re = 0, im = 0;
+            for (int j = 0; j < n; ++j) {
+                const double l = fabs(h[2 * (j * n + j)]);
+                const double w = (cutoff > 0) ? ((l > cutoff * top) ? 1.0 / l : 0.0) : 1.0 / fmax(l, 1e-300);
+                const double xr = v[2 * (k * n + j)], xi = v[2 * (k * n + j) + 1];
+                const double yr = v[2 * (col * n + j)], yi = v[2 * (col * n + j) + 1];
+                re += (xr * yr + xi * yi) * w;
+                im += (xi * yr - xr * yi) * w;
+            }
+            out[2 * (k * n + col)] = re;
+            out[2 * (k * n + col) + 1] = im;
         }
-        out[2 * (k * n + col)] = re;
-        out[2 * (k * n + col) + 1] = im;
     }
 }
 
@@ -1510,7 +1533,7 @@ __host__ __device__ __forceinline__ size_t abs_inverse_shared(int n, bool v_shar
            static_cast<size_t>(n + 2) * sizeof(double);
 }
 
-template <bool VShared>
+template <bool VShared, bool OneRow>
 __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
     double* __restrict__ d_out,
     const double* __restrict__ d_a,
@@ -1518,7 +1541,7 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
     int dim, int gamma5, double cutoff)
 {
     extern __shared__ __align__(16) unsigned char abs_shared[];
-    const int k = threadIdx.x, n = dim, ld = abs_inverse_stride(n);
+    const int tid = threadIdx.x, T = OneRow ? dim : blockDim.x, n = dim, ld = abs_inverse_stride(n);
     const int m = n + (n & 1), pairs = m / 2;
     const size_t site = blockIdx.x;
     double* h = reinterpret_cast<double*>(abs_shared);
@@ -1540,19 +1563,21 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
         }
     };
     auto flip = [&](int col) { return (gamma5 && col >= n / 2) ? -1.0 : 1.0; };
-    for (int c = 0; c < n; ++c) {
-        // ((A Gamma_5) + (A Gamma_5)^dag) / 2
-        H(k, c)[0] = 0.5 * (flip(c) * a[2 * (k * n + c)] + flip(k) * a[2 * (c * n + k)]);
-        H(k, c)[1] = 0.5 * (flip(c) * a[2 * (k * n + c) + 1] - flip(k) * a[2 * (c * n + k) + 1]);
-        V(k, c)[0] = (k == c) ? 1.0 : 0.0;
-        V(k, c)[1] = 0.0;
+    for (int k = tid; k < n; k += T) {
+        for (int c = 0; c < n; ++c) {
+            // ((A Gamma_5) + (A Gamma_5)^dag) / 2
+            H(k, c)[0] = 0.5 * (flip(c) * a[2 * (k * n + c)] + flip(k) * a[2 * (c * n + k)]);
+            H(k, c)[1] = 0.5 * (flip(c) * a[2 * (k * n + c) + 1] - flip(k) * a[2 * (c * n + k) + 1]);
+            V(k, c)[0] = (k == c) ? 1.0 : 0.0;
+            V(k, c)[1] = 0.0;
+        }
     }
     __syncthreads();
-    // The sum over the threads of one number each, in thread order, for all of them.
-    auto total = [&](double x) {
-        part[k] = x;
+    // The sum over the rows k of row_value(k), in row order, for all threads.
+    auto total = [&](auto row_value) {
+        for (int k = tid; k < n; k += T) part[k] = row_value(k);
         __syncthreads();
-        if (k == 0) {
+        if (tid == 0) {
             double t = 0;
             for (int i = 0; i < n; ++i) t += part[i];
             part[n] = t;
@@ -1562,17 +1587,22 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
         __syncthreads();
         return t;
     };
-    double row_all = 0;
-    for (int c = 0; c < n; ++c) row_all += H(k, c)[0] * H(k, c)[0] + H(k, c)[1] * H(k, c)[1];
-    const double all = total(row_all);
+    const double all = total([&](int k) {
+        double row_all = 0;
+        for (int c = 0; c < n; ++c) row_all += H(k, c)[0] * H(k, c)[0] + H(k, c)[1] * H(k, c)[1];
+        return row_all;
+    });
 
     for (int sweep = 0; sweep < 100; ++sweep) {
-        double row_off = 0;
-        for (int c = k + 1; c < n; ++c) row_off += H(k, c)[0] * H(k, c)[0] + H(k, c)[1] * H(k, c)[1];
-        if (sqrt(total(row_off)) <= 1e-15 * sqrt(all)) break;
+        const double off = total([&](int k) {
+            double row_off = 0;
+            for (int c = k + 1; c < n; ++c) row_off += H(k, c)[0] * H(k, c)[0] + H(k, c)[1] * H(k, c)[1];
+            return row_off;
+        });
+        if (sqrt(off) <= 1e-15 * sqrt(all)) break;
         for (int round = 0; round < m - 1; ++round) {
             // The pairs of this round and their phases and rotations.
-            if (k < pairs) {
+            for (int k = tid; k < pairs; k += T) {
                 int x = (k == 0) ? round : (round + k) % (m - 1);
                 int y = (k == 0) ? m - 1 : (round + m - 1 - k) % (m - 1);
                 const int p = x < y ? x : y, q = x < y ? y : x;
@@ -1601,15 +1631,34 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
             }
             __syncthreads();
             // Columns: q times d, then (p, q) rotated, in row k of H and of V.
-            for (int t = 0; t < pairs; ++t) {
-                const int p = pair_p[t], q = pair_q[t];
-                if (q < 0) continue;
-                const double dr = pair_d[2 * t], di = pair_d[2 * t + 1], c = pair_c[t], s = pair_s[t];
-                #pragma unroll
-                for (int which = 0; which < 2; ++which) {
-                    double* xp = which == 0 ? H(k, p) : V(k, p);
-                    double* xq = which == 0 ? H(k, q) : V(k, q);
-                    const double qr = xq[0] * dr - xq[1] * di, qi = xq[0] * di + xq[1] * dr;
+            for (int k = tid; k < n; k += T) {
+                for (int t = 0; t < pairs; ++t) {
+                    const int p = pair_p[t], q = pair_q[t];
+                    if (q < 0) continue;
+                    const double dr = pair_d[2 * t], di = pair_d[2 * t + 1], c = pair_c[t], s = pair_s[t];
+                    #pragma unroll
+                    for (int which = 0; which < 2; ++which) {
+                        double* xp = which == 0 ? H(k, p) : V(k, p);
+                        double* xq = which == 0 ? H(k, q) : V(k, q);
+                        const double qr = xq[0] * dr - xq[1] * di, qi = xq[0] * di + xq[1] * dr;
+                        const double pr = xp[0], pi = xp[1];
+                        xp[0] = c * pr - s * qr;
+                        xp[1] = c * pi - s * qi;
+                        xq[0] = s * pr + c * qr;
+                        xq[1] = s * pi + c * qi;
+                    }
+                }
+            }
+            __syncthreads();
+            // Rows: q times conj(d), then (p, q) rotated, in column k of H.
+            for (int k = tid; k < n; k += T) {
+                for (int t = 0; t < pairs; ++t) {
+                    const int p = pair_p[t], q = pair_q[t];
+                    if (q < 0) continue;
+                    const double dr = pair_d[2 * t], di = pair_d[2 * t + 1], c = pair_c[t], s = pair_s[t];
+                    double* xp = H(p, k);
+                    double* xq = H(q, k);
+                    const double qr = xq[0] * dr + xq[1] * di, qi = xq[1] * dr - xq[0] * di;
                     const double pr = xp[0], pi = xp[1];
                     xp[0] = c * pr - s * qr;
                     xp[1] = c * pi - s * qi;
@@ -1618,22 +1667,8 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
                 }
             }
             __syncthreads();
-            // Rows: q times conj(d), then (p, q) rotated, in column k of H.
-            for (int t = 0; t < pairs; ++t) {
-                const int p = pair_p[t], q = pair_q[t];
-                if (q < 0) continue;
-                const double dr = pair_d[2 * t], di = pair_d[2 * t + 1], c = pair_c[t], s = pair_s[t];
-                double* xp = H(p, k);
-                double* xq = H(q, k);
-                const double qr = xq[0] * dr + xq[1] * di, qi = xq[1] * dr - xq[0] * di;
-                const double pr = xp[0], pi = xp[1];
-                xp[0] = c * pr - s * qr;
-                xp[1] = c * pi - s * qi;
-                xq[0] = s * pr + c * qr;
-                xq[1] = s * pi + c * qi;
-            }
-            __syncthreads();
-            if (k < pairs && pair_q[k] >= 0) {
+            for (int k = tid; k < pairs; k += T) {
+                if (pair_q[k] < 0) continue;
                 const int p = pair_p[k], q = pair_q[k];
                 H(p, q)[0] = 0.0;
                 H(p, q)[1] = 0.0;
@@ -1644,22 +1679,24 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
         }
     }
 
-    // out_ik = sum_j v_ij conj(v_kj) / |lambda_j|, row i = k of the thread.
+    // out_ik = sum_j v_ij conj(v_kj) / |lambda_j|, for the rows i = k of the thread.
     double top = 0;
     for (int j = 0; j < n; ++j) top = fmax(top, fabs(H(j, j)[0]));
     double* out = d_out + site * n * n * 2;
-    for (int col = 0; col < n; ++col) {
-        double re = 0, im = 0;
-        for (int j = 0; j < n; ++j) {
-            const double l = fabs(H(j, j)[0]);
-            const double w = (cutoff > 0) ? ((l > cutoff * top) ? 1.0 / l : 0.0) : 1.0 / fmax(l, 1e-300);
-            const double xr = V(k, j)[0], xi = V(k, j)[1];
-            const double yr = V(col, j)[0], yi = V(col, j)[1];
-            re += (xr * yr + xi * yi) * w;
-            im += (xi * yr - xr * yi) * w;
+    for (int k = tid; k < n; k += T) {
+        for (int col = 0; col < n; ++col) {
+            double re = 0, im = 0;
+            for (int j = 0; j < n; ++j) {
+                const double l = fabs(H(j, j)[0]);
+                const double w = (cutoff > 0) ? ((l > cutoff * top) ? 1.0 / l : 0.0) : 1.0 / fmax(l, 1e-300);
+                const double xr = V(k, j)[0], xi = V(k, j)[1];
+                const double yr = V(col, j)[0], yi = V(col, j)[1];
+                re += (xr * yr + xi * yi) * w;
+                im += (xi * yr - xr * yi) * w;
+            }
+            out[2 * (k * n + col)] = re;
+            out[2 * (k * n + col) + 1] = im;
         }
-        out[2 * (k * n + col)] = re;
-        out[2 * (k * n + col) + 1] = im;
     }
 }
 
