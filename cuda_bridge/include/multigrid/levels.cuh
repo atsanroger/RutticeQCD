@@ -247,7 +247,7 @@ __global__ void level_probe_kernel(
 
 // -------------------------------------------------------------------------
 // The operator of the last level as one dense n x n matrix, n = n_sites nq, row-major
-// (re, im), in double precision: a thread for each row.
+// (re, im), in double precision: the rows by GridStride.
 // -------------------------------------------------------------------------
 __global__ void level_dense_kernel(
     double* __restrict__ d_dense, const double* __restrict__ d_diag,
@@ -279,7 +279,7 @@ __global__ void level_dense_kernel(
 // -------------------------------------------------------------------------
 // The blocks of the exact adjoint of a coarse operator (coarse_pass_kernel's layout):
 // out[d][X] = m[d][Y]^dag with Y = d_from[d n + X] (Y = X without d_from), for `dirs`
-// directions of n_coarse matrices of dim x dim. A thread for each entry.
+// directions of n_coarse matrices of dim x dim. The entries by GridStride.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void coarse_adjoint_kernel(

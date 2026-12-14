@@ -109,7 +109,7 @@ __device__ __forceinline__ C clover_entry(const double* t, size_t site, int a, i
     return z;
 }
 
-// One thread a (site, block w): block w of T, of T^-1 (Gauss-Jordan with partial pivoting, as
+// Each (site, block w), by GridStride: block w of T, of T^-1 (Gauss-Jordan with partial pivoting, as
 // numerics::invert_complex), and ln |det| of the block, the sum of ln |pivot|. A pivot below the
 // scale of the block sets `singular` to the site plus one (any such site).
 __global__ void clover_blocks_kernel(
@@ -343,7 +343,7 @@ __global__ void clover_log_det_insertion_kernel(
 // M_rho(x) = sum of the leaves through the link (x, rho) with B inserted at their corner: for a
 // leaf that takes the link forward, + W1 B W2; backward, - W1 B W2, W1 the rest of the leaf from
 // the link to the corner and W2 from the corner back (hmc/fermion_action.rs's clover_leaves). u,
-// b_lo and b_hi extended one site deep; one thread a link.
+// b_lo and b_hi extended one site deep; the links by GridStride.
 __global__ void clover_leaves_kernel(
     double* __restrict__ m, const double* __restrict__ u,
     const double* __restrict__ b_lo, const double* __restrict__ b_hi, StoutGeometry g)

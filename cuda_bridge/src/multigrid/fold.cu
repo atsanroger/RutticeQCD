@@ -1,7 +1,9 @@
 #include "multigrid/fold.cuh"
 #include "bridge_cuda.h"
 
+#include <algorithm>
 #include <atomic>
+#include <mutex>
 
 namespace {
     constexpr int BLOCK_SIZE = 256;
@@ -56,23 +58,28 @@ namespace {
     };
 
     // Let `kernel` take `shared` bytes of dynamic shared memory on the current device, above the
-    // default 48 kB. What it was allowed grows only after the attribute is set, so a thread that
-    // reads it may launch at once; on a failure the error stays for the next cudaGetLastError,
-    // and the launch that follows fails as well.
+    // default 48 kB. cudaFuncSetAttribute sets an absolute value, so two threads that set it at
+    // once could leave the smaller of their values on the device while the larger is recorded:
+    // the set and the record are done under one lock, and the value set is the larger of the
+    // recorded one and `shared`. The record grows only after the set, so a thread that reads a
+    // record of at least `shared` may launch at once. On a failure the error stays for the next
+    // cudaGetLastError, and the launch that follows fails as well.
     template <typename Kernel>
     void allow_shared(Kernel kernel, size_t shared, Allowed& allowed) {
         if (shared <= DefaultShared) return;
         const int device = current_device();
-        std::atomic<size_t>* mine = (device >= 0 && device < MaxDevices) ? &allowed.bytes[device] : nullptr;
-        if (mine != nullptr && shared <= mine->load(std::memory_order_acquire)) return;
-        if (cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
-                                 static_cast<int>(shared)) != cudaSuccess)
+        if (device < 0 || device >= MaxDevices) {
+            cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, static_cast<int>(shared));
             return;
-        if (mine == nullptr) return;
-        size_t now = mine->load(std::memory_order_relaxed);
-        while (now < shared && !mine->compare_exchange_weak(now, shared, std::memory_order_release,
-                                                            std::memory_order_relaxed)) {
         }
+        std::atomic<size_t>& mine = allowed.bytes[device];
+        if (shared <= mine.load(std::memory_order_acquire)) return;
+        static std::mutex setting;  // the sets are rare: one lock for all kernels and devices
+        const std::lock_guard<std::mutex> hold(setting);
+        const size_t want = std::max(shared, mine.load(std::memory_order_relaxed));
+        if (cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                 static_cast<int>(want)) == cudaSuccess)
+            mine.store(want, std::memory_order_release);
     }
 
     // dims: the extents of the fine lattice; fold: col[4] and sign[4] of gamma_5, then whether P
