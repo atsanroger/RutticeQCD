@@ -345,7 +345,7 @@ __device__ __forceinline__ M3 staples(const double* u, int mu, size_t x, const S
     return c;
 }
 
-// v = exp(iQ) U for every link: a thread for each (site, direction).
+// v = exp(iQ) U for every link (site, direction), by GridStride.
 __global__ void stout_step_kernel(double* __restrict__ v, const double* __restrict__ u, StoutGeometry g)
 {
     for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
