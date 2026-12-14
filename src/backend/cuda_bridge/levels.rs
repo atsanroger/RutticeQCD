@@ -1038,6 +1038,7 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
             );
             let out = DeviceBuffer::<f64>::uninitialised(diag.len)?;
             let scratch = DeviceBuffer::<f64>::uninitialised(2 * diag.len)?;
+            assert!(op.dim() <= 1024, "the |H|⁻¹ kernels: dim {} above 1024", op.dim());
             // SAFETY: the blocks of the level's sites, as many places for the results, and the
             // scratch the kernel asks for.
             unsafe {

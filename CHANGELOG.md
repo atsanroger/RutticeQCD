@@ -13,6 +13,10 @@
   device; each waits once, at its end, for the infos of cuSOLVER (before: `cudaMalloc`, the
   default stream and two device-wide waits). A failed query of the device or a refused
   allocation no longer clears an error a kernel left pending before it.
+- Device: the restriction P† and the block inverses of the multigrid launch at most 256 threads
+  per block for any coarse dimension (before: up to 1024). Above 256 rows the restriction splits the
+  rows of P among blocks, which makes it faster (17.0 → 14.7 ms at 260 rows in `fold_bench`);
+  the inverses let a thread take several rows. The results are unchanged.
 - Domain-wall propagator runs: `MultiGrid.Setup.bootstrap_maximum_number_of_rounds : n`. Where
   GCR stalls (|r|²/|b|² falls by less than 10 over 10 steps), one more bootstrap round of the
   kept test vectors, P and the coarse parts made again, and the solve goes on from its
