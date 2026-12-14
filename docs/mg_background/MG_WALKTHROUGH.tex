@@ -647,44 +647,44 @@ changes only with $\Pro$, the form and $\alpha$.
 \definecolor{oiBlue}{HTML}{0072B2}
 \definecolor{oiOrange}{HTML}{E69F00}
 \definecolor{oiGreen}{HTML}{009E73}
+\definecolor{oiPurple}{HTML}{CC79A7}
 \newcommand{\exactval}[1]{\\[-1pt]{\footnotesize\color{oiBlue}$#1$}}
 \begin{tikzpicture}[x=0.88cm,y=1.55cm,>={Latex[length=2mm]},
   val/.style={font=\small,align=center,inner sep=2pt,fill=white},
   solve/.style={draw,rounded corners=2pt,line width=0.6pt,inner sep=3pt,font=\small},
   pvsolve/.style={solve,draw=oiOrange,fill=oiOrange!18},
   qsolve/.style={solve,draw=oiGreen,fill=oiGreen!15},
+  mcmat/.style={solve,draw=oiPurple,fill=oiPurple!18},
   lab/.style={font=\footnotesize,fill=white,inner sep=1pt},
   lane/.style={font=\footnotesize\itshape,text=black!60,anchor=east}]
   \foreach \y/\name in {0/even sites, -1/whole lattice, -2/coarse lattice}
     \draw[black!15] (-0.9,\y) -- (14.8,\y) node[pos=0,lane] {\name};
-  \node[val]   (r)  at (0,0)       {$r$\exactval{=\AR y}};
-  \node[val]   (w1) at (1.8,-1)    {$J O_R r$\exactval{=\Dpv\dg\hat t}};
-  \node[pvsolve] (c1) at (3.6,-2)  {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
-  \node[val]   (w2) at (5.4,-1)    {$u$\exactval{=\hat t}};
-  \node[val]   (e2) at (7.2,0)     {$J\dg u$\exactval{=a=J\dg Ds}};
-  \node[val]   (w3) at (9.0,-1)    {$J O_MJ\dg u$\exactval{=Ds}};
-  \node[qsolve] (c2) at (10.8,-2)  {$\Dc^{-1}$};
-  \node[val]   (w4) at (12.6,-1)   {$v$\exactval{=s}};
-  \node[val]   (e)  at (14.4,0)    {$e$\exactval{=y}};
-  \draw[->] (r)  -- node[lab,sloped,above] {$J O_R$} (w1);
-  \draw[->] (w1) -- node[lab,sloped,above] {$\Pro\dg$} (c1);
-  \draw[->] (c1) -- node[lab,sloped,above] {$\Pro$} (w2);
-  \draw[->] (w2) -- node[lab,sloped,above] {$J\dg$} (e2);
-  \draw[->] (e2) -- node[lab,sloped,above] {$J O_M$} (w3);
-  \draw[->] (w3) -- node[lab,sloped,above] {$\Pro\dg$} (c2);
-  \draw[->] (c2) -- node[lab,sloped,above] {$\Pro$} (w4);
-  \draw[->] (w4) -- node[lab,sloped,above] {$O_LJ\dg$} (e);
+  \node[val]     (r)   at (0,0)       {$r$\exactval{=\AR y}};
+  \node[val]     (w)   at (1.8,-1)    {$w=J O_R r$\exactval{=\Dpv\dg\hat t}};
+  \node[pvsolve] (c1)  at (3.6,-2)    {$(\Pro\dg\Dpv\dg\Pro)^{-1}$};
+  \node[val]     (uc)  at (6.0,-2)    {$u_c$\exactval{\Pro u_c=\hat t}};
+  \node[mcmat]   (mc)  at (7.6,-2)    {$M_c$};
+  \node[val]     (gc)  at (9.1,-2)    {$g_c$\exactval{=\Pro\dg Ds}};
+  \node[qsolve]  (c2)  at (11.0,-2)   {$\Dc^{-1}$};
+  \node[val]     (v)   at (12.7,-1)   {$v$\exactval{=s}};
+  \node[val]     (e)   at (14.4,0)    {$e$\exactval{=y}};
+  \draw[->] (r)  -- node[lab,sloped,above] {$J O_R$} (w);
+  \draw[->] (w)  -- node[lab,sloped,above] {$\Pro\dg$} (c1);
+  \draw[->] (c1) -- (uc);
+  \draw[->] (uc) -- (mc);
+  \draw[->] (mc) -- (gc);
+  \draw[->] (gc) -- (c2);
+  \draw[->] (c2) -- node[lab,sloped,above] {$\Pro$} (v);
+  \draw[->] (v)  -- node[lab,sloped,above] {$O_LJ\dg$} (e);
 \end{tikzpicture}
-\caption{One factorized coarse correction, from $r$ (left) to $e$ (right), on its three lattices (the
-Pauli--Villars coarse solve in orange, the quark one in green):
-$u=\Pro(\Pro\dg\Dpv\dg\Pro)^{-1}\Pro\dg J O_Rr$ is the result of the first coarse solve, its
-even part times $O_M$ is the right-hand side of the second, whose result is
-$v=\Pro\Dc^{-1}\Pro\dg J O_MJ\dg u$, and $e=O_LJ\dg v$. In blue, after ``$=$'', the values for
-$r=\AR y$ in the right form with exact coarse solves and $s,\hat t\in\operatorname{range}\Pro$
-(Sec.~\ref{sec:exact}; $O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$): the first solve returns the lift
-$\hat t$, whose even part is $a=J\dg Ds$, the second returns the lift $s$, and the correction
-returns $y$. The three steps from $u$ to the restriction before the quark solve are computed as
-the coarse matrix $M_c$ of Eq.~\eqref{eq:Mc}.}
+\caption{One factorized coarse correction, the steps of Algorithm~\ref{alg:corr}, from $r$ (left)
+to $e$ (right) on its three lattices: the Pauli--Villars coarse solve in orange, the quark coarse
+solve in green, the coarse matrix $M_c$ of Eq.~\eqref{eq:Mc} in purple. $u_c$ is the result of
+the first coarse solve, $g_c=M_cu_c$ the right-hand side of the second, and $v=\Pro v_c$ its
+result on the whole lattice. In blue, after ``$=$'', the values for $r=\AR y$ in the right form
+with exact coarse solves and $s,\hat t\in\operatorname{range}\Pro$ (Sec.~\ref{sec:exact};
+$O_R=\Cpve\dg$, $O_M=1$, $O_L=\Ce$): the first solve returns the coarse vector of the lift
+$\hat t$, the second that of the lift $s$, and the correction returns $y$.}
 \label{fig:correction}
 \end{figure}
 
