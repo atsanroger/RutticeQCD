@@ -17,7 +17,7 @@ cuda_bridge/
 ├── include/
 │   ├── bridge_cuda.h             # The C interface Rust binds (every entry commented)
 │   ├── base/
-│   │   ├── alloc.cuh             # cudaMalloc that gives back what the memory pool keeps if refused
+│   │   ├── alloc.cuh             # Allocations that give back what the memory pool keeps if refused; the current device
 │   │   ├── constant.h            # Nc, Nd, the warp size
 │   │   ├── types.h               # Geometry, the halo of several processes, parameter structs
 │   │   ├── aosoa.cuh             # Blocks of 32 sites; GridStride
@@ -144,10 +144,12 @@ Conventions:
 - The fields of the Rust side (`DeviceBuffer`) come from the stream-ordered memory pool of the
   device (`cudaMallocAsync`, freed by `cudaFreeAsync` on the default stream, on which every
   kernel runs), set to keep what is freed; until 2026-10-20 every field was a `cudaMalloc` of
-  its own and freeing one waited for the device. The scratch of the library itself
-  (`linalg/blas.cu`, `multigrid/dense.cu`) is still `cudaMalloc`, by
-  `bridge_cuda::malloc_or_trim` (`base/alloc.cuh`): if the device refuses, what the pool keeps
-  unused is given back and the allocation tried once more, as the Rust side does for its own.
+  its own and freeing one waited for the device. The scratch of `multigrid/dense.cu` comes
+  from the same pool on the caller's stream (`bridge_cuda::malloc_async_or_trim`); the
+  reduction buffers that `linalg/blas.cu` keeps between calls are `cudaMalloc`
+  (`bridge_cuda::malloc_or_trim`). Both are in `base/alloc.cuh`: if the device refuses, what
+  the pool keeps unused is given back and the allocation tried once more, as the Rust side
+  does for its own.
   Under WSL the device takes more than it has (it pages to the host), so that path has not
   been seen to run.
 - The coarse operator of the domain-wall multigrid is made and kept on the device: P† of each

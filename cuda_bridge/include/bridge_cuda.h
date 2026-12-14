@@ -120,8 +120,12 @@ void bridge_cuda_hop_faces_halo_f64(
     double* d_faces, double* d_inside, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     const int* block, int vectors, const BridgeCudaHalo* halo, cudaStream_t stream);
-int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n);
-int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, double cutoff);
+// The dense matrix of the last level below the coarse lattice (multigrid/dense.cu), n x n
+// complex, row-major (re, im), double precision: its inverse by LU, or |H|^+ of its Hermitian
+// part H, eigenvalues below cutoff times the largest dropped. Queued on `stream`, which they
+// wait for once, at the end; 0, the info of cuSOLVER (> 0: singular), or a negative status.
+int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaStream_t stream);
+int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, double cutoff, cudaStream_t stream);
 
 // The hops H (b - c Y) in on the whole lattice, sorted by whether a leg comes from another
 // block of `block` sites (fermion/hops.cuh, hop_faces_kernel): inside += the legs where it does

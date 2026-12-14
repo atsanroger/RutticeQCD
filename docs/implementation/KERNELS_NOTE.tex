@@ -516,6 +516,10 @@ For coarse site $X$, test vector $i$, chirality $c$:
 \end{align}
 The last line is what the kernel computes: one read of the folded P per pair $(s,L_s-1-s)$. A thread
 for each (coarse site, component), up to 8 vectors per read of P, which is most of the cost.
+The launcher uses \code{fold\_restrict\_tiled\_kernel} instead where it can: a block for each
+coarse site, with a thread for each row of P of a fine site, which reads P coalesced into shared
+memory. It needs $2n\le1024$ threads and its shared memory within the device's limit; otherwise
+the kernel above runs.
 
 \subsection{\code{fold\_prolong\_kernel}: fine $=P$coarse}
 
@@ -749,7 +753,8 @@ r_j(t) = \sum_{t'}D(t,t')e_j(t') = D(t,t'_*)\,\hat e_j\quad\text{with }t'_*\in\{
 \end{equation}
 The response at $t$ comes from one source only, and which one tells whether it is $A(t)$ or a
 $B_d(t)$. The dense inverse (LU) and $|H|^{-1}$ of the last level are done by cuSOLVER
-(\code{dense.cu}).
+(\code{dense.cu}), on the caller's stream with scratch from the stream-ordered pool. Each of the
+two waits once, at its end, because the caller needs the info of cuSOLVER on the host.
 
 %======================================================================
 \section{Linear algebra: \code{blas.cuh}}
