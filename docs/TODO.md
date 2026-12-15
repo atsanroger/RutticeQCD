@@ -8,6 +8,27 @@ Priorities: finishing the multigrid paper (`docs/mg_background/MDWF_MULTIGRID_NO
 first; the structural items after it, in the order given. Last reviewed 2026-10-21 (the
 paper's numbers at 6d5bf18, released as 0.3.2).
 
+## Where things stand (2026-12-15)
+
+The sections below were written as the work went and are not all current; this one is.
+
+1. **Next: the MG note on arXiv.** The requirements set on 2026-10-26 ("Multigrid paper" below):
+   - More configurations, the third baseline, the volume trend: done. Four 24³×48 configurations;
+     Table `tab:volume` (12⁴ to 24³×48) with BiCGStab on Ã_L and Chebyshev-preconditioned GCR(2).
+   - A dynamical ensemble: not done; HMC is in the note's Future work. Open decision: the first
+     arXiv version without it (recommended: the note is a method paper, and HMC goes into its own
+     paper, decided 2026-10-27), or wait for it (needs compute access, see 2).
+   - The journal's length: not done. The note is `article` class, 51 pages; revtex and a cut to
+     PRD length remain. MG_WALKTHROUGH (28 pages) already holds the line-by-line derivations.
+   - For the final build: `\shownewfalse` (146 `\New` marks); `check_manifest.py` lists 29
+     numbers as NOCHECK (not compared with a log by the script), to be looked at once.
+2. **Then: the multigrid in HMC (second paper).** On the dynamical 16⁴ the multigrid is 3.4–4.2×
+   slower per trajectory than CG, because CG needs only about 300 iterations there. It needs a
+   volume where CG takes more than about 1300 iterations, so it waits for compute access (the
+   talk with Kanamori).
+3. **Low priority:** several GPUs (one GPU here), a HIP port (on hold).
+4. **Done:** the review of the CUDA code against CLAUDE.md (2026-12-11 to 12-15, CHANGELOG).
+
 ## The aim of 1.0 (decided 2026-10-21)
 
 Production MDWF propagators and HMC, on one GPU and on several, that people outside can use
