@@ -32,6 +32,9 @@
 \newcommand{\Co}{D_{oo}}
 \newcommand{\Cpve}{D_{\mathrm{PV},ee}}
 \newcommand{\Cpvo}{D_{\mathrm{PV},oo}}
+\newcommand{\Pq}{\Pro_q}
+\newcommand{\Pv}{\Pro_v}
+\newcommand{\Dsym}{D_{\mathrm{sym}}}
 \newcommand{\code}[1]{\texttt{\small #1}}
 % ----- algorithms, in the layout of Kanamori's dwf_multigrid note -----
 \newcounter{alg}
@@ -137,9 +140,13 @@ $\tau$ & shift of the regularized Pauli--Villars solve & \ref{sec:coarsesolve} &
 $\mathcal D_\ell$, $B_\ell$, $\Pro_\ell$ & operator, diagonal blocks, prolongation of level $\ell$ & \ref{sec:coarsesolve} & \\
 $H$, $\mathcal Y$, $\ell$, $T_d$ & $\AR\dg\AR$; filter block; interval map; Chebyshev polynomial & \ref{sec:filter} & $\Phi$ for $\mathcal Y$\\
 $\mathcal M$, $\nu$, $\kappa_s$ & cycle; smoother steps; smoother interval ratio & \ref{sec:cycle} & \\
+$\theta_i$, $g_{i+1}$ & lowest Ritz value of $H$ after round $i$; gain of the probe & \ref{sec:autoboot} & \\
 $|z\rangle$, $|q\rangle$, $\gamma_j$, $\beta$ & GCR direction, $\tilde A|z\rangle$, orthogonalization, step length & \ref{sec:gcr} & \\
+$\Dsym$, $\Pq$, $\Pv$ & $DB_5^{-1}$; split bases of the quark and Pauli--Villars factors & \ref{sec:splitbasis} & \\
+$H_5$, $H_c$ & $\Gfive\Dsym$; $\Pq\dg H_5\Pq=\Sigma\Dc$ & \ref{sec:splitbasis} & \\
 $N$ & $c[Y,W]D^{-1}$, the error of $\Gfive D^{-1}\Gfive$ for $D\dg$ & \ref{sec:c4} & \\
 $\mathcal A$, $W(\mathcal A)$, $\kappa_\lambda$ & $\tilde A\mathcal M$; field of values; eigenvalue condition number & \ref{sec:why} & \\
+$\zeta_i$, $\xi_i$, $\Pi$ & fine residual of a coarse direction; $\zeta_i/\sigma_i$; pair ratio & \ref{sec:spurious} & \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -638,8 +645,23 @@ empty for $x\ne y$, so $(M_c)_{xy}=0$ for $x\ne y$. Each diagonal block $(M_c)_{
 $n_c\times n_c$ matrix, with $n_c$ the number of columns of $\Pro$ on one block. We build it
 by applying the three steps to the $n_c$ unit vectors of one coarse site; since every block is
 diagonal, one unit vector placed on all coarse sites at once gives one column of every block.
-In the right form $O_M=1$ and $M_c=\Pro\dg JJ\dg\Pro$. $M_c$ contains no gauge links, so it
-changes only with $\Pro$, the form and $\alpha$.
+$M_c$ contains no gauge links, so it changes only with $\Pro$, the form and $\alpha$.
+
+\paragraph{$M_c$ in the right form.} There $O_M=1$ and $M_c=\Pro\dg JJ\dg\Pro$. $JJ\dg$ keeps the
+even sites of a field and sets the odd ones to zero, so $1-JJ\dg$ keeps the odd sites. With
+$\Pro\dg\Pro=1$,
+\begin{equation}
+M_c=\Pro\dg JJ\dg\Pro=\Pro\dg\Pro-\Pro\dg\big(1-JJ\dg\big)\Pro=1-\Pro\dg\big(1-JJ\dg\big)\Pro .
+\end{equation}
+For a coarse vector $|c\rangle$,
+\begin{equation}
+\langle c|M_c|c\rangle=\big\|J\dg\Pro|c\rangle\big\|^2\ge0,\qquad
+\langle c|\big(1-M_c\big)|c\rangle=\big\|(1-JJ\dg)\Pro|c\rangle\big\|^2\ge0 ,
+\end{equation}
+the norms of the even and odd parts of $\Pro|c\rangle$, using $(JJ\dg)^2=JJ\dg$. So $M_c$ is
+Hermitian with $0\le M_c\le1$, and $M_c=1$ only if every column of $\Pro$ vanishes on the odd
+sites. Since the columns are made from lifts on all sites, $M_c\neq1$, and the correction needs
+$M_c$ in the right form too.
 
 \begin{figure}[htbp]
 \centering
@@ -903,8 +925,14 @@ J O_R|r\rangle&=J\Spv\dg|u\rangle,\qquad |u\rangle\equiv(\Cpve\dg)^{-1}\Ce^{-1}|
 \end{align}
 The first solve returns the Pauli--Villars lift of $|u\rangle$, not of $|a\rangle$. $|u\rangle$ differs from $|a\rangle$ by the
 site-local matrix $(\Cpve\dg)^{-1}\Ce^{-1}$, which mixes the slices $s$ and the spin, so its lift
-is in general not in the span of the $\hat t_j$ made from $a$. The correction is then only
-approximate. In practice the left form converges within a few iterations of the right form (note
+is in general not in the span of the $\hat t_j$ made from $a$. If it were, $\hat t'=\Pro|c_1'\rangle$ with even
+part $|u\rangle$, the second solve would get
+\begin{equation}
+M_c|c_1'\rangle=\Pro\dg JO_M|u\rangle=\Pro\dg J\,\Ce\Cpve\dg(\Cpve\dg)^{-1}\Ce^{-1}|a\rangle=\Pro\dg J|a\rangle ,
+\end{equation}
+the right-hand side of the right form, would return $|s\rangle$, and $|e\rangle=O_LJ\dg|s\rangle=\Ce^{-1}|y\rangle=|y'\rangle$.
+So the left form is exact exactly when the lift of $|u\rangle$ lies in $\operatorname{range}\Pro$, which the
+basis does not provide. The correction is then only approximate. In practice the left form converges within a few iterations of the right form (note
 Sec.~V), so the cycle does not need the exactness.
 
 \subsection{The coarse operators by probing}
@@ -933,7 +961,7 @@ by leg (direction and sign), and split each leg into the part that stays inside 
 part that crosses to the neighbor block:
 \begin{align}
 D|\phi\rangle&=D_{\mathrm{diag}}|\phi\rangle+\sum_{\text{legs }l}H_l|\phi\rangle\nonumber\\
-&=\underbrace{C|\phi\rangle+\sum_lH_l^{\rm in}|\phi\rangle}_{\text{stays in }X}
+&=\underbrace{D_{\mathrm{diag}}|\phi\rangle+\sum_lH_l^{\rm in}|\phi\rangle}_{\text{stays in }X}
 +\sum_l\underbrace{H_l^{\rm cross}|\phi\rangle}_{\text{comes from }X\pm\hat\mu} .
 \end{align}
 Restricting to block $X$,
@@ -975,7 +1003,35 @@ so each component is multiplied by $\sigma_k^2/(\sigma_k^2+\tau)$: close to $1$ 
 $\sigma_k\gg\sqrt\tau$, close to $\sigma_k^2/\tau$ for $\sigma_k\ll\sqrt\tau$. With stout smearing
 the Galerkin factor has singular values far below those of the fine $\Dpv$ (note Sec.~V.C.3); the
 exact solve would amplify those directions by $1/\sigma_k$, and the shift caps the amplification at
-$1/(2\sqrt\tau)$. CG on $X\dg X+\tau$ needs one application of $X$ and one of $X\dg$ per iteration.
+$1/(2\sqrt\tau)$: from $(\sigma_k-\sqrt\tau)^2\ge0$,
+\begin{equation}
+\sigma_k^2+\tau\ge2\sigma_k\sqrt\tau,\qquad \frac{\sigma_k}{\sigma_k^2+\tau}\le\frac1{2\sqrt\tau}
+\approx16\quad(\tau=10^{-3}),
+\end{equation}
+with equality at $\sigma_k=\sqrt\tau$.
+
+\paragraph{Why the coarse factor can have small singular values.} The fine $\Dpv$ has unit mass, so
+its singular values stay away from zero. The Galerkin projection keeps that bound only through the
+field of values $F(M)=\{\langle v|M|v\rangle/\langle v|v\rangle:|v\rangle\neq0\}$ of the fine operator
+$M$. Take a coarse vector $|c\rangle$ with $\||c\rangle\|=1$; then $\|\Pro|c\rangle\|=1$ since
+$\Pro\dg\Pro=1$. By the Cauchy--Schwarz inequality $\|w\|\ge|\langle c|w\rangle|$ for a unit $|c\rangle$, so
+\begin{align}
+\big\|\Pro\dg M\Pro|c\rangle\big\|&\ge\big|\langle c|\Pro\dg M\Pro|c\rangle\big|\nonumber\\
+&=\big|\langle\Pro c|M|\Pro c\rangle\big|\ge\min_{z\in F(M)}|z| ,
+\end{align}
+the last step because $\langle\Pro c|M|\Pro c\rangle$ with $\|\Pro c\|=1$ is a point of $F(M)$.
+The smallest singular value is the minimum of the left side over unit $|c\rangle$, so
+\begin{equation}
+\sigma_{\min}\big(\Pro\dg M\Pro\big)\ge\min_{z\in F(M)}|z| .
+\end{equation}
+For a Hermitian positive definite $M$, $F(M)$ is the interval from its lowest to its highest
+eigenvalue, and the bound is $\sigma_{\min}(M)$: the coarse operator has no singular value below
+that of $M$. $\Dpv$ is not Hermitian, and the bound is only the distance of $F(\Dpv)$ from $0$.
+A coarse singular value near zero needs a unit $|x\rangle=\Pro|c\rangle$ with $\Pro\dg\Dpv|x\rangle\approx0$,
+although $\|\Dpv|x\rangle\|\ge\sigma_{\min}(\Dpv)$. So $\Dpv|x\rangle$ is nearly orthogonal to
+$\operatorname{range}\Pro$, and $\langle x|\Dpv|x\rangle=\langle c|\Pro\dg\Dpv|x\rangle\approx0$ is a point of
+$F(\Dpv)$ near the origin, which the bound allows. The note's Table~pvsv measures this with stout
+smearing. CG on $X\dg X+\tau$ needs one application of $X$ and one of $X\dg$ per iteration.
 Both factors stop at $|r|^2/|b|^2<10^{-2}$ (for the Pauli--Villars factor, the residual of the normal
 equation).
 
@@ -998,6 +1054,18 @@ preconditioner $M_\ell$ on level $\ell$ is defined from the one below (Algorithm
 \item \kw{return} $|z\rangle+B_\ell^{-1}\big(|r\rangle-\mathcal D_\ell|z\rangle\big)$\Cm{one block-Jacobi step}
 \end{steps}
 \end{algo}
+The basis of level $\ell+1$ is made on each super-block as $\Pro$ is on each block
+(Secs.~\ref{sec:agg} and~\ref{sec:cholqr}), from the restricted test vectors split by chirality,
+by Gram--Schmidt applied twice. $\mathcal D_{\ell+1}=\Pro_{\ell+1}\dg\mathcal D_\ell\Pro_{\ell+1}$ is
+nearest-neighbor for the reason of Sec.~\ref{sec:probe}, and its blocks are probed as there.
+
+\paragraph{The levels inside the even-odd solve.} BiCGStab solves the Schur system above on the even
+coarse sites, so its preconditioner must act on an even-site vector. It extends the vector by zero
+to the odd sites, applies $M_1$, and keeps the even part. This approximates the inverse of the
+Schur complement $\hat S=A_{ee}-B_{eo}A_{oo}^{-1}B_{oe}$ because of the identity of
+Sec.~\ref{sec:Sinv} on the coarse lattice: with $J$ now embedding the even coarse sites,
+$\hat S^{-1}=J\dg\Dc^{-1}J$. So if $M_1\approx\Dc^{-1}$, then $J\dg M_1J\approx\hat S^{-1}$, which is
+the map just described.
 
 % ======================================================================
 % ======================================================================
@@ -1080,6 +1148,65 @@ $1/\mu$ on such outliers. So the components along the missed modes are amplified
 $1/\mu$ against the rest, and the next coarse space contains them. The levels below are built from the second round on (in the first, on the filtered
 vectors, the coarse solves were as fast without them).
 
+\paragraph{A round as inverse iteration.} Line~5 approximates $\AR^{-1}|y_j\rangle$: four FGMRES
+steps on $\AR|x\rangle=|y_j\rangle$ from $|x\rangle=0$ give an approximate solution. Write the
+singular value decomposition $\AR=\sum_i\sigma_i|u_i\rangle\langle v_i|$, with $\sigma_i>0$ and
+orthonormal $|u_i\rangle$ and $|v_i\rangle$. Then $\AR^{-1}=\sum_i\sigma_i^{-1}|v_i\rangle\langle u_i|$, and
+\begin{equation}
+\AR^{-1}|y_j\rangle=\sum_i|v_i\rangle\,\frac{\langle u_i|y_j\rangle}{\sigma_i} .
+\end{equation}
+Each right singular vector $|v_i\rangle$ is weighted by $1/\sigma_i$, so, unless $\langle u_i|y_j\rangle$
+happens to be small, the result leans toward the $|v_i\rangle$ of the smallest $\sigma_i$. Those are
+the eigenvectors of the lowest eigenvalues $\sigma_i^2$ of $H=\AR\dg\AR$, which the setup looks for.
+A round is therefore one step of inverse iteration on the $n$ vectors, made affordable by the cycle.
+Line~6 orthonormalizes through the Gram matrix: with $\mathcal Y\dg\mathcal Y=V\Lambda V\dg$,
+\begin{equation}
+\mathcal Y\to\mathcal YV\Lambda^{-1/2},\qquad
+\big(\mathcal YV\Lambda^{-1/2}\big)\dg\big(\mathcal YV\Lambda^{-1/2}\big)
+=\Lambda^{-1/2}V\dg V\Lambda V\dg V\Lambda^{-1/2}=1 .
+\end{equation}
+
+\subsection{How many rounds (note Sec.~III.D.2)}
+\label{sec:autoboot}
+\paragraph{What is measured.} After a round the $n$ vectors $\mathcal Y$ are orthonormal. The Ritz
+values of $H$ on their span are the eigenvalues of the $n\times n$ matrix
+\begin{equation}
+\mathcal Y\dg H\mathcal Y=\mathcal Y\dg\AR\dg\AR\mathcal Y=\big(\AR\mathcal Y\big)\dg\big(\AR\mathcal Y\big),
+\end{equation}
+which costs one application of $\AR$ per vector. Call the lowest one $\theta_i$ after round $i$ and
+its Ritz vector $|\phi_i\rangle$ (the filter gives $\theta_0$, $|\phi_0\rangle$). The rule watches
+$\theta_i$ and not the residual $\|H|\phi_i\rangle-\theta_i|\phi_i\rangle\|$. At small mass $\theta_i$
+falls below single-precision rounding relative to the largest eigenvalue of $H$, so the residual
+stops falling while $\theta_i$ still decreases.
+
+\paragraph{The probe.} A round updates all $n$ vectors. Before doing round $i+1$, the rule tries its
+cycle on the single vector $|\phi_i\rangle$. The cycle $\mathcal M_{i+1}$ of round $i+1$ is built
+from the current vectors, the output of round $i$; the cycle that round $i$ used was built from
+older vectors and cannot show what round $i$ gained. The same four FGMRES steps give
+\begin{equation}
+|x\rangle=\textsc{Fgmres}_4\big(\AR,\mathcal M_{i+1},|\phi_i\rangle\big),\qquad
+\tilde\theta_{i+1}=\frac{\langle x|H|x\rangle}{\langle x|x\rangle}=\frac{\|\AR|x\rangle\|^2}{\|x\|^2},\qquad
+g_{i+1}=\frac{\theta_i}{\tilde\theta_{i+1}} .
+\end{equation}
+$\tilde\theta_{i+1}$ is the Rayleigh quotient of $H$ at the updated vector. If the full round
+improves the span as much as the probe improves $|\phi_i\rangle$, $g_{i+1}$ is the factor by which
+$\theta$ falls. The setup stops when $g_{i+1}<g_{\min}=4$. Then $\mathcal Y$ is left as it is, and
+$\mathcal M_{i+1}$, already built from it, is the cycle of the solve. Otherwise round $i+1$ runs with
+$\mathcal M_{i+1}$.
+
+\paragraph{The limits.} The first two rounds run without the probe. With a small coarse space or
+few smoother steps the cycle of the second round can lower the Rayleigh quotient of $|\phi_1\rangle$
+by less than $g_{\min}$ while the vectors are still far from the low modes, and the probe would
+stop too early (the note's Sec.~V.C.4 gives the case). At most eight rounds run. The probe adds
+four FGMRES steps on one vector and one Ritz pair per round, against $4n$ FGMRES steps for a round.
+
+\paragraph{Rounds added during the solve.} The probe tests the cycle on $\AR$; the outer solve may
+run on $\AL$. So the solve can also ask for rounds. GCR counts as stalled when the largest
+$|r|^2/|b|^2$ of its last ten iterations has fallen by less than a factor $10$. Then the setup runs
+one more round on the current $\mathcal Y$, builds the new cycle, and GCR continues from its
+current solution. Rounds of the setup and rounds added this way are at most eight together; a solve
+that stalls after eight stops.
+
 \subsection{Cost and memory}
 The development log gives one measurement, on $24^4$ ($L_s=8$, $m=0.001$, 20 filtered vectors,
 levels below; the $24^3\times48$ runs of the note use 16): the filter about 35\,s and the setup in
@@ -1128,7 +1255,16 @@ The residual after $k$ steps is $|r_k\rangle=R_k(\tilde A)|r_0\rangle$ with the 
 \begin{equation}
 R_k(\lambda)=\frac{T_k\big((\bar\lambda-\lambda)/\delta\big)}{T_k(\sigma)},\qquad R_k(0)=1,
 \end{equation}
-which is at most $1/T_k(\sigma)$ in modulus on the interval. The eigenvalues of $\tilde A$ are
+which is at most $1/T_k(\sigma)$ in modulus on the interval, since there
+$|(\bar\lambda-\lambda)/\delta|\le1$ and $|T_k|\le1$ on $[-1,1]$. For $\sigma>1$,
+$T_k(\sigma)=\cosh(k\operatorname{arccosh}\sigma)$. With $\lambda_{\rm lo}=\lambda_{\rm hi}/\kappa_s$,
+\begin{equation}
+\sigma=\frac{\lambda_{\rm hi}+\lambda_{\rm lo}}{\lambda_{\rm hi}-\lambda_{\rm lo}}=\frac{\kappa_s+1}{\kappa_s-1} .
+\end{equation}
+For $\nu=8$, $\kappa_s=10$: $\sigma=11/9=1.2222$, $\operatorname{arccosh}\sigma=0.6549$,
+$T_8(\sigma)=\cosh5.239=94.3$. For $\nu=12$, $\kappa_s=30$: $\sigma=31/29=1.0690$,
+$\operatorname{arccosh}\sigma=0.3693$, $T_{12}(\sigma)=\cosh4.431=42.0$. These are the factors
+$1/94$ and $1/42$ of the note. The eigenvalues of $\tilde A$ are
 complex, and the interval is real; the polynomial also stays small, though less, on the thin
 ellipses with foci $\lambda_{\rm lo}$ and $\lambda_{\rm hi}$, which is how the note describes the
 smoother (an ellipse with real foci). With $\ell$ of
@@ -1217,6 +1353,177 @@ $|q\rangle$, and $|r\rangle=|\rho\rangle-\tilde A|y\rangle$ holds exactly after 
 the price of no optimality over the whole Krylov space. As described in the note's Appendix~\ref{N-sec:cgform}, the code
 also recomputes the true residual $|\rho\rangle-\tilde A|y\rangle$ after a fixed number of steps
 and restarts from it; Algorithm~\ref{alg:gcr} leaves this out.
+
+% ======================================================================
+% ======================================================================
+\section{A split basis for the quark factor (note Sec.~III.F)}
+\label{sec:splitbasis}
+The shared basis $\Pro$ serves both factors. This section derives the variant of the note in which
+the quark factor has its own basis, chosen so that its coarse operator keeps a chirality symmetry
+that $\Pro\dg D\Pro$ lacks at $c\neq0$. The note uses it at $L_s=16$ (note Sec.~V.E); the smoother,
+the Pauli--Villars factor and the outer solver are unchanged.
+
+\paragraph{What is lost at $c\neq0$.} For Wilson fermions $\gamma_5W\gamma_5=W\dg$, and the
+Galerkin operator with a chirality-split basis inherits it: the coarse operator times the coarse
+chirality matrix is Hermitian. For the M\"obius operator Sec.~\ref{sec:g5} gives
+$\Gfive D\Gfive-D\dg=c\,[Y\dg,W\dg]\neq0$, so $D$ is not $\Gfive$-Hermitian and the same steps
+fail for $\Pro\dg D\Pro$. Sec.~\ref{sec:b5} found the exact relation
+$\Gfive D\dg\Gfive=B_5DB_5^{-1}$ with the site-local $B_5=b-cY$. We use it to build an operator
+that is $\Gfive$-Hermitian and has the same inverse as $D$ up to a site-local factor.
+
+\paragraph{The operator $\Dsym$.} Define
+\begin{equation}
+\Dsym\equiv DB_5^{-1},\qquad D^{-1}=B_5^{-1}\Dsym^{-1} .
+\label{eq:Dsym}
+\end{equation}
+The second form is the inverse of the first: $D=\Dsym B_5$, so $D^{-1}=B_5^{-1}\Dsym^{-1}$.
+Insert Eq.~\eqref{eq:Dsplit}, $D=D_{\mathrm{diag}}-\frac12KB_5$, one step per line:
+\begin{align}
+\Dsym&=\Big(D_{\mathrm{diag}}-\tfrac12KB_5\Big)B_5^{-1}\nonumber\\
+&=D_{\mathrm{diag}}B_5^{-1}-\tfrac12K .
+\end{align}
+$D_{\mathrm{diag}}$ and $B_5$ both act within one site, so $D_{\mathrm{diag}}B_5^{-1}$ does too, and the only
+hop of $\Dsym$ is $-\frac12K$, the hop of Shamir's operator. So $\Dsym$ is a one-hop operator, as
+$D$ is, and its Galerkin coarse operator has nine points (Sec.~\ref{sec:probe}).
+
+\paragraph{$\Dsym$ is $\Gfive$-Hermitian.} Two facts from Sec.~\ref{sec:b5} are used:
+$\Gfive B_5\dg\Gfive=B_5$ and $\Gfive D\dg\Gfive=B_5DB_5^{-1}$. Also $\Gfive^2=1$ and
+$(B_5^{-1})\dg=(B_5\dg)^{-1}$. Then
+\begin{align}
+\Gfive\Dsym\dg\Gfive&=\Gfive\big(DB_5^{-1}\big)\dg\Gfive=\Gfive(B_5\dg)^{-1}D\dg\Gfive\nonumber\\
+&=\big(\Gfive(B_5\dg)^{-1}\Gfive\big)\big(\Gfive D\dg\Gfive\big)\nonumber\\
+&=\big(\Gfive B_5\dg\Gfive\big)^{-1}\,B_5DB_5^{-1}\nonumber\\
+&=B_5^{-1}B_5DB_5^{-1}=DB_5^{-1}=\Dsym .
+\label{eq:Dsymherm}
+\end{align}
+The second line inserts $\Gfive^2=1$ between the two factors. The third uses
+$\Gfive X^{-1}\Gfive=(\Gfive X\Gfive)^{-1}$, which holds for any invertible $X$ since $\Gfive^{-1}=\Gfive$.
+Multiplying Eq.~\eqref{eq:Dsymherm} by $\Gfive$ on both sides gives the form used below,
+\begin{equation}
+\Dsym\dg=\Gfive\Dsym\Gfive,\qquad\text{so}\qquad H_5\equiv\Gfive\Dsym\ \text{is Hermitian:}\quad
+H_5\dg=\Dsym\dg\Gfive=\Gfive\Dsym\Gfive\Gfive=H_5 .
+\label{eq:H5}
+\end{equation}
+
+\paragraph{The correction.} Replace $D^{-1}$ in Eq.~\eqref{eq:ARinv} by
+$B_5^{-1}\Dsym^{-1}$, and approximate $\Dsym^{-1}$ by its Galerkin inverse with a basis $\Pq$,
+\begin{equation}
+J\dg D^{-1}J=J\dg B_5^{-1}\Dsym^{-1}J\;\approx\;J\dg B_5^{-1}\,\Pq\big(\Pq\dg\Dsym\Pq\big)^{-1}\Pq\dg J .
+\end{equation}
+The Pauli--Villars factor keeps $J\dg\Pv(\Pv\dg\Dpv\dg\Pv)^{-1}\Pv\dg J$ with a basis $\Pv$ of its
+own. With the site-local factors $O_R$, $O_M$, $O_L$ of Sec.~\ref{sec:factor}, the correction of an
+even-site residual $|r\rangle$ is
+\begin{align}
+|e\rangle&=O_L\,J\dg B_5^{-1}\Pq\,\Dc^{-1}\,\Pq\dg J\,O_M\,J\dg\Pv\,
+\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg J\,O_R\,|r\rangle\nonumber\\
+&=O_L\,J\dg B_5^{-1}\Pq\,\Dc^{-1}\,M_c\,\big(\Pv\dg\Dpv\dg\Pv\big)^{-1}\Pv\dg J\,O_R\,|r\rangle,
+\label{eq:corrsplit}
+\end{align}
+with
+\begin{equation}
+\Dc=\Pq\dg\Dsym\Pq,\qquad M_c=\Pq\dg J\,O_M\,J\dg\Pv .
+\end{equation}
+$M_c$ now maps a coarse vector in the basis $\Pv$ to one in the basis $\Pq$; as in
+Sec.~\ref{sec:factor} it is one block per coarse site, since $J O_MJ\dg$ acts within a site.
+$B_5$ acts within a site and keeps the parity of the site, so $J\dg B_5^{-1}=B_{5,e}^{-1}J\dg$ with
+$B_{5,e}$ the even-site part of $B_5$. In Eq.~\eqref{eq:corrsplit} $B_{5,e}^{-1}$ acts first and
+$O_L$ after it. The two cannot be swapped for $\alpha\neq1$, where $O_L=Q_e^{-1}$ (the table of
+Sec.~\ref{sec:factor}) does not commute with $B_{5,e}^{-1}$: $Q$ is diagonal in $s$ with unequal
+entries (Sec.~\ref{sec:neff}), and $B_5=b-cY$ contains the shift $Y$ in $s$.
+
+\paragraph{Which vectors the bases must contain.} Follow $|r\rangle=\AR|y\rangle$ in the right
+form through Eq.~\eqref{eq:corrsplit}, with exact coarse solves, as in Sec.~\ref{sec:lifts}. The
+first solve is the same as there: it returns $|\hat t\rangle$ if
+$|\hat t\rangle\in\operatorname{range}\Pv$, by Eq.~\eqref{eq:galexact}. Write
+$|\hat t\rangle=\Pv|c_1\rangle$. In the right form $O_M=1$, so the right-hand side of the second solve is
+\begin{equation}
+M_c|c_1\rangle=\Pq\dg JJ\dg\Pv|c_1\rangle=\Pq\dg JJ\dg|\hat t\rangle=\Pq\dg J|a\rangle
+=\Pq\dg D|s\rangle ,
+\end{equation}
+the third step because the even part of $|\hat t\rangle$ is $|a\rangle$, the last because
+$D|s\rangle=J|a\rangle$ (Sec.~\ref{sec:lifts}). By Eq.~\eqref{eq:galexact} with
+$\mathcal F=\Dsym$, the second solve returns the solution $|x\rangle$ of
+$\Dsym|x\rangle=D|s\rangle$, provided $|x\rangle\in\operatorname{range}\Pq$. Since
+$\Dsym|x\rangle=DB_5^{-1}|x\rangle$,
+\begin{align}
+DB_5^{-1}|x\rangle&=D|s\rangle\nonumber\\
+B_5^{-1}|x\rangle&=|s\rangle\qquad(D\text{ invertible})\nonumber\\
+|x\rangle&=B_5|s\rangle .
+\end{align}
+The last factors give
+\begin{equation}
+|e\rangle=O_LJ\dg B_5^{-1}|x\rangle=\Ce J\dg|s\rangle=\Ce\,\Ce^{-1}|y\rangle=|y\rangle .
+\end{equation}
+So the correction returns $|y\rangle$ when
+\begin{equation}
+|\hat t\rangle\in\operatorname{range}\Pv,\qquad B_5|s\rangle\in\operatorname{range}\Pq .
+\end{equation}
+The setup therefore builds $\Pv$ as in Sec.~\ref{sec:agg} from the $n$ test vectors
+$|\hat t_1\rangle,\dots,|\hat t_n\rangle$, and $\Pq$ from the $n$ test vectors
+$B_5|s_1\rangle,\dots,B_5|s_n\rangle$, which cost one site-local multiplication each. Each basis
+has $n_v=n$ test vectors and so $2n$ components per coarse site.
+
+\paragraph{Split $B_5|s\rangle$, not $|s\rangle$.} The chirality split of Sec.~\ref{sec:agg}
+must act on $B_5|s\rangle$ itself, for two reasons that both follow from the condition above.
+First, Sec.~\ref{sec:cholqr} puts a test vector in the range of its basis because the vector is
+the sum of its split parts. Splitting $B_5|s\rangle$ gives
+$\frac12(1\pm\Gfive)B_5|s\rangle$, whose sum is $B_5|s\rangle$, as needed. Second, the columns of
+$\Pq$ must be eigenvectors of $\Gfive$ for the symmetry of the next paragraph. The alternative,
+splitting $|s\rangle$ and then multiplying by $B_5$, gives the columns $B_5\frac12(1\pm\Gfive)|s\rangle$.
+Their sum is still $B_5|s\rangle$, but they are not eigenvectors of $\Gfive$ at $c\neq0$. To see
+this, take the adjoint of $\Gfive B_5\dg\Gfive=B_5$,
+\begin{equation}
+\Gfive B_5\Gfive=B_5\dg,\qquad\text{so}\qquad \Gfive B_5=B_5\dg\Gfive .
+\end{equation}
+For an eigenvector $\Gfive|v_\pm\rangle=\pm|v_\pm\rangle$,
+\begin{equation}
+\Gfive\big(B_5|v_\pm\rangle\big)=B_5\dg\Gfive|v_\pm\rangle=\pm B_5\dg|v_\pm\rangle ,
+\end{equation}
+which is $\pm B_5|v_\pm\rangle$ only if $B_5\dg|v_\pm\rangle=B_5|v_\pm\rangle$, that is
+$c\,(Y-Y\dg)|v_\pm\rangle=0$. At $c\neq0$ this fails in general, since $Y\dg\neq Y$
+(Sec.~\ref{sec:g5}). The two orders also span different spaces per lift:
+$\operatorname{span}\{B_5|s\rangle,\Gfive B_5|s\rangle\}$ against
+$\operatorname{span}\{B_5|s\rangle,B_5\Gfive|s\rangle\}=\operatorname{span}\{B_5|s\rangle,\Gfive B_5\dg|s\rangle\}$.
+
+\paragraph{The Pauli--Villars lifts are split as they are.} Apply Eq.~\eqref{eq:Dsym} at $m=1$:
+$\Dpv=D_{\mathrm{sym,PV}}B_{\mathrm{PV},5}$ with $B_{\mathrm{PV},5}=B_5|_{m=1}$ ($Y$, and so $B_5$, carries
+$m$ in its corners). The adjoint reverses the product,
+\begin{equation}
+\Dpv\dg=B_{\mathrm{PV},5}\dg\,D_{\mathrm{sym,PV}}\dg ,
+\end{equation}
+so the site-local factor stands on the left of the solve with $\Dpv\dg$, where it acts on the
+right-hand side, and not on the solution $|\hat t\rangle$. The vector that must lie in
+$\operatorname{range}\Pv$ is $|\hat t\rangle$ itself, and it is split directly.
+
+\paragraph{Chirality of the coarse operator.} Every column of $\Pq$ is an eigenvector of $\Gfive$,
+so, as in Sec.~\ref{sec:agg},
+\begin{equation}
+\Gfive\Pq=\Pq\Sigma,\qquad \Pq\dg\Gfive=\Sigma\Pq\dg ,
+\end{equation}
+the second form the adjoint of the first ($\Gfive$ and $\Sigma$ are Hermitian). With
+Eq.~\eqref{eq:H5},
+\begin{align}
+\Dc\dg&=\Pq\dg\Dsym\dg\Pq=\Pq\dg\Gfive\,\Dsym\,\Gfive\Pq\nonumber\\
+&=\Sigma\,\Pq\dg\Dsym\Pq\,\Sigma=\Sigma\,\Dc\,\Sigma .
+\end{align}
+Multiplying by $\Sigma$ from the left and using $\Sigma^2=1$,
+\begin{equation}
+\big(\Sigma\Dc\big)\dg=\Dc\dg\Sigma=\Sigma\Dc\Sigma\Sigma=\Sigma\Dc ,
+\end{equation}
+so $\Sigma\Dc$ is Hermitian. It is also the Galerkin projection of $H_5$:
+\begin{equation}
+H_c\equiv\Pq\dg H_5\Pq=\Pq\dg\Gfive\Dsym\Pq=\Sigma\,\Pq\dg\Dsym\Pq=\Sigma\Dc ,\qquad
+\Dc=\Sigma H_c .
+\label{eq:Hc}
+\end{equation}
+The same steps fail for the shared $\Pro\dg D\Pro$ at $c\neq0$ and for $\Dcpv$: the first line
+needs $D\dg=\Gfive D\Gfive$, which does not hold (Sec.~\ref{sec:g5}).
+
+\paragraph{Size.} Two bases of $n$ test vectors each have $2n+2n=4n$ columns per block, the same
+as one shared basis of $2n$ test vectors ($2n_v=4n$ with $n_v=2n$), so $\Pro$ takes the same memory.
+A coarse site has $2n$ components in each split basis against $4n$ in the shared one, so each
+block of a coarse operator has $(2n)^2$ entries against $(4n)^2=4\,(2n)^2$, a quarter. The note
+uses $n=20$, $40$ components per coarse site.
 
 % ======================================================================
 % ======================================================================
@@ -1531,6 +1838,199 @@ solver runs GCR(2) with coarse solves to $10^{-2}$, so $\mathcal M$ changes from
 neither bound applies directly. The note checks this case numerically (Sec.~V.D.4). One mechanism
 of failure with a fixed cycle, the one the note checks, is the repeated direction of the previous
 subsection, a plateau of the residual.
+
+\subsection{Spurious coarse directions of the two bases (note Sec.~V.E and App.~E)}
+\label{sec:spurious}
+The note explains the stalls at $L_s=16$ by coarse directions that the fine operator maps far
+outside the coarse space. This subsection derives the quantities it uses. Let $D_q$ be the quark
+operator that is coarsened and $\Pro$ its basis: $D_q=D$ with the shared $\Pro$, or $D_q=\Dsym$
+with $\Pro=\Pq$ (Sec.~\ref{sec:splitbasis}). In both cases $\Pro\dg\Pro=1$, so $\Pro\Pro\dg$ is
+the orthogonal projector onto $\operatorname{range}\Pro$.
+
+\paragraph{The ratio $\xi_i$.} Write the singular value decomposition of the coarse operator,
+\begin{equation}
+\Dc=\Pro\dg D_q\Pro=\sum_i\sigma_i|u_i\rangle\langle v_i|,\qquad \sigma_1\le\sigma_2\le\dots,
+\end{equation}
+with orthonormal coarse vectors $|u_i\rangle$ and $|v_i\rangle$, so $\Dc|v_i\rangle=\sigma_i|u_i\rangle$.
+The fine vector $\Pro|v_i\rangle$ has unit norm. Define its fine residual and the ratio
+\begin{equation}
+\zeta_i=\big\|D_q\Pro|v_i\rangle\big\|,\qquad \xi_i=\frac{\zeta_i}{\sigma_i} .
+\end{equation}
+Split $D_q\Pro|v_i\rangle$ into its parts inside and outside $\operatorname{range}\Pro$:
+\begin{align}
+D_q\Pro|v_i\rangle&=\Pro\Pro\dg D_q\Pro|v_i\rangle+\big(1-\Pro\Pro\dg\big)D_q\Pro|v_i\rangle\nonumber\\
+&=\Pro\Dc|v_i\rangle+|w_i^\perp\rangle=\sigma_i\Pro|u_i\rangle+|w_i^\perp\rangle,
+\qquad |w_i^\perp\rangle\equiv\big(1-\Pro\Pro\dg\big)D_q\Pro|v_i\rangle .
+\end{align}
+The two parts are orthogonal, since $\Pro\dg|w_i^\perp\rangle=(\Pro\dg-\Pro\dg\Pro\Pro\dg)D_q\Pro|v_i\rangle=0$.
+So their squared norms add, with $\|\Pro|u_i\rangle\|=1$:
+\begin{align}
+\zeta_i^2&=\sigma_i^2+\big\||w_i^\perp\rangle\big\|^2,\nonumber\\
+\big\||w_i^\perp\rangle\big\|&=\sqrt{\zeta_i^2-\sigma_i^2}=\sigma_i\sqrt{\xi_i^2-1} .
+\end{align}
+The first line also gives $\zeta_i\ge\sigma_i$, that is $\xi_i\ge1$, with equality only when
+$D_q$ maps $\Pro|v_i\rangle$ into $\operatorname{range}\Pro$.
+
+\paragraph{What an exact coarse step leaves.} Take a fine residual $|h\rangle$ and the exact coarse
+step $|e\rangle=\Pro\Dc^{-1}\Pro\dg|h\rangle$. Expand the coarse vector in the left singular
+vectors, $\Pro\dg|h\rangle=\sum_i h_i|u_i\rangle$ with $h_i=\langle u_i|\Pro\dg|h\rangle$. Since
+$\Dc^{-1}|u_i\rangle=|v_i\rangle/\sigma_i$,
+\begin{align}
+D_q|e\rangle&=\sum_i\frac{h_i}{\sigma_i}D_q\Pro|v_i\rangle
+=\sum_ih_i\Pro|u_i\rangle+\sum_i\frac{h_i}{\sigma_i}|w_i^\perp\rangle\nonumber\\
+&=\Pro\Pro\dg|h\rangle+\sum_i\frac{h_i}{\sigma_i}|w_i^\perp\rangle ,\nonumber\\
+|h\rangle-D_q|e\rangle&=\big(1-\Pro\Pro\dg\big)|h\rangle-\sum_ih_i\,\frac{|w_i^\perp\rangle}{\sigma_i} .
+\end{align}
+The step removes the part of $|h\rangle$ in $\operatorname{range}\Pro$, but each coarse component
+$h_i$ adds the vector $-h_i|w_i^\perp\rangle/\sigma_i$ outside the range, of norm
+$|h_i|\sqrt{\xi_i^2-1}$. A direction with large $\xi_i$ thus turns a coarse component of the
+residual into a larger fine residual.
+
+\paragraph{$\xi_i$ in the split basis.} With Eq.~\eqref{eq:Hc}, $\Dc=\Sigma H_c$ with the Hermitian
+$H_c=\Pq\dg H_5\Pq$. Then $\Dc\dg\Dc=H_c\Sigma\Sigma H_c=H_c^2$. Let $H_c|w_i\rangle=\theta_i|w_i\rangle$ with
+real $\theta_i$ (the Ritz values of $H_5$ on $\operatorname{range}\Pq$) and orthonormal $|w_i\rangle$.
+Then $\Dc\dg\Dc|w_i\rangle=\theta_i^2|w_i\rangle$, so the singular values are $\sigma_i=|\theta_i|$, and the
+$|w_i\rangle$ serve as right singular vectors, $|v_i\rangle=|w_i\rangle$. $\Gfive$ is unitary, so
+\begin{equation}
+\zeta_i=\big\|\Dsym\Pq|v_i\rangle\big\|=\big\|\Gfive\Dsym\Pq|v_i\rangle\big\|=\big\|H_5\Pq|v_i\rangle\big\| .
+\end{equation}
+Let $|x\rangle=\Pq|v_i\rangle$ (unit norm) and expand it in the orthonormal eigenvectors of the Hermitian
+$H_5$, $H_5|\lambda_a\rangle=\lambda_a|\lambda_a\rangle$:
+$|x\rangle=\sum_ac_a|\lambda_a\rangle$ with $\sum_a|c_a|^2=1$. The Ritz value is the Rayleigh quotient,
+\begin{equation}
+\theta_i=\langle v_i|H_c|v_i\rangle=\langle x|H_5|x\rangle=\sum_a|c_a|^2\lambda_a ,
+\end{equation}
+a weighted mean of the eigenvalues. Its residual is
+\begin{align}
+\big\|(H_5-\theta_i)|x\rangle\big\|^2&=\langle x|H_5^2|x\rangle-2\theta_i\langle x|H_5|x\rangle+\theta_i^2\nonumber\\
+&=\zeta_i^2-2\theta_i^2+\theta_i^2=\zeta_i^2-\theta_i^2=\theta_i^2\big(\xi_i^2-1\big),
+\end{align}
+using $\langle x|H_5^2|x\rangle=\|H_5|x\rangle\|^2=\zeta_i^2$ and $\zeta_i=\xi_i|\theta_i|$. In the eigenvectors,
+\begin{equation}
+\big\|(H_5-\theta_i)|x\rangle\big\|^2=\sum_a|c_a|^2\,(\lambda_a-\theta_i)^2 ,
+\end{equation}
+the weighted variance of the $\lambda_a$ about their mean $\theta_i$. So a small $|\theta_i|$ with a
+large $\xi_i$ means that $|x\rangle$ is made of eigenvectors with $|\lambda_a|$ far above $|\theta_i|$, of
+both signs, whose weighted mean is near $0$. Such a Ritz value lies inside the gap of $H_5$ without
+an eigenvalue of $H_5$ nearby: a spurious Ritz value, the spectral pollution that the note cites.
+
+\paragraph{Wrong-wall ghosts.} Let $|\psi_0\rangle\approx\Pq|c\rangle$ be an eigenvector of $H_5$ with small
+$|\lambda|$, localized near one wall in $s$. By $\Gfive\Pq=\Pq\Sigma$, its reflection
+\begin{equation}
+|\phi\rangle=\Gfive|\psi_0\rangle\approx\Gfive\Pq|c\rangle=\Pq\Sigma|c\rangle
+\end{equation}
+also lies (approximately) in $\operatorname{range}\Pq$. $\Gfive=\gamma_5R$ reflects $s\to L_s-1-s$, so
+$|\phi\rangle$ sits at the other wall. Its Rayleigh quotient is
+\begin{equation}
+\langle\phi|H_5|\phi\rangle=\langle\psi_0|\Gfive\,\Gfive\Dsym\,\Gfive|\psi_0\rangle
+=\langle\psi_0|\Dsym|\phi\rangle ,
+\end{equation}
+a matrix element of $\Dsym$ between vectors at opposite walls, which can be small. Its residual
+norm is $\|H_5|\phi\rangle\|=\|\Dsym|\phi\rangle\|$, and nothing forces it to be small. A direction
+with a small Ritz value and a residual of order one is what the note calls a wrong-wall ghost; by
+the previous paragraph it has a large $\xi_i$.
+
+\paragraph{Telling the two apart (note App.~E).} For a unit coarse vector $|w\rangle$ let
+$\zeta(w)=\|H_5\Pq|w\rangle\|$. The residual identity above gives, for a Ritz vector,
+\begin{equation}
+\zeta(w)^2=\theta^2+\big\|(H_5-\theta)\Pq|w\rangle\big\|^2\ge\theta^2 .
+\end{equation}
+Let $|w'\rangle$ be the normalized projection of $\Sigma|w\rangle$ onto the span of the $k$ Ritz
+vectors used. The note's pair ratio is $\Pi(w)=\zeta(w')/\zeta(w)$. For a true mode $\Pq|w\rangle\approx|\psi_0\rangle$,
+$\zeta(w)\approx|\lambda|$ is small, by the residual identity with a small residual. The reflection
+$\Sigma|w\rangle$ is its ghost, whose residual the note measures at $\zeta=1.06$--$1.12$ in action~S on
+$16^4$, so $\Pi\gg1$. For a ghost the roles swap and $\Pi\ll1$. The thresholds
+$\Pi>10$ and $\Pi<0.2$ are the note's choice.
+
+% ======================================================================
+% ======================================================================
+\section{The reference solver and the other Krylov methods (note App.~C)}
+\label{sec:krylov}
+
+\subsection{CGNE with $\alpha$}
+The reference solver works on the left Schur factor $\mathcal K^{(\alpha)}=Q_e^{-1}\mathcal KQ_e$ of
+Eq.~\eqref{eq:Ksim}. Multiply $S|\psi_e\rangle=|\eta'_e\rangle$ by $Q_e^{-1}\Ce^{-1}$ and write
+$|\psi_e\rangle=Q_e|\chi\rangle$, one step per line:
+\begin{align}
+Q_e^{-1}\Ce^{-1}S|\psi_e\rangle&=Q_e^{-1}\Ce^{-1}|\eta'_e\rangle\nonumber\\
+Q_e^{-1}\mathcal KQ_e|\chi\rangle&=Q_e^{-1}\Ce^{-1}|\eta'_e\rangle\nonumber\\
+\mathcal K^{(\alpha)}|\chi\rangle&=Q_e^{-1}\Ce^{-1}|\eta'_e\rangle .
+\end{align}
+$\mathcal K^{(\alpha)}$ is not Hermitian, so CG runs on the normal equation, obtained by multiplying
+with $\mathcal K^{(\alpha)\dagger}$:
+\begin{equation}
+\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}|\chi\rangle=|g\rangle,\qquad
+|g\rangle=\mathcal K^{(\alpha)\dagger}Q_e^{-1}\Ce^{-1}|\eta'_e\rangle .
+\end{equation}
+$\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}$ is Hermitian, and
+$\langle\chi|\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}|\chi\rangle=\|\mathcal K^{(\alpha)}\chi\|^2>0$ for
+$|\chi\rangle\neq0$ when $\mathcal K^{(\alpha)}$ is nonsingular, so CG converges. Its condition number is
+$\kappa(\mathcal K^{(\alpha)})^2$, since the eigenvalues of $\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}$ are
+the squared singular values of $\mathcal K^{(\alpha)}$. Then $|\psi_e\rangle=Q_e|\chi\rangle$ and
+$|\psi_o\rangle$ follows from Eq.~\eqref{eq:psio}. The unknown $|\chi\rangle$ is on the right of the normal
+operator, which Bridge++ and Saad call CGNR; the note keeps the lattice name CGNE.
+
+\subsection{Mixed precision with reliable updates}
+The CG recurrence runs in single precision on the correction $|\hat x\rangle$ to the double-precision
+solution $|\chi\rangle$, with its own residual $|\hat r\rangle$. Each time $\|\hat r\|^2$ has fallen
+by $\delta=10^{-2}$ below its largest value since the last update:
+\begin{enumerate}
+\item add the correction in double precision, $|\chi\rangle\leftarrow|\chi\rangle+|\hat x\rangle$, and set
+$|\hat x\rangle=0$;
+\item recompute the true residual $|r\rangle=|g\rangle-\mathcal K^{(\alpha)\dagger}\mathcal K^{(\alpha)}|\chi\rangle$ in
+double precision and continue with $|\hat r\rangle=|r\rangle$ in single precision;
+\item keep the search direction.
+\end{enumerate}
+The rounding of the single-precision recurrence makes $|\hat r\rangle$ drift away from the true
+residual; step 2 removes the drift, and the stopping test uses the true residual. With every
+operation in double precision the same loop is plain CG; with every operation in single precision
+it is the solver of the Tikhonov system of Sec.~\ref{sec:coarsesolve}.
+
+\subsection{Two even-odd forms and $\kappa(D_{\mathrm{diag}})$}
+Boyle and Yamaguchi run CG on $S\dg S$; the reference here is CG on $\mathcal K\dg\mathcal K$. The two
+operators differ by a site-local factor on the left, $S=\Ce\mathcal K$. For matrices,
+$\sigma_{\max}(AB)\le\sigma_{\max}(A)\sigma_{\max}(B)$ and $\sigma_{\min}(AB)\ge\sigma_{\min}(A)\sigma_{\min}(B)$, so
+\begin{equation}
+\kappa(S)\le\kappa(\Ce)\,\kappa(\mathcal K),\qquad
+\kappa(\mathcal K)=\kappa(\Ce^{-1}S)\le\kappa(\Ce)\,\kappa(S) ,
+\end{equation}
+and the two condition numbers differ at most by the factor $\kappa(\Ce)$. $\Ce$ is $D_{\mathrm{diag}}$ on
+each even site, so $\kappa(\Ce)=\kappa(D_{\mathrm{diag}})$ for the $L_s\times L_s$ matrix (in $s$ and spin) of
+one site. With $D_{\mathrm{diag}}=d_++d_-Y$ and $\|Y\|=1$ for $|m|\le1$ (Sec.~\ref{sec:b5}), for any unit
+vector $|v\rangle$
+\begin{align}
+\|D_{\mathrm{diag}}v\|&\le d_+\|v\|+|d_-|\,\|Yv\|\le d_++|d_-|,\nonumber\\
+\|D_{\mathrm{diag}}v\|&\ge d_+\|v\|-|d_-|\,\|Yv\|\ge d_+-|d_-| ,
+\end{align}
+by the triangle inequality in both directions. So the singular values lie in
+$[d_+-|d_-|,\,d_++|d_-|]$ and, for $d_+>|d_-|$,
+\begin{equation}
+\kappa(D_{\mathrm{diag}})\le\frac{d_++|d_-|}{d_+-|d_-|},\qquad d_+=1+b(4-M_5),\quad d_-=1-c(4-M_5) .
+\end{equation}
+For $b=1.5$, $c=0.5$: at $M_5=1$, $d_+=5.5$, $d_-=-0.5$ and $\kappa\le6/5=1.2$; at $M_5=1.8$,
+$d_+=4.3$, $d_-=-0.1$ and $\kappa\le4.4/4.2=1.05$. With $\alpha$ the site factor is $\Ce Q_e$, and
+$\kappa(Q)=1/\alpha$ ($Q$ has the entries $1$ and $\alpha$ on orthogonal projections, Sec.~\ref{sec:neff}),
+so the bound grows by at most $1/\alpha$.
+
+\subsection{FGMRES in the bootstrap}
+FGMRES keeps the preconditioned directions $|z_k\rangle=\mathcal M|w_k\rangle$ and an orthonormal basis
+$|w_1\rangle,\dots$ with $|w_1\rangle=|b\rangle/\beta$, $\beta=\|b\|$. Step $k$ makes $\AR|z_k\rangle$ orthogonal to
+$|w_1\rangle,\dots,|w_k\rangle$ and normalizes the rest:
+\begin{equation}
+\AR|z_k\rangle=\sum_{i=1}^{k+1}h_{ik}|w_i\rangle,\qquad\text{so}\qquad \AR Z_k=W_{k+1}\bar H_k ,
+\end{equation}
+with $Z_k$ and $W_{k+1}$ the matrices of the vectors and $\bar H_k$ the $(k+1)\times k$ upper Hessenberg
+matrix of the $h_{ik}$. The iterate is $|x\rangle=Z_k|u\rangle$ for a coefficient vector $|u\rangle$ of length
+$k$. Its residual is
+\begin{equation}
+|b\rangle-\AR Z_k|u\rangle=W_{k+1}\big(\beta|e_1\rangle-\bar H_k|u\rangle\big),\qquad
+\big\||b\rangle-\AR|x\rangle\big\|=\big\|\beta|e_1\rangle-\bar H_k|u\rangle\big\| ,
+\end{equation}
+the second form because the columns of $W_{k+1}$ are orthonormal. So $|u\rangle$ solves a small
+least-squares problem. Givens rotations bring $\bar H_k$ to triangular form one column per step,
+so its residual norm is known after every step without forming $|x\rangle$. The orthogonalization
+is classical Gram--Schmidt applied twice, because one pass loses orthogonality on the strongly
+non-normal $\AR\mathcal M$ (note App.~C).
 
 % ======================================================================
 \section{Choices of the detail}
