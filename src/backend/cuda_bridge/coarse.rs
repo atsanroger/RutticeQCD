@@ -750,7 +750,7 @@ impl DeviceBasis {
                     std::f64::consts::FRAC_1_SQRT_2,
                     STREAM,
                 );
-                finish();
+                launched();
             };
             let mut gram_schmidt = n > 48;
             if !gram_schmidt {
@@ -1796,7 +1796,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                 STREAM,
             );
         }
-        finish();
+        launched();
         if let Some(coarse_site) = fail.download(sites)?.into_iter().position(|f| f != 0) {
             return Err(Box::new(MultigridError::SingularCoarseDiagonal {
                 coarse_site,
@@ -1902,7 +1902,11 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         crate::solver::preconditioner::multigrid::count::abs_inverse_blocks(self.sites, self.dim);
         let out = DeviceBuffer::<f64>::uninitialised(self.diag_f64.len)?;
         let scratch = DeviceBuffer::<f64>::uninitialised(2 * self.diag_f64.len)?;
-        assert!(self.dim <= 1024, "the |H|⁻¹ kernels: dim {} above 1024", self.dim);
+        assert!(
+            self.dim <= 1024,
+            "the |H|⁻¹ kernels: dim {} above 1024",
+            self.dim
+        );
         // SAFETY: the blocks of the sites, as many places for the results, and the scratch the
         // kernel asks for.
         unsafe {
@@ -1915,7 +1919,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                 STREAM,
             );
         }
-        finish();
+        launched();
         in_precision(&out)
     }
 

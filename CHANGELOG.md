@@ -17,6 +17,11 @@
   per block for any coarse dimension (before: up to 1024). Above 256 rows the restriction splits the
   rows of P among blocks, which makes it faster (17.0 → 14.7 ms at 260 rows in `fold_bench`);
   the inverses let a thread take several rows. The results are unchanged.
+- Device: the Rust wrappers of the block inverses, |H|⁻¹, the dense inverses of the last level
+  and the orthonormalization of P no longer wait for the whole device (`cudaDeviceSynchronize`,
+  two of them around each dense inverse); they check that the kernel was launched, and the
+  transfer that reads a result waits for it. The dense wrapper and that of |H|⁻¹ check the
+  sizes of their matrices.
 - Domain-wall propagator runs: `MultiGrid.Setup.bootstrap_maximum_number_of_rounds : n`. Where
   GCR stalls (|r|²/|b|² falls by less than 10 over 10 steps), one more bootstrap round of the
   kept test vectors, P and the coarse parts made again, and the solve goes on from its

@@ -128,12 +128,11 @@ fn must<T>(result: Result<T, CudaError>) -> T {
     result.unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// Wait for the kernels launched so far; an error of any of them shows here. The kernels are
-/// not waited for one by one: what needs their result on the host waits (a reduction, a
-/// transfer), and so does freeing memory they may still use.
-fn finish() {
-    // SAFETY: no arguments.
-    must(check(unsafe { cudaDeviceSynchronize() }));
+/// Panics if a kernel launched so far could not be launched (too many threads or too much shared
+/// memory for a block), without waiting for the kernels. The kernels are not waited for one by
+/// one: what needs their result on the host waits (a reduction, a transfer), and an error a
+/// kernel meets while it runs shows there.
+fn launched() {
     // A kernel that could not be launched is not an error of the device: it is asked for.
     // SAFETY: no arguments.
     must(check(unsafe { cudaGetLastError() }));
