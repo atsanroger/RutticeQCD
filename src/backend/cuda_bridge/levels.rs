@@ -468,10 +468,11 @@ fn dense_map<T: LevelReal>(
     what: &str,
     make: impl FnOnce(*mut f64, *const f64, i32) -> i32,
 ) -> Result<DeviceBuffer<T>, Box<dyn Error>> {
+    assert_eq!(dense.len, 2 * n * n, "{what}: not a dense {n} x {n} matrix");
     let out = DeviceBuffer::<f64>::zeros(dense.len)?;
-    finish();
+    // `make` waits for its stream before it returns the status.
     let status = make(out.ptr, dense.ptr, n as i32);
-    finish();
+    launched();
     match status {
         0 => {}
         s if s > 0 => {
@@ -1038,7 +1039,12 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
             );
             let out = DeviceBuffer::<f64>::uninitialised(diag.len)?;
             let scratch = DeviceBuffer::<f64>::uninitialised(2 * diag.len)?;
-            assert!(op.dim() <= 1024, "the |H|⁻¹ kernels: dim {} above 1024", op.dim());
+            assert!(
+                op.dim() <= 1024,
+                "the |H|⁻¹ kernels: dim {} above 1024",
+                op.dim()
+            );
+            assert_eq!(diag.len, 2 * op.sites() * op.dim() * op.dim());
             // SAFETY: the blocks of the level's sites, as many places for the results, and the
             // scratch the kernel asks for.
             unsafe {
@@ -1052,7 +1058,7 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
                     STREAM,
                 );
             }
-            finish();
+            launched();
             let mut converted = DeviceBuffer::<T>::uninitialised(out.len)?;
             convert(&mut converted, &out);
             abs_blocks.push(converted);
