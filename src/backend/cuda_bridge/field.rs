@@ -74,6 +74,13 @@ impl<T: DeviceReal> DeviceSpinor<T> {
                 lat.num_sites() / 2
             }
         };
+        // The kernels index a vector with an int (aosoa.cuh).
+        let floats = padded(sites) * ls * SPINOR;
+        assert!(
+            floats <= i32::MAX as usize,
+            "one vector of {floats} reals ({sites} sites, Ls {ls}) is past the 2^31 the device \
+             kernels index; split the lattice over more processes"
+        );
         Ok(Self {
             data: DeviceBuffer::zeros(vectors * padded(sites) * ls * SPINOR)?,
             lat: lat.clone(),

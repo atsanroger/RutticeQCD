@@ -2974,7 +2974,7 @@ fn mdwf_results(
 
 /// On several processes, each with its device (here threads of a `LocalComm` on one device),
 /// the domain-wall operator gives what it gives on one, bit for bit: the faces carry the half
-/// spinors of the legs and the surface sums every leg of a site in the order of one process.
+/// spinors of the neighbor terms and the boundary kernel sums every neighbor term of a site in the order of one process.
 /// Cut along t, along x and t, and along every direction (local extents 2 in x, y, z).
 #[test]
 fn test_comm_mdwf_on_several_processes_is_mdwf_on_one() {
@@ -3128,7 +3128,7 @@ fn wilson_clover_results(
 
 /// The Wilson and clover operators on several processes (threads of a `LocalComm` on one
 /// device) give what they give on one bit for bit: D (the clover D in one pass from T ψ, the
-/// legs added in the order of one process), the hops between the parities, T, the solution of
+/// neighbor terms added in the order of one process), the hops between the parities, T, the solution of
 /// CGNE on the Schur complement, the derivatives of HMC (the leaves read the links and the
 /// insertions extended); the sums the same up to their order, CG the same iterations.
 #[test]
@@ -3482,7 +3482,7 @@ fn coarse_results(
 }
 
 /// The multigrid on several processes, each with its device: P, the coarse operator probed
-/// across the cuts (the legs from the faces of the probing vectors) and its hops through the
+/// across the cuts (the neighbor terms from the faces of the probing vectors) and its hops through the
 /// ghosts of the coarse lattice give what one process gives, bit for bit.
 #[test]
 fn test_comm_coarse_lattice_on_several_processes_is_that_on_one() {

@@ -94,7 +94,7 @@ traits, and a backend supplies only the parts that touch its memory. The table i
 | `coarse.rs` | P (`DeviceBasis`), coarse fields, the coarse operator (`DeviceCoarseOp`) and its ghosts |
 | `levels.rs` | the levels below the coarse lattice |
 | `correction.rs`, `multigrid.rs`, `mdwf_backend.rs` | the coarse correction, the setup, `OnDevice` |
-| `exchange.rs` | several processes: face exchanges (NCCL or through the host), `SplitReal` |
+| `exchange.rs` | several processes: face exchanges (NCCL or through the host), `CommReal` |
 | `hmc_mixed.rs`, `hmc_multigrid.rs` | mixed precision and the multigrid of HMC on the device |
 | `sap.rs`, `wilson_multigrid.rs` | SAP's block operations, the Wilson and clover multigrid (`WilsonOnDevice`) |
 
@@ -111,9 +111,9 @@ next transfer or reduction.
 `Lattice` holds the local extents, the process grid and a `Comm`: `SingleComm` (one process),
 `LocalComm` (threads as processes, for tests) or `MpiComm` (feature `mpi`).
 
-- CPU: the hops overlap their face exchange with the interior (`fermion::wilson::sweep`); gauge
+- CPU: the hops overlap their face exchange with the bulk (`fermion::wilson::sweep`); gauge
   paths read an extended field (`gauge::paths::Extended`).
-- Device: the same structure, with the faces as half spinors, interior and surface kernels, an
+- Device: the same structure, with the faces as half spinors, bulk and boundary kernels, an
   extended field of links for the gauge field, and ghost sites for the coarse lattice
   (`exchange.rs`, `coarse.rs`, [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf)).
 

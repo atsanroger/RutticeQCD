@@ -11,14 +11,14 @@
 //
 // a color matrix (dS = Re tr X M for dU = X U), with eta the field the hops act on and the
 // boundary signs of the hops. In double precision; M in the layout of gauge/stout.cuh's
-// fields of matrices (real c of direction mu at site x at ((x / W) 72 + 18 mu + c) W + x % W).
+// fields of matrices (real c of direction mu at site x at ((x / WarpSize) 72 + 18 mu + c) WarpSize + x % WarpSize).
 //
-// On several processes (`Split`), eta and gamma5 zeta at x + mu across a cut come from the
-// buffers of h_eta and h_g5zeta (hops.cuh, CommInfo): the half spinors of the forward legs.
+// On several processes (`Comm`), eta and gamma5 zeta at x + mu across a cut come from the
+// buffers of h_eta and h_g5zeta (hops.cuh, CommInfo): the half spinors of the forward neighbor terms.
 
 namespace bridge_cuda {
 
-template <bool Split = false>
+template <bool Comm = false>
 __global__ void hop_force_kernel(
     double* __restrict__ d_m,
     const double* __restrict__ d_zeta, const double* __restrict__ d_eta,
@@ -35,26 +35,26 @@ __global__ void hop_force_kernel(
         const int dims[4] = {nx, ny, nz, nt};
         const double bc[4] = {bcx, bcy, bcz, bct};
         int xc[4];
-        site_to_coords(site, xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
-        auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int is) {
+        site_to_coords(site, xc, dims);
+        auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int s_slice) {
             #pragma unroll
             for (int s = 0; s < NSpin; ++s)
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c)
                     #pragma unroll
-                    for (int ri = 0; ri < NComplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)];
+                    for (int ri = 0; ri < NComplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, s_slice, Ls, site)];
         };
         for (int mu = 0; mu < NDim; ++mu) {
             double m_r[NColor][NColor] = {{0}}, m_i[NColor][NColor] = {{0}};
-            for (int is = 0; is < Ls; ++is) {
+            for (int s_slice = 0; s_slice < Ls; ++s_slice) {
                 // The forward hop of eta and of gamma5 zeta: U (1 - gamma_mu) w(x + mu), with the
                 // boundary sign (kappa = -1 makes the coefficient of hops +1).
                 double h1[NSpin][NColor][NComplex] = {{{0}}}, h2[NSpin][NColor][NComplex] = {{{0}}};
-                hops<double, Split>(h1, d_eta, d_gauge, link_rows, xc, is, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_eta);
-                hops<double, Split>(h2, d_g5zeta, d_gauge, link_rows, xc, is, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_g5zeta);
+                hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_eta);
+                hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_g5zeta);
                 double z[NSpin][NColor][NComplex], e[NSpin][NColor][NComplex];
-                load(z, d_zeta, is);
-                load(e, d_g5eta, is);
+                load(z, d_zeta, s_slice);
+                load(e, d_g5eta, s_slice);
                 #pragma unroll
                 for (int s = 0; s < NSpin; ++s)
                     #pragma unroll
@@ -73,9 +73,9 @@ __global__ void hop_force_kernel(
                 #pragma unroll
                 for (int j = 0; j < NColor; ++j) {
                     const size_t c = NLinkMatrix * mu + NComplex * (NColor * i + j);
-                    const size_t at = ((static_cast<size_t>(site) / W) * (NDim * NLinkMatrix) + c) * W + site % W;
+                    const size_t at = ((static_cast<size_t>(site) / WarpSize) * (NDim * NLinkMatrix) + c) * WarpSize + site % WarpSize;
                     d_m[at] = m_r[i][j];
-                    d_m[at + W] = m_i[i][j];
+                    d_m[at + WarpSize] = m_i[i][j];
                 }
         }
     }

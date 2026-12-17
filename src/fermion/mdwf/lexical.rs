@@ -217,7 +217,7 @@ impl<T: Storage, G: GammaRepre> HopTerms<Field<T, Spinor>> for Mdwf<T, G> {
         out: &mut Field<T, Spinor>,
         inp: &Field<T, Spinor>,
         wanted: &(dyn Fn(usize, crate::Direction, usize) -> bool + Sync),
-        leg: &mut dyn FnMut(usize, crate::Direction, &Field<T, Spinor>),
+        neighbor: &mut dyn FnMut(usize, crate::Direction, &Field<T, Spinor>),
     ) {
         let MdwfWork { wilson, fields } = work;
         let w = self.before_kernel(fields, inp);
@@ -227,7 +227,7 @@ impl<T: Storage, G: GammaRepre> HopTerms<Field<T, Spinor>> for Mdwf<T, G> {
                 let keep = |x: usize| wanted(mu, dir, x);
                 self.wilson
                     .hop_term_where(wilson, mu, dir, out, w, Some(&keep));
-                leg(mu, dir, out);
+                neighbor(mu, dir, out);
             }
         }
     }

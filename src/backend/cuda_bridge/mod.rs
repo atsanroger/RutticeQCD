@@ -36,7 +36,7 @@ mod wilson_multigrid;
 
 pub use coarse::{DeviceBasis, DeviceCoarse, DeviceCoarseOp};
 pub use correction::{DeviceCorrection, DeviceParts};
-pub use exchange::SplitReal;
+pub use exchange::CommReal;
 pub use ffi::DeviceReal;
 pub use ffi::{Geometry, MdwfKernelParams};
 pub(crate) use field::Stashed;
@@ -596,7 +596,7 @@ impl<T: DeviceReal> DeviceGauge<T> {
     }
 }
 
-/// Bridge++'s count for the eight legs of the hops of one spinor.
+/// Bridge++'s count for the eight neighbor terms of the hops of one spinor.
 const HOP_FLOPS: f64 = 1320.0;
 
 /// Counts work on the fine lattice (`meter`): `sites` sites with `site_spinors` spinors each (the
@@ -673,7 +673,7 @@ impl FifthInHops {
 /// With `from`, a field on the sites of `out`, `out = from −` that; with the clover blocks
 /// `clover` as well, `out = T from + H inp` (the clover operator; one spinor a site). Every
 /// vector of the fields. On several processes (`exchange`) the faces of `inp` travel while the
-/// interior is computed, then the surface (`CommExchange::around`), with the result of one process.
+/// bulk is computed, then the boundary (`CommExchange::around`), with the result of one process.
 #[allow(clippy::too_many_arguments)]
 fn hops<T: DeviceReal>(
     (gauge, geometry, exchange): (
@@ -736,26 +736,34 @@ fn hops<T: DeviceReal>(
         return;
     };
     let fifth = [fifth.mass, fifth.b, fifth.c];
-    exchange.around(geometry, gauge, inp, to, fifth, dagger, |info, part| {
-        // SAFETY: as above; the buffers of `info` are those of this output.
-        unsafe {
-            T::hop_part(
-                out.data.ptr,
-                inp.data.ptr,
-                gauge,
-                from,
-                clover,
-                geometry,
-                kappa,
-                fifth,
-                i32::from(dagger),
-                parity_number(to),
-                inp.vectors as i32,
-                info,
-                part,
-            );
-        }
-    });
+    exchange.around(
+        geometry,
+        gauge,
+        inp,
+        to,
+        fifth,
+        dagger,
+        |info, computed_sites| {
+            // SAFETY: as above; the buffers of `info` are those of this output.
+            unsafe {
+                T::hop_part(
+                    out.data.ptr,
+                    inp.data.ptr,
+                    gauge,
+                    from,
+                    clover,
+                    geometry,
+                    kappa,
+                    fifth,
+                    i32::from(dagger),
+                    parity_number(to),
+                    inp.vectors as i32,
+                    info,
+                    computed_sites,
+                );
+            }
+        },
+    );
 }
 
 /// `dst = src`, from one precision to another, counted as a copy of the whole buffer (for the

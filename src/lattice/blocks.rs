@@ -123,11 +123,11 @@ pub(crate) struct BlockStencil<const W: usize> {
     blocks: Blocks,
     /// Blocks covered: all of them, or those of one parity.
     num_blocks: usize,
-    /// `[block * LEGS + leg]`: the neighboring block, with the top bit set if the hop
+    /// `[block * NEIGHBORS + neighbor]`: the neighboring block, with the top bit set if the hop
     /// leaves the sub-lattice.
-    neighbor: Vec<u32>,
-    /// Per leg, what to do to the lanes of such a hop.
-    edge: [Edge<W>; Stencil::LEGS],
+    neighbor_sites: Vec<u32>,
+    /// Per neighbor term, what to do to the lanes of such a hop.
+    edge: [Edge<W>; Stencil::NEIGHBORS],
     /// Rank on the other side of each face.
     neighbor_rank: [usize; FACES],
     /// Whether leaving through each face crosses the boundary of the global lattice.
@@ -135,10 +135,10 @@ pub(crate) struct BlockStencil<const W: usize> {
     /// For each face, the (block, lane) of the input sites the neighbor on that side
     /// needs, in the order of `Stencil::send_sites`.
     send: [Vec<(u32, u32)>; FACES],
-    /// `[block * LEGS + leg]`: the entry of `received` for that hop, or `NOT_RECEIVED`.
+    /// `[block * NEIGHBORS + neighbor]`: the entry of `received` for that hop, or `NOT_RECEIVED`.
     /// Empty on a single process.
     received_at: Vec<u32>,
-    /// For each lane of such a hop, its position in what arrived on the face of the leg,
+    /// For each lane of such a hop, its position in what arrived on the face of the neighbor term,
     /// or `NOT_RECEIVED`.
     received: Vec<[u32; W]>,
 }
@@ -183,16 +183,16 @@ impl<const W: usize> BlockStencil<W> {
         let (reduced, split) = (blocks.reduced, blocks.split);
         let n = covered.len();
         assert!(blocks.num_blocks() < EDGE as usize);
-        let legs = |leg: usize| {
+        let neighbors = |neighbor: usize| {
             let (mu, dir) = (
-                leg % ND,
-                if leg < ND {
+                neighbor % ND,
+                if neighbor < ND {
                     Direction::Forward
                 } else {
                     Direction::Backward
                 },
             );
-            debug_assert_eq!(Stencil::leg(mu, dir), leg);
+            debug_assert_eq!(Stencil::neighbor(mu, dir), neighbor);
             (mu, dir)
         };
         // One step in a periodic box, and whether it wrapped around.
@@ -212,26 +212,27 @@ impl<const W: usize> BlockStencil<W> {
         };
 
         let small = |i: usize| u32::try_from(i).expect("checked against EDGE above");
-        let mut neighbor = vec![0u32; n * Stencil::LEGS];
+        let mut neighbor_sites = vec![0u32; n * Stencil::NEIGHBORS];
         // Position of each block among the covered ones.
         let mut covered_at = vec![NOT_RECEIVED; blocks.num_blocks()];
         for (i, block) in covered.enumerate() {
             covered_at[block] = small(i);
             let o = unlex(block, reduced);
-            for leg in 0..Stencil::LEGS {
-                let (mu, dir) = legs(leg);
+            for neighbor in 0..Stencil::NEIGHBORS {
+                let (mu, dir) = neighbors(neighbor);
                 let (to, leaves) = step(o, mu, dir, reduced);
                 let to = input_index(lex(to, reduced))
                     .expect("the neighbor of a covered block holds no input");
-                neighbor[i * Stencil::LEGS + leg] = small(to) | if leaves { EDGE } else { 0 };
+                neighbor_sites[i * Stencil::NEIGHBORS + neighbor] =
+                    small(to) | if leaves { EDGE } else { 0 };
             }
         }
-        let at_global_boundary: [bool; FACES] = core::array::from_fn(|leg| {
-            let (mu, dir) = legs(leg);
+        let at_global_boundary: [bool; FACES] = core::array::from_fn(|neighbor| {
+            let (mu, dir) = neighbors(neighbor);
             lat.at_global_boundary(mu, dir)
         });
-        let edge = core::array::from_fn(|leg| {
-            let (mu, dir) = legs(leg);
+        let edge = core::array::from_fn(|neighbor| {
+            let (mu, dir) = neighbors(neighbor);
             let mut from = [0; W];
             let mut factor = [(1.0, 0.0); W];
             for lane in 0..W {
@@ -239,7 +240,7 @@ impl<const W: usize> BlockStencil<W> {
                 // from the last one it leaves the local lattice.
                 let (to, crosses) = step(unlex(lane, split), mu, dir, split);
                 from[lane] = lex(to, split);
-                if crosses && at_global_boundary[leg] {
+                if crosses && at_global_boundary[neighbor] {
                     factor[lane] = match (boundary[mu], dir) {
                         (Boundary::Periodic, _) => (1.0, 0.0),
                         (Boundary::Antiperiodic, _) => (-1.0, 0.0),
@@ -259,28 +260,28 @@ impl<const W: usize> BlockStencil<W> {
         let mut send: [Vec<(u32, u32)>; FACES] = Default::default();
         let (mut received_at, mut received) = (Vec::new(), Vec::<[u32; W]>::new());
         if (0..ND).any(exchanged) {
-            received_at = vec![NOT_RECEIVED; n * Stencil::LEGS];
+            received_at = vec![NOT_RECEIVED; n * Stencil::NEIGHBORS];
             let mut arrived = [0u32; FACES];
             for site in 0..lat.num_sites() {
                 let x = unlex(site, blocks.local);
                 let (block, lane) = blocks.block_lane(site);
-                for leg in 0..Stencil::LEGS {
-                    let (mu, dir) = legs(leg);
+                for neighbor in 0..Stencil::NEIGHBORS {
+                    let (mu, dir) = neighbors(neighbor);
                     if !exchanged(mu) || !step(x, mu, dir, blocks.local).1 {
                         continue;
                     }
                     if let Some(i) = input_index(block) {
-                        send[leg].push((small(i), small(lane)));
+                        send[neighbor].push((small(i), small(lane)));
                     }
-                    let cut = at_global_boundary[leg] && boundary[mu] == Boundary::Dirichlet;
+                    let cut = at_global_boundary[neighbor] && boundary[mu] == Boundary::Dirichlet;
                     if covered_at[block] != NOT_RECEIVED && !cut {
-                        let k = covered_at[block] as usize * Stencil::LEGS + leg;
+                        let k = covered_at[block] as usize * Stencil::NEIGHBORS + neighbor;
                         if received_at[k] == NOT_RECEIVED {
                             received_at[k] = small(received.len());
                             received.push([NOT_RECEIVED; W]);
                         }
-                        received[received_at[k] as usize][lane] = arrived[leg];
-                        arrived[leg] += 1;
+                        received[received_at[k] as usize][lane] = arrived[neighbor];
+                        arrived[neighbor] += 1;
                     }
                 }
             }
@@ -288,10 +289,10 @@ impl<const W: usize> BlockStencil<W> {
         Self {
             blocks,
             num_blocks: n,
-            neighbor,
+            neighbor_sites,
             edge,
-            neighbor_rank: core::array::from_fn(|leg| {
-                let (mu, dir) = legs(leg);
+            neighbor_rank: core::array::from_fn(|neighbor| {
+                let (mu, dir) = neighbors(neighbor);
                 lat.neighbor_rank(mu, dir)
             }),
             at_global_boundary,
@@ -306,31 +307,31 @@ impl<const W: usize> BlockStencil<W> {
         self.send.iter().any(|s| !s.is_empty())
     }
 
-    /// The (block, lane) in the input field of the sites to send through face `leg`, in
+    /// The (block, lane) in the input field of the sites to send through face `neighbor`, in
     /// the order the neighbor indexes them. Empty if that direction has a single process.
-    pub(crate) fn send_lanes(&self, leg: usize) -> &[(u32, u32)] {
-        &self.send[leg]
+    pub(crate) fn send_lanes(&self, neighbor: usize) -> &[(u32, u32)] {
+        &self.send[neighbor]
     }
 
-    /// Whether what is sent through face `leg` crosses the boundary of the global lattice.
-    pub(crate) fn sends_across_boundary(&self, leg: usize) -> bool {
-        self.at_global_boundary[leg]
+    /// Whether what is sent through face `neighbor` crosses the boundary of the global lattice.
+    pub(crate) fn sends_across_boundary(&self, neighbor: usize) -> bool {
+        self.at_global_boundary[neighbor]
     }
 
     /// The exchange that carries `reals_per_site` reals for every site of every face.
     pub(crate) fn exchange_spec(&self, reals_per_site: usize) -> ExchangeSpec {
         ExchangeSpec {
-            neighbor: self.neighbor_rank,
+            neighbor_ranks: self.neighbor_rank,
             len: core::array::from_fn(|face| reals_per_site * self.send[face].len()),
         }
     }
 
-    /// For a hop of `block` along `leg` that takes lanes from the neighboring process:
-    /// the position of each lane in what arrived on the face of the leg, `NOT_RECEIVED` for
+    /// For a hop of `block` along `neighbor` that takes lanes from the neighboring process:
+    /// the position of each lane in what arrived on the face of the neighbor term, `NOT_RECEIVED` for
     /// the lanes found on this process.
     #[inline(always)]
-    pub(crate) fn received(&self, block: usize, leg: usize) -> Option<&[u32; W]> {
-        match self.received_at.get(block * Stencil::LEGS + leg) {
+    pub(crate) fn received(&self, block: usize, neighbor: usize) -> Option<&[u32; W]> {
+        match self.received_at.get(block * Stencil::NEIGHBORS + neighbor) {
             None | Some(&NOT_RECEIVED) => None,
             Some(at) => Some(&self.received[*at as usize]),
         }
@@ -345,19 +346,19 @@ impl<const W: usize> BlockStencil<W> {
         self.num_blocks
     }
 
-    /// What a hop along `leg` that leaves the sub-lattice does to the lanes.
-    pub(crate) fn edge(&self, leg: usize) -> &Edge<W> {
-        &self.edge[leg]
+    /// What a hop along `neighbor` that leaves the sub-lattice does to the lanes.
+    pub(crate) fn edge(&self, neighbor: usize) -> &Edge<W> {
+        &self.edge[neighbor]
     }
 
-    /// The neighboring block of `block` along `leg` (numbered as `Stencil::leg`), and what
+    /// The neighboring block of `block` along `neighbor` (numbered as `Stencil::neighbor`), and what
     /// to do to its lanes if the hop leaves the sub-lattice.
     #[inline(always)]
-    pub fn source(&self, block: usize, leg: usize) -> (usize, Option<&Edge<W>>) {
-        let n = self.neighbor[block * Stencil::LEGS + leg];
+    pub fn source(&self, block: usize, neighbor: usize) -> (usize, Option<&Edge<W>>) {
+        let n = self.neighbor_sites[block * Stencil::NEIGHBORS + neighbor];
         let to = (n & !EDGE) as usize;
         if n & EDGE != 0 {
-            (to, Some(&self.edge[leg]))
+            (to, Some(&self.edge[neighbor]))
         } else {
             (to, None)
         }
@@ -414,12 +415,12 @@ mod tests {
             let st = BlockStencil::<W>::new(lat, boundary).unwrap();
             let blocks = st.blocks();
             for block in 0..blocks.num_blocks() {
-                for leg in 0..Stencil::LEGS {
+                for neighbor in 0..Stencil::NEIGHBORS {
                     let (mu, dir) = (
-                        leg % ND,
-                        [Direction::Forward, Direction::Backward][leg / ND],
+                        neighbor % ND,
+                        [Direction::Forward, Direction::Backward][neighbor / ND],
                     );
-                    let (to, edge) = st.source(block, leg);
+                    let (to, edge) = st.source(block, neighbor);
                     for lane in 0..W {
                         let (from, factor) = match edge {
                             Some(e) => (e.from[lane], e.factor[lane]),
@@ -489,17 +490,17 @@ mod tests {
             assert_eq!(st.num_blocks() * W, sites.num_sites());
             assert_eq!(st.has_buffers(), sites.has_buffers());
             assert_eq!(st.exchange_spec(12), sites.exchange_spec(12));
-            for leg in 0..Stencil::LEGS {
+            for neighbor in 0..Stencil::NEIGHBORS {
                 let (mu, dir) = (
-                    leg % ND,
-                    [Direction::Forward, Direction::Backward][leg / ND],
+                    neighbor % ND,
+                    [Direction::Forward, Direction::Backward][neighbor / ND],
                 );
                 assert_eq!(
-                    st.sends_across_boundary(leg),
+                    st.sends_across_boundary(neighbor),
                     sites.sends_across_boundary(mu, dir)
                 );
                 let sent: Vec<usize> = st
-                    .send_lanes(leg)
+                    .send_lanes(neighbor)
                     .iter()
                     .map(|(block, lane)| site_index(inp_site(*block as usize, *lane as usize)))
                     .collect();
@@ -508,11 +509,11 @@ mod tests {
                     .iter()
                     .map(|s| *s as usize)
                     .collect();
-                assert_eq!(sent, want, "W = {W}, face {leg}");
+                assert_eq!(sent, want, "W = {W}, face {neighbor}");
 
                 for block in 0..st.num_blocks() {
-                    let (to, edge) = st.source(block, leg);
-                    let received = st.received(block, leg);
+                    let (to, edge) = st.source(block, neighbor);
+                    let received = st.received(block, neighbor);
                     assert!(received.is_none() || edge.is_some());
                     for lane in 0..W {
                         let (from, factor) = match edge {
@@ -533,7 +534,10 @@ mod tests {
                                 assert_eq!(factor, want);
                             }
                             Source::Buffer { index, wrapped } => {
-                                assert_eq!(arrives as usize, index, "W = {W}, leg {leg}");
+                                assert_eq!(
+                                    arrives as usize, index,
+                                    "W = {W}, neighbor term {neighbor}"
+                                );
                                 let want = if wrapped {
                                     phase(boundary[mu], dir)
                                 } else {

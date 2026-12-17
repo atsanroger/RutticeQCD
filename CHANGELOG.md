@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- Names: the sites a hop launch computes are `AllSites`, `BulkSites` and `BoundarySites`
+  (`enum Sites`, was `Part` with `Whole`, `Interior`, `Surface`), as Bridge++'s bulk and
+  boundary; `CommInfo` lists `boundary` sites, `on_boundary` tests a site, and the CPU sweep's
+  parts are `bulk` and `boundary`. The flag that makes the hops read the receive buffers is
+  `Comm` (was `Split`; `CommReal`, was `SplitReal`). The fifth coordinate of the kernels is
+  `s_slice` (was `is`); the face helpers are `index_in_face`, `sites_in_face` and
+  `face_buffer_index(vector, s_slice, Ls, half_row, color, ri, face_site, face_sites)`.
+  In `hops()` the output of a site is `site_out` (was `acc`), the neighbors are `xc_forward`
+  and `xc_backward`, a site at the last or first coordinate of the local lattice is
+  `at_forward_edge` or `at_backward_edge`, the boundary factors are `bc_forward` and
+  `bc_backward`, a field's site is `coords_to_field_site` (`aosoa.cuh`), and the backward bit
+  of the mask is `NDim + mu`. `CommInfo::cut` is `do_comm`, as Bridge++ names it.
+  The template flags of the hop kernels are `MultiRHS` (was `Many`) and `SAPBlock` (was `Cut`,
+  with `SAPBlockCut`); the faces of the aggregates use `on_aggregate_face`,
+  `sites_in_aggregate_face` and `index_in_aggregate_face`, and the unused
+  `aggregate_faces_offset` is removed.
+- `fifth_gemm.cuh`: the tile counts of the kernels are `EightRowTiles` and, in the TF32
+  kernel, `SixteenRowTiles` (both were `NT`); `hop_gemm_kernel` writes its result through
+  `aosoa_5d_idx` (`aosoa.cuh`, which `aosoa_5d_spinor_idx` now calls) instead of its own copy
+  of the layout, and names its constants (`NSpinorHalf`, `NSpinor`). A device field whose one
+  vector would hold more than 2^31 reals is refused when made, since the kernels index a vector
+  with an int.
+- Device hops: the spin projection and its reconstruction are written out for each direction,
+  as Bridge++'s `set_sp2` and `set_sp4`, instead of read from the gamma table
+  (`spin_project`, `spin_reconstruct_add`; were `leg_half`, `add_leg`); the unused
+  `mult_gamma_dirac` is removed.
+- Names: "leg" is gone from the code and the notes. A term of the hops is a neighbor term
+  (`hop_neighbor`, `add_neighbors`, `neighbor_of`, `Stencil::NEIGHBORS`); the tables that held
+  the neighbors themselves are `neighbor_sites` and `neighbor_ranks`. In the CUDA base headers
+  `W` is `WarpSize`, `vector_reals` is `floats_per_vector`, `fifth_term` is `a_plus_y_Y`, the
+  index helpers name their arguments (`float_in_site`, `in_chunk`), and the coordinate helpers
+  take arrays (`site_to_coords(site, xc, dims)`); `half_site_to_coords` moves to `aosoa.cuh`.
 - CUDA constants named in full, N and CamelCase (`NColor`, `NSpin`, `NDim`, `NComplex`,
   `NSpinor`, `NClover`, `NColorVector`, `NLinkMatrix`, `NSpinorHalf`, `NSpinHalf`,
   `NCloverBlockRows`, `NFieldStrength`); the short aliases (`Nc`, `Nd`, `Ns`), the C macros
@@ -89,7 +121,7 @@
   pinned memory, reused from a cache of the process (a copy at about 20 GB/s against 1.8 GB/s
   into a new `Vec`). The coarse operators are made from as many components at a time as fit
   in 3/4 of the free device memory (a quarter before), at most 8 GB, so P is read fewer
-  times. The probing makes the 8 legs of the hops in one pass (`hop_faces_kernel`), the legs
+  times. The probing makes the 8 neighbor terms of the hops in one pass (`hop_faces_kernel`), the neighbor terms
   that leave an aggregate kept on its faces only; the coarse operators are the same bit for
   bit. Fields go to the device through a host buffer in the device's precision, filled in
   parallel. With the changes above the setup on 24³×48 (S, m 0.001) takes 204 s against
@@ -393,7 +425,7 @@ device count every kind of a trajectory and of a multigrid solve alike.
   device give the same count; `tests/cuda_bridge.rs` checks the Schur complement of the Wilson
   and clover operators to be counted alike.
 - The work report of the CPU counts the fifth dimension of domain-wall fermions (the factor
-  b − c Y, which the hops recompute on each of their eight legs, C⁻¹ by substitution, Neff's Q,
+  b − c Y, which the hops recompute on each of their eight neighbor terms, C⁻¹ by substitution, Neff's Q,
   `combine`) and the copies of `select` and `assign`. A domain-wall solve on the CPU now reports
   its arithmetic (4.5e9 Flop for a column of a 4³×8×8 CG solve, 1.7e9 before); the device counts
   its dense Ls × Ls products instead (2.8e9), so the two differ by design (USAGE).
@@ -479,8 +511,8 @@ multigrid, SAP and `OnParity` are generic over a backend (`WilsonMultigrid<B>`, 
   surface parts of several processes; `wilson_interior_kernel` and `clover_dslash_kernel` are
   removed. On the GPU at 16⁴ the time is that of the old kernels within 2%, the results the same
   to the last bit.
-- The sums of a leg of the hops are explicit fused multiply-adds in a fixed order (`c_macc`,
-  `add_leg`, the third row of a link, the clover blocks): nvcc chooses which `a b + c` to fuse
+- The sums of a neighbor term of the hops are explicit fused multiply-adds in a fixed order (`c_macc`,
+  `spin_reconstruct_add`, the third row of a link, the clover blocks): nvcc chooses which `a b + c` to fuse
   kernel by kernel, which made the surface of the Wilson operator differ from one process in the
   last bit. Results change at the rounding level; the CG on several processes may take a few
   iterations in a thousand more or fewer than on one (its sums go in another order).
@@ -848,7 +880,7 @@ columns): the multigrid 584 s with its setup, mixed CGNE 804 s, double CGNE 1333
 - Device hop kernel: two blocks of 256 threads an SM in single precision (128 registers; sm_80
   gave 168), the field it is subtracted from read early, the matrix of Neff's α folded into
   the next hop. GPU mixed CGNE at α = 0.6: 83.1 → 59.1 s. In double precision blocks of 192
-  threads with the legs one at a time (168 registers instead of 254).
+  threads with the neighbor terms one at a time (168 registers instead of 254).
 - Device multigrid: the coarse operator kernel reads a row per warp (3.6 → 1.1 ms an
   application on an RTX 3080); work fields from the stream-ordered memory pool; the Gram
   matrix in one pass; the coarse operators made on the device; reductions finished on the

@@ -257,7 +257,7 @@ solvers take, which may differ by a few), where both do the same arithmetic; but
 
 - domain-wall fermions: the device applies the fifth dimension as dense Ls × Ls products (96 Ls
   Flop a spinor), the CPU by its structure (the hop Y and the substitution for C⁻¹), recomputing
-  the factor b − c Y on each of the eight legs of the hops;
+  the factor b − c Y on each of the eight neighbor terms of the hops;
 - ln det T of even-odd clover HMC, which the CPU recomputes from twelve columns of T (counted
   under `Gauge`) and the device takes from the blocks it made;
 - the setup of the Wilson and clover multigrid, whose coarse operator the two make in other ways;
@@ -292,7 +292,7 @@ pseudospectra, stout smearing, and HMC with the Standard and Ratio actions witho
 (smeared or not, Neff's α, Lexical or Even_odd, CG or mixed CG), and the multigrid of both
 (an aggregate within the local lattice of a process; the coarse lattice exchanges its faces into
 ghost sites). The hops exchange the faces of
-the local lattice while the interior is computed; the gauge field's paths (staples, rectangles,
+the local lattice while the bulk is computed; the gauge field's paths (staples, rectangles,
 the chain rule) read an extension of one or two layers, corners included. The faces go from GPU to GPU
 by NCCL with the feature `nccl` (`NCCL_HOME` to build), through the host otherwise, and through
 the host as well when NCCL cannot be had on every process; `RUTTICE_EXCHANGE=host` or `nccl`

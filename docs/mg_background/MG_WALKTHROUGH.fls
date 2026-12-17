@@ -1,4 +1,4 @@
-PWD /home/chen/test/RutticeQCD-split-note/docs/mg_background
+PWD /home/chen/test/RutticeQCD/docs/mg_background
 INPUT /home/chen/.TinyTeX/texmf.cnf
 INPUT /home/chen/.TinyTeX/texmf-dist/web2c/texmf.cnf
 INPUT /home/chen/.TinyTeX/texmf-var/web2c/pdftex/pdflatex.fmt
@@ -431,6 +431,9 @@ INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/rm-lmbx10.tfm
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/rm-lmbx7.tfm
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/rm-lmbx5.tfm
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/rm-lmbx9.tfm
+INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/ec-lmcsc10.tfm
+INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/ec-lmcsc10.tfm
+INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/ec-lmcsc10.tfm
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/rm-lmr12.tfm
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/lmmi12.tfm
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/tfm/public/lm/lmsy10.tfm
@@ -443,6 +446,7 @@ INPUT ./MG_WALKTHROUGH.out
 INPUT ./MG_WALKTHROUGH.out
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmbx10.pfb
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmbx12.pfb
+INPUT /home/chen/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmcsc10.pfb
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmex10.pfb
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmmi10.pfb
 INPUT /home/chen/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmmi12.pfb

@@ -28,13 +28,13 @@
 The hopping term at site $x$ is
 \begin{equation}
 (H\psi)(x) = -\kappa\sum_{\mu=0}^{3}\Big[
-\underbrace{(1-s\gamma_\mu)U_\mu(x)\,\psi(x+\hat\mu)}_{\text{forward leg}}
-+\underbrace{(1+s\gamma_\mu)U_\mu(x-\hat\mu)\dg\,\psi(x-\hat\mu)}_{\text{backward leg}}\Big],
+\underbrace{(1-s\gamma_\mu)U_\mu(x)\,\psi(x+\hat\mu)}_{\text{forward neighbor term}}
++\underbrace{(1+s\gamma_\mu)U_\mu(x-\hat\mu)\dg\,\psi(x-\hat\mu)}_{\text{backward neighbor term}}\Big],
 \end{equation}
 with $s=+1$ for $H$ and $s=-1$ for $H\dg$.
 
-A GPU holds the sites $0\le x_\mu<L_\mu$. For a site with $x_\mu=L_\mu-1$ the forward leg needs
-$\psi(x+\hat\mu)$, which is on the next GPU. For $x_\mu=0$ the backward leg needs
+A GPU holds the sites $0\le x_\mu<L_\mu$. For a site with $x_\mu=L_\mu-1$ the forward neighbor term needs
+$\psi(x+\hat\mu)$, which is on the next GPU. For $x_\mu=0$ the backward neighbor term needs
 $\psi(x-\hat\mu)$ and the link $U_\mu(x-\hat\mu)$, both on the previous GPU.
 
 \subsection{Only two spin components travel}
@@ -70,11 +70,11 @@ rows 2 and 3. For $\gamma_3=\mathrm{diag}(1,1,-1,-1)$ it is even simpler:
 
 \subsection{The sender applies the backward link}
 
-The backward leg needs $U_\mu(x-\hat\mu)$, a link of the sending GPU. So the sender computes
+The backward neighbor term needs $U_\mu(x-\hat\mu)$, a link of the sending GPU. So the sender computes
 \begin{equation}
 t_a = U_\mu(y)\dg\,\big[(1+s\gamma_\mu)w(y)\big]_a,\qquad y = x-\hat\mu,
 \end{equation}
-and the receiver uses $t_a$ as it is. For the forward leg the sender sends
+and the receiver uses $t_a$ as it is. For the forward neighbor term the sender sends
 \begin{equation}
 h_a = \big[(1-s\gamma_\mu)w(y)\big]_a,\qquad y=x+\hat\mu,
 \end{equation}
@@ -103,26 +103,26 @@ In double precision:
 \end{align}
 The same three numbers give 0 or 1. Usually only the last bits differ, but they do differ.
 
-\subsection{The order of the eight legs}
+\subsection{The order of the eight neighbor terms}
 
-One GPU sums the legs $\ell_0,\dots,\ell_7$ of a site in a fixed order:
+One GPU sums the neighbor terms $\ell_0,\dots,\ell_7$ of a site in a fixed order:
 \begin{equation}
 S_{\text{one}} = \big(\big(\big(\ell_0+\ell_1\big)+\ell_2\big)+\cdots\big)+\ell_7 .
 \end{equation}
-Bridge++ on several GPUs sums the local legs first (bulk kernel) and adds the remote ones later
-(boundary kernel). For a site whose legs 1 and 5 are remote:
+Bridge++ on several GPUs sums the local neighbor terms first (bulk kernel) and adds the remote ones later
+(boundary kernel). For a site whose neighbor terms 1 and 5 are remote:
 \begin{equation}
 S_{\text{Bridge++}} = \big(\ell_0+\ell_2+\ell_3+\ell_4+\ell_6+\ell_7\big) + \big(\ell_1+\ell_5\big)
 \ \neq\ S_{\text{one}}\quad\text{in the last bits.}
 \end{equation}
-We compute such a site entirely in the surface kernel, in the order of $S_{\text{one}}$, reading
+We compute such a site entirely in our boundary kernel, in the order of $S_{\text{one}}$, reading
 $\ell_1,\ell_5$ from the received buffer:
 \begin{equation}
 S_{\text{ours}} = \big(\big(\big(\ell_0+\ell_1^{\text{buf}}\big)+\ell_2\big)+\cdots\big)+\ell_7 .
 \end{equation}
-Each leg is the same arithmetic in both cases (projection on the sender, link product, rebuild on
+Each neighbor term is the same arithmetic in both cases (projection on the sender, link product, rebuild on
 the receiver), so $\ell_1^{\text{buf}}=\ell_1$ exactly and $S_{\text{ours}}=S_{\text{one}}$
-exactly. The interior sites (no remote leg) are computed while the faces travel; no site is
+exactly. The bulk sites (no remote neighbor term) are computed while the faces travel; no site is
 computed twice.
 
 \subsection{The same arithmetic: fused multiply-adds}
@@ -133,18 +133,18 @@ $\mathrm{fma}(a,b,c) = \mathrm{round}(ab+c)$, one rounding instead of two:
 \mathrm{round}\big(\mathrm{round}(ab)+c\big)\ \neq\ \mathrm{round}(ab+c)\quad\text{in the last bit, in general.}
 \end{equation}
 nvcc turns $ab+c$ into an fma where it likes (\code{-fmad}, on by default), and it decides kernel by
-kernel. A leg is computed in different kernels: the sender's packing kernel, the receiver's
-surface kernel, the one-process kernel. When the Wilson operator was given its own instance of
+kernel. A neighbor term is computed in different kernels: the sender's packing kernel, the receiver's
+boundary kernel, the one-process kernel. When the Wilson operator was given its own instance of
 the hop kernel (constants $L_s=1$, $b=1$, $c=0$), nvcc fused the link product differently there
-than in the packing kernel, and some surface sites differed from one process by $10^{-16}$. So
-the sums of a leg are written as explicit fmas in a fixed order (\code{c\_macc}, \code{add\_leg},
+than in the packing kernel, and some boundary sites differed from one process by $10^{-16}$. So
+the sums of a neighbor term are written as explicit fmas in a fixed order (\code{c\_macc}, \code{spin\_reconstruct\_add},
 the third row of a link, the clover blocks), and a product that must stay unfused is
 \code{\_\_dmul\_rn} (\code{mul\_rn}), which nvcc never fuses:
 \begin{align}
 c &\leftarrow \mathrm{fma}(a_r,b_r,c_r),\ \mathrm{fma}(-a_i,b_i,\cdot)\quad\text{(real part of } c+ab),\\
 c &\leftarrow \mathrm{fma}(a_r,b_i,c_i),\ \mathrm{fma}(a_i,b_r,\cdot)\quad\text{(imaginary part)}.
 \end{align}
-Every kernel then rounds a leg the same way, whatever nvcc would have chosen.
+Every kernel then rounds a neighbor term the same way, whatever nvcc would have chosen.
 
 %======================================================================
 \section{How a face is numbered}
@@ -228,7 +228,7 @@ within a block of 32, $a(c,n_0+j)=a(c,n_0)+j$: coalesced.
 apart: not coalesced.
 \end{itemize}
 Only the face in $x$ is read with a stride. It has $V/L_x$ sites like the others, and packing is
-small next to the interior, so we left it.
+small next to the bulk, so we left it.
 
 The fused hop-and-matrix kernel uses an XOR on the column of a tile in shared memory,
 \code{column \^{} (8*(row \& 1))}, against bank conflicts. The face buffers are in global memory
@@ -243,14 +243,14 @@ For one application of the hops:
 \begin{align*}
 &1.\ \text{pack every cut face (default stream)}\\
 &2.\ \text{send and receive the faces}\\
-&3.\ \text{interior kernel, at the same time as 2}\\
+&3.\ \text{bulk kernel, at the same time as 2}\\
 &4.\ \text{wait for 2}\\
-&5.\ \text{surface kernel}
+&5.\ \text{boundary kernel}
 \end{align*}
 \textbf{NCCL}: step 2 runs on a stream of its own; an event after step 1 starts it, an event after
 it makes step 5 wait, so the host never blocks.
 
-\textbf{Through the host}: step 2 is copy to the host, MPI exchange, copy back; the interior
+\textbf{Through the host}: step 2 is copy to the host, MPI exchange, copy back; the bulk
 kernel runs while MPI exchanges.
 
 \textbf{Choice}: NCCL if every process can make its communicator:
@@ -268,21 +268,21 @@ of the faces the data left by keeps the two orders the same on both sides.
 \subsection{NVSHMEM: an evaluation (not implemented)}
 
 \textbf{A model of one application.} Let an operator take $t_c$ to compute on a GPU and an exchange
-$t_x = t_0 + b/B$: a fixed latency $t_0$ and $b$ bytes at bandwidth $B$. With the interior
+$t_x = t_0 + b/B$: a fixed latency $t_0$ and $b$ bytes at bandwidth $B$. With the bulk
 overlapping the exchange,
 \begin{equation}
-t_{\text{apply}} \approx t_{\text{surface}} + \max\big(t_{\text{interior}},\ t_x\big).
+t_{\text{apply}} \approx t_{\text{boundary}} + \max\big(t_{\text{bulk}},\ t_x\big).
 \end{equation}
 Two limits follow:
 \begin{align}
-t_{\text{interior}} \gg t_x &:\quad t_{\text{apply}}\approx t_c\quad(\text{the exchange is hidden; its kind does not matter}),\\
-t_{\text{interior}} \ll t_x &:\quad t_{\text{apply}}\approx t_x\approx t_0\quad(\text{the latency is all}).
+t_{\text{bulk}} \gg t_x &:\quad t_{\text{apply}}\approx t_c\quad(\text{the exchange is hidden; its kind does not matter}),\\
+t_{\text{bulk}} \ll t_x &:\quad t_{\text{apply}}\approx t_x\approx t_0\quad(\text{the latency is all}).
 \end{align}
 
 \textbf{Where each case is.} The fine operator on a large local lattice is the first case. A local
 lattice $16^4$ with $L_s=16$ has
 \begin{align}
-\text{interior work} &\propto 16^4\cdot16 \approx 10^6\ \text{site-slices, about a millisecond},\\
+\text{bulk work} &\propto 16^4\cdot16 \approx 10^6\ \text{site-slices, about a millisecond},\\
 \text{a face} &= 16^3\cdot16\cdot12\ \text{reals}\cdot8\ \text{B}\approx 6\ \text{MB, about }0.1\ \text{ms on NVLink},
 \end{align}
 so the exchange hides. The coarse lattice is the second case. With blocks of $4^4$ the coarse local
@@ -366,9 +366,9 @@ The link from coarse site $X$ to its neighbor in direction $\mu$ is
 \begin{equation}
 B_\mu(X)_{ij} = \big[P\dg\,H_\mu\,P\,e_j\big]_i(X),
 \end{equation}
-with $H_\mu$ the forward leg alone and $e_j$ the unit vector of component $j$ on every coarse site.
+with $H_\mu$ the forward neighbor term alone and $e_j$ the unit vector of component $j$ on every coarse site.
 $H_\mu$ at a fine site of $X$ on the face reads $Pe_j$ on the next GPU: a face exchange of the field
-$Pe_j$, done once per batch of $j$ and used for all eight legs.
+$Pe_j$, done once per batch of $j$ and used for all eight neighbor terms.
 
 \subsection{Ghost sites}
 
@@ -461,7 +461,7 @@ CGNE (domain-wall; clover Schur) & iterations within 0.2\%, $10^{-11}$ \\
 \end{tabular}
 \end{center}
 Every bit-for-bit test was also broken on purpose (wrong boundary factor, extension too shallow, ghosts
-on the wrong face, wrong ghost colors, ghost links of the wrong direction, the surface of the
+on the wrong face, wrong ghost colors, ghost links of the wrong direction, the boundary of the
 Wilson and clover operators skipped) and then failed.
 
 With two MPI processes on $4^3\times8$, GPU and CPU alike: the propagator (CG, mixed CG, the

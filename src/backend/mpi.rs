@@ -210,7 +210,7 @@ impl Comm for MpiComm {
 struct MpiExchange<T> {
     world: World,
     datatype: ffi::MPI_Datatype,
-    neighbor: [c_int; FACES],
+    neighbor_ranks: [c_int; FACES],
     send: [Vec<T>; FACES],
     recv: [Vec<T>; FACES],
     /// Not empty exactly between `start` and `wait`. While it is not, MPI may read the
@@ -228,8 +228,8 @@ impl<T: Copy + Default> MpiExchange<T> {
         Self {
             world: comm.world.clone(),
             datatype,
-            neighbor: spec
-                .neighbor
+            neighbor_ranks: spec
+                .neighbor_ranks
                 .map(|rank| c_int::try_from(rank).expect("MPI ranks fit in an int")),
             send: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
             recv: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
@@ -284,7 +284,7 @@ impl<T: Copy + Default + Send> CommBuffers<T> for MpiExchange<T> {
                     self.recv[face].as_mut_ptr().cast::<c_void>(),
                     count(self.recv[face].len()),
                     self.datatype,
-                    self.neighbor[face],
+                    self.neighbor_ranks[face],
                     tag,
                     self.world.raw,
                     &mut request,
@@ -305,7 +305,7 @@ impl<T: Copy + Default + Send> CommBuffers<T> for MpiExchange<T> {
                     self.send[face].as_ptr().cast::<c_void>(),
                     count(self.send[face].len()),
                     self.datatype,
-                    self.neighbor[face],
+                    self.neighbor_ranks[face],
                     count(face),
                     self.world.raw,
                     &mut request,

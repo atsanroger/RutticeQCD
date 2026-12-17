@@ -111,15 +111,15 @@ At output site $x$ and fifth coordinate $s$:
 \text{out}_s(x) = -\kappa\sum_\mu\Big[(1-s_\pm\gamma_\mu)U_\mu(x)\,w_s(x+\hat\mu) + (1+s_\pm\gamma_\mu)U_\mu(x-\hat\mu)\dg\,w_s(x-\hat\mu)\Big],
 \end{equation}
 with $w_s$ from \code{fifth\_term} computed on the fly at the neighbor ($a=b$, $y=-c$) and
-$s_\pm=\pm1$ for $H$, $H\dg$. A leg is done in three steps (\code{leg\_half}, link,
-\code{add\_leg}). For $\mu=0$ (Sec.~1.1 of the other note):
+$s_\pm=\pm1$ for $H$, $H\dg$. A neighbor term is done in three steps (\code{spin\_project}, link,
+\code{spin\_reconstruct\_add}). For $\mu=0$ (Sec.~1.1 of the other note):
 \begin{align}
 h_0 &= w_0 + is_\pm w_3, & h_1 &= w_1 + is_\pm w_2,\\
 t_a &= U\,h_a\quad(a=0,1), \\
 \text{out}_0 &\mathrel{+}= -\kappa\,t_0, & \text{out}_1 &\mathrel{+}= -\kappa\,t_1,\\
 \text{out}_3 &\mathrel{+}= -\kappa\,(-is_\pm)\,t_0, & \text{out}_2 &\mathrel{+}= -\kappa\,(-is_\pm)\,t_1 .
 \end{align}
-Two $SU(3)$ products per leg instead of four.
+Two $SU(3)$ products per neighbor term instead of four.
 
 \textbf{Threads.} A site holds $L_s\times n_v$ spinors of 24 reals ($n_v$ vectors), one for each $s$ of each
 vector, numbered $v L_s+s$. There is one thread for each (site, spinor of the site). The
@@ -128,7 +128,7 @@ Eq.~\eqref{eq:aosoa}), \code{threadIdx.y} the spinor of the site. All spinors of
 links, which then come from the cache after the first. At most 256 threads per block: a thread may
 use 255 registers and a block has 65536.
 
-\textbf{Double precision.} The two legs of a direction are done one after the other, so only one
+\textbf{Double precision.} The two neighbor terms of a direction are done one after the other, so only one
 spinor and one link are live: 168 registers, three blocks per multiprocessor. The sums go into
 \code{out} in the same order either way.
 
@@ -144,10 +144,10 @@ the Wilson operator took half as long again. The Wilson operator is
 \begin{equation}
 D\psi = \psi + H_\kappa\psi = \psi - H_{-\kappa}\psi ,
 \end{equation}
-\code{from} $=\psi$ at $-\kappa$: each leg changes sign exactly, so the result is the same to the
+\code{from} $=\psi$ at $-\kappa$: each neighbor term changes sign exactly, so the result is the same to the
 last bit as $\psi + H_\kappa\psi$. \code{Clover}: the sum starts from $T\,\text{from}$
-(\code{clover\_site}) and the legs are added to it, $\text{out}=T\psi+H\psi$ in one pass, the order
-of the old fused kernel. Because the interior and surface parts (Sec.~2 of the multi-GPU note)
+(\code{clover\_site}) and the neighbor terms are added to it, $\text{out}=T\psi+H\psi$ in one pass, the order
+of the old fused kernel. Because the bulk and boundary sites (Sec.~2 of the multi-GPU note)
 are instances of the same kernel, the two operators on several processes give the result of one
 bit for bit. On the GPU at $16^4$ their time is that of the two kernels they replace
 (\code{wilson\_interior\_kernel}, \code{clover\_dslash\_kernel}).
@@ -357,8 +357,8 @@ $\mathrm{Re}\,\tr(X M_\mu(x))$ with
 M_\mu(x) = -2c\sum_s\sum_{\text{spin}}\big[U_\mu(x)(1-\gamma_\mu)\eta_s(x+\hat\mu)\big]\zeta_s(x)\dg
 + 2c\sum_s\sum_{\text{spin}}\big[\gamma_5\eta_s(x)\big]\big[U_\mu(x)(1-\gamma_\mu)\gamma_5\zeta_s(x+\hat\mu)\big]\dg .
 \end{equation}
-The kernel gets $U(1-\gamma_\mu)\eta(x+\hat\mu)$ from the forward leg of the hop kernel with
-$\kappa=-1$ (so the leg has coefficient $+1$), and the second bracket the same way from
+The kernel gets $U(1-\gamma_\mu)\eta(x+\hat\mu)$ from the forward neighbor term of the hop kernel with
+$\kappa=-1$ (so the neighbor term has coefficient $+1$), and the second bracket the same way from
 $\gamma_5\zeta$. Then the outer products, color by color:
 \begin{equation}
 (ab\dg)_{ij} = a_i\overline{b_j},\qquad
@@ -552,38 +552,38 @@ half of every inner product, so the result is scaled by $1/\sqrt2$.
 With $e_j$ the unit vector of component $j$ on every coarse site:
 \begin{align}
 \phi_j &= P\,e_j,\\
-A(X)_{\cdot j} &= \big[P\dg\,C\phi_j\big](X) + \sum_{\text{legs inside the block}}\big[P\dg\,\text{leg}\,\phi_j\big](X),\\
-B_d(X)_{\cdot j} &= \big[P\dg\,\text{leg}_d\,\phi_j\big](X)\quad\text{on the sites whose leg }d\text{ leaves the block}.
+A(X)_{\cdot j} &= \big[P\dg\,C\phi_j\big](X) + \sum_{\text{neighbor terms inside the block}}\big[P\dg\,\text{neighbor term}\,\phi_j\big](X),\\
+B_d(X)_{\cdot j} &= \big[P\dg\,\text{neighbor term}_d\,\phi_j\big](X)\quad\text{on the sites whose neighbor term }d\text{ leaves the block}.
 \end{align}
-\code{hop\_faces\_kernel} computes the eight legs of a site one after the other and sorts
-each: a leg that comes from another block goes into the face of that leg, and a leg from the
-same block is added to \code{inside}. The face of leg $d$ (direction $\mu$, forward or
-backward) is the set of sites whose leg $d$ comes from another block, $x_\mu \bmod b_\mu = b_\mu-1$
+\code{hop\_faces\_kernel} computes the eight neighbor terms of a site one after the other and sorts
+each: a neighbor term that comes from another block goes into the face of that neighbor term, and a neighbor term from the
+same block is added to \code{inside}. The face of neighbor term $d$ (direction $\mu$, forward or
+backward) is the set of sites whose neighbor term $d$ comes from another block, $x_\mu \bmod b_\mu = b_\mu-1$
 forward and $0$ backward, with $b_\mu$ the extent of a block in $\mu$. Its sites form a lattice
 with extent $L_\mu/b_\mu$ in $\mu$ and coordinate $\lfloor x_\mu/b_\mu\rfloor$ there, numbered
-like the lattice (\code{aggregate\_face\_site}); a field on it holds $\text{leg}_d\,\phi_j$
-where that is not zero. The restriction of the face is column $j$ of $B_d$: in its leg mode the
+like the lattice (\code{index\_in\_aggregate\_face}); a field on it holds $\text{neighbor term}_d\,\phi_j$
+where that is not zero. The restriction of the face is column $j$ of $B_d$: in its neighbor term mode the
 restriction kernel visits the sites of the face only and reads the field at their number on
 the face lattice. \code{coarse\_columns} writes the result straight into the matrices, in the
 precision they are kept in. Several $j$ at a time, as the vectors of the fields.
 
 Each sum into \code{inside} is a rounded addition (\code{\_\_fadd\_rn}) in the order of the
-legs, forward $\mu=0$ to $3$, then backward. A launch for each leg rounded the same sums
+neighbor terms, forward $\mu=0$ to $3$, then backward. A launch for each neighbor term rounded the same sums
 through memory, so the coarse operators are the same bit for bit (checksums of
 $P\dg DP$ and $P\dg D_{PV}P$ on $24^3\times48$). One pass reads $\phi$ and writes
 \code{inside} once and the faces once. With blocks of $4^4$ the faces have $2$ fields' worth of
-sites. A launch for each leg read and wrote \code{inside} eight times and wrote eight fields,
+sites. A launch for each neighbor term read and wrote \code{inside} eight times and wrote eight fields,
 each zero on $3/4$ of its sites.
 
-The sum lasts across the legs, and that sets the thread layout. A block is a warp of sites
+The sum lasts across the neighbor terms, and that sets the thread layout. A block is a warp of sites
 times 4 spinors of each site (128 threads). Each thread keeps the 24 reals of its sum in shared memory, at a
-stride of the block, so a warp reads 32 consecutive words. Each leg calls \code{hops} with its
-mask known at compile time, through a \code{switch} on the leg. In single precision the kernel
+stride of the block, so a warp reads 32 consecutive words. Each neighbor term calls \code{hops} with its
+mask known at compile time, through a \code{switch} on the neighbor term. In single precision the kernel
 then runs four blocks an SM at 128 registers without spilling. Three other layouts failed on
 the GPU. The sum in registers spilled 448 bytes per thread at 128 registers. One block of 256
 threads an SM, with no spill, was latency bound: 57~ms for two vectors on $24^3\times48$,
-$L_s=8$. With the leg known only at run time, \code{hops} kept the code of all eight legs and
-spilled 384 bytes. The kernel takes 20~ms for two vectors. The eight launches of one leg each
+$L_s=8$. With the neighbor term known only at run time, \code{hops} kept the code of all eight neighbor terms and
+spilled 384 bytes. The kernel takes 20~ms for two vectors. The eight launches of one neighbor term each
 took $8\times6.2$~ms for one vector, so the pass is 4.9 times faster.
 
 One function makes this for the three operators (\code{coarse::coarse\_blocks}); an operator
@@ -604,7 +604,7 @@ e &= 0,\qquad r \leftarrow r\ \text{on the blocks of color } c,\ 0\ \text{elsewh
 r \mathrel{-}= \alpha_X p,\\
 x &\mathrel{+}= e,\qquad r = b - Dx,
 \end{align}
-$D_c$ being $D$ without the legs that leave a block, on the blocks of color $c$, and
+$D_c$ being $D$ without the neighbor terms that leave a block, on the blocks of color $c$, and
 $\langle\cdot,\cdot\rangle_X$ the inner product over the sites of block $X$ (one vector at a time).
 $\alpha_X$ minimizes $|r-\alpha p|^2$ on the block:
 \begin{equation}
@@ -612,15 +612,15 @@ $\alpha_X$ minimizes $|r-\alpha p|^2$ on the block:
 = -\langle p,r\rangle + \alpha\langle p,p\rangle = 0 .
 \end{equation}
 
-\paragraph{The block operator: \code{hop\_kernel} with \code{Cut}.} A \code{BlockCut} gives the
+\paragraph{The block operator: \code{hop\_kernel} with \code{SAPBlock}.} A \code{SAPBlockCut} gives the
 block extents $b_\mu$, the color, and the parity of the block coordinates of the process's
-origin. At site $x$ the forward leg in direction $\mu$ leaves the block when
+origin. At site $x$ the forward neighbor term in direction $\mu$ leaves the block when
 $x_\mu \bmod b_\mu = b_\mu-1$, the backward one when $x_\mu \bmod b_\mu = 0$; those bits are taken
-out of the mask of legs (bit $\mu$ forward, bit $4+\mu$ backward), and a site of the other color
+out of the mask of neighbor terms (bit $\mu$ forward, bit $4+\mu$ backward), and a site of the other color
 writes zero. The rest is the kernel as it is: $\psi - H_{-\kappa}\psi$ for Wilson, $T\psi + H\psi$ for
-clover. \code{Cut} is a template parameter: with the mask known only at run time in every
+clover. \code{SAPBlock} is a template parameter: with the mask known only at run time in every
 instance, the Wilson operator in single precision took 40\% longer (the compiler no longer drops
-the tests of the eight legs).
+the tests of the eight neighbor terms).
 
 \paragraph{\code{sap\_alpha\_kernel}.} One CUDA block of 128 threads for each (block, vector); a
 block of the other color writes $\alpha=0$. Thread $t$ adds sites $t, t+128,\dots$ of the block in

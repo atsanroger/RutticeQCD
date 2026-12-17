@@ -13,8 +13,8 @@ namespace bridge_cuda {
 // GammaRep defaults to Dirac, the representation of every operator: a call that leaves it out
 // gets Dirac. The chiral branches are not used yet.
 
-// gamma_mu in the Dirac representation of Ruttice and Bridge++ (gamma_4 diagonal), the one
-// table every kernel reads: row `row` of gamma_mu has one entry, in column
+// gamma_mu in the Dirac representation of Ruttice and Bridge++ (gamma_4 diagonal), read by
+// clover_links.cuh's gamma_pair: row `row` of gamma_mu has one entry, in column
 // dirac_col(mu, row), of value dirac_re(mu, row) + i dirac_im(mu, row) (+-1 or +-i). As
 // kernel::gamma's Dirac on the CPU.
 __host__ __device__ constexpr int dirac_col(int mu, int row) {
@@ -31,27 +31,6 @@ __host__ __device__ constexpr int dirac_im(int mu, int row) {
 }
 // The table checked where it is written: gamma_4 diagonal, gamma_1 = -i on its first row.
 static_assert(dirac_col(3, 0) == 0 && dirac_re(3, 2) == -1 && dirac_im(0, 0) == -1);
-
-// out = gamma_mu in, in the Dirac representation:
-//   (gamma_mu psi)[row] = val[row] * psi[col[row]],  val one of +1, -1, +i, -i.
-template <typename Float>
-__device__ __forceinline__ void mult_gamma_dirac(
-    Float out[NSpin][NColor][NComplex],
-    const Float in[NSpin][NColor][NComplex],
-    int mu)
-{
-    #pragma unroll
-    for (int row = 0; row < NSpin; ++row) {
-        const int k = dirac_col(mu, row);
-        const Float a = static_cast<Float>(dirac_re(mu, row));
-        const Float b = static_cast<Float>(dirac_im(mu, row));
-        #pragma unroll
-        for (int c = 0; c < NColor; ++c) {
-            out[row][c][0] = a * in[k][c][0] - b * in[k][c][1];
-            out[row][c][1] = a * in[k][c][1] + b * in[k][c][0];
-        }
-    }
-}
 
 // Chiral projection: P_R = (1 + gamma_5)/2
 template <typename Float, int GammaRep = BRIDGE_CUDA_GAMMA_DIRAC>

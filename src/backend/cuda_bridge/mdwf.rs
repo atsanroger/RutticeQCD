@@ -755,7 +755,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             None,
             fifth,
             false,
-            |info, part| {
+            |info, computed_sites| {
                 // SAFETY: as above; the buffers of `info` are those of this output.
                 unsafe {
                     T::dslash_part(
@@ -766,7 +766,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                         &params,
                         inp.vectors as i32,
                         info,
-                        part,
+                        computed_sites,
                     );
                 }
             },
@@ -1172,7 +1172,7 @@ impl CudaMdwf<f64> {
         let m = DeviceLinks::zeros(&self.gauge.lat)?;
         crate::hmc::count::hop_force(eta.sites(), ls);
         let coef = -(4.0 - m5) / (8.0 - 2.0 * m5);
-        // On several processes the forward legs of w and γ5 ζ across a cut: their faces, the
+        // On several processes the forward neighbor terms of w and γ5 ζ across a cut: their faces, the
         // hops of b = 1, c = 0 (the fields are taken as they are).
         let gauge = self.gauge.links.ptr.cast_const();
         let faces = self.exchange.as_ref().map(|h| {

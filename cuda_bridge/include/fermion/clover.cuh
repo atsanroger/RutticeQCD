@@ -37,22 +37,23 @@ __global__ void clover_term_kernel(
     const int at = blockIdx.x * blockDim.x + threadIdx.x;
     const int v = blockIdx.y * blockDim.y + threadIdx.y;
     if (at >= sites || v >= vectors) return;
-    const Float* __restrict__ in = d_in + v * vector_reals(sites, 1);
-    Float* __restrict__ out = d_out + v * vector_reals(sites, 1);
+    const Float* __restrict__ in = d_in + v * floats_per_vector(sites, 1);
+    Float* __restrict__ out = d_out + v * floats_per_vector(sites, 1);
     int site = at;
     if (parity >= 0) {
         int xc[4];
-        half_site_to_coords(at, parity, xc, nx, ny, nz);
-        site = coords_to_site(xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
+        const int dims[4] = {nx, ny, nz, nt};
+        half_site_to_coords(at, parity, xc, dims);
+        site = coords_to_site(xc, dims);
     }
-    Float acc[NSpin][NColor][NComplex];
-    clover_site<Float>(acc, in, d_clover, at, site);
+    Float site_out[NSpin][NColor][NComplex];
+    clover_site<Float>(site_out, in, d_clover, at, site);
     #pragma unroll
     for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
-            out[aosoa_spinor_idx(c, s, 0, at)] = acc[s][c][0];
-            out[aosoa_spinor_idx(c, s, 1, at)] = acc[s][c][1];
+            out[aosoa_spinor_idx(c, s, 0, at)] = site_out[s][c][0];
+            out[aosoa_spinor_idx(c, s, 1, at)] = site_out[s][c][1];
         }
     }
 }

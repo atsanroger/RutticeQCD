@@ -14,7 +14,7 @@ pub(super) struct BlockGeometry<const W: usize> {
     /// The same for the blocks of the input.
     inp_full: Option<Vec<u32>>,
     /// The output blocks in two parts; `None` on a single process. A block is on the
-    /// surface if any lane of any of its legs comes from another process.
+    /// boundary if any lane of any of its neighbor terms comes from another process.
     parts: Option<Parts>,
 }
 
@@ -25,8 +25,9 @@ impl<const W: usize> BlockGeometry<W> {
         out_full: Option<Vec<u32>>,
         inp_full: Option<Vec<u32>>,
     ) -> Self {
-        let from_buffer =
-            |block: usize| (0..Stencil::LEGS).any(|leg| stencil.received(block, leg).is_some());
+        let from_buffer = |block: usize| {
+            (0..Stencil::NEIGHBORS).any(|neighbor| stencil.received(block, neighbor).is_some())
+        };
         let parts = stencil
             .has_buffers()
             .then(|| Parts::new(stencil.num_blocks(), from_buffer));
@@ -391,9 +392,9 @@ where
         self.state.even_odd.as_ref().map(|eo| &eo.index)
     }
 
-    /// Add the forward and the backward leg of direction `MU` of one block to `hops`.
+    /// Add the forward and the backward neighbor term of direction `MU` of one block to `hops`.
     #[inline(always)]
-    fn add_block_legs<const MU: usize>(
+    fn add_block_neighbors<const MU: usize>(
         &self,
         hops: &mut SiteSpinor<LaneType<T, W>>,
         geo: &BlockGeometry<W>,
@@ -406,32 +407,32 @@ where
         let (stencil, links) = (&geo.stencil, &self.state.links);
         let num_blocks = stencil.blocks().num_blocks();
 
-        let leg = Stencil::leg(MU, Direction::Forward);
-        let (from, edge) = stencil.source(block, leg);
+        let neighbor = Stencil::neighbor(MU, Direction::Forward);
+        let (from, edge) = stencil.source(block, neighbor);
         let mut h = project(gamma, Sign::Minus, &input.at(from));
         if edge.is_some() {
-            h = edges[leg].rotate(&h);
-            if let Some(lanes) = stencil.received(block, leg) {
-                h = input.arrived(&h, received[leg], lanes);
+            h = edges[neighbor].rotate(&h);
+            if let Some(lanes) = stencil.received(block, neighbor) {
+                h = input.arrived(&h, received[neighbor], lanes);
             }
-            h = h.scale_cplx(edges[leg].factor);
+            h = h.scale_cplx(edges[neighbor].factor);
         }
         let link = load_block_link::<T, W>(&links[MU * num_blocks + geo.out_block(block)]);
         let h = transport_half(&h, &link, LinkUse::Direct, None);
         sink_spinor(hops, &h, gamma, Sign::Minus);
 
-        let leg = Stencil::leg(MU, Direction::Backward);
-        let (from, edge) = stencil.source(block, leg);
+        let neighbor = Stencil::neighbor(MU, Direction::Backward);
+        let (from, edge) = stencil.source(block, neighbor);
         let mut h = project(gamma, Sign::Plus, &input.at(from));
         if edge.is_some() {
-            h = h.scale_cplx(edges[leg].factor_at_source);
+            h = h.scale_cplx(edges[neighbor].factor_at_source);
         }
         let link = load_block_link::<T, W>(&links[MU * num_blocks + geo.inp_block(from)]);
         let mut h = transport_half(&h, &link, LinkUse::Adjoint, None);
         if edge.is_some() {
-            h = edges[leg].rotate(&h);
-            if let Some(lanes) = stencil.received(block, leg) {
-                h = input.arrived(&h, received[leg], lanes);
+            h = edges[neighbor].rotate(&h);
+            if let Some(lanes) = stencil.received(block, neighbor) {
+                h = input.arrived(&h, received[neighbor], lanes);
             }
         }
         sink_spinor(hops, &h, gamma, Sign::Plus);
@@ -506,17 +507,17 @@ where
         });
         for mu in 0..ND {
             for send in [Direction::Forward, Direction::Backward] {
-                // What leaves through a face serves the legs pointing the other way.
+                // What leaves through a face serves the neighbor terms pointing the other way.
                 let serves = match send {
                     Direction::Forward => Direction::Backward,
                     Direction::Backward => Direction::Forward,
                 };
-                let face = Stencil::leg(mu, send);
+                let face = Stencil::neighbor(mu, send);
                 let lanes = stencil.send_lanes(face);
                 if lanes.is_empty() {
                     continue;
                 }
-                let (sign, link_use) = leg_kind(serves);
+                let (sign, link_use) = neighbor_kind(serves);
                 let phase = if stencil.sends_across_boundary(face) {
                     boundary_phase::<T::Compute>(self.params.boundary[mu], serves)
                 } else {
@@ -590,7 +591,7 @@ where
         );
         let kappa = <LaneType<T, W> as Number>::from_f64(self.params.kappa);
         let edges: [EdgeLanes<LaneType<T, W>, W>; FACES] =
-            core::array::from_fn(|leg| EdgeLanes::new(stencil.edge(leg)));
+            core::array::from_fn(|neighbor| EdgeLanes::new(stencil.edge(neighbor)));
         let spinors = block_spinors(inp);
         let exchange = self.start_block_exchange(work, geo, inp, pre);
         let (out, block_len) = (out.slab_mut(0), copies * SPINOR_REALS * W);
@@ -623,10 +624,10 @@ where
                         _gamma: PhantomData::<G>,
                     };
                     let mut hops = SiteSpinor::zero();
-                    self.add_block_legs::<0>(&mut hops, geo, block, &input, &edges, received);
-                    self.add_block_legs::<1>(&mut hops, geo, block, &input, &edges, received);
-                    self.add_block_legs::<2>(&mut hops, geo, block, &input, &edges, received);
-                    self.add_block_legs::<3>(&mut hops, geo, block, &input, &edges, received);
+                    self.add_block_neighbors::<0>(&mut hops, geo, block, &input, &edges, received);
+                    self.add_block_neighbors::<1>(&mut hops, geo, block, &input, &edges, received);
+                    self.add_block_neighbors::<2>(&mut hops, geo, block, &input, &edges, received);
+                    self.add_block_neighbors::<3>(&mut hops, geo, block, &input, &edges, received);
                     let diag = match diagonal {
                         Diagonal::Present if D::IS_UNIT => input.at(block),
                         Diagonal::Present => {

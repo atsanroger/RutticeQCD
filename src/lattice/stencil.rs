@@ -47,7 +47,7 @@ const BUFFER: u8 = 4;
 /// Nearest-neighbor geometry of a lattice, built once and shared by kernels and `shift`.
 pub struct Stencil {
     num_sites: usize,
-    neighbor: Vec<u32>,
+    neighbor_sites: Vec<u32>,
     flags: Vec<u8>,
     boundary: [Boundary; ND],
     /// Rank on the other side of each face.
@@ -59,10 +59,10 @@ pub struct Stencil {
 }
 
 impl Stencil {
-    pub(crate) const LEGS: usize = FACES;
+    pub(crate) const NEIGHBORS: usize = FACES;
 
     #[inline(always)]
-    pub fn leg(mu: usize, dir: Direction) -> usize {
+    pub fn neighbor(mu: usize, dir: Direction) -> usize {
         match dir {
             Direction::Forward => mu,
             Direction::Backward => ND + mu,
@@ -98,43 +98,44 @@ impl Stencil {
         input_index: impl Fn(usize) -> Option<usize>,
     ) -> Self {
         assert!(lat.num_sites() <= u32::MAX as usize);
-        let legs = (0..ND).flat_map(|mu| [(mu, Direction::Forward), (mu, Direction::Backward)]);
+        let neighbors =
+            (0..ND).flat_map(|mu| [(mu, Direction::Forward), (mu, Direction::Backward)]);
         let exchanged = |mu: usize| lat.grid[mu] > 1;
         let at_global_boundary: [bool; FACES] = {
             let mut at = [false; FACES];
-            for (mu, dir) in legs.clone() {
-                at[Self::leg(mu, dir)] = lat.at_global_boundary(mu, dir);
+            for (mu, dir) in neighbors.clone() {
+                at[Self::neighbor(mu, dir)] = lat.at_global_boundary(mu, dir);
             }
             at
         };
 
         let num_sites = sites.len();
-        let mut neighbor = vec![0u32; num_sites * Self::LEGS];
-        let mut flags = vec![0u8; num_sites * Self::LEGS];
+        let mut neighbor_sites = vec![0u32; num_sites * Self::NEIGHBORS];
+        let mut flags = vec![0u8; num_sites * Self::NEIGHBORS];
         let mut received = [0u32; FACES];
         for (i, site) in sites.enumerate() {
             let x = lat.coords(site);
-            for (mu, dir) in legs.clone() {
+            for (mu, dir) in neighbors.clone() {
                 let l = lat.local[mu];
                 let (xn, leaves) = match dir {
                     Direction::Forward => ((x[mu] + 1) % l, x[mu] + 1 == l),
                     Direction::Backward => ((x[mu] + l - 1) % l, x[mu] == 0),
                 };
-                let leg = Self::leg(mu, dir);
-                let k = i * Self::LEGS + leg;
-                let wrapped = leaves && at_global_boundary[leg];
+                let neighbor = Self::neighbor(mu, dir);
+                let k = i * Self::NEIGHBORS + neighbor;
+                let wrapped = leaves && at_global_boundary[neighbor];
                 if wrapped && boundary[mu] == Boundary::Dirichlet {
                     flags[k] = ZERO;
                 } else if leaves && exchanged(mu) {
-                    neighbor[k] = received[leg];
-                    received[leg] += 1;
+                    neighbor_sites[k] = received[neighbor];
+                    received[neighbor] += 1;
                     flags[k] = BUFFER | if wrapped { WRAPPED } else { 0 };
                 } else {
                     let mut y = x;
                     y[mu] = xn;
                     let n = input_index(lat.site(y))
                         .expect("the neighbor of a covered site holds no input");
-                    neighbor[k] = n as u32;
+                    neighbor_sites[k] = n as u32;
                     flags[k] = if wrapped { WRAPPED } else { 0 };
                 }
             }
@@ -142,12 +143,12 @@ impl Stencil {
 
         // What leaves through a face are the input sites in the outermost layer on that side.
         let mut send_sites: [Vec<u32>; FACES] = Default::default();
-        for (mu, dir) in legs.filter(|(mu, _)| exchanged(*mu)) {
+        for (mu, dir) in neighbors.filter(|(mu, _)| exchanged(*mu)) {
             let layer = match dir {
                 Direction::Forward => lat.local[mu] - 1,
                 Direction::Backward => 0,
             };
-            send_sites[Self::leg(mu, dir)] = (0..lat.num_sites())
+            send_sites[Self::neighbor(mu, dir)] = (0..lat.num_sites())
                 .filter(|site| lat.coords(*site)[mu] == layer)
                 .filter_map(&input_index)
                 .map(|n| n as u32)
@@ -156,7 +157,7 @@ impl Stencil {
 
         Self {
             num_sites,
-            neighbor,
+            neighbor_sites,
             flags,
             boundary,
             neighbor_rank: {
@@ -182,8 +183,8 @@ impl Stencil {
 
     #[inline(always)]
     pub fn source(&self, site: usize, mu: usize, dir: Direction) -> Source {
-        let k = site * Self::LEGS + Self::leg(mu, dir);
-        let (flags, n) = (self.flags[k], self.neighbor[k] as usize);
+        let k = site * Self::NEIGHBORS + Self::neighbor(mu, dir);
+        let (flags, n) = (self.flags[k], self.neighbor_sites[k] as usize);
         let wrapped = flags & WRAPPED != 0;
         if flags & ZERO != 0 {
             Source::Zero
@@ -202,20 +203,20 @@ impl Stencil {
     /// The input sites to send through the face (mu, dir), in the order the neighbor
     /// indexes them. Empty if that direction has a single process.
     pub(crate) fn send_sites(&self, mu: usize, dir: Direction) -> &[u32] {
-        &self.send_sites[Self::leg(mu, dir)]
+        &self.send_sites[Self::neighbor(mu, dir)]
     }
 
     /// Whether what is sent through the face (mu, dir) crosses the boundary of the global
     /// lattice.
     pub(crate) fn sends_across_boundary(&self, mu: usize, dir: Direction) -> bool {
-        self.at_global_boundary[Self::leg(mu, dir)]
+        self.at_global_boundary[Self::neighbor(mu, dir)]
     }
 
     /// The exchange that carries `reals_per_site` reals for every site of every face. A
     /// face receives as many sites as the opposite face sends.
     pub(crate) fn exchange_spec(&self, reals_per_site: usize) -> ExchangeSpec {
         ExchangeSpec {
-            neighbor: self.neighbor_rank,
+            neighbor_ranks: self.neighbor_rank,
             len: core::array::from_fn(|face| {
                 debug_assert_eq!(
                     self.send_sites[face].len(),
@@ -246,7 +247,10 @@ pub fn shift<T, K, S>(
     let site_len = inp.site_len();
     // What this process receives from direction `dir` is what the neighbor there sends
     // through its opposite face; only that pair of faces carries data.
-    let (face, back) = (Stencil::leg(mu, dir), opposite_face(Stencil::leg(mu, dir)));
+    let (face, back) = (
+        Stencil::neighbor(mu, dir),
+        opposite_face(Stencil::neighbor(mu, dir)),
+    );
     let back_dir = match dir {
         Direction::Forward => Direction::Backward,
         Direction::Backward => Direction::Forward,

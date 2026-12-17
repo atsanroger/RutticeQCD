@@ -1,6 +1,6 @@
 //! Wilson fermions.
 //!
-//! On several processes a sweep computes the interior while the faces travel, then the surface
+//! On several processes a sweep computes the bulk while the faces travel, then the boundary
 //! (`overlapped` in `sweep.rs`). Two things make that worth doing: a thread of its own waits for
 //! the exchange, since nothing travels unless somebody is inside the communication library; and
 //! the two parts are lists of runs of sites (`SiteRuns`), not a flag tested in two passes over all

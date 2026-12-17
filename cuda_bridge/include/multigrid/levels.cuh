@@ -11,7 +11,7 @@
 // half of the components of a site (its chirality).
 //
 // The fields of every level are coarse fields (fold.cuh): complex number q = X dim + k at
-// level_at(q) (coarse_index there) and that + W of its vector. The local vectors, Q, are complex numbers
+// level_at(q) (coarse_index there) and that + WarpSize of its vector. The local vectors, Q, are complex numbers
 // (re, im) one after the other:
 //
 //   d_q[((S nq + b) bs + k) pd + i],
@@ -214,14 +214,14 @@ __global__ void level_sources_kernel(
 // The blocks of a level's operator from the response d_r (nq vectors, vector j that to the
 // sources of `color`, level_sources_kernel), in double precision, in the layout of
 // coarse_pass_kernel: the block of site t if t has the color, and its link in direction dir
-// (bit dir of `used`) if the site it comes from (d_neighbors[dir n + t]) has it. A thread for
+// (bit dir of `used`) if the site it comes from (d_neighbor_sites[dir n + t]) has it. A thread for
 // each (site, row), blockIdx.y the column.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void level_probe_kernel(
     double* __restrict__ d_diag, double* __restrict__ d_links,
     const Float* __restrict__ d_r, const unsigned* __restrict__ d_color,
-    const unsigned* __restrict__ d_neighbors, unsigned color, unsigned used,
+    const unsigned* __restrict__ d_neighbor_sites, unsigned color, unsigned used,
     int n_sites, int nq)
 {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
@@ -238,7 +238,7 @@ __global__ void level_probe_kernel(
     for (int dir = 0; dir < 8; ++dir) {
         if (!((used >> dir) & 1u)) continue;
         const size_t link = static_cast<size_t>(dir) * n_sites + t;
-        if (d_color[d_neighbors[link]] == color) {
+        if (d_color[d_neighbor_sites[link]] == color) {
             d_links[matrix * link + entry] = re;
             d_links[matrix * link + entry + 1] = im;
         }
@@ -251,7 +251,7 @@ __global__ void level_probe_kernel(
 // -------------------------------------------------------------------------
 __global__ void level_dense_kernel(
     double* __restrict__ d_dense, const double* __restrict__ d_diag,
-    const double* __restrict__ d_links, const unsigned* __restrict__ d_neighbors,
+    const double* __restrict__ d_links, const unsigned* __restrict__ d_neighbor_sites,
     unsigned used, int n_sites, int nq)
 {
     const int n = n_sites * nq;
@@ -271,7 +271,7 @@ __global__ void level_dense_kernel(
         for (int dir = 0; dir < 8; ++dir) {
             if (!((used >> dir) & 1u)) continue;
             const size_t link = static_cast<size_t>(dir) * n_sites + t;
-            add(d_links + matrix * link, d_neighbors[link]);
+            add(d_links + matrix * link, d_neighbor_sites[link]);
         }
     }
 }

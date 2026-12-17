@@ -6,64 +6,98 @@
 
 namespace bridge_cuda {
 
-constexpr int W = WarpSize; // AoSoA inner SIMD/SIMT lane width W=32
-
 // -------------------------------------------------------------------------
 // AoSoA Indexing functions (aligned with RutticeQCD Aosoa<32>)
 // -------------------------------------------------------------------------
 
-// Generic AoSoA array index: field has N components per site
-__host__ __device__ __forceinline__ int aosoa_idx(int comp, int site, int N) {
-    int outer = site / W;
-    int lane  = site % W;
-    return (outer * N + comp) * W + lane;
+// Generic AoSoA array index: float `float_in_site` of the N floats a field holds at each site
+__host__ __device__ __forceinline__ int aosoa_idx(int float_in_site, int site, int N) {
+    int chunk    = site / WarpSize;
+    int in_chunk = site % WarpSize;
+    return (chunk * N + float_in_site) * WarpSize + in_chunk;
 }
 
-// 4D Spinor field index: color c in [0,2], spin s in [0,3], ri in [0,1]
-__host__ __device__ __forceinline__ int aosoa_spinor_idx(int c, int s, int ri, int site) {
-    int comp = ri + 2 * (c + NColor * s); // 0 .. 23
-    return aosoa_idx(comp, site, NSpinor);
+// 4D spinor field index: color < NColor, spin < NSpin, ri 0 (real) or 1 (imaginary);
+// site is the site's number in the field
+__host__ __device__ __forceinline__ int aosoa_spinor_idx(int color, int spin, int ri, int site) {
+    int float_in_spinor = ri + NComplex * (color + NColor * spin);
+    return aosoa_idx(float_in_spinor, site, NSpinor);
 }
 
-// 5D Spinor field index: is in [0, Ls-1], site4d in [0, vol4d-1]
-// Outer layout: warps of W sites, with Ls slices bundled per warp: outer = (site4d / W) * Ls + is
-__host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int c, int s, int ri, int is, int Ls, int site4d) {
-    int outer = (site4d / W) * Ls + is;
-    int lane  = site4d % W;
-    int comp  = ri + 2 * (c + NColor * s);
-    return (outer * NSpinor + comp) * W + lane;
+// 5D spinor field index of float float_in_spinor of the spinor at s_slice < Ls of `site`.
+// A chunk is WarpSize sites at one s_slice: the Ls chunks of a group of sites follow one another.
+__host__ __device__ __forceinline__ int aosoa_5d_idx(int float_in_spinor, int s_slice, int Ls, int site) {
+    int chunk    = (site / WarpSize) * Ls + s_slice;
+    int in_chunk = site % WarpSize;
+    return (chunk * NSpinor + float_in_spinor) * WarpSize + in_chunk;
 }
 
+// The same by color, spin and ri, as in aosoa_spinor_idx.
+__host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int color, int spin, int ri, int s_slice, int Ls, int site) {
+    return aosoa_5d_idx(ri + NComplex * (color + NColor * spin), s_slice, Ls, site);
+}
 
 // -------------------------------------------------------------------------
 // 4D Site Index and Coordinates Mapping
 // -------------------------------------------------------------------------
-__host__ __device__ __forceinline__ void site_to_coords(
-    int site, int &x, int &y, int &z, int &t,
-    int nx, int ny, int nz, int nt)
+// The coordinates xc of site `site` of a lattice of extent dims, x running fastest, t slowest.
+__host__ __device__ __forceinline__ void site_to_coords(int site, int xc[4], const int dims[4])
 {
-    x = site % nx;
-    int rem = site / nx;
-    y = rem % ny;
-    rem = rem / ny;
-    z = rem % nz;
-    t = rem / nz;
+    xc[0] = site % dims[0];
+    int rem = site / dims[0];
+    xc[1] = rem % dims[1];
+    rem = rem / dims[1];
+    xc[2] = rem % dims[2];
+    xc[3] = rem / dims[2];
 }
 
-__host__ __device__ __forceinline__ int coords_to_site(
-    int x, int y, int z, int t,
-    int nx, int ny, int nz, int nt)
+// The number of the site at coordinates xc of a lattice of extent dims.
+__host__ __device__ __forceinline__ int coords_to_site(const int xc[4], const int dims[4])
 {
-    return x + nx * (y + ny * (z + nz * t));
+    return xc[0] + dims[0] * (xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]));
+}
+
+// The coordinates of site `site` of the field of parity `parity` on a lattice of extent dims.
+__host__ __device__ __forceinline__ void half_site_to_coords(
+    int site, int parity, int xc[4], const int dims[4])
+{
+    int rem = site / (dims[0] / 2);
+    xc[1] = rem % dims[1]; rem /= dims[1];
+    xc[2] = rem % dims[2];
+    xc[3] = rem / dims[2];
+    xc[0] = 2 * (site % (dims[0] / 2)) + ((parity + xc[1] + xc[2] + xc[3]) & 1);
+}
+
+// Where the site at coordinates xc is in a field: coords_to_site, or on a field of one parity
+// the inverse of half_site_to_coords.
+__host__ __device__ __forceinline__ int coords_to_field_site(const int xc[4], const int dims[4], bool one_parity)
+{
+    const int rest = xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]);
+    return one_parity ? xc[0] / 2 + (dims[0] / 2) * rest : xc[0] + dims[0] * rest;
 }
 
 // -------------------------------------------------------------------------
-// The grid-stride loop: `for (size_t i : GridStride(n))` gives thread t of the grid the indices
-// t, t + T, t + 2T, ... below n, T the threads of the grid. A kernel over n independent
-// elements is launched with any grid (capped, e.g. at 1024 blocks) and still covers them all;
-// consecutive threads take consecutive indices, so the reads of a warp are coalesced. Indices
-// are size_t: n may be vectors times the reals of a field.
+/*
+Usage of GridStride:
+
+    for (size_t i : GridStride(n)) {
+        // content
+    }
+
+=>>>
+
+
+    GridStride range(n);
+    auto it  = range.begin();
+    auto end = range.end();
+    for (; it != end; ++it) {
+        size_t i = *it;
+        // content
+    }
+
+*/
 // -------------------------------------------------------------------------
+// For kernels whose elements are independent; kernels whose threads must share a site use site_block (hops.cuh).
 struct GridStride {
     size_t start;
     size_t stride;

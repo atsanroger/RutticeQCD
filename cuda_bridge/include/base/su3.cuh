@@ -9,7 +9,7 @@ namespace bridge_cuda {
 // A product rounded on its own: nvcc never contracts it into an fma. With -fmad (the default)
 // the compiler chooses per kernel which a * b + c become fused, so the same sum could round
 // differently in two kernels; the sums below fix the choice, so the kernels of several
-// processes (interior, surface, the packing of the faces) agree with one process bit for bit.
+// processes (bulk, boundary, the packing of the faces) agree with one process bit for bit.
 __device__ __forceinline__ float mul_rn(float a, float b) { return __fmul_rn(a, b); }
 __device__ __forceinline__ double mul_rn(double a, double b) { return __dmul_rn(a, b); }
 

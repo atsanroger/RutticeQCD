@@ -79,7 +79,7 @@ __device__ __forceinline__ M3 field_strength(const double* u, size_t x, int mu, 
 
 // Real k of block w (0: gamma_5 = +1) of `site` in the blocks t.
 __device__ __forceinline__ size_t block_at(int w, int k, size_t site) {
-    return (site / W * NClover + (NClover / 2) * w + k) * W + site % W;
+    return (site / WarpSize * NClover + (NClover / 2) * w + k) * WarpSize + site % WarpSize;
 }
 
 // Entry (r, c) of the packed Hermitian block w of `site`: the NCloverBlockRows real diagonal entries, then

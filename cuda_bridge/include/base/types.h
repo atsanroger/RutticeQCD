@@ -10,9 +10,10 @@ extern "C" {
 #endif
 
 // Gamma matrix representation - aligned with Ruttice GammaRepre
+// Chirla represtation not supported yet(wlchen, 2026,Dec17th)
 typedef enum {
-    BRIDGE_CUDA_GAMMA_DIRAC = 0,   // Standard Dirac-Pauli basis (gamma_4 diagonal)
-    BRIDGE_CUDA_GAMMA_CHIRAL = 1   // Chiral / Weyl basis (gamma_5 diagonal)
+    BRIDGE_CUDA_GAMMA_DIRAC  = 0,  // Standard Dirac-Pauli basis
+    BRIDGE_CUDA_GAMMA_CHIRAL = 1   // Chiral / Weyl basis
 } BridgeCudaGammaRep;
 
 // 4D / 5D Lattice geometry descriptor - aligned with Ruttice dims: [usize; 4]
@@ -27,20 +28,20 @@ typedef struct {
     int32_t link_rows;// Rows of a link the operators read: 2 (the third rebuilt, links in SU(3)), else all 3
 } BridgeCudaGeometry;
 
-// Several processes (fermion/hops.cuh, CommInfo): what arrived on each face (forward in direction
-// mu: face mu, backward: 4 + mu), of the precision of the fields; the boundary factor of each
-// face; the directions cut between processes; the sites of the surface of the output.
+// For communication between distributed system(MPI and multiGPU though MPI), 
+// mu: face mu, backward: 4 + mu, of the precision of the fields; the boundary factor of each
+// face; the directions cut between processes; the sites of the boundary of the output.
 typedef struct {
     const void* recv[8];
     double bc[8];
-    int32_t cut[4];
-    const int32_t* surface;
-    int32_t surface_sites;
+    int32_t do_comm[4];
+    const int32_t* boundary;
+    int32_t boundary_sites;
 } BridgeCudaCommInfo;
 
 // Mobius Domain Wall (MDWF) operator parameters - aligned with Ruttice / MDWF standards
 typedef struct {
-    double M5;        // Domain wall height (typically 1.8)
+    double M5;        // Domain wall height (typically 1.0)
     double mass;      // Bare quark mass mq
     double alpha;     // 5D bulk-vs-boundary scaling factor (Neff alpha)
     double b5;        // Mobius b parameter

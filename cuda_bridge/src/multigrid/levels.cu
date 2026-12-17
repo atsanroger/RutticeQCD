@@ -47,12 +47,12 @@ namespace {
 
     template <typename Float>
     void probe_any(double* d_diag, double* d_links, const Float* d_r, const unsigned* d_color,
-                   const unsigned* d_neighbors, unsigned color, unsigned used, int n_sites, int nq,
+                   const unsigned* d_neighbor_sites, unsigned color, unsigned used, int n_sites, int nq,
                    cudaStream_t stream)
     {
         dim3 grid(blocks_for(n_sites * nq), nq);
         bridge_cuda::level_probe_kernel<Float><<<grid, BLOCK_SIZE, 0, stream>>>(
-            d_diag, d_links, d_r, d_color, d_neighbors, color, used, n_sites, nq);
+            d_diag, d_links, d_r, d_color, d_neighbor_sites, color, used, n_sites, nq);
     }
 }
 
@@ -84,10 +84,10 @@ void bridge_cuda_level_sources_##SUFFIX(                                        
 }                                                                                               \
 void bridge_cuda_level_probe_##SUFFIX(                                                           \
     double* d_diag, double* d_links, const Float* d_r, const unsigned* d_color,                \
-    const unsigned* d_neighbors, unsigned color, unsigned used, int n_sites, int nq,          \
+    const unsigned* d_neighbor_sites, unsigned color, unsigned used, int n_sites, int nq,          \
     cudaStream_t stream)                                                                        \
 {                                                                                               \
-    probe_any<Float>(d_diag, d_links, d_r, d_color, d_neighbors, color, used, n_sites, nq, stream); \
+    probe_any<Float>(d_diag, d_links, d_r, d_color, d_neighbor_sites, color, used, n_sites, nq, stream); \
 }
 
 LEVEL_FUNCTIONS(f32, float)
@@ -118,11 +118,11 @@ void bridge_cuda_coarse_adjoint_f64(double* d_out, const double* d_m, const unsi
 }
 
 void bridge_cuda_level_dense(
-    double* d_dense, const double* d_diag, const double* d_links, const unsigned* d_neighbors,
+    double* d_dense, const double* d_diag, const double* d_links, const unsigned* d_neighbor_sites,
     unsigned used, int n_sites, int nq, cudaStream_t stream)
 {
     bridge_cuda::level_dense_kernel<<<get_grid_size(static_cast<size_t>(n_sites) * nq), BLOCK_SIZE, 0, stream>>>(
-        d_dense, d_diag, d_links, d_neighbors, used, n_sites, nq);
+        d_dense, d_diag, d_links, d_neighbor_sites, used, n_sites, nq);
 }
 
 } // extern "C"

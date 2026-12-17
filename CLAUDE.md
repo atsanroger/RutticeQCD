@@ -91,7 +91,7 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 - Fermion kernels use a 2D grid: `threadIdx.x` the site, `threadIdx.y` the spinor of the site
   (`vector * Ls + s`; a site holds Ls × vectors spinors); the spinors of a site share its links. At most 256 threads a block.
 - A field on one parity numbers sites by x/2; several vectors follow one another, each padded to
-  whole blocks (`vector_reals`).
+  whole blocks (`floats_per_vector`).
 - A kernel over n independent elements (BLAS, casts, per-site operations of one thread a site)
   uses the grid-stride loop `for (size_t i : GridStride(n))` (`base/aosoa.cuh`) with a capped grid
   (`get_grid_size`): it covers any n, and consecutive threads take consecutive indices. Do not
@@ -100,11 +100,11 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 
 **Writing a kernel**
 - A template on the precision (`Float`), shared pieces as `__device__ __forceinline__` functions
-  (`fifth_term`, `load_link`, a leg of the hop).
+  (`a_plus_y_Y`, `load_link`, a neighbor term of the hop).
 - A launcher per precision inside `extern "C"` (`..._f32`, `..._f64`), taking a `cudaStream_t`,
   declared and commented in `bridge_cuda.h`.
 - Rust binds it in a trait over the precisions (`DeviceReal` in `ffi.rs`, or a module trait such
-  as `SplitReal`, `LevelReal`) and wraps it in a method that checks shapes.
+  as `CommReal`, `LevelReal`) and wraps it in a method that checks shapes.
 - Kernels are asynchronous; do not synchronize in a wrapper. Memory comes from the stream-ordered
   pool (`DeviceBuffer`), never `cudaMalloc` in a loop.
 - Host memory that data crosses the bus to or from often (the stash of the bootstrap's vectors,
@@ -119,7 +119,7 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 - Most kernels are bound by memory: read each value once, fuse passes where it saves a read, keep
   the order of reads coalesced.
 - Watch registers (`-Xptxas -v`): above ~128 a thread fewer blocks fit; use `__launch_bounds__`
-  and check for spills. Double precision may need the work split (the hops take one leg at a time).
+  and check for spills. Double precision may need the work split (the hops take one neighbor term at a time).
 - Shared memory has 32 banks of 4 bytes: when a warp reads a column whose rows are 128 bytes apart,
   permute the columns (`k ^ f(row)`, see `fifth_gemm.cuh`) and write down the bank arithmetic.
 - Single precision for what is corrected afterwards (cycles, smoothers, inner solves); TF32 only
@@ -127,14 +127,14 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 
 **Determinism**
 - No atomic additions in sums: a fixed tree per block, then one block over the block sums. Any
-  variant of a kernel (interior/surface, split/whole) adds terms in the same order.
-- Write the multiply-adds of anything two kernels compute (a leg of the hops, a link product) as
+  variant of a kernel (bulk/boundary, split/whole) adds terms in the same order.
+- Write the multiply-adds of anything two kernels compute (a neighbor term of the hops, a link product) as
   explicit `fma` in a fixed order, and a product that must stay unfused as `mul_rn`: nvcc fuses
   `a * b + c` kernel by kernel, so otherwise two kernels round the same sum differently.
 
 **Several processes**
 - A kernel that reads neighbors handles a cut lattice: fermion hops through `CommInfo` and the
-  interior/surface parts; gauge paths through an extended field; coarse operators through ghost
+  bulk and boundary sites; gauge paths through an extended field; coarse operators through ghost
   sites in the neighbor table. A kernel that reads only its own site needs nothing.
 
 **Documentation**

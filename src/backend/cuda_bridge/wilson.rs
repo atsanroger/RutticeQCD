@@ -71,7 +71,7 @@ pub(super) fn drawn(lat: &Arc<Lattice>, ls: usize, rng: &mut Mseries) -> DeviceS
 
 /// M of −2 Re ζ† δD η for the hops −κ H of a Wilson-type operator on the links `gauge`
 /// (`fermion/force.cuh` with one spinor a site): `ForceOp::derivative` of the CPU's operators.
-/// On several processes the forward legs of η and γ5 ζ across a cut come from their faces.
+/// On several processes the forward neighbor terms of η and γ5 ζ across a cut come from their faces.
 fn hop_derivative(
     (gauge, geometry, exchange): (&DeviceGauge<f64>, &Geometry, Option<&CommExchange<f64>>),
     kappa: f64,
@@ -667,7 +667,7 @@ impl CudaClover<f64> {
     }
 }
 
-/// The Wilson operator on the blocks of one color, for SAP: `inp − H inp` at −κ with the legs
+/// The Wilson operator on the blocks of one color, for SAP: `inp − H inp` at −κ with the neighbor terms
 /// inside the blocks.
 impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
     fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]) {
@@ -692,7 +692,7 @@ impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
     }
 }
 
-/// The clover operator on the blocks of one color, for SAP: `T inp + H inp` with the legs
+/// The clover operator on the blocks of one color, for SAP: `T inp + H inp` with the neighbor terms
 /// inside the blocks.
 impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaClover<T> {
     fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]) {

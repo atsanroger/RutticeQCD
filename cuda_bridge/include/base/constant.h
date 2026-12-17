@@ -15,12 +15,12 @@ namespace bridge_cuda {
     constexpr int NSpinor          = NComplex * NColor * NSpin;      // 24: Real elements per Dirac 4-spinor
     constexpr int NLinkMatrix      = NComplex * NColor * NColor;     // 18: Real elements per SU(3) gauge matrix
     constexpr int NClover          = 2 * (NColor * NSpin / 2) * (NColor * NSpin / 2); // 72: Real elements for clover hermitian blocks
-    constexpr int NSpinorHalf      = NSpinHalf * NColorVector;       // 12: Real elements of a half spinor (a leg that travels)
+    constexpr int NSpinorHalf      = NSpinHalf * NColorVector;       // 12: Real elements of a half spinor (a neighbor term that travels)
     constexpr int NCloverBlockRows = NColor * NSpinHalf;             // 6: Rows of a chiral block of the clover term
     constexpr int NFieldStrength   = NDim * (NDim - 1) / 2;          // 6: Independent components of F_mu,nu (mu < nu)
 
     // Architecture & Memory Layout constants
-    constexpr int WarpSize = 32;                          // AoSoA lane width W=32 for coalesced GPU access, 64 for AMD
+    constexpr int WarpSize = 32;                          // AoSoA lane width for coalesced GPU access, 64 for AMD
     constexpr int DefaultBlockSize = 256;                 // Standard CUDA thread block size
 
     // The numbers the kernels were written with, checked: a wrong derived constant does not compile.

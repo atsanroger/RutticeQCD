@@ -103,7 +103,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         boundary_phase(self.params.boundary[mu], dir)
     }
 
-    /// The leg in direction (mu, dir) of output site `site`.
+    /// The neighbor term in direction (mu, dir) of output site `site`.
     #[inline(always)]
     fn resolve<'a, R: LinkRepr>(
         geo: &Geometry,
@@ -114,7 +114,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
     ) -> Hop<'a, T, R> {
         let phase = |wrapped: bool| {
             if wrapped {
-                fixed.phase[Stencil::leg(mu, dir)]
+                fixed.phase[Stencil::neighbor(mu, dir)]
             } else {
                 None
             }
@@ -143,7 +143,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         let mut phase = [None; FACES];
         for mu in 0..ND {
             for dir in [Direction::Forward, Direction::Backward] {
-                phase[Stencil::leg(mu, dir)] = self.boundary_phase(mu, dir);
+                phase[Stencil::neighbor(mu, dir)] = self.boundary_phase(mu, dir);
             }
         }
         let (all, n) = (R::of(&self.state.links), self.lat.num_sites());
@@ -153,9 +153,9 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         }
     }
 
-    /// The half spinor that arrives along one leg, ready for the sink, for spinor `r` of
+    /// The half spinor that arrives along one neighbor term, ready for the sink, for spinor `r` of
     /// the site. `local(site)` reads the input field; `received` is what came in on the
-    /// face of this leg.
+    /// face of this neighbor term.
     #[inline(always)]
     fn arrive<R: LinkRepr>(
         hop: &Hop<'_, T, R>,
@@ -164,7 +164,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         input: &Input<'_, T, G>,
         received: &[T],
     ) -> Option<HalfSpinor<T::Compute>> {
-        let (sign, link_use) = leg_kind(dir);
+        let (sign, link_use) = neighbor_kind(dir);
         match hop {
             Hop::Absent => None,
             Hop::Local { site, link, phase } => Some(transport(
@@ -185,9 +185,9 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         }
     }
 
-    /// Add the forward and the backward leg of direction `MU` to `hops`.
+    /// Add the forward and the backward neighbor term of direction `MU` to `hops`.
     #[inline(always)]
-    fn add_legs<const MU: usize, R: LinkRepr>(
+    fn add_neighbors<const MU: usize, R: LinkRepr>(
         hops: &mut SiteSpinor<T::Compute>,
         forward: &Hop<'_, T, R>,
         backward: &Hop<'_, T, R>,
@@ -196,11 +196,11 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
     ) {
         let (fwd, bwd) = (Direction::Forward, Direction::Backward);
         let gamma = &G::GAMMA[MU];
-        let face = received[Stencil::leg(MU, fwd)];
+        let face = received[Stencil::neighbor(MU, fwd)];
         if let Some(h) = Self::arrive(forward, MU, fwd, input, face) {
             sink_spinor(hops, &h, gamma, Sign::Minus);
         }
-        let face = received[Stencil::leg(MU, bwd)];
+        let face = received[Stencil::neighbor(MU, bwd)];
         if let Some(h) = Self::arrive(backward, MU, bwd, input, face) {
             sink_spinor(hops, &h, gamma, Sign::Plus);
         }
@@ -241,22 +241,22 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         });
         for mu in 0..ND {
             for send in [Direction::Forward, Direction::Backward] {
-                // What leaves through a face serves the legs pointing the other way.
+                // What leaves through a face serves the neighbor terms pointing the other way.
                 let serves = match send {
                     Direction::Forward => Direction::Backward,
                     Direction::Backward => Direction::Forward,
                 };
                 let sites = geo.stencil.send_sites(mu, send);
-                if sites.is_empty() || only.is_some_and(|leg| leg != (mu, serves)) {
+                if sites.is_empty() || only.is_some_and(|neighbor| neighbor != (mu, serves)) {
                     continue;
                 }
-                let (sign, link_use) = leg_kind(serves);
+                let (sign, link_use) = neighbor_kind(serves);
                 let phase = if geo.stencil.sends_across_boundary(mu, send) {
                     self.boundary_phase(mu, serves)
                 } else {
                     None
                 };
-                let buffer = exchange.send_buffer(Stencil::leg(mu, send));
+                let buffer = exchange.send_buffer(Stencil::neighbor(mu, send));
                 let (len, work) = (copies * HALF_SPINOR_REALS, copies * SPINOR_REALS);
                 for_sites_as(buffer, len, work, |k, o| {
                     let site = sites[k] as usize;
@@ -449,10 +449,10 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
 
                     let mut hops = SiteSpinor::zero();
                     let (f, b) = (&forward, &backward);
-                    Self::add_legs::<0, R>(&mut hops, &f[0], &b[0], &input, received);
-                    Self::add_legs::<1, R>(&mut hops, &f[1], &b[1], &input, received);
-                    Self::add_legs::<2, R>(&mut hops, &f[2], &b[2], &input, received);
-                    Self::add_legs::<3, R>(&mut hops, &f[3], &b[3], &input, received);
+                    Self::add_neighbors::<0, R>(&mut hops, &f[0], &b[0], &input, received);
+                    Self::add_neighbors::<1, R>(&mut hops, &f[1], &b[1], &input, received);
+                    Self::add_neighbors::<2, R>(&mut hops, &f[2], &b[2], &input, received);
+                    Self::add_neighbors::<3, R>(&mut hops, &f[3], &b[3], &input, received);
 
                     let diag = match diagonal {
                         Diagonal::Present => self.diag.apply(x_full, &input.local(x)),
@@ -528,13 +528,13 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
     ) {
         let geo = &self.state.full;
         self.check(geo, out, inp);
-        let (sign, _) = leg_kind(dir);
+        let (sign, _) = neighbor_kind(dir);
         let copies = inp.copies();
         let received =
             self.exchange::<R, crate::Lexical>(work, geo, inp, Pre::Plain, Some((mu, dir)));
         let fixed = self.fixed::<R>();
         let spinors: &[[T; SPINOR_REALS]] = inp.slab(0).as_chunks().0;
-        let face = received[Stencil::leg(mu, dir)];
+        let face = received[Stencil::neighbor(mu, dir)];
         for_sites(out.slab_mut(0), copies * SPINOR_REALS, |x, o| {
             if keep.is_some_and(|keep| !keep(x)) {
                 return;

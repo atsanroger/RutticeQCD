@@ -9,7 +9,7 @@ use crate::{
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The eight hopping directions, in the order the coarse links are stored (the order of the
-/// faces and legs of `Stencil`: forward 0..4, backward 4..8).
+/// faces and neighbor terms of `Stencil`: forward 0..4, backward 4..8).
 const DIRECTIONS: [(usize, Direction); 2 * ND] = [
     (0, Direction::Forward),
     (1, Direction::Forward),
@@ -237,18 +237,19 @@ impl<T: Storage> CoarseOp<T> {
             basis.restrict(&mut inside, &out);
             // P† of each hop where it comes from another block, in the order of DIRECTIONS
             // whatever order `each_hop` takes them in.
-            let mut legs: Vec<Field<T, Coarse>> = (0..2 * ND).map(|_| unit.zeros_like()).collect();
+            let mut neighbors: Vec<Field<T, Coarse>> =
+                (0..2 * ND).map(|_| unit.zeros_like()).collect();
             let coefficient = vec![op.hop_coefficient(); nv];
             let faces = |mu: usize, dir: Direction, x: usize| agg.crosses(x, mu, dir);
             op.each_hop(work, &mut out, &phi, &faces, &mut |mu, dir, hop| {
                 let d = DIRECTIONS
                     .iter()
-                    .position(|&leg| leg == (mu, dir))
+                    .position(|&neighbor| neighbor == (mu, dir))
                     .expect("one of the eight hops");
-                basis.restrict_where(&mut legs[d], hop, |x| agg.crosses(x, mu, dir));
-                legs[d].scale(&coefficient);
+                basis.restrict_where(&mut neighbors[d], hop, |x| agg.crosses(x, mu, dir));
+                neighbors[d].scale(&coefficient);
             });
-            for (d, restricted) in legs.iter().enumerate() {
+            for (d, restricted) in neighbors.iter().enumerate() {
                 let range = d * n_coarse * matrix..(d + 1) * n_coarse * matrix;
                 store_columns(&mut links[range], first, restricted);
                 inside.axpy(&vec![C64::new(-1.0, 0.0); nv], restricted);
@@ -700,7 +701,7 @@ impl<T: Storage> CoarseOp<T> {
 
     /// The sites the eight hops of site `x` come from, in the order of the links; on one
     /// process.
-    pub fn neighbors(&self, x: usize) -> [usize; 2 * ND] {
+    pub fn neighbor_sites(&self, x: usize) -> [usize; 2 * ND] {
         DIRECTIONS.map(|(mu, dir)| match self.stencil.source(x, mu, dir) {
             Source::Local { site, .. } => site,
             _ => panic!("a coarse lattice on one process"),

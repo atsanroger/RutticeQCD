@@ -8,8 +8,8 @@
 
 use crate::meter::{add, gauss_jordan, Work, MATRIX_PRODUCT as P, MATRIX_REALS, MATRIX_SUM as S};
 
-/// One leg of the hops of a spinor, Bridge++'s count of the eight (1320) shared out.
-const LEG: f64 = 1320.0 / 8.0;
+/// One neighbor term of the hops of a spinor, Bridge++'s count of the eight (1320) shared out.
+const NEIGHBOR_TERM: f64 = 1320.0 / 8.0;
 /// a b† summed into a color matrix, for the four spins: 9 entries, the products and the
 /// coefficient of the two terms (20 each).
 const OUTER: f64 = 4.0 * 9.0 * 20.0;
@@ -28,14 +28,14 @@ fn count(work: Work, sites: usize, flops: f64, reals: f64) {
 }
 
 /// The derivative by the links of the hops of a Wilson-type operator acting on η (`ls` spinors a
-/// site): for every link and spinor, the forward leg of η and of γ5 ζ, and the two outer products.
+/// site): for every link and spinor, the forward neighbor term of η and of γ5 ζ, and the two outer products.
 /// Reads ζ, η, γ5 ζ, γ5 η and the links, writes M.
 pub(crate) fn hop_force(sites: usize, ls: usize) {
     let l = ls as f64;
     count(
         Work::Force,
         sites,
-        4.0 * l * (2.0 * LEG + OUTER),
+        4.0 * l * (2.0 * NEIGHBOR_TERM + OUTER),
         4.0 * 24.0 * l + 2.0 * 4.0 * MATRIX_REALS,
     );
 }

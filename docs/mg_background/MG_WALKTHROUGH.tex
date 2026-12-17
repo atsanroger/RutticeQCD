@@ -957,10 +957,10 @@ Each coarse site $X$ therefore has a $2n_v\times2n_v$ diagonal block $A(X)=\Dc(X
 block $B_\mu^\pm(X)=\Dc(X,X\pm\hat\mu)$ per direction: nine blocks. They are found column by column. For component $k$,
 put the unit vector of component $k$ on \emph{every} coarse site and prolong:
 $|\phi\rangle=\Pro\sum_Y|Y,k\rangle=\sum_Y|\phi_{Y,k}\rangle$. Split $D=D_{\mathrm{diag}}+H$ ($H$ the hops) and $H$
-by leg (direction and sign), and split each leg into the part that stays inside its block and the
+by neighbor term (direction and sign), and split each neighbor term into the part that stays inside its block and the
 part that crosses to the neighbor block:
 \begin{align}
-D|\phi\rangle&=D_{\mathrm{diag}}|\phi\rangle+\sum_{\text{legs }l}H_l|\phi\rangle\nonumber\\
+D|\phi\rangle&=D_{\mathrm{diag}}|\phi\rangle+\sum_{\text{neighbor terms }l}H_l|\phi\rangle\nonumber\\
 &=\underbrace{D_{\mathrm{diag}}|\phi\rangle+\sum_lH_l^{\rm in}|\phi\rangle}_{\text{stays in }X}
 +\sum_l\underbrace{H_l^{\rm cross}|\phi\rangle}_{\text{comes from }X\pm\hat\mu} .
 \end{align}
@@ -969,9 +969,9 @@ Restricting to block $X$,
 \langle\phi_{X,j}|\Big(D_{\mathrm{diag}}+\sum_lH^{\rm in}_l\Big)|\phi\rangle=A_{jk}(X),\qquad
 \langle\phi_{X,j}|H^{\rm cross}_l|\phi\rangle=\big(B_l(X)\big)_{jk},
 \end{equation}
-column $k$ of the diagonal block and of the link block of leg $l$: every coarse site carries the
+column $k$ of the diagonal block and of the link block of neighbor term $l$: every coarse site carries the
 same unit vector, and a crossing hop brings exactly the neighbor's contribution. Doing this for all $2n_v$ components fills all nine blocks (\code{coarse\_blocks},
-\code{hop\_split}, \code{restrict\_leg}). Several components are probed at a time, as many as a
+\code{hop\_split}, \code{restrict\_neighbor}). Several components are probed at a time, as many as a
 quarter of the free device memory allows (four on $24^4$), so that $\Pro$ is read once for them.
 
 % ======================================================================

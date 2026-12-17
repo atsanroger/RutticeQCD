@@ -27,9 +27,9 @@ namespace bridge_cuda {
 
 // -------------------------------------------------------------------------
 // out = D in on the whole lattice, in one pass. One thread for each (site, vector, s), as in
-// hop_kernel; with several processes its interior or its surface (`P`, as in hop_kernel).
+// hop_kernel; with several processes its bulk or its boundary (`ComputedSites`, as in hop_kernel).
 // -------------------------------------------------------------------------
-template <typename Float, bool Many, int P = Whole>
+template <typename Float, bool MultiRHS, int ComputedSites = AllSites>
 __global__ void mdwf_dslash_1pass_kernel(
     Float* __restrict__ d_out,
     const Float* __restrict__ d_in,
@@ -42,37 +42,37 @@ __global__ void mdwf_dslash_1pass_kernel(
 {
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
     const int site_spinor = blockIdx.y * blockDim.y + threadIdx.y;
-    if (thread >= (P == Surface ? info.surface_sites : nx * ny * nz * nt) || site_spinor >= Ls * vectors) return;
-    const int site = (P == Surface) ? info.surface[thread] : thread;
-    const int is = Many ? site_spinor % Ls : site_spinor;
-    const size_t first = Many ? (site_spinor / Ls) * vector_reals(nx * ny * nz * nt, Ls) : 0;
+    if (thread >= (ComputedSites == BoundarySites ? info.boundary_sites : nx * ny * nz * nt) || site_spinor >= Ls * vectors) return;
+    const int site = (ComputedSites == BoundarySites) ? info.boundary[thread] : thread;
+    const int s_slice = MultiRHS ? site_spinor % Ls : site_spinor;
+    const size_t first = MultiRHS ? (site_spinor / Ls) * floats_per_vector(nx * ny * nz * nt, Ls) : 0;
     d_out += first;
     d_in += first;
 
     const int dims[4] = {nx, ny, nz, nt};
     const Float bc[4] = {bcx, bcy, bcz, bct};
     int xc[4];
-    site_to_coords(site, xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
-    if (P == Interior && on_surface(info, xc, dims)) return;
+    site_to_coords(site, xc, dims);
+    if (ComputedSites == BulkSites && on_boundary(info, xc, dims)) return;
     const Float d_plus  = static_cast<Float>(1.0) + b5 * (static_cast<Float>(4.0) - M5);
     const Float d_minus = static_cast<Float>(1.0) - c5 * (static_cast<Float>(4.0) - M5);
 
-    Float acc[NSpin][NColor][NComplex];
-    fifth_term<Float>(acc, d_in, is, Ls, site, mass, d_plus, d_minus, false);
-    if constexpr (P == Surface) {
-        hops<Float, true>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, false,
+    Float site_out[NSpin][NColor][NComplex];
+    a_plus_y_Y<Float>(site_out, d_in, s_slice, Ls, site, mass, d_plus, d_minus, false);
+    if constexpr (ComputedSites == BoundarySites) {
+        hops<Float, true>(site_out, d_in, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false,
                           static_cast<Float>(1.0), static_cast<Float>(0.5), mass, b5, c5, 0xFF,
-                          &info, Many ? site_spinor / Ls : 0);
+                          &info, MultiRHS ? site_spinor / Ls : 0);
     } else {
-        hops<Float>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, false, static_cast<Float>(1.0),
+        hops<Float>(site_out, d_in, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false, static_cast<Float>(1.0),
                     static_cast<Float>(0.5), mass, b5, c5);
     }
     #pragma unroll
     for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
-            d_out[aosoa_5d_spinor_idx(c, s, 0, is, Ls, site)] = acc[s][c][0];
-            d_out[aosoa_5d_spinor_idx(c, s, 1, is, Ls, site)] = acc[s][c][1];
+            d_out[aosoa_5d_spinor_idx(c, s, 0, s_slice, Ls, site)] = site_out[s][c][0];
+            d_out[aosoa_5d_spinor_idx(c, s, 1, s_slice, Ls, site)] = site_out[s][c][1];
         }
     }
 }
@@ -94,18 +94,18 @@ __global__ void mdwf_fifth_kernel(
 {
     for (size_t at : GridStride(sites)) {
         const int site = static_cast<int>(at);
-        for (int is = 0; is < Ls; ++is) {
-            Float acc[NSpin][NColor][NComplex];
-            fifth_term<Float>(acc, d_x, is, Ls, site, mass, a1, y1, dagger != 0);
+        for (int s_slice = 0; s_slice < Ls; ++s_slice) {
+            Float site_out[NSpin][NColor][NComplex];
+            a_plus_y_Y<Float>(site_out, d_x, s_slice, Ls, site, mass, a1, y1, dagger != 0);
             if (d_z != nullptr) {
                 Float second[NSpin][NColor][NComplex];
-                fifth_term<Float>(second, d_z, is, Ls, site, mass, a2, y2, dagger != 0);
+                a_plus_y_Y<Float>(second, d_z, s_slice, Ls, site, mass, a2, y2, dagger != 0);
                 #pragma unroll
                 for (int s = 0; s < NSpin; ++s) {
                     #pragma unroll
                     for (int c = 0; c < NColor; ++c) {
-                        acc[s][c][0] += second[s][c][0];
-                        acc[s][c][1] += second[s][c][1];
+                        site_out[s][c][0] += second[s][c][0];
+                        site_out[s][c][1] += second[s][c][1];
                     }
                 }
             }
@@ -113,8 +113,8 @@ __global__ void mdwf_fifth_kernel(
             for (int s = 0; s < NSpin; ++s) {
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c) {
-                    d_out[aosoa_5d_spinor_idx(c, s, 0, is, Ls, site)] = acc[s][c][0];
-                    d_out[aosoa_5d_spinor_idx(c, s, 1, is, Ls, site)] = acc[s][c][1];
+                    d_out[aosoa_5d_spinor_idx(c, s, 0, s_slice, Ls, site)] = site_out[s][c][0];
+                    d_out[aosoa_5d_spinor_idx(c, s, 1, s_slice, Ls, site)] = site_out[s][c][1];
                 }
             }
         }
@@ -136,8 +136,8 @@ __global__ void gamma5_kernel(
 {
     for (size_t at : GridStride(sites)) {
         const int site = static_cast<int>(at);
-        for (int is = 0; is < Ls; ++is) {
-            const int from = reflect ? Ls - 1 - is : is;
+        for (int s_slice = 0; s_slice < Ls; ++s_slice) {
+            const int from = reflect ? Ls - 1 - s_slice : s_slice;
             Float phi[NSpin][NColor][NComplex], g[NSpin][NColor][NComplex];
             #pragma unroll
             for (int s = 0; s < NSpin; ++s) {
@@ -152,8 +152,8 @@ __global__ void gamma5_kernel(
             for (int s = 0; s < NSpin; ++s) {
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c) {
-                    d_out[aosoa_5d_spinor_idx(c, s, 0, is, Ls, site)] = g[s][c][0];
-                    d_out[aosoa_5d_spinor_idx(c, s, 1, is, Ls, site)] = g[s][c][1];
+                    d_out[aosoa_5d_spinor_idx(c, s, 0, s_slice, Ls, site)] = g[s][c][0];
+                    d_out[aosoa_5d_spinor_idx(c, s, 1, s_slice, Ls, site)] = g[s][c][1];
                 }
             }
         }
@@ -180,7 +180,7 @@ __global__ void walls_kernel(
     const int site = blockIdx.x * blockDim.x + threadIdx.x;
     const int v = blockIdx.y * blockDim.y + threadIdx.y;
     if (site >= sites || v >= vectors) return;
-    const size_t four = v * vector_reals(sites, 1), five = v * vector_reals(sites, Ls);
+    const size_t four = v * floats_per_vector(sites, 1), five = v * floats_per_vector(sites, Ls);
     const Float* __restrict__ in = d_in + (to_4d ? five : four);
     Float* __restrict__ out = d_out + (to_4d ? four : five);
 

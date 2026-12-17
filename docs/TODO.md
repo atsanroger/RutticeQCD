@@ -136,11 +136,11 @@ on the device gives the CPU's trajectory (plaquette 0.627668186553636, Bridge++
 Next (§7.8): Wilson and clover on several GPUs, then their multigrid on the device.
 
 **Wilson and clover on several GPUs (2026-10-25)**: DESIGN §7.8 step 2. The operators are the
-hop kernel (`FourD`, `Clover`), with its interior and surface parts and `CommExchange`; the clover
+hop kernel (`FourD`, `Clover`), with its bulk and boundary sites and `CommExchange`; the clover
 blocks and force read extended links. Checked with `LocalComm` on 1×1×1×2, 2×1×1×2 and 2×2×2×2
 against one process: D, D†, γ5 D, the hops, T, T⁻¹ and the HMC derivatives bit for bit, ln det T
-to 1e-12, CGNE within 0.2% of the iterations; broken once on purpose (surface skipped). The
-fused multiply-adds of a leg had to be fixed (CHANGELOG). Not run yet: two MPI processes for
+to 1e-12, CGNE within 0.2% of the iterations; broken once on purpose (boundary skipped). The
+fused multiply-adds of a neighbor term had to be fixed (CHANGELOG). Not run yet: two MPI processes for
 Wilson and clover HMC (as was done for domain-wall fermions). Next: their multigrid on the device.
 
 **Measurements (2026-10-25)**: DESIGN §7.10. Meson correlators with momentum and the proton
@@ -559,7 +559,7 @@ CGNE:
 - (b) *The double hop kernel* (done 2026-10-20, not yet timed on the GPU):
   `hop_gemm_kernel<double>` used 255 registers; at Ls 8 its blocks are 128 threads (16 sites:
   32 would not fit the shared memory), two an SM by the registers, 8 warps; a bound of 128
-  registers spilled 4 KB. Now the legs one at a time in double and `__launch_bounds__(192, 2)`:
+  registers spilled 4 KB. Now the neighbor terms one at a time in double and `__launch_bounds__(192, 2)`:
   168 registers, no spill, so three blocks of 128 an SM, 12 warps. The last change to CGNE.
   ncu of a double CG iteration on the GPU at 85fea29 (24³×48): 40.1 ms, the four hops 30.7 ms
   (77%; 9.5, 7.8, 5.7, 7.7 ms) at 12% warps active with the FP64 pipe 39–52% busy, the
@@ -816,7 +816,7 @@ One short trajectory on 24⁴ (stout, m 0.001, 20 test vectors, levels below), n
   bitwise the same results; the triple reads hit L1 (68%), and the barriers stop two blocks
   from hiding the loads.
 What is left for it is a redesign (more sites a thread for independent loads, or the loads of
-the next leg in flight across the barrier), not a local change.
+the next neighbor term in flight across the barrier), not a local change.
 
 **P (2026-10-23, `examples/fold_bench`, 24⁴ Ls 8, 20 test vectors):** prolong 15.9 → 7.3 ms
 (`fold_prolong_tiled_kernel`: a block for 32 sites, a site's threads together reading P in
@@ -849,10 +849,10 @@ multi-RHS multigrid on CPUs, the `qc` library): a coarse link applied to one vec
 already gives Coarse single 0.98 Flop/byte; the 12 columns of a point source would give about 10
 (2M = 64, estimated, not measured). No gain for HMC, one right-hand side a solve.
 
-### 21. CPU domain-wall: the factor b − c Y once, not on eight legs (found 2026-10-25)
+### 21. CPU domain-wall: the factor b − c Y once, not on eight neighbor terms (found 2026-10-25)
 
 The even-odd hops of the CPU apply B = (4 − M5)(b − c Y) to the input as the sweep reads it
-(`Pre::Fifth`): every leg reads a neighbor and makes its B again, 8 × 312 Flop a spinor beside
+(`Pre::Fifth`): every neighbor term reads a neighbor and makes its B again, 8 × 312 Flop a spinor beside
 the hops' 1320, more than the hops themselves (counted since 607d923; the device does one dense
 Ls × Ls product, 768 at Ls 8). B made once on the input field, then plain hops, does an eighth of
 that work, for one more field of memory and one more pass over it. Whether it is faster depends
@@ -1071,7 +1071,7 @@ needs 4–5 rounds (setup 315–396 s). Two filter rounds stay.
 
 Next:
 - The making of the coarse operators, 15 s per cycle and 4 cycles per setup. Per operator and
-  batch of components: 8 `hop_split` (6.2 ms each), 8 restrictions of a leg (4.7 ms; they read
+  batch of components: 8 `hop_split` (6.2 ms each), 8 restrictions of a neighbor term (4.7 ms; they read
   only the face sites already) and one of the inside (18.3 ms), one prolongation (11.6 ms). The
   batch is 1 component on 24³×48: the budget is a quarter of the free device memory, at most
   3 GB, and a component takes three fine fields (1.5 GB). So P is read 9 times per component
@@ -1079,16 +1079,16 @@ Next:
   (a) Done: a budget of half the room, at most 6 GB. The checksums of `rerunA/T_ps_S__v2` the
   same at every stage (`filterscanA/checksum_batch_*`); the setup of T_ms_S m 0.001 v2 takes
   233 s against 246 s, its device peak 18.4 GB against 17.0 GB (the solve's 20.6 GB the same).
-  (b) Done for the hops: `hop_faces_kernel` makes the 8 legs in one pass, adds those within
-  an aggregate to `inside` in the order of the legs (`__fadd_rn`) and writes the others into
-  compact faces, which the restriction reads in its leg mode. 20 ms per two components against
+  (b) Done for the hops: `hop_faces_kernel` makes the 8 neighbor terms in one pass, adds those within
+  an aggregate to `inside` in the order of the neighbor terms (`__fadd_rn`) and writes the others into
+  compact faces, which the restriction reads in its neighbor term mode. 20 ms per two components against
   8 × 6.2 ms per component, 25.6 s → 5.2 s per setup (`filterscanA/prof_faces2*`). The
   checksums of `rerunA/T_ps_S__v2` the same at every stage (`checksum_faces2_*`); the setup of
   T_ms_S m 0.001 v2 takes 219 s against 233 s, its device peak 17.9 GB.
   (c) Done: a budget of 3/4 of the room, at most 8 GB, gives batches of 3 (fewer reads of P):
   restriction 24.1 → 20.9 s, prolongation 11.2 → 9.6 s, setup 219 → 214 s, its device peak
   17.9 → 19.8 GB (the solve's 20.6 GB the same); checksums the same (`checksum_batch3_*`).
-  Not done: the 8 restrictions of the faces in one pass, P read once per site for all its legs
+  Not done: the 8 restrictions of the faces in one pass, P read once per site for all its neighbor terms
   (an estimated 2.5 s per cycle). The sites of a face would fall into other groups of the
   tiled restriction, so the sums would round differently: the coarse operators would no
   longer be those of before bit for bit.
@@ -1107,6 +1107,30 @@ Next:
 - The 16 vectors of a round through the cycle together: the coarse operators would be read once
   for all of them, but 16 FGMRES(4) at once need about 50 GB on 24³×48 (estimated: about 3 GB per
   vector in single precision), beyond the GPU; at most 2 at a time there.
+
+### 29. `su3_recon`: one rule for how the operators keep the links (2026-12-17, designed, not started)
+
+Three paths decide today, each its own way, and no parameter-file key reaches any of them:
+
+| Path | Kept | Decided by |
+|---|---|---|
+| CPU Wilson and MDWF operators | `LinkFormat::Full` (default) or `TwoRows` (`fermion/wilson/sweep.rs`) | the code; only `app/bench.rs` asks for `TwoRows` |
+| Device, links from the host (`DeviceGauge::set`) | 2 rows if every link is in SU(3) (`links_in_su3`, 1e-10), else 3 | automatic |
+| Device, links already there (`DeviceGauge::set_on_device`, the smeared links of HMC) | 3 rows always | the code |
+
+So the two device paths give different last bits for the same links (the third row read or
+rebuilt), HMC reads 50% more link data in its hops than needed (stout output is in SU(3)), and
+the CPU and the device differ by default.
+
+Design (user, 2026-12-17): a key `su3_recon: auto | 12 | 18` (QUDA's numbering), default `auto`,
+read by every operator on both backends and by both device paths. `12`: two rows, the third
+rebuilt (`load_link` in `hops.cuh`); a field not in SU(3) is refused, naming the key. `18`: all
+three rows. `auto`: 12 where every link is in SU(3). The device path needs a kernel for the
+largest deviation from SU(3), reduced in a fixed order. `8` is left out (more arithmetic per
+link, no gain expected in a bandwidth-bound hop).
+
+External checks: the same links through `set` and `set_on_device` give the same bits; CPU 12
+and device 12 against Bridge++ (plaquette, iterations); the hop time inside HMC before and after.
 
 ## Ideas from the literature (to evaluate later)
 
@@ -1278,6 +1302,20 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   old set and at most three quarters of it at once. Making `Vector` fallible would touch every
   solver; not planned. (`Subspace::rotate` of more than 32 vectors used to make n full copies
   one after the other; since 2026-10-19 it needs one more set only.)
+
+## Hop kernel (from the review of 2026-12-17)
+
+- **Single-precision hops read the neighbor terms they drop.** The single-precision branch of
+  `hops()` (`hops.cuh`) loads both spinors and both links of a direction before it tests the
+  mask of neighbor terms. SAP masks the terms that leave a block at run time, so on 4⁴ blocks
+  about a quarter of the loads go unused (estimate). Loading under the test may also lose the
+  overlap of the four loads; measure the SAP time both ways before changing it.
+- **`hops()` takes 18 arguments.** The ones fixed for a launch (dims, bc, one parity or not, Ls,
+  kappa, mass, b5, c5) could travel as one struct; six callers and four kernels change with it.
+- **The kernels index a vector with an int** (`aosoa.cuh`), so one vector holds at most 2^31
+  reals: 8.9e7 five-dimensional sites, e.g. less than 48³×96 at Ls 12 on the whole lattice.
+  `DeviceSpinor::new` refuses a larger field. Indexing with `size_t` lifts it at the cost of
+  registers; measure `hop_gemm_kernel` (168 in double) before changing it.
 
 ## Bugs
 

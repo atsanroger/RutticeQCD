@@ -27,8 +27,8 @@ pub struct MdwfKernelParams {
     pub(super) c5: f64,
 }
 
-/// Largest fifth dimension: the matrix of the fifth dimension must fit in the shared memory
-/// of a block of threads (`fifth_gemm.cuh`).
+/// Largest fifth dimension is limited by hop_gemm kerenl.
+/// The maximum is limted from its tile number of fp32 tensorcore.
 pub(super) const MAX_LS: usize = 32;
 
 pub(super) const HOST_TO_DEVICE: i32 = 1;
@@ -40,7 +40,9 @@ pub(super) const STREAM: *mut c_void = std::ptr::null_mut();
 
 /// `cudaDevAttrMemoryPoolsSupported` and `cudaMemPoolAttrReleaseThreshold` of the runtime.
 pub(super) const MEMORY_POOLS_SUPPORTED: i32 = 115;
+/// 115: gpu supports memory pool or not
 pub(super) const POOL_RELEASE_THRESHOLD: i32 = 4;
+///
 
 extern "C" {
     pub(super) fn cudaMalloc(ptr: *mut *mut c_void, bytes: usize) -> i32;
@@ -142,7 +144,7 @@ extern "C" {
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 pub trait DeviceReal:
     super::blas::DeviceBlas
-    + super::exchange::SplitReal
+    + super::exchange::CommReal
     + super::sap::SapReal
     + Copy
     + Default
@@ -251,7 +253,7 @@ pub trait DeviceReal:
         ls: i32,
         parity: i32,
         gamma: *const i32,
-        leg: i32,
+        neighbor: i32,
         block: *const i32,
         vectors: i32,
     );
@@ -276,7 +278,7 @@ pub trait DeviceReal:
         diag: *const Self,
         links: *const Self,
         inverse: *const Self,
-        neighbors: *const u32,
+        neighbor_sites: *const u32,
         odd: *const u32,
         n_coarse: i32,
         dim: i32,
@@ -286,8 +288,8 @@ pub trait DeviceReal:
         vectors: i32,
     );
     unsafe fn coarse_gamma5(v: *mut Self, n_coarse: i32, dim: i32, vectors: i32);
-    /// `bridge_cuda_hop_faces`: the hops of `inp` sorted by whether a leg comes from another
-    /// block of `block` sites, into `inside` (added) and `faces` (the faces of the 8 legs).
+    /// `bridge_cuda_hop_faces`: the hops of `inp` sorted by whether a neighbor term comes from another
+    /// block of `block` sites, into `inside` (added) and `faces` (the faces of the 8 neighbor terms).
     unsafe fn hop_faces(
         faces: *mut Self,
         inside: *mut Self,
@@ -437,7 +439,7 @@ macro_rules! device_real {
                 ls: i32,
                 parity: i32,
                 gamma: *const i32,
-                leg: i32,
+                neighbor: i32,
                 block: *const i32,
                 vectors: i32,
                 stream: *mut c_void,
@@ -464,7 +466,7 @@ macro_rules! device_real {
                 diag: *const $t,
                 links: *const $t,
                 inverse: *const $t,
-                neighbors: *const u32,
+                neighbor_sites: *const u32,
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
@@ -677,7 +679,7 @@ macro_rules! device_real {
                 ls: i32,
                 parity: i32,
                 gamma: *const i32,
-                leg: i32,
+                neighbor: i32,
                 block: *const i32,
                 vectors: i32,
             ) {
@@ -693,7 +695,7 @@ macro_rules! device_real {
                     ls,
                     parity,
                     gamma,
-                    leg,
+                    neighbor,
                     block,
                     vectors,
                     STREAM,
@@ -725,7 +727,7 @@ macro_rules! device_real {
                 diag: *const Self,
                 links: *const Self,
                 inverse: *const Self,
-                neighbors: *const u32,
+                neighbor_sites: *const u32,
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
@@ -735,8 +737,22 @@ macro_rules! device_real {
                 vectors: i32,
             ) {
                 $pass(
-                    out, base, diag_of, hops_of, diag, links, inverse, neighbors, odd, n_coarse,
-                    dim, parity, minus, gamma5, vectors, STREAM,
+                    out,
+                    base,
+                    diag_of,
+                    hops_of,
+                    diag,
+                    links,
+                    inverse,
+                    neighbor_sites,
+                    odd,
+                    n_coarse,
+                    dim,
+                    parity,
+                    minus,
+                    gamma5,
+                    vectors,
+                    STREAM,
                 )
             }
             unsafe fn coarse_gamma5(v: *mut Self, n_coarse: i32, dim: i32, vectors: i32) {
@@ -791,14 +807,14 @@ macro_rules! device_real {
 device_real!(f32: bridge_cuda_clover_term_f32, bridge_cuda_mdwf_dslash_1pass_f32, bridge_cuda_hop_f32,
     bridge_cuda_mdwf_fifth_f32, bridge_cuda_fifth_gemm_f32, bridge_cuda_hop_gemm_f32, bridge_cuda_gamma5_f32,
     bridge_cuda_parity_copy_f32, bridge_cuda_blas_scal_f32, bridge_cuda_blas_caxpy_f32,
-    bridge_cuda_blas_caypx_f32, 
+    bridge_cuda_blas_caypx_f32,
     bridge_cuda_walls_f32, bridge_cuda_fold_restrict_f32, bridge_cuda_fold_prolong_f32,
     bridge_cuda_coarse_pass_f32, bridge_cuda_coarse_gamma5_f32, bridge_cuda_hop_faces_f32,
     bridge_cuda_fold_fill_f32, bridge_cuda_blas_rotate_f32);
 device_real!(f64: bridge_cuda_clover_term_f64, bridge_cuda_mdwf_dslash_1pass_f64, bridge_cuda_hop_f64,
     bridge_cuda_mdwf_fifth_f64, bridge_cuda_fifth_gemm_f64, bridge_cuda_hop_gemm_f64, bridge_cuda_gamma5_f64,
     bridge_cuda_parity_copy_f64, bridge_cuda_blas_scal_f64, bridge_cuda_blas_caxpy_f64,
-    bridge_cuda_blas_caypx_f64, 
+    bridge_cuda_blas_caypx_f64,
     bridge_cuda_walls_f64, bridge_cuda_fold_restrict_f64, bridge_cuda_fold_prolong_f64,
     bridge_cuda_coarse_pass_f64, bridge_cuda_coarse_gamma5_f64, bridge_cuda_hop_faces_f64,
     bridge_cuda_fold_fill_f64, bridge_cuda_blas_rotate_f64);

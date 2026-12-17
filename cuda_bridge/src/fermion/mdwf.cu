@@ -29,42 +29,42 @@ namespace {
             info.recv[f] = static_cast<const Float*>(h->recv[f]);
             info.bc[f] = static_cast<Float>(h->bc[f]);
         }
-        for (int mu = 0; mu < 4; ++mu) info.cut[mu] = h->cut[mu];
-        info.surface = h->surface;
-        info.surface_sites = h->surface_sites;
+        for (int mu = 0; mu < 4; ++mu) info.do_comm[mu] = h->do_comm[mu];
+        info.boundary = h->boundary;
+        info.boundary_sites = h->boundary_sites;
         return info;
     }
 
-    // The hops (hop_kernel) on the interior (part 1) or the surface (part 2) of the output.
+    // The hops (hop_kernel) on the bulk (BulkSites) or the boundary (BoundarySites) of the output.
     // The instance of hop_kernel for part P of the output: one vector or several; the clover
     // operator, another four-dimensional one (Ls 1, b 1, c 0), or a five-dimensional one.
-    template <typename Float, int P>
+    template <typename Float, int ComputedSites>
     auto hop_instance(int vectors, bool clover, bool four_d)
     {
         using namespace bridge_cuda;
-        if (clover) return (vectors == 1) ? hop_kernel<Float, false, P, true, true> : hop_kernel<Float, true, P, true, true>;
-        if (four_d) return (vectors == 1) ? hop_kernel<Float, false, P, false, true> : hop_kernel<Float, true, P, false, true>;
-        return (vectors == 1) ? hop_kernel<Float, false, P> : hop_kernel<Float, true, P>;
+        if (clover) return (vectors == 1) ? hop_kernel<Float, false, ComputedSites, true, true> : hop_kernel<Float, true, ComputedSites, true, true>;
+        if (four_d) return (vectors == 1) ? hop_kernel<Float, false, ComputedSites, false, true> : hop_kernel<Float, true, ComputedSites, false, true>;
+        return (vectors == 1) ? hop_kernel<Float, false, ComputedSites> : hop_kernel<Float, true, ComputedSites>;
     }
 
-    // The hops (hop_kernel) on the whole output (part 0, h null), its interior (part 1) or its
-    // surface (part 2); with the blocks d_clover, the clover operator T d_from + H d_in.
+    // The hops (hop_kernel) on the whole output (AllSites, h null), its bulk (BulkSites) or its
+    // boundary (BoundarySites); with the blocks d_clover, the clover operator T d_from + H d_in.
     template <typename Float>
     void hop_part(
         Float* d_out, const Float* d_in, const Float* d_gauge, const Float* d_from,
         const Float* d_clover, const BridgeCudaGeometry* geom, double kappa, double mass,
         double b5, double c5, int dagger, int target_parity, int vectors,
-        const BridgeCudaCommInfo* h, int part, cudaStream_t stream)
+        const BridgeCudaCommInfo* h, int computed_sites, cudaStream_t stream)
     {
         using namespace bridge_cuda;
         const int sites = (target_parity >= 0) ? volume(geom) / 2 : volume(geom);
-        const int threads = (part == Surface) ? h->surface_sites : sites;
+        const int threads = (computed_sites == BoundarySites) ? h->boundary_sites : sites;
         if (threads == 0) return;
         const bool clover = d_clover != nullptr;
         const bool four_d = geom->Ls == 1 && b5 == 1.0 && c5 == 0.0;
-        auto kernel = (part == Surface) ? hop_instance<Float, Surface>(vectors, clover, four_d)
-            : (part == Interior) ? hop_instance<Float, Interior>(vectors, clover, four_d)
-            : hop_instance<Float, Whole>(vectors, clover, four_d);
+        auto kernel = (computed_sites == BoundarySites) ? hop_instance<Float, BoundarySites>(vectors, clover, four_d)
+            : (computed_sites == BulkSites) ? hop_instance<Float, BulkSites>(vectors, clover, four_d)
+            : hop_instance<Float, AllSites>(vectors, clover, four_d);
         kernel<<<site_grid(threads, geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
             d_out, d_in, d_gauge, geom->link_rows, d_from,
             geom->dims[0], geom->dims[1], geom->dims[2], geom->dims[3],
@@ -73,11 +73,11 @@ namespace {
             geom->Ls, vectors, target_parity,
             static_cast<Float>(dagger ? -1 : 1), static_cast<Float>(kappa),
             static_cast<Float>(mass), static_cast<Float>(b5), static_cast<Float>(c5),
-            (h != nullptr) ? comm_info_of<Float>(h) : CommInfo<Float>{}, d_clover, BlockCut{});
+            (h != nullptr) ? comm_info_of<Float>(h) : CommInfo<Float>{}, d_clover, SAPBlockCut{});
     }
 
     // The four-dimensional operator restricted to the blocks of one color (hop_kernel with a
-    // BlockCut; cut: extent[4], color, shift): out = from - H in, or T from + H in with the
+    // SAPBlockCut; cut: extent[4], color, shift): out = from - H in, or T from + H in with the
     // clover blocks, on the blocks of that color, zero elsewhere. The block operator of the
     // Schwarz smoother.
     template <typename Float>
@@ -87,10 +87,10 @@ namespace {
         int vectors, const int* cut, cudaStream_t stream)
     {
         using namespace bridge_cuda;
-        const BlockCut blocks{{cut[0], cut[1], cut[2], cut[3]}, cut[4], cut[5]};
+        const SAPBlockCut blocks{{cut[0], cut[1], cut[2], cut[3]}, cut[4], cut[5]};
         auto kernel = (d_clover != nullptr)
-            ? ((vectors == 1) ? hop_kernel<Float, false, Whole, true, true, true> : hop_kernel<Float, true, Whole, true, true, true>)
-            : ((vectors == 1) ? hop_kernel<Float, false, Whole, false, true, true> : hop_kernel<Float, true, Whole, false, true, true>);
+            ? ((vectors == 1) ? hop_kernel<Float, false, AllSites, true, true, true> : hop_kernel<Float, true, AllSites, true, true, true>)
+            : ((vectors == 1) ? hop_kernel<Float, false, AllSites, false, true, true> : hop_kernel<Float, true, AllSites, false, true, true>);
         kernel<<<site_grid(volume(geom), 1, vectors), site_block(1, vectors), 0, stream>>>(
             d_out, d_in, d_gauge, geom->link_rows, d_from,
             geom->dims[0], geom->dims[1], geom->dims[2], geom->dims[3],
@@ -102,19 +102,19 @@ namespace {
             CommInfo<Float>{}, d_clover, blocks);
     }
 
-    // D in one pass (mdwf_dslash_1pass_kernel) on the interior or the surface.
+    // D in one pass (mdwf_dslash_1pass_kernel) on the bulk or the boundary.
     template <typename Float>
     void dslash_part(
         Float* d_out, const Float* d_in, const Float* d_gauge,
         const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-        int vectors, const BridgeCudaCommInfo* h, int part, cudaStream_t stream)
+        int vectors, const BridgeCudaCommInfo* h, int computed_sites, cudaStream_t stream)
     {
         using namespace bridge_cuda;
-        const int threads = (part == Surface) ? h->surface_sites : volume(geom);
+        const int threads = (computed_sites == BoundarySites) ? h->boundary_sites : volume(geom);
         if (threads == 0) return;
-        auto kernel = (part == Surface)
-            ? ((vectors == 1) ? mdwf_dslash_1pass_kernel<Float, false, Surface> : mdwf_dslash_1pass_kernel<Float, true, Surface>)
-            : ((vectors == 1) ? mdwf_dslash_1pass_kernel<Float, false, Interior> : mdwf_dslash_1pass_kernel<Float, true, Interior>);
+        auto kernel = (computed_sites == BoundarySites)
+            ? ((vectors == 1) ? mdwf_dslash_1pass_kernel<Float, false, BoundarySites> : mdwf_dslash_1pass_kernel<Float, true, BoundarySites>)
+            : ((vectors == 1) ? mdwf_dslash_1pass_kernel<Float, false, BulkSites> : mdwf_dslash_1pass_kernel<Float, true, BulkSites>);
         kernel<<<site_grid(threads, geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
             d_out, d_in, d_gauge, geom->link_rows,
             geom->dims[0], geom->dims[1], geom->dims[2], geom->dims[3],
@@ -134,7 +134,7 @@ namespace {
         int dagger, int in_parity, int face, int vectors, cudaStream_t stream)
     {
         using namespace bridge_cuda;
-        const int sites = face_sites(face % 4, geom->dims, in_parity >= 0);
+        const int sites = sites_in_face(face % 4, geom->dims, in_parity >= 0);
         const int site_spinors = geom->Ls * vectors;
         const dim3 block(32, 8);
         const dim3 grid((sites + block.x - 1) / block.x, (site_spinors + block.y - 1) / block.y);
@@ -168,37 +168,37 @@ void bridge_cuda_hop_block_f64(
 void bridge_cuda_hop_part_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream)
 {
     hop_part<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
-                    target_parity, vectors, info, part, stream);
+                    target_parity, vectors, info, computed_sites, stream);
 }
 
 void bridge_cuda_hop_part_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream)
 {
     hop_part<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
-                     target_parity, vectors, info, part, stream);
+                     target_parity, vectors, info, computed_sites, stream);
 }
 
 void bridge_cuda_mdwf_dslash_part_f32(
     float* d_out, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream)
+    int vectors, const BridgeCudaCommInfo* info, int computed_sites, cudaStream_t stream)
 {
-    dslash_part<float>(d_out, d_in, d_gauge, geom, params, vectors, info, part, stream);
+    dslash_part<float>(d_out, d_in, d_gauge, geom, params, vectors, info, computed_sites, stream);
 }
 
 void bridge_cuda_mdwf_dslash_part_f64(
     double* d_out, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream)
+    int vectors, const BridgeCudaCommInfo* info, int computed_sites, cudaStream_t stream)
 {
-    dslash_part<double>(d_out, d_in, d_gauge, geom, params, vectors, info, part, stream);
+    dslash_part<double>(d_out, d_in, d_gauge, geom, params, vectors, info, computed_sites, stream);
 }
 
 void bridge_cuda_hop_pack_f32(
@@ -240,7 +240,7 @@ void bridge_cuda_hop_f32(
     int dagger, int target_parity, int vectors, cudaStream_t stream)
 {
     hop_part<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
-                  target_parity, vectors, nullptr, bridge_cuda::Whole, stream);
+                  target_parity, vectors, nullptr, bridge_cuda::AllSites, stream);
 }
 
 void bridge_cuda_mdwf_fifth_f32(
@@ -296,7 +296,7 @@ void bridge_cuda_hop_f64(
     int dagger, int target_parity, int vectors, cudaStream_t stream)
 {
     hop_part<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
-                  target_parity, vectors, nullptr, bridge_cuda::Whole, stream);
+                  target_parity, vectors, nullptr, bridge_cuda::AllSites, stream);
 }
 
 void bridge_cuda_mdwf_fifth_f64(
@@ -335,7 +335,7 @@ void bridge_cuda_fifth_gemm_f32(
 {
     int blocks = (sites + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize;
     int grid = get_grid_size(blocks * bridge_cuda::FifthColumns);
-    // The padded matrix: 8 NT rows of K4 reals.
+    // The padded matrix: 8 EightRowTiles rows of K4 reals.
     int nt = (2 * Ls + 7) / 8, k4 = (2 * Ls + 3) / 4 * 4;
     size_t shared = static_cast<size_t>(8 * nt * k4) * sizeof(float);
     switch (nt) {
@@ -366,7 +366,7 @@ void bridge_cuda_fifth_gemm_f64(
     int blocks = (sites + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize;
     // A warp for every strip of 8 columns of every block, 8 warps to a block of threads.
     int grid = (blocks * bridge_cuda::FifthStrips + 7) / 8;
-    // The copy of the matrix in the shared memory: 8 NT rows of K16 reals.
+    // The copy of the matrix in the shared memory: 8 EightRowTiles rows of K16 reals.
     int nt = (2 * Ls + 7) / 8, k16 = (2 * Ls + 15) / 16 * 16;
     size_t shared = static_cast<size_t>(8 * nt * k16) * sizeof(double);
     switch (nt) {

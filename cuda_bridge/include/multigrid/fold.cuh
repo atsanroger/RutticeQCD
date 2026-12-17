@@ -29,7 +29,7 @@
 // (gamma_5 w)_a = sign[a] w_(col[a]).
 //
 // A coarse field has complex number q = X dim + k of coarse site X at coarse_index(q) (real
-// part) and that + W (imaginary part) of its vector: blocks of W real parts and W imaginary
+// part) and that + WarpSize (imaginary part) of its vector: blocks of WarpSize real parts and WarpSize imaginary
 // parts, as linalg/blas.cuh takes them; coarse_reals reals to a vector, the vectors one after
 // the other. The fine fields are those of fermion/hops.cuh, on the whole lattice (parity < 0)
 // or on the sites of one parity: then only those sites of an aggregate take part.
@@ -42,10 +42,10 @@ struct FoldGeometry {
     int parity;
     int col[NSpin];
     int sign[NSpin];
-    // leg >= 0: the field is the face of leg `leg` of the aggregates of `block` sites, on the
-    // face lattice (fermion/hops.cuh, aggregate_face_site), for the field on the whole lattice
-    // that is zero off the face; only the sites of the face are read. leg < 0: all sites.
-    int leg;
+    // neighbor >= 0: the field is the face of neighbor term `neighbor` of the aggregates of `block` sites, on the
+    // face lattice (fermion/hops.cuh, index_in_aggregate_face), for the field on the whole lattice
+    // that is zero off the face; only the sites of the face are read. neighbor < 0: all sites.
+    int neighbor;
     int block[4];
 };
 
@@ -61,25 +61,25 @@ __device__ __forceinline__ int fold_pick(const int (&v)[4], int a) {
     return a == 0 ? v[0] : a == 1 ? v[1] : a == 2 ? v[2] : v[3];
 }
 
-// The face of leg g.leg (fermion/hops.cuh: aggregate_face_has, aggregate_face_site) with
+// The face of neighbor term g.neighbor (fermion/hops.cuh: on_aggregate_face, index_in_aggregate_face) with
 // fold_pick for the entries, so that no array is indexed at run time: whether site xc is on it,
 // and if so its number on the face lattice in `at`.
 __device__ __forceinline__ bool fold_face_site(const int (&xc)[4], const FoldGeometry& g, int& at) {
-    const int mu = g.leg % 4, b = fold_pick(g.block, mu), x = fold_pick(xc, mu);
-    if (x % b != (g.leg < 4 ? b - 1 : 0)) return false;
-    const int f0 = mu == 0 ? x / b : xc[0], f1 = mu == 1 ? x / b : xc[1];
-    const int f2 = mu == 2 ? x / b : xc[2], f3 = mu == 3 ? x / b : xc[3];
-    const int d0 = mu == 0 ? g.nx / b : g.nx, d1 = mu == 1 ? g.ny / b : g.ny;
-    const int d2 = mu == 2 ? g.nz / b : g.nz;
-    at = coords_to_site(f0, f1, f2, f3, d0, d1, d2, mu == 3 ? g.nt / b : g.nt);
+    const int mu = g.neighbor % 4, b = fold_pick(g.block, mu), x = fold_pick(xc, mu);
+    if (x % b != (g.neighbor < 4 ? b - 1 : 0)) return false;
+    const int f[4] = {mu == 0 ? x / b : xc[0], mu == 1 ? x / b : xc[1],
+                      mu == 2 ? x / b : xc[2], mu == 3 ? x / b : xc[3]};
+    const int d[4] = {mu == 0 ? g.nx / b : g.nx, mu == 1 ? g.ny / b : g.ny,
+                      mu == 2 ? g.nz / b : g.nz, mu == 3 ? g.nt / b : g.nt};
+    at = coords_to_site(f, d);
     return true;
 }
 
-// Sites of the fields a kernel below reads: the face lattice of g.leg, the sites of one parity
+// Sites of the fields a kernel below reads: the face lattice of g.neighbor, the sites of one parity
 // or the whole lattice.
 __device__ __forceinline__ int fold_fine_sites(const FoldGeometry& g) {
     const int whole = g.nx * g.ny * g.nz * g.nt;
-    if (g.leg >= 0) return whole / fold_pick(g.block, g.leg % 4);
+    if (g.neighbor >= 0) return whole / fold_pick(g.block, g.neighbor % 4);
     return g.parity >= 0 ? whole / 2 : whole;
 }
 
@@ -140,7 +140,7 @@ constexpr int FoldVectors = 8;
 // -------------------------------------------------------------------------
 // coarse = P^dag fine. A thread for each (coarse site, component).
 // d_sites: the block_volume sites (of the whole lattice) of every coarse site.
-// A field of g.leg is the face of that leg (FoldGeometry), read at its own numbering.
+// A field of g.neighbor is the face of that neighbor term (FoldGeometry), read at its own numbering.
 // -------------------------------------------------------------------------
 template <typename Float, typename Stored>
 __global__ void fold_restrict_kernel(
@@ -160,7 +160,7 @@ __global__ void fold_restrict_kernel(
     const int sites = fold_fine_sites(g);
     const int first = blockIdx.y * FoldVectors;
     const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
-    const size_t fine_reals = vector_reals(sites, Ls);
+    const size_t fine_reals = floats_per_vector(sites, Ls);
     const Float* fine = d_fine + first * fine_reals;
     const Float chirality = (c == 0) ? static_cast<Float>(1.0) : static_cast<Float>(-1.0);
 
@@ -173,14 +173,15 @@ __global__ void fold_restrict_kernel(
     for (int j = 0; j < block_volume; ++j) {
         const int x = d_sites[static_cast<size_t>(X) * block_volume + j];
         int at = x;
-        if (half || g.leg >= 0) {
+        if (half || g.neighbor >= 0) {
             int xc[4];
-            site_to_coords(x, xc[0], xc[1], xc[2], xc[3], g.nx, g.ny, g.nz, g.nt);
+            const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+            site_to_coords(x, xc, dims);
             if (half) {
                 if (((xc[0] + xc[1] + xc[2] + xc[3]) & 1) != g.parity) continue;
                 at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
             }
-            if (g.leg >= 0 && !fold_face_site(xc, g, at)) continue;
+            if (g.neighbor >= 0 && !fold_face_site(xc, g, at)) continue;
         }
         const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept;
         // The kept numbers in order: s, spin, color (Ls = 1: the spins 0 and 1 of s = 0,
@@ -284,7 +285,7 @@ __global__ void fold_restrict_tiled_kernel(
     const int sites = fold_fine_sites(g);
     const int first = blockIdx.y * FoldVectors;
     const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
-    const size_t fine_reals = vector_reals(sites, Ls);
+    const size_t fine_reals = floats_per_vector(sites, Ls);
     const Float* fine = d_fine + first * fine_reals;
 
     Stored* p_sh = reinterpret_cast<Stored*>(fold_shared);
@@ -306,14 +307,15 @@ __global__ void fold_restrict_tiled_kernel(
                 x = d_sites[static_cast<size_t>(X) * block_volume + j];
                 at = x;
                 take = true;
-                if (half || g.leg >= 0) {
+                if (half || g.neighbor >= 0) {
                     int xc[4];
-                    site_to_coords(x, xc[0], xc[1], xc[2], xc[3], g.nx, g.ny, g.nz, g.nt);
+                    const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+                    site_to_coords(x, xc, dims);
                     if (half) {
                         take = ((xc[0] + xc[1] + xc[2] + xc[3]) & 1) == g.parity;
                         at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
                     }
-                    if (take && g.leg >= 0) take = fold_face_site(xc, g, at);
+                    if (take && g.neighbor >= 0) take = fold_face_site(xc, g, at);
                 }
             }
             const unsigned mask = __ballot_sync(0xffffffffu, take);
@@ -437,8 +439,9 @@ __global__ void fold_prolong_kernel(
     int x = at;
     if (half) {
         int xc[4];
-        half_site_to_coords(at, g.parity, xc, g.nx, g.ny, g.nz);
-        x = coords_to_site(xc[0], xc[1], xc[2], xc[3], g.nx, g.ny, g.nz, g.nt);
+        const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+        half_site_to_coords(at, g.parity, xc, dims);
+        x = coords_to_site(xc, dims);
     }
     const int first_vector = blockIdx.y * FoldVectors;
     const int count = (vectors - first_vector < FoldVectors) ? vectors - first_vector : FoldVectors;
@@ -475,7 +478,7 @@ __global__ void fold_prolong_kernel(
     }
     const Float sign = fold_pick(g.sign, to);
     for (int v = 0; v < count; ++v) {
-        Float* fine = d_fine + (first_vector + v) * vector_reals(sites, Ls);
+        Float* fine = d_fine + (first_vector + v) * floats_per_vector(sites, Ls);
         fine[aosoa_5d_spinor_idx(color, a, 0, s, Ls, at)] = ar[0][v] + ar[1][v];
         fine[aosoa_5d_spinor_idx(color, a, 1, s, Ls, at)] = ai[0][v] + ai[1][v];
         fine[aosoa_5d_spinor_idx(color, to, 0, Ls - 1 - s, Ls, at)] = sign * (ar[0][v] - ar[1][v]);
@@ -532,8 +535,9 @@ __global__ void fold_prolong_tiled_kernel(
         int x = at;
         if (half) {
             int xc[4];
-            half_site_to_coords(at, g.parity, xc, g.nx, g.ny, g.nz);
-            x = coords_to_site(xc[0], xc[1], xc[2], xc[3], g.nx, g.ny, g.nz, g.nt);
+            const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+            half_site_to_coords(at, g.parity, xc, dims);
+            x = coords_to_site(xc, dims);
         }
         const size_t first = static_cast<size_t>(d_coarse_of[x]) * dim;
         #pragma unroll
@@ -599,7 +603,7 @@ __global__ void fold_fill_kernel(
     if (t >= static_cast<size_t>(sites) * entries) return;
     const int x = t / entries, e = t % entries;
     const int s = e / 12, a = (e % 12) / NColor, color = e % NColor;
-    const Float* fine = d_fine + blockIdx.y * vector_reals(sites, Ls);
+    const Float* fine = d_fine + blockIdx.y * floats_per_vector(sites, Ls);
     #pragma unroll
     for (int ri = 0; ri < NComplex; ++ri) {
         // (Gamma_5 v)_s = gamma_5 v_(Ls-1-s)
@@ -901,7 +905,7 @@ __global__ void fold_orthonormalize_cholesky_kernel(
 //
 //   d_diag[(X dim + row) dim + col],   d_links[((dir n_coarse + X) dim + row) dim + col],
 //
-// with d_neighbors[dir n_coarse + X] the site the hop dir of X comes from. Everything that is
+// with d_neighbor_sites[dir n_coarse + X] the site the hop dir of X comes from. Everything that is
 // done with it is one pass over the coarse sites of one parity (the others are set to zero;
 // parity < 0: all of them),
 //
@@ -968,7 +972,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
     const Float* __restrict__ d_diag,
     const Float* __restrict__ d_links,
     const Float* __restrict__ d_inverse,
-    const unsigned* __restrict__ d_neighbors,
+    const unsigned* __restrict__ d_neighbor_sites,
     const unsigned* __restrict__ d_odd,
     int n_coarse, int dim,
     int parity, Float sign, int gamma5,
@@ -996,7 +1000,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
         const int s = e / dim, col = e % dim;
         const Float* v = (s == 0) ? d_diag_of : d_hops_of;
         if (v == nullptr) continue;
-        size_t Y = (s == 0) ? X : d_neighbors[static_cast<size_t>(s - 1) * n_coarse + X];
+        size_t Y = (s == 0) ? X : d_neighbor_sites[static_cast<size_t>(s - 1) * n_coarse + X];
         // On several processes a neighbor Y >= n_coarse is a ghost: site Y - n_coarse of
         // d_ghost, a field of n_ghost sites (the faces of the neighboring processes).
         size_t q;
@@ -1096,7 +1100,7 @@ __host__ __device__ __forceinline__ size_t coarse_adjoint_pass_shared(int dim) {
 
 // The exact adjoint of the coarse operator applied without building it:
 //   out(X) = A(X)^dag v(X) + sum_dir B_dir(Y)^dag v(Y),  Y = d_from[dir][X],
-// the site whose hop dir reaches X (d_neighbors[dir][Y] = X). The matrices are read as
+// the site whose hop dir reaches X (d_neighbor_sites[dir][Y] = X). The matrices are read as
 // coarse_pass_kernel reads them, a row at a time across the lanes of a warp: warp w takes the
 // rows k = w, w + warps, ... of every matrix M and adds conj(M[k][c]) v_k into column c, a lane
 // holding the columns 2 lane + 2 WarpSize i. The sums of the warps are then added in the order

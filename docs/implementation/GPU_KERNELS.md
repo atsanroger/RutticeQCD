@@ -18,7 +18,7 @@ addresses are consecutive: one memory transaction. So:
 - **give consecutive threads consecutive sites** (`threadIdx.x` the site);
 - loop over the components of a site inside a thread;
 - a field on one parity numbers its sites by x/2; several vectors follow one another, each padded
-  to whole blocks (`vector_reals`).
+  to whole blocks (`floats_per_vector`).
 
 Most kernels are limited by memory, not arithmetic. A kernel that reads in another order loses
 most of the bandwidth.
@@ -34,18 +34,33 @@ The fermion kernels launch a 2D grid (`site_grid`, `site_block` in `fermion/hops
 The spinors of a site read the same links, which come from the cache after the first. At most 256
 threads a block: a thread may use 255 registers and a block has 65536.
 
+Kernels over independent elements (BLAS, casts, the gauge and multigrid kernels that act on
+each link or site alone) use the 1D grid-stride loop `GridStride` (`base/aosoa.cuh`) instead.
+The two layouts suit different kernels.
+
+| | `GridStride` | `site_block` / `site_grid` |
+|---|---|---|
+| Grid | 1D, capped (`get_grid_size`) | 2D, one thread per (site, spinor of the site) |
+| Elements per thread | several, by the loop | one, with an early return past the end |
+| Threads that share data | cannot be chosen | the spinors of a site are in one block and share its links |
+| Registers | the loop keeps an index and a stride | none spent on a loop, which the hops (near 255 registers) need |
+| Suits | light work per element, bound by memory | heavy work per element, threads sharing reads |
+
+A new kernel whose elements share nothing uses `GridStride`; one whose threads of a site read the
+same data uses `site_block`.
+
 ## 3. Where the code goes
 
 1. **The kernel**, as a template on the precision, in `cuda_bridge/include/<area>/<name>.cuh`
-   (`fermion/`, `gauge/`, `multigrid/`, `linalg/`). Shared device functions (a leg of the hop,
-   `fifth_term`, `load_link`) are `__device__ __forceinline__` there too.
+   (`fermion/`, `gauge/`, `multigrid/`, `linalg/`). Shared device functions (a neighbor term of the hop,
+   `a_plus_y_Y`, `load_link`) are `__device__ __forceinline__` there too.
 2. **The launcher**, in `cuda_bridge/src/<area>/<name>.cu`, inside `extern "C"`, one entry per
    precision (`..._f32`, `..._f64`), taking a `cudaStream_t`. It computes the grid and launches.
 3. **The declaration** in `cuda_bridge/include/bridge_cuda.h`, with a comment saying what it
    computes.
 4. **The Rust binding**: an `extern "C"` declaration, then a method of a trait over the
    precisions — `DeviceReal` (`ffi.rs`, the `device_real!` macro) for the core kernels, or a trait
-   of its own module (`SplitReal` in `exchange.rs`, `LevelReal` in `levels.rs`) for a family. Generic
+   of its own module (`CommReal` in `exchange.rs`, `LevelReal` in `levels.rs`) for a family. Generic
    code calls `T::kernel(...)` for `T: DeviceReal`.
 5. **The safe wrapper**: a method of the type it belongs to (`CudaMdwf`, `DeviceCoarseOp`, ...),
    which checks the shapes with `assert!`, and calls the kernel in an `unsafe` block with a
@@ -70,15 +85,15 @@ Runs repeat bit for bit; keep it so.
 - **No atomic additions in sums.** A reduction is two kernels in a fixed order: a tree inside each
   block, then one block adding the block sums (`linalg/blas.cuh`). The coarse operator adds the
   lanes' parts by a fixed butterfly.
-- Keep the order of a sum the same in every variant of a kernel (the interior and surface kernels
-  of several processes sum the legs in the order of one process, which is why they agree bit for
+- Keep the order of a sum the same in every variant of a kernel (the bulk and boundary kernels
+  of several processes sum the neighbor terms in the order of one process, which is why they agree bit for
   bit).
 
 ## 6. Registers, shared memory, precision
 
 - Check the registers of a new kernel (`nvcc -Xptxas -v`, or Nsight Compute). Above about 128 a
   thread, fewer blocks fit on a multiprocessor. `__launch_bounds__` caps them; check for spills.
-- Double precision has twice the registers per value: some kernels take the legs one after the
+- Double precision has twice the registers per value: some kernels take the neighbor terms one after the
   other in double precision for that reason (`hops` in `hops.cuh`).
 - Shared memory has 32 banks of 4 bytes. When the threads of a warp read a column of a tile whose
   rows are a multiple of 128 bytes apart, they hit the same banks; storing column k of row r at
@@ -92,8 +107,8 @@ Runs repeat bit for bit; keep it so.
 A kernel that reads neighbors must handle a cut lattice (see
 [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf)):
 
-- fermion hops: template on `Part` (whole, interior, surface) and read remote legs from a `CommInfo`
-  (`hops<Float, Split>`);
+- fermion hops: template on `Sites` (`AllSites`, `BulkSites`, `BoundarySites`) and read remote neighbor terms from a `CommInfo`
+  (`hops<Float, Comm>`);
 - gauge paths: read an extended field (`StoutGeometry` with local extents and depths);
 - coarse operators: neighbors through a table that may point at ghost sites.
 

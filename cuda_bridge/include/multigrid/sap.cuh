@@ -10,7 +10,7 @@
 // The parts of the Schwarz alternating procedure (multigrid/sap.rs) that touch the fields, for
 // four-dimensional fields of several vectors (fermion/hops.cuh's layout): the blocks are the
 // aggregates of the multigrid, colored by the parity of their block coordinates; the block
-// operator is hop_kernel with a BlockCut. A minimal-residual step on every block of one color
+// operator is hop_kernel with a SAPBlockCut. A minimal-residual step on every block of one color
 // and every vector:
 //
 //   alpha = <p, r>_block / <p, p>_block,   e += alpha r,   r -= alpha p,
@@ -32,7 +32,7 @@ __global__ void sap_keep_color_kernel(
     for (size_t t : GridStride(static_cast<size_t>(sites) * vectors)) {
         const int site = static_cast<int>(t % sites), v = static_cast<int>(t / sites);
         if (d_blocks[d_block_of[site]] == c) continue;
-        Float* f = d_v + v * vector_reals(sites, 1);
+        Float* f = d_v + v * floats_per_vector(sites, 1);
         #pragma unroll
         for (int comp = 0; comp < NSpinor; ++comp) f[aosoa_idx(comp, site, NSpinor)] = 0;
     }
@@ -54,8 +54,8 @@ __global__ void __launch_bounds__(SapThreads) sap_alpha_kernel(
         if (tid == 0) d_alpha[out] = d_alpha[out + 1] = 0.0;
         return;
     }
-    const Float* p = d_p + v * vector_reals(sites, 1);
-    const Float* r = d_r + v * vector_reals(sites, 1);
+    const Float* p = d_p + v * floats_per_vector(sites, 1);
+    const Float* r = d_r + v * floats_per_vector(sites, 1);
     double re = 0.0, im = 0.0, nn = 0.0;
     for (int j = tid; j < block_volume; j += SapThreads) {
         const int site = d_sites[static_cast<size_t>(block) * block_volume + j];
@@ -101,7 +101,7 @@ __global__ void sap_update_kernel(
         const size_t at = 2 * (static_cast<size_t>(d_block_of[site]) * vectors + v);
         const Float ar = static_cast<Float>(d_alpha[at]), ai = static_cast<Float>(d_alpha[at + 1]);
         if (ar == 0 && ai == 0) continue;
-        const size_t first = v * vector_reals(sites, 1);
+        const size_t first = v * floats_per_vector(sites, 1);
         Float* e = d_e + first;
         Float* r = d_r + first;
         const Float* p = d_p + first;

@@ -27,9 +27,9 @@ __global__ void blas_scal_kernel(Float* __restrict__ x, BlasCoefficients<Float> 
     }
 }
 
-// The kernels below take fields of complex numbers in blocks of W: the real parts of W
+// The kernels below take fields of complex numbers in blocks of WarpSize: the real parts of WarpSize
 // numbers, then their imaginary parts (every field of base/aosoa.cuh is such). `pairs` is
-// the number of complex numbers of a vector, a multiple of W.
+// the number of complex numbers of a vector, a multiple of WarpSize.
 __device__ __forceinline__ size_t blas_real_index(size_t pair) {
     return (pair / WarpSize) * 2 * WarpSize + pair % WarpSize;
 }

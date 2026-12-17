@@ -9,7 +9,7 @@ namespace {
             info.recv[f] = static_cast<const double*>(h->recv[f]);
             info.bc[f] = h->bc[f];
         }
-        for (int mu = 0; mu < 4; ++mu) info.cut[mu] = h->cut[mu];
+        for (int mu = 0; mu < 4; ++mu) info.do_comm[mu] = h->do_comm[mu];
         return info;
     }
 }

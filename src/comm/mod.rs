@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-/// Number of faces of the local lattice. Faces are numbered like stencil legs: direction
+/// Number of faces of the local lattice. Faces are numbered like stencil neighbor terms: direction
 /// `mu` forward is `mu`, backward is `ND + mu`.
 pub const FACES: usize = 2 * ND;
 
@@ -20,7 +20,7 @@ pub fn opposite_face(face: usize) -> usize {
 /// reals sent (and received) there. A length of zero means the face is not exchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExchangeSpec {
-    pub neighbor: [usize; FACES],
+    pub neighbor_ranks: [usize; FACES],
     pub len: [usize; FACES],
 }
 
@@ -276,7 +276,7 @@ struct LocalExchange<T> {
     rank: usize,
     shared: Arc<Shared>,
     mailbox: fn(&Shared) -> &Mailbox<T>,
-    neighbor: [usize; FACES],
+    neighbor_ranks: [usize; FACES],
     send: [Vec<T>; FACES],
     recv: [Vec<T>; FACES],
     /// Between `start` and `wait`. The buffers are refused then, as `MpiExchange` refuses
@@ -290,7 +290,7 @@ impl<T: Copy + Default> LocalExchange<T> {
             rank: comm.rank,
             shared: comm.shared.clone(),
             mailbox,
-            neighbor: spec.neighbor,
+            neighbor_ranks: spec.neighbor_ranks,
             send: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
             recv: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
             under_way: false,
@@ -313,7 +313,12 @@ impl<T: Copy + Default + Send> CommBuffers<T> for LocalExchange<T> {
                 continue;
             }
             let tag = u32::try_from(face).expect("there are eight faces");
-            mailbox.send(self.rank, self.neighbor[face], tag, self.send[face].clone());
+            mailbox.send(
+                self.rank,
+                self.neighbor_ranks[face],
+                tag,
+                self.send[face].clone(),
+            );
         }
     }
 
@@ -329,7 +334,12 @@ impl<T: Copy + Default + Send> CommBuffers<T> for LocalExchange<T> {
             }
             // What arrives on this face left the neighbor through its opposite face.
             let tag = u32::try_from(opposite_face(face)).expect("there are eight faces");
-            let data = mailbox.recv(self.neighbor[face], self.rank, tag, &self.shared.failed);
+            let data = mailbox.recv(
+                self.neighbor_ranks[face],
+                self.rank,
+                tag,
+                &self.shared.failed,
+            );
             assert_eq!(
                 data.len(),
                 self.recv[face].len(),
@@ -383,7 +393,7 @@ mod tests {
     /// An exchange with itself across the t faces of one rank.
     fn exchange_with_itself(lat: &Lattice) -> Box<dyn CommBuffers<f64>> {
         let mut spec = ExchangeSpec {
-            neighbor: [0; FACES],
+            neighbor_ranks: [0; FACES],
             len: [0; FACES],
         };
         spec.len[3] = 2;
@@ -422,11 +432,11 @@ mod tests {
         let got = LocalComm::run([2, 2, 2, 4], [1, 1, 1, 2], |lat| {
             let me = lat.comm.rank();
             let mut spec = ExchangeSpec {
-                neighbor: [me; FACES],
+                neighbor_ranks: [me; FACES],
                 len: [0; FACES],
             };
             for face in [3, ND + 3] {
-                spec.neighbor[face] = 1 - me;
+                spec.neighbor_ranks[face] = 1 - me;
                 spec.len[face] = 2;
             }
             let mut ex = lat.comm.comm_buffers_f64(&spec);

@@ -248,7 +248,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             None
         };
         // The fifth dimension in the sweep, which counts the hops and the fields: B on every
-        // neighbor each leg reads (eight times a spinor), or B† on the result; C⁻¹, Q and the
+        // neighbor each neighbor term reads (eight times a spinor), or B† on the result; C⁻¹, Q and the
         // subtraction on the result, `from` read as well.
         let factor = super::site::flops::factor(ls, fifth.y != 0.0, fifth.q != 1.0);
         let mut per_spinor = if adjoint { factor } else { 8.0 * factor };

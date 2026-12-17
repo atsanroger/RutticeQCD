@@ -10,7 +10,7 @@
 //
 // Links and the fields of matrices that go with them (staples, Sigma, i Theta) are whole 3 x 3
 // complex matrices, row-major (re, im), 18 reals for each direction: real c of direction mu at
-// site x is at link_at(18 mu + c, x), in blocks of W sites (fold.cuh's coarse fields are the
+// site x is at link_at(18 mu + c, x), in blocks of WarpSize sites (fold.cuh's coarse fields are the
 // same with 2 reals). Sites are numbered x + nx (y + ny (z + nz t)), the lattice periodic.
 //
 // On several processes the fields a kernel reads at the neighbors of a site are extended: the

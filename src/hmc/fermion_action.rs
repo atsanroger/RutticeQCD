@@ -59,7 +59,7 @@ pub(crate) fn kernel_derivative<O: HopTerms<Psi> + ?Sized>(
     let lat = eta.lattice();
     let ls = eta.slab(0).len() / (24 * lat.num_sites());
     super::count::hop_force(lat.num_sites(), ls);
-    // One formula on both backends: γ5 and the legs here count nothing of their own.
+    // One formula on both backends: γ5 and the neighbor terms here count nothing of their own.
     crate::meter::uncounted(|| {
         let mut work = op.work();
         let mut g5_eta = eta.zeros_like();

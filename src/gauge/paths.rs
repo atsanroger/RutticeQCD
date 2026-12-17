@@ -142,8 +142,8 @@ impl Extended {
             return;
         }
         let (fwd, bwd) = (
-            Stencil::leg(mu, Direction::Forward),
-            Stencil::leg(mu, Direction::Backward),
+            Stencil::neighbor(mu, Direction::Forward),
+            Stencil::neighbor(mu, Direction::Backward),
         );
         let st = Stencil::nearest(lat, [crate::Boundary::Periodic; ND]);
         let mut spec = st.exchange_spec(SITE);

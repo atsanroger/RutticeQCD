@@ -186,11 +186,11 @@ fn main() -> ExitCode {
         if size > 1 {
             let me = lat.comm.rank();
             let mut spec = ExchangeSpec {
-                neighbor: [me; FACES],
+                neighbor_ranks: [me; FACES],
                 len: [0; FACES],
             };
-            spec.neighbor[3] = (me + 1) % size;
-            spec.neighbor[ND + 3] = (me + size - 1) % size;
+            spec.neighbor_ranks[3] = (me + 1) % size;
+            spec.neighbor_ranks[ND + 3] = (me + size - 1) % size;
             spec.len[3] = 3;
             spec.len[ND + 3] = 3;
             let mut ex = lat.comm.comm_buffers_f32(&spec);
@@ -200,8 +200,8 @@ fn main() -> ExitCode {
             ex.wait();
             // Forward face: what the next rank sent backward; backward face: what the one
             // before sent forward.
-            let ok = ex.recv_buffer(3) == [spec.neighbor[3] as f32 + 0.5; 3]
-                && ex.recv_buffer(ND + 3) == [spec.neighbor[ND + 3] as f32; 3];
+            let ok = ex.recv_buffer(3) == [spec.neighbor_ranks[3] as f32 + 0.5; 3]
+                && ex.recv_buffer(ND + 3) == [spec.neighbor_ranks[ND + 3] as f32; 3];
             let mut wrong = [f64::from(u8::from(!ok))];
             lat.comm.sum(&mut wrong);
             report(

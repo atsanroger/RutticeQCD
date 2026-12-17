@@ -1104,27 +1104,27 @@ impl DeviceBasis {
         unsafe { self.fold_restrict(coarse, fine.data.ptr, parity_number(fine.parity), -1) }
     }
 
-    /// `restrict` of the field on the whole lattice that is leg `leg` of the hops where it comes
+    /// `restrict` of the field on the whole lattice that is neighbor term `neighbor` of the hops where it comes
     /// from another aggregate and zero elsewhere, given as its face (`AggregateFaces`): only
     /// the sites of the face are read.
     pub(super) fn restrict_face<T: DeviceReal>(
         &self,
         coarse: &mut DeviceCoarse<T>,
         faces: &AggregateFaces<T>,
-        leg: usize,
+        neighbor: usize,
     ) {
-        assert!(Arc::ptr_eq(&self.lat, &faces.lat) && faces.ls == self.ls && leg < 2 * ND);
+        assert!(Arc::ptr_eq(&self.lat, &faces.lat) && faces.ls == self.ls && neighbor < 2 * ND);
         assert!((coarse.sites, coarse.dim) == (self.coarse_sites, 2 * self.n));
         assert_eq!(coarse.vectors, faces.vectors, "another number of vectors");
-        let len = faces.offsets[leg + 1] - faces.offsets[leg];
+        let len = faces.offsets[neighbor + 1] - faces.offsets[neighbor];
         // P is read on the sites of the face only.
-        let p_read = faces.sites[leg] as f64 / self.lat.num_sites() as f64;
-        self.count(coarse, faces.sites[leg], faces.vectors, len, p_read);
+        let p_read = faces.sites[neighbor] as f64 / self.lat.num_sites() as f64;
+        self.count(coarse, faces.sites[neighbor], faces.vectors, len, p_read);
         // SAFETY: the faces are those of this basis's lattice and blocks (asserted; `new` made
-        // them with `block`), leg `leg` from `offsets[leg]` on.
+        // them with `block`), neighbor term `neighbor` from `offsets[neighbor]` on.
         unsafe {
-            let at = faces.data.ptr.add(faces.offsets[leg]);
-            self.fold_restrict(coarse, at, -1, leg as i32);
+            let at = faces.data.ptr.add(faces.offsets[neighbor]);
+            self.fold_restrict(coarse, at, -1, neighbor as i32);
         }
     }
 
@@ -1132,13 +1132,13 @@ impl DeviceBasis {
     ///
     /// # Safety
     /// `fine` holds `coarse.vectors` fields of the basis's lattice: on the whole lattice
-    /// (`parity` -1), on the sites of one parity, or the face of `leg` (>= 0, parity -1).
+    /// (`parity` -1), on the sites of one parity, or the face of `neighbor` (>= 0, parity -1).
     unsafe fn fold_restrict<T: DeviceReal>(
         &self,
         coarse: &mut DeviceCoarse<T>,
         fine: *const T,
         parity: i32,
-        leg: i32,
+        neighbor: i32,
     ) {
         T::fold_restrict(
             coarse.data.ptr,
@@ -1152,7 +1152,7 @@ impl DeviceBasis {
             self.ls as i32,
             parity,
             self.gamma.as_ptr(),
-            leg,
+            neighbor,
             self.block.as_ptr(),
             coarse.vectors as i32,
         );
@@ -1203,14 +1203,14 @@ impl DeviceBasis {
     }
 }
 
-/// The faces of the aggregates (`fermion/hops.cuh`, `aggregate_face_site`) of the 8 legs of the
-/// hops of `vectors` fields, one leg after the other (`bridge_cuda_hop_faces`): the face of
-/// leg mu (forward; 4 + mu backward) has a quarter of the sites with blocks of 4 in mu.
+/// The faces of the aggregates (`fermion/hops.cuh`, `index_in_aggregate_face`) of the 8 neighbor terms of the
+/// hops of `vectors` fields, one neighbor term after the other (`bridge_cuda_hop_faces`): the face of
+/// neighbor term mu (forward; 4 + mu backward) has a quarter of the sites with blocks of 4 in mu.
 pub(super) struct AggregateFaces<T> {
     data: DeviceBuffer<T>,
-    /// Where the faces of each leg start; the last entry the length.
+    /// Where the faces of each neighbor term start; the last entry the length.
     offsets: [usize; 2 * ND + 1],
-    /// Sites of the face of each leg.
+    /// Sites of the face of each neighbor term.
     sites: [usize; 2 * ND],
     lat: Arc<Lattice>,
     ls: usize,
@@ -1221,14 +1221,15 @@ impl<T: DeviceReal> AggregateFaces<T> {
     /// The faces of `vectors` fields of `basis`'s lattice and blocks, not yet written.
     pub(super) fn new(basis: &DeviceBasis, vectors: usize) -> Result<Self, CudaError> {
         let (whole, ls) = (basis.lat.num_sites(), basis.ls);
-        let sites: [usize; 2 * ND] = std::array::from_fn(|leg| {
-            let b = basis.block[leg % ND] as usize;
+        let sites: [usize; 2 * ND] = std::array::from_fn(|neighbor| {
+            let b = basis.block[neighbor % ND] as usize;
             assert!(b > 0 && whole.is_multiple_of(b));
             whole / b
         });
         let mut offsets = [0; 2 * ND + 1];
-        for leg in 0..2 * ND {
-            offsets[leg + 1] = offsets[leg] + vectors * super::padded(sites[leg]) * ls * SPINOR;
+        for neighbor in 0..2 * ND {
+            offsets[neighbor + 1] =
+                offsets[neighbor] + vectors * super::padded(sites[neighbor]) * ls * SPINOR;
         }
         Ok(Self {
             data: DeviceBuffer::uninitialized(offsets[2 * ND])?,
@@ -1244,7 +1245,7 @@ impl<T: DeviceReal> AggregateFaces<T> {
     pub(super) fn bytes_per_vector(basis: &DeviceBasis) -> usize {
         let whole = basis.lat.num_sites();
         (0..2 * ND)
-            .map(|leg| super::padded(whole / basis.block[leg % ND] as usize))
+            .map(|neighbor| super::padded(whole / basis.block[neighbor % ND] as usize))
             .sum::<usize>()
             * basis.ls
             * SPINOR
@@ -1260,7 +1261,7 @@ impl<T: DeviceReal> AggregateFaces<T> {
 /// inside its aggregate, and P† of each, written into the matrices as they are made
 /// (`coarse_columns_kernel`). Several components at a time, as the vectors of the fields. The
 /// domain-wall operator (C, the hops of b − c Y at 1/2), the Wilson (1, at κ) and the clover
-/// operator (T, at κ). On several processes (`exchange`) the legs across a cut read the faces of P
+/// operator (T, at κ). On several processes (`exchange`) the neighbor terms across a cut read the faces of P
 /// of the unit vectors.
 pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
     basis: &DeviceBasis,
@@ -1286,14 +1287,14 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
 ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
     // exp/ls16-diag (RUTTICE_DL): `post`, a padded Ls × Ls matrix within a site (B5), applied
     // to the operator's image before P†: P† B5 D P. The faces have the layout of a field on
-    // their sites, so the fifth-dimension gemm runs on them leg by leg.
+    // their sites, so the fifth-dimension gemm runs on them neighbor term by neighbor term.
     let (sites, dim) = (basis.coarse_sites, basis.coarse_dim());
     let matrix = 2 * dim * dim;
     let diag = DeviceBuffer::<f64>::zeros(sites * matrix)?;
     let links = DeviceBuffer::<L>::zeros(8 * sites * matrix)?;
     let links_single = std::any::TypeId::of::<L>() == std::any::TypeId::of::<f32>();
     // As many components at a time as keep their fields (phi, inside and the faces of the 8
-    // legs) within 3/4 of the room on the device, between half a GB and 8 GB: P is read once
+    // neighbor terms) within 3/4 of the room on the device, between half a GB and 8 GB: P is read once
     // for all of them (24⁴, Ls 8, 40 components in single precision: one at a time 6.5 s, four
     // 4.4 s). On 24³×48 a quarter of the room, at most 3 GB, held one component.
     // Whole groups of the vectors P is read once for, if that is several.
@@ -1344,8 +1345,8 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
             phi = t;
         }
         site(&mut inside, &phi);
-        // The 8 legs of the hops H (b − c Y) in one pass: inside += those within an aggregate,
-        // the others into their faces. On several processes the legs across a cut read the
+        // The 8 neighbor terms of the hops H (b − c Y) in one pass: inside += those within an aggregate,
+        // the others into their faces. On several processes the neighbor terms across a cut read the
         // faces of phi.
         let links_ptr = gauge.links.ptr.cast_const();
         match exchange.map(|h| h.exchanged(geometry, links_ptr, &phi, [mass, b, c], 3)) {
@@ -1389,17 +1390,17 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
                     faces_post = Some(AggregateFaces::new(basis, nv)?);
                 }
                 let out = faces_post.as_mut().expect("made above");
-                for leg in 0..8 {
-                    // SAFETY: leg `leg` of both buffers from `offsets[leg]` on holds `nv`
-                    // fields of `sites[leg]` sites (padded) with `ls` spinors each; the two
+                for neighbor in 0..8 {
+                    // SAFETY: neighbor term `neighbor` of both buffers from `offsets[neighbor]` on holds `nv`
+                    // fields of `sites[neighbor]` sites (padded) with `ls` spinors each; the two
                     // buffers are distinct; the matrix is padded for this `ls`.
                     unsafe {
                         T::fifth_gemm(
-                            out.data.ptr.add(out.offsets[leg]),
-                            faces.data.ptr.add(faces.offsets[leg]).cast_const(),
+                            out.data.ptr.add(out.offsets[neighbor]),
+                            faces.data.ptr.add(faces.offsets[neighbor]).cast_const(),
                             std::ptr::null(),
                             m.ptr.cast_const(),
-                            (nv * super::padded(faces.sites[leg])) as i32,
+                            (nv * super::padded(faces.sites[neighbor])) as i32,
                             basis.ls as i32,
                         );
                     }
@@ -1422,10 +1423,10 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
             }
             None => faces,
         };
-        for leg in 0..8 {
-            basis.restrict_face(&mut restricted, faces, leg);
-            // SAFETY: the links of `leg` are those from `leg sites matrix` on.
-            let at = unsafe { links.ptr.add(leg * sites * matrix) };
+        for neighbor in 0..8 {
+            basis.restrict_face(&mut restricted, faces, neighbor);
+            // SAFETY: the links of `neighbor` are those from `neighbor sites matrix` on.
+            let at = unsafe { links.ptr.add(neighbor * sites * matrix) };
             columns(at.cast(), links_single, first, &restricted);
         }
         basis.restrict(&mut restricted, &inside);
@@ -1445,7 +1446,7 @@ pub struct DeviceCoarseOp<T = f64> {
     diag_f64: DeviceBuffer<f64>,
     even_odd: bool,
     /// The site every hop of every site comes from, and whether each site is odd.
-    neighbors: DeviceTable,
+    neighbor_sites: DeviceTable,
     odd: DeviceTable,
     /// The same on the host, for what is made of this operator (`adjoint`) without reading
     /// them back from the device.
@@ -1486,14 +1487,14 @@ impl CoarseGhosts {
     pub(super) fn tables(lat: &Arc<Lattice>) -> Result<(Vec<u32>, Option<Self>), CudaError> {
         let sites = lat.num_sites();
         let local = lat.local;
-        let cut: [bool; ND] = core::array::from_fn(|mu| lat.grid[mu] > 1);
+        let do_comm: [bool; ND] = core::array::from_fn(|mu| lat.grid[mu] > 1);
         let index = |c: [usize; ND]| c[0] + local[0] * (c[1] + local[1] * (c[2] + local[2] * c[3]));
         let face = |c: [usize; ND], mu: usize| {
             let d: Vec<usize> = (0..ND).filter(|&n| n != mu).collect();
             c[d[0]] + local[d[0]] * (c[d[1]] + local[d[1]] * c[d[2]])
         };
         let count: [usize; 2 * ND] = core::array::from_fn(|f| {
-            if cut[f % ND] {
+            if do_comm[f % ND] {
                 sites / local[f % ND]
             } else {
                 0
@@ -1503,7 +1504,7 @@ impl CoarseGhosts {
         for f in 1..2 * ND {
             first[f] = first[f - 1] + count[f - 1];
         }
-        let mut neighbors = vec![0u32; 2 * ND * sites];
+        let mut neighbor_sites = vec![0u32; 2 * ND * sites];
         let mut send: Vec<Vec<u32>> = count.iter().map(|&n| vec![0; n]).collect();
         let mut ghost_coords = vec![[0; ND]; count.iter().sum()];
         for x in 0..sites {
@@ -1515,7 +1516,7 @@ impl CoarseGhosts {
                 } else {
                     c[mu] == 0
                 };
-                let y = if cut[mu] && edge {
+                let y = if do_comm[mu] && edge {
                     let mut g = lat.global_coords(x);
                     g[mu] = if forward {
                         (g[mu] + 1) % lat.global[mu]
@@ -1533,15 +1534,15 @@ impl CoarseGhosts {
                     };
                     index(n)
                 };
-                neighbors[f * sites + x] = y as u32;
+                neighbor_sites[f * sites + x] = y as u32;
                 // The sites on a face go to the process across it.
-                if cut[mu] && edge {
+                if do_comm[mu] && edge {
                     send[f][face(c, mu)] = x as u32;
                 }
             }
         }
         if lat.comm.size() == 1 {
-            return Ok((neighbors, None));
+            return Ok((neighbor_sites, None));
         }
         let send_host = send.clone();
         let send = send
@@ -1553,7 +1554,7 @@ impl CoarseGhosts {
             })
             .collect::<Result<_, _>>()?;
         Ok((
-            neighbors,
+            neighbor_sites,
             Some(Self {
                 lat: lat.clone(),
                 send,
@@ -1570,9 +1571,9 @@ impl CoarseGhosts {
     /// `per_site` reals of every local site (site after site), for the ghosts: what the
     /// neighboring processes have at the sites the ghosts stand for, ghost after ghost.
     pub(super) fn of_host(&self, local: &[f64], per_site: usize) -> Vec<f64> {
-        let neighbor = super::exchange::neighbors(&self.lat);
+        let neighbor_ranks = super::exchange::neighbor_ranks(&self.lat);
         let spec = crate::comm::ExchangeSpec {
-            neighbor,
+            neighbor_ranks,
             len: self.count.map(|n| n * per_site),
         };
         let mut ex = self.lat.comm.comm_buffers_f64(&spec);
@@ -1692,7 +1693,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         let (diag, links) = a.blocks();
         debug_assert!({
             let table = crate::solver::preconditioner::multigrid::coarse_neighbors(a.lattice());
-            (0..sites).all(|x| table[x] == a.neighbors(x))
+            (0..sites).all(|x| table[x] == a.neighbor_sites(x))
         });
         Self::on_lattice(
             a.lattice(),
@@ -1715,15 +1716,15 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         even_odd: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let sites = lat.num_sites();
-        let (neighbors, ghosts) = if lat.comm.size() == 1 {
-            let mut neighbors = vec![0u32; 8 * sites];
+        let (neighbor_sites, ghosts) = if lat.comm.size() == 1 {
+            let mut neighbor_sites = vec![0u32; 8 * sites];
             let table = crate::solver::preconditioner::multigrid::coarse_neighbors(lat);
             for (x, hops) in table.iter().enumerate() {
                 for (d, y) in hops.iter().enumerate() {
-                    neighbors[d * sites + x] = *y as u32;
+                    neighbor_sites[d * sites + x] = *y as u32;
                 }
             }
-            (neighbors, None)
+            (neighbor_sites, None)
         } else {
             CoarseGhosts::tables(lat)?
         };
@@ -1733,7 +1734,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         let mut op = Self::from_device_links(
             diag_f64,
             links,
-            &neighbors,
+            &neighbor_sites,
             &odd,
             dim,
             even_odd && lat.global.iter().all(|l| l % 2 == 0),
@@ -1749,7 +1750,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
     pub(super) fn from_parts(
         diag_f64: DeviceBuffer<f64>,
         links_f64: &DeviceBuffer<f64>,
-        neighbors: &[u32],
+        neighbor_sites: &[u32],
         odd: &[u32],
         dim: usize,
         even_odd: bool,
@@ -1758,7 +1759,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         Self::from_device_links(
             diag_f64,
             in_precision(links_f64)?,
-            neighbors,
+            neighbor_sites,
             odd,
             dim,
             even_odd,
@@ -1769,14 +1770,14 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
     pub(super) fn from_device_links(
         diag_f64: DeviceBuffer<f64>,
         links: DeviceBuffer<T>,
-        neighbors: &[u32],
+        neighbor_sites: &[u32],
         odd: &[u32],
         dim: usize,
         even_odd: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let sites = odd.len();
         assert!(diag_f64.len == 2 * sites * dim * dim && links.len == 8 * diag_f64.len);
-        assert_eq!(neighbors.len(), 8 * sites);
+        assert_eq!(neighbor_sites.len(), 8 * sites);
         // The inverses of the blocks, by Gauss-Jordan elimination in double precision.
         crate::solver::preconditioner::multigrid::count::invert_blocks(sites, dim);
         let inverse = DeviceBuffer::<f64>::uninitialized(diag_f64.len)?;
@@ -1828,9 +1829,9 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             inverse: in_precision(&inverse)?,
             diag_f64,
             even_odd,
-            neighbors: DeviceTable::from_host(neighbors)?,
+            neighbor_sites: DeviceTable::from_host(neighbor_sites)?,
             odd: DeviceTable::from_host(odd)?,
-            tables: (neighbors.to_vec(), odd.to_vec()),
+            tables: (neighbor_sites.to_vec(), odd.to_vec()),
             sites,
             dim,
             ghosts: None,
@@ -2005,7 +2006,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                     self.diag.ptr,
                     self.links.ptr,
                     matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
-                    self.neighbors.ptr,
+                    self.neighbor_sites.ptr,
                     self.odd.ptr,
                     sizes,
                     ghost.ptr.cast_const(),
@@ -2025,7 +2026,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                 self.diag.ptr,
                 self.links.ptr,
                 matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
-                self.neighbors.ptr,
+                self.neighbor_sites.ptr,
                 self.odd.ptr,
                 self.sites as i32,
                 self.dim as i32,

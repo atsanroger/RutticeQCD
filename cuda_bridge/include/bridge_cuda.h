@@ -56,9 +56,9 @@ void bridge_cuda_hop_f32(
     int dagger, int target_parity, int vectors, cudaStream_t stream
 );
 
-// The four-dimensional operator on the blocks of one color (fermion/hops.cuh, BlockCut; cut:
+// The four-dimensional operator on the blocks of one color (fermion/hops.cuh, SAPBlockCut; cut:
 // extent[4], color, shift): out = d_from - H in at kappa, or with the clover blocks d_clover
-// T d_from + H in, on those blocks with the legs that stay inside them; zero elsewhere. The
+// T d_from + H in, on those blocks with the neighbor terms that stay inside them; zero elsewhere. The
 // block operator of the Schwarz smoother (multigrid/sap.cuh).
 void bridge_cuda_hop_block_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
@@ -90,28 +90,28 @@ void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, con
                                 const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
 
 // Several processes (fermion/hops.cuh, CommInfo). The hops of bridge_cuda_hop and D of
-// bridge_cuda_mdwf_dslash_1pass on the interior of the output (part 1) or on its surface
-// (part 2, the legs from other processes from the buffers of `info`); and the buffer of one
+// bridge_cuda_mdwf_dslash_1pass on the bulk of the output (BulkSites) or on its boundary
+// (BoundarySites, the neighbor terms from other processes from the buffers of `info`); and the buffer of one
 // face out of the input field (on the whole lattice for in_parity < 0).
 void bridge_cuda_hop_part_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream);
 void bridge_cuda_hop_part_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream);
 void bridge_cuda_mdwf_dslash_part_f32(
     float* d_out, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream);
+    int vectors, const BridgeCudaCommInfo* info, int computed_sites, cudaStream_t stream);
 void bridge_cuda_mdwf_dslash_part_f64(
     double* d_out, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream);
-// bridge_cuda_hop_faces with the legs across a cut from the buffers of `info`.
+    int vectors, const BridgeCudaCommInfo* info, int computed_sites, cudaStream_t stream);
+// bridge_cuda_hop_faces with the neighbor terms across a cut from the buffers of `info`.
 void bridge_cuda_hop_faces_comm_f32(
     float* d_faces, float* d_inside, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
@@ -127,10 +127,10 @@ void bridge_cuda_hop_faces_comm_f64(
 int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaStream_t stream);
 int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, double cutoff, cudaStream_t stream);
 
-// The hops H (b - c Y) in on the whole lattice, sorted by whether a leg comes from another
-// block of `block` sites (fermion/hops.cuh, hop_faces_kernel): inside += the legs where it does
-// not, in the order of the legs; each leg where it does into its face in d_faces (the faces of
-// the 8 legs one after the other, aggregate_faces_offset). Leg mu: forward in direction mu,
+// The hops H (b - c Y) in on the whole lattice, sorted by whether a neighbor term comes from another
+// block of `block` sites (fermion/hops.cuh, hop_faces_kernel): inside += the neighbor terms where it does
+// not, in the order of the neighbor terms; each neighbor term where it does into its face in d_faces (the faces of
+// the 8 neighbor terms one after the other). Neighbor term mu: forward in direction mu,
 // 4 + mu: backward.
 void bridge_cuda_hop_faces_f32(
     float* d_faces, float* d_inside, const float* d_in, const float* d_gauge,

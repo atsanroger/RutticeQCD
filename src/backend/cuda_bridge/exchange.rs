@@ -3,22 +3,22 @@
 //! `CommInfo`).
 //!
 //! For every direction cut between processes, a kernel packs each face of the input into a
-//! buffer of half spinors (12 reals per spinor of a site: the leg's (1 ∓ γ_μ) w, with the link
-//! already applied for a backward leg, so no process needs the links of another). The faces
-//! travel while the interior of the output is computed (the sites none of whose legs comes from
-//! another process); the surface is computed after, every leg of a site in the order of one
+//! buffer of half spinors (12 reals per spinor of a site: the neighbor term's (1 ∓ γ_μ) w, with the link
+//! already applied for a backward neighbor term, so no process needs the links of another). The faces
+//! travel while the bulk of the output is computed (the sites none of whose neighbor terms comes from
+//! another process); the boundary is computed after, every neighbor term of a site in the order of one
 //! process, so the result is that of one process bit for bit.
 //!
-//! The sites of a face are numbered by their three other coordinates (`face_site` in hops.cuh):
+//! The sites of a face are numbered by their three other coordinates (`index_in_face` in hops.cuh):
 //! the device layout keeps the sites of a face apart in memory (blocks of 32 sites in lexical
 //! order, a parity numbered x/2), so the faces are gathered by a kernel, which computes the
 //! number from the coordinates on both sides; no table of sites is kept or sent.
 //!
 //! The faces travel from device to device by NCCL (feature `nccl`: NVLink or PCIe within a node,
-//! GPUDirect RDMA between nodes), on a stream of their own while the interior is computed on the
+//! GPUDirect RDMA between nodes), on a stream of their own while the bulk is computed on the
 //! default one, the host waiting for nothing; or through the host (`Comm::comm_buffers_f32`,
 //! `comm_buffers_f64`: MPI, or the threads of a `LocalComm`), copied off the device, exchanged while the
-//! interior runs, copied back. NCCL where it can be had on every process, the host otherwise
+//! bulk runs, copied back. NCCL where it can be had on every process, the host otherwise
 //! (`RUTTICE_EXCHANGE=host` or `nccl` chooses, alike on every process). Several ranks of one
 //! process on one device (the threads of a `LocalComm` on one GPU) go through the host: they
 //! share the default stream, on which NCCL's exchange would never complete.
@@ -33,17 +33,17 @@ use std::rc::Rc;
 pub struct CommInfo {
     recv: [*const c_void; FACES],
     bc: [f64; FACES],
-    cut: [i32; ND],
-    surface: *const i32,
-    surface_sites: i32,
+    do_comm: [i32; ND],
+    boundary: *const i32,
+    boundary_sites: i32,
 }
 
-/// The part of the output a kernel computes (`Part` in hops.cuh).
-pub(super) const INTERIOR: i32 = 1;
-pub(super) const SURFACE: i32 = 2;
+/// The sites a kernel computes (`Sites` in hops.cuh).
+pub(super) const BULK_SITES: i32 = 1;
+pub(super) const BOUNDARY_SITES: i32 = 2;
 
 /// The kernels of several processes in one precision.
-pub trait SplitReal: Sized + Copy + Default + Send + 'static {
+pub trait CommReal: Sized + Copy + Default + Send + 'static {
     /// `bridge_cuda_hop_part`.
     ///
     /// # Safety
@@ -62,7 +62,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         target_parity: i32,
         vectors: i32,
         info: *const CommInfo,
-        part: i32,
+        computed_sites: i32,
     );
     /// `bridge_cuda_mdwf_dslash_part`.
     ///
@@ -77,7 +77,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         params: *const MdwfKernelParams,
         vectors: i32,
         info: *const CommInfo,
-        part: i32,
+        computed_sites: i32,
     );
     /// `bridge_cuda_hop_pack`.
     ///
@@ -129,7 +129,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         diag: *const Self,
         links: *const Self,
         inverse: *const Self,
-        neighbors: *const u32,
+        neighbor_sites: *const u32,
         odd: *const u32,
         sizes: [i32; 6],
         ghost: *const Self,
@@ -161,8 +161,8 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
     );
 }
 
-macro_rules! split_real {
-    ($t:ty: $part:ident, $dslash:ident, $pack:ident, $buffers:ident, $nccl:expr,
+macro_rules! comm_real {
+    ($t:ty: $computed_sites:ident, $dslash:ident, $pack:ident, $buffers:ident, $nccl:expr,
      $split:ident, $pass:ident, $gather:ident, $place:ident) => {
         extern "C" {
             fn $split(
@@ -188,7 +188,7 @@ macro_rules! split_real {
                 diag: *const $t,
                 links: *const $t,
                 inverse: *const $t,
-                neighbors: *const u32,
+                neighbor_sites: *const u32,
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
@@ -220,7 +220,7 @@ macro_rules! split_real {
                 vectors: i32,
                 stream: *mut c_void,
             );
-            fn $part(
+            fn $computed_sites(
                 out: *mut $t,
                 inp: *const $t,
                 gauge: *const $t,
@@ -235,7 +235,7 @@ macro_rules! split_real {
                 target_parity: i32,
                 vectors: i32,
                 info: *const CommInfo,
-                part: i32,
+                computed_sites: i32,
                 stream: *mut c_void,
             );
             fn $dslash(
@@ -246,7 +246,7 @@ macro_rules! split_real {
                 params: *const MdwfKernelParams,
                 vectors: i32,
                 info: *const CommInfo,
-                part: i32,
+                computed_sites: i32,
                 stream: *mut c_void,
             );
             fn $pack(
@@ -265,7 +265,7 @@ macro_rules! split_real {
             );
         }
 
-        impl SplitReal for $t {
+        impl CommReal for $t {
             const NCCL_TYPE: i32 = $nccl;
             unsafe fn hop_faces_comm(
                 faces: *mut $t,
@@ -291,15 +291,31 @@ macro_rules! split_real {
                 diag: *const $t,
                 links: *const $t,
                 inverse: *const $t,
-                neighbors: *const u32,
+                neighbor_sites: *const u32,
                 odd: *const u32,
                 [n_coarse, dim, parity, minus, gamma5, vectors]: [i32; 6],
                 ghost: *const $t,
                 ghosts: i32,
             ) {
                 $pass(
-                    out, base, diag_of, hops_of, diag, links, inverse, neighbors, odd, n_coarse,
-                    dim, parity, minus, gamma5, vectors, ghost, ghosts, STREAM,
+                    out,
+                    base,
+                    diag_of,
+                    hops_of,
+                    diag,
+                    links,
+                    inverse,
+                    neighbor_sites,
+                    odd,
+                    n_coarse,
+                    dim,
+                    parity,
+                    minus,
+                    gamma5,
+                    vectors,
+                    ghost,
+                    ghosts,
+                    STREAM,
                 )
             }
             unsafe fn coarse_gather(
@@ -337,9 +353,9 @@ macro_rules! split_real {
                 target_parity: i32,
                 vectors: i32,
                 info: *const CommInfo,
-                part: i32,
+                computed_sites: i32,
             ) {
-                $part(
+                $computed_sites(
                     out,
                     inp,
                     gauge,
@@ -354,7 +370,7 @@ macro_rules! split_real {
                     target_parity,
                     vectors,
                     info,
-                    part,
+                    computed_sites,
                     STREAM,
                 )
             }
@@ -366,10 +382,18 @@ macro_rules! split_real {
                 params: *const MdwfKernelParams,
                 vectors: i32,
                 info: *const CommInfo,
-                part: i32,
+                computed_sites: i32,
             ) {
                 $dslash(
-                    out, inp, gauge, geometry, params, vectors, info, part, STREAM,
+                    out,
+                    inp,
+                    gauge,
+                    geometry,
+                    params,
+                    vectors,
+                    info,
+                    computed_sites,
+                    STREAM,
                 )
             }
             unsafe fn hop_pack(
@@ -398,10 +422,10 @@ macro_rules! split_real {
     };
 }
 
-split_real!(f32: bridge_cuda_hop_part_f32, bridge_cuda_mdwf_dslash_part_f32,
+comm_real!(f32: bridge_cuda_hop_part_f32, bridge_cuda_mdwf_dslash_part_f32,
     bridge_cuda_hop_pack_f32, comm_buffers_f32, 7, bridge_cuda_hop_faces_comm_f32,
     bridge_cuda_coarse_pass_ghost_f32, bridge_cuda_coarse_gather_f32, bridge_cuda_coarse_place_f32);
-split_real!(f64: bridge_cuda_hop_part_f64, bridge_cuda_mdwf_dslash_part_f64,
+comm_real!(f64: bridge_cuda_hop_part_f64, bridge_cuda_mdwf_dslash_part_f64,
     bridge_cuda_hop_pack_f64, comm_buffers_f64, 8, bridge_cuda_hop_faces_comm_f64,
     bridge_cuda_coarse_pass_ghost_f64, bridge_cuda_coarse_gather_f64, bridge_cuda_coarse_place_f64);
 
@@ -588,11 +612,11 @@ mod nccl {
         /// The faces from `send` to the neighbors, into `recv` from them, on the stream of the
         /// exchange once the default stream has packed them; the default stream waits for them
         /// from `wait` on, which is called after the work that does not need them is launched.
-        pub(in super::super) fn exchange<T: SplitReal>(
+        pub(in super::super) fn exchange<T: CommReal>(
             &self,
             send: &[Option<DeviceBuffer<T>>],
             recv: &[Option<DeviceBuffer<T>>],
-            neighbor: &[usize; FACES],
+            neighbor_ranks: &[usize; FACES],
         ) {
             // An error NCCL found in an earlier exchange (a peer or the network gone) stops the
             // run here rather than letting the next one wait for ever. A hang inside an
@@ -619,7 +643,7 @@ mod nccl {
                 // direction) are matched in the same order on both sides.
                 for (face, buf) in send.iter().enumerate() {
                     if let Some(b) = buf {
-                        let peer = neighbor[face] as i32;
+                        let peer = neighbor_ranks[face] as i32;
                         let p = b.ptr.cast_const().cast();
                         nccl_check(
                             ncclSend(p, b.len, T::NCCL_TYPE, peer, self.comm, self.stream),
@@ -630,7 +654,7 @@ mod nccl {
                 for left_by in 0..FACES {
                     let face = crate::comm::opposite_face(left_by);
                     if let Some(b) = &recv[face] {
-                        let peer = neighbor[face] as i32;
+                        let peer = neighbor_ranks[face] as i32;
                         nccl_check(
                             ncclRecv(
                                 b.ptr.cast(),
@@ -721,13 +745,13 @@ fn travel<T: DeviceReal>(
     transport: &mut Transport<T>,
     send: &[Option<DeviceBuffer<T>>],
     recv: &[Option<DeviceBuffer<T>>],
-    #[allow(unused_variables)] neighbor: &[usize; FACES],
+    #[allow(unused_variables)] neighbor_ranks: &[usize; FACES],
     between: impl FnOnce(),
 ) {
     match transport {
         #[cfg(feature = "nccl")]
         Transport::Nccl(nccl) => {
-            nccl.exchange(send, recv, neighbor);
+            nccl.exchange(send, recv, neighbor_ranks);
             between();
             nccl.wait();
         }
@@ -772,10 +796,10 @@ fn travel<T: DeviceReal>(
 }
 
 /// The ranks on the other side of the faces of the local lattice of `lat`.
-pub(super) fn neighbors(lat: &Lattice) -> [usize; FACES] {
+pub(super) fn neighbor_ranks(lat: &Lattice) -> [usize; FACES] {
     Stencil::nearest(lat, [Boundary::Periodic; ND])
         .exchange_spec(1)
-        .neighbor
+        .neighbor_ranks
 }
 
 /// One exchange of buffers of the device between the processes of `lat`, as `travel`, with
@@ -786,13 +810,13 @@ pub(super) fn exchange_now<T: DeviceReal>(
     send: &[Option<DeviceBuffer<T>>],
     recv: &[Option<DeviceBuffer<T>>],
 ) {
-    let neighbor = neighbors(lat);
+    let neighbor_ranks = neighbor_ranks(lat);
     let spec = ExchangeSpec {
-        neighbor,
+        neighbor_ranks,
         len: core::array::from_fn(|face| send[face].as_ref().map_or(0, |b| b.len)),
     };
     let mut transport = transport_for::<T>(lat, &spec);
-    travel(&mut transport, send, recv, &neighbor, || {});
+    travel(&mut transport, send, recv, &neighbor_ranks, || {});
 }
 
 /// Buffers of the device kept for the exchanges of fields of one shape (the faces of a coarse
@@ -801,13 +825,13 @@ pub(super) struct Faces<T> {
     pub(super) send: Vec<Option<DeviceBuffer<T>>>,
     pub(super) recv: Vec<Option<DeviceBuffer<T>>>,
     transport: Transport<T>,
-    neighbor: [usize; FACES],
+    neighbor_ranks: [usize; FACES],
 }
 
 impl<T: DeviceReal> Faces<T> {
     /// Buffers of `len[face]` reals for each face (none for 0) between the processes of `lat`.
     pub(super) fn new(lat: &Lattice, len: [usize; FACES]) -> Self {
-        let neighbor = neighbors(lat);
+        let neighbor_ranks = neighbor_ranks(lat);
         let buffers = || -> Vec<Option<DeviceBuffer<T>>> {
             len.iter()
                 .map(|&n| (n > 0).then(|| must(DeviceBuffer::zeros(n))))
@@ -816,8 +840,14 @@ impl<T: DeviceReal> Faces<T> {
         Self {
             send: buffers(),
             recv: buffers(),
-            transport: transport_for::<T>(lat, &ExchangeSpec { neighbor, len }),
-            neighbor,
+            transport: transport_for::<T>(
+                lat,
+                &ExchangeSpec {
+                    neighbor_ranks,
+                    len,
+                },
+            ),
+            neighbor_ranks,
         }
     }
 
@@ -827,13 +857,13 @@ impl<T: DeviceReal> Faces<T> {
             &mut self.transport,
             &self.send,
             &self.recv,
-            &self.neighbor,
+            &self.neighbor_ranks,
             || {},
         );
     }
 }
 
-/// Site numbers on the device: the surface of an output.
+/// Site numbers on the device: the boundary of an output.
 struct DeviceSites {
     ptr: *mut i32,
     len: usize,
@@ -867,7 +897,7 @@ struct Exchange<T> {
     key: (Option<Parity>, usize, usize, usize),
     send: Vec<Option<DeviceBuffer<T>>>,
     recv: Vec<Option<DeviceBuffer<T>>>,
-    surface: DeviceSites,
+    boundary: DeviceSites,
     transport: Transport<T>,
 }
 
@@ -875,10 +905,10 @@ struct Exchange<T> {
 pub(super) struct CommExchange<T> {
     lat: Arc<Lattice>,
     /// Directions cut between processes.
-    cut: [bool; ND],
+    do_comm: [bool; ND],
     /// The rank on the other side of each face.
-    neighbor: [usize; FACES],
-    /// What multiplies a leg that arrives on each face: the boundary of the whole lattice where
+    neighbor_ranks: [usize; FACES],
+    /// What multiplies a neighbor term that arrives on each face: the boundary of the whole lattice where
     /// the face is on it, 1 elsewhere.
     bc: [f64; FACES],
     exchanges: RefCell<Vec<Exchange<T>>>,
@@ -908,7 +938,7 @@ impl<T: DeviceReal> CommExchange<T> {
             "the CUDA backend on several processes needs even local extents, not {:?}",
             lat.local
         );
-        let cut = core::array::from_fn(|mu| lat.grid[mu] > 1);
+        let do_comm = core::array::from_fn(|mu| lat.grid[mu] > 1);
         let bc = core::array::from_fn(|face| {
             let mu = face % ND;
             let edge = if face < ND {
@@ -924,15 +954,15 @@ impl<T: DeviceReal> CommExchange<T> {
         });
         Some(Rc::new(Self {
             lat: lat.clone(),
-            cut,
-            neighbor: neighbors(lat),
+            do_comm,
+            neighbor_ranks: neighbor_ranks(lat),
             bc,
             exchanges: RefCell::new(Vec::new()),
         }))
     }
 
     /// The sites of a face, on the whole lattice or on one parity.
-    fn face_sites(&self, mu: usize, half: bool) -> usize {
+    fn sites_in_face(&self, mu: usize, half: bool) -> usize {
         let all = self.lat.num_sites() / self.lat.local[mu];
         if half {
             all / 2
@@ -941,12 +971,12 @@ impl<T: DeviceReal> CommExchange<T> {
         }
     }
 
-    /// The sites of the output (parity `to`, or the whole lattice) one of whose legs comes from
+    /// The sites of the output (parity `to`, or the whole lattice) one of whose neighbor terms comes from
     /// another process, in the numbering of the output.
-    fn surface(&self, to: Option<Parity>) -> Vec<i32> {
+    fn boundary(&self, to: Option<Parity>) -> Vec<i32> {
         let [nx, ny, nz, nt] = self.lat.local;
         let on = |x: [usize; ND]| {
-            (0..ND).any(|mu| self.cut[mu] && (x[mu] == 0 || x[mu] + 1 == self.lat.local[mu]))
+            (0..ND).any(|mu| self.do_comm[mu] && (x[mu] == 0 || x[mu] + 1 == self.lat.local[mu]))
         };
         let mut sites = Vec::new();
         for t in 0..nt {
@@ -980,8 +1010,8 @@ impl<T: DeviceReal> CommExchange<T> {
         let half = to.is_some();
         let len: [usize; FACES] = core::array::from_fn(|face| {
             let mu = face % ND;
-            if self.cut[mu] {
-                12 * ls * vectors * self.face_sites(mu, half)
+            if self.do_comm[mu] {
+                12 * ls * vectors * self.sites_in_face(mu, half)
             } else {
                 0
             }
@@ -992,14 +1022,14 @@ impl<T: DeviceReal> CommExchange<T> {
                 .collect()
         };
         let spec = ExchangeSpec {
-            neighbor: self.neighbor,
+            neighbor_ranks: self.neighbor_ranks,
             len,
         };
         exchanges.push(Exchange {
             key,
             send: buffers(),
             recv: buffers(),
-            surface: must(DeviceSites::upload(&self.surface(to))),
+            boundary: must(DeviceSites::upload(&self.boundary(to))),
             transport: transport_for(&self.lat, &spec),
         });
         exchanges.len() - 1
@@ -1041,9 +1071,9 @@ impl<T: DeviceReal> CommExchange<T> {
         let mut args = CommInfo {
             recv: [std::ptr::null(); FACES],
             bc: self.bc,
-            cut: self.cut.map(i32::from),
-            surface: ex.surface.ptr,
-            surface_sites: ex.surface.len as i32,
+            do_comm: self.do_comm.map(i32::from),
+            boundary: ex.boundary.ptr,
+            boundary_sites: ex.boundary.len as i32,
         };
         for face in 0..FACES {
             if let Some(recv) = &ex.recv[face] {
@@ -1054,8 +1084,8 @@ impl<T: DeviceReal> CommExchange<T> {
     }
 
     /// The hops `run(info, part)` with the faces of `inp` exchanged around them: the faces packed
-    /// (the legs of the hops `H (b − c Y)` of `fifth`, `dagger`), sent while the interior is
-    /// computed, then the surface. `to`: the parity of the output (`inp` on the other), or the
+    /// (the neighbor terms of the hops `H (b − c Y)` of `fifth`, `dagger`), sent while the bulk is
+    /// computed, then the boundary. `to`: the parity of the output (`inp` on the other), or the
     /// whole lattice.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn around(
@@ -1076,13 +1106,13 @@ impl<T: DeviceReal> CommExchange<T> {
             &mut ex.transport,
             &ex.send,
             &ex.recv,
-            &self.neighbor,
-            || run(&args, INTERIOR),
+            &self.neighbor_ranks,
+            || run(&args, BULK_SITES),
         );
-        run(&args, SURFACE);
+        run(&args, BOUNDARY_SITES);
     }
 
-    /// The faces of `inp` on the whole lattice exchanged, for a kernel that reads every leg of
+    /// The faces of `inp` on the whole lattice exchanged, for a kernel that reads every neighbor term of
     /// every site from them (the force): `which` tells apart the fields exchanged for one
     /// kernel, whose buffers it reads together.
     pub(super) fn exchanged(
@@ -1097,7 +1127,13 @@ impl<T: DeviceReal> CommExchange<T> {
         let mut exchanges = self.exchanges.borrow_mut();
         let ex = &mut exchanges[i];
         let args = self.pack(ex, geometry, gauge, inp, None, fifth, false);
-        travel(&mut ex.transport, &ex.send, &ex.recv, &self.neighbor, || {});
+        travel(
+            &mut ex.transport,
+            &ex.send,
+            &ex.recv,
+            &self.neighbor_ranks,
+            || {},
+        );
         args
     }
 }

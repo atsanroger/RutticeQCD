@@ -1,6 +1,6 @@
 //! The Schwarz smoother of the Wilson and clover multigrid on the device: the parts of `Sap`
 //! that touch the fields (`multigrid/sap.cuh`), the block operator of the operators
-//! (`hop_kernel` with a `BlockCut`).
+//! (`hop_kernel` with a `SAPBlockCut`).
 
 use super::coarse::DeviceTable;
 use super::*;
@@ -197,7 +197,7 @@ sap_real!(f64: bridge_cuda_hop_block_f64, bridge_cuda_sap_keep_color_f64,
 /// The block operator a four-dimensional operator on the device gives SAP.
 pub trait BlockOperator<T: DeviceReal>: FermionOp<DeviceSpinor<T>> {
     /// `out = D_c inp`: D without the hops that leave a block, on the blocks `cut` keeps
-    /// (extent[4], color, shift: `BlockCut` of `fermion/hops.cuh`), zero on the others.
+    /// (extent[4], color, shift: `SAPBlockCut` of `fermion/hops.cuh`), zero on the others.
     fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]);
 }
 

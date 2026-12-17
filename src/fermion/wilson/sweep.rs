@@ -1,6 +1,6 @@
 //! What the two sweeps of the hopping term share (`sweep_sites.rs` for the usual layout,
 //! `sweep_blocks.rs` for blocks of W sites): the geometry of a sweep and its two parts on
-//! several processes, the legs of the stencil, what a sweep does to its input and to its
+//! several processes, the neighbor terms of the stencil, what a sweep does to its input and to its
 //! result (γ5, a factor in the fifth dimension, `After`), how the links are kept, and
 //! loading and storing spinors.
 
@@ -21,25 +21,25 @@ pub(super) struct Geometry {
 }
 
 /// The output of a sweep on several processes in two parts: the sites (or blocks) none of
-/// whose legs comes from another process, and the others.
+/// whose neighbor terms come from another process, and the others.
 pub(super) struct Parts {
-    pub(super) interior: SiteRuns,
-    pub(super) surface: SiteRuns,
+    pub(super) bulk: SiteRuns,
+    pub(super) boundary: SiteRuns,
 }
 
 impl Parts {
-    /// `on_surface(i)`: whether element `i` of the output takes anything from another
+    /// `on_boundary(i)`: whether element `i` of the output takes anything from another
     /// process.
-    pub(super) fn new(len: usize, on_surface: impl Fn(usize) -> bool) -> Self {
+    pub(super) fn new(len: usize, on_boundary: impl Fn(usize) -> bool) -> Self {
         Self {
-            interior: SiteRuns::collect(len, |i| !on_surface(i)),
-            surface: SiteRuns::collect(len, &on_surface),
+            bulk: SiteRuns::collect(len, |i| !on_boundary(i)),
+            boundary: SiteRuns::collect(len, &on_boundary),
         }
     }
 }
 
-/// Run the passes of a sweep around an exchange that has been started: the interior while a thread
-/// of its own waits for the exchange, then the surface with what arrived. `pass(received, part)`
+/// Run the passes of a sweep around an exchange that has been started: the bulk while a thread
+/// of its own waits for the exchange, then the boundary with what arrived. `pass(received, part)`
 /// computes one part of the output, all of it for `None`.
 pub(super) fn overlapped<'a, T: Storage>(
     exchange: Option<&'a mut dyn CommBuffers<T>>,
@@ -52,12 +52,12 @@ pub(super) fn overlapped<'a, T: Storage>(
     };
     let received: [&'a [T]; FACES] = std::thread::scope(|scope| {
         let waiting = scope.spawn(move || finish_exchange(exchange));
-        pass(&nothing, Some(&parts.interior));
+        pass(&nothing, Some(&parts.bulk));
         waiting
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     });
-    pass(&received, Some(&parts.surface));
+    pass(&received, Some(&parts.boundary));
 }
 
 impl Geometry {
@@ -169,7 +169,7 @@ pub(super) enum Diagonal {
     Absent,
 }
 
-/// One leg of the stencil resolved for one output site: where the neighbor is and what
+/// One neighbor term of the stencil resolved for one output site: where the neighbor is and what
 /// is still to be done to it.
 #[derive(Clone, Copy)]
 pub(super) enum Hop<'a, T: Storage, R: LinkRepr> {
@@ -525,7 +525,7 @@ pub fn links_in_su3(u: &Field<f64, Gauge>) -> bool {
         .all(|link| su3_deviation(&ColorMatrix::from_reals(link)) <= SU3_TOLERANCE)
 }
 
-/// What is the same for every site of a sweep: the gauge field and, for each leg, the
+/// What is the same for every site of a sweep: the gauge field and, for each neighbor term, the
 /// phase of a hop across the boundary of the global lattice.
 pub(super) struct Fixed<'a, T: Storage, R: LinkRepr> {
     pub(super) links: [&'a [R::Stored<T>]; ND],
@@ -546,9 +546,9 @@ pub(super) fn boundary_phase<C: Number>(boundary: Boundary, dir: Direction) -> O
     phase.map(|(re, im)| Cplx::new(Number::from_f64(re), Number::from_f64(im)))
 }
 
-/// The spin structure and link use of the legs in one direction.
+/// The spin structure and link use of the neighbor terms in one direction.
 #[inline(always)]
-pub(super) fn leg_kind(dir: Direction) -> (Sign, LinkUse) {
+pub(super) fn neighbor_kind(dir: Direction) -> (Sign, LinkUse) {
     match dir {
         Direction::Forward => (Sign::Minus, LinkUse::Direct),
         Direction::Backward => (Sign::Plus, LinkUse::Adjoint),
