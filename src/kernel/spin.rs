@@ -14,7 +14,7 @@ pub(crate) const HALF_SPINOR_REALS: usize = SPINOR_REALS / 2;
 
 pub(crate) type ColorVector<T> = [Cplx<T>; NC];
 
-/// Spin outermost, colour inside: component (s, c) is at real index `2 * (c + NC * s)`.
+/// Spin outermost, color inside: component (s, c) is at real index `2 * (c + NC * s)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spinor<T>(pub [ColorVector<T>; NS]);
 
@@ -74,7 +74,7 @@ impl<T: Number> Spinor<T> {
         p
     }
 
-    /// Multiply every spin component by a colour matrix.
+    /// Multiply every spin component by a color matrix.
     #[inline(always)]
     pub fn color_mul(&self, m: &ColorMatrix<T>) -> Self {
         Self(core::array::from_fn(|s| m.mul_vec(&self.0[s])))
@@ -273,7 +273,7 @@ fn surviving_rows(g: &Gamma, sign: Sign) -> [usize; 2] {
 // a closure defined inside the function that carries it, and the compiler left such
 // closures out of line in the hopping kernel (seen in the generated code).
 
-/// `a + u * b` for colour vectors.
+/// `a + u * b` for color vectors.
 #[inline(always)]
 fn add_unit<T: Number>(a: &ColorVector<T>, u: Unit, b: &ColorVector<T>) -> ColorVector<T> {
     [
@@ -283,7 +283,7 @@ fn add_unit<T: Number>(a: &ColorVector<T>, u: Unit, b: &ColorVector<T>) -> Color
     ]
 }
 
-/// `z * v` for a colour vector.
+/// `z * v` for a color vector.
 #[inline(always)]
 fn scale_color<T: Number>(z: Cplx<T>, v: &ColorVector<T>) -> ColorVector<T> {
     [z * v[0], z * v[1], z * v[2]]
@@ -306,7 +306,7 @@ pub(crate) fn project<T: Number>(g: &Gamma, sign: Sign, psi: &Spinor<T>) -> Half
     }
 }
 
-/// Transport: bring the neighbour `psi` to this site along one direction. Projects, applies
+/// Transport: bring the neighbor `psi` to this site along one direction. Projects, applies
 /// the boundary phase if there is one, and multiplies by the link. Does not touch any output.
 #[inline(always)]
 pub(crate) fn transport<T: Number>(
@@ -501,7 +501,7 @@ mod tests {
         let mut v = [0.0f64; SPINOR_REALS];
         psi.write_reals(&mut v);
         assert_eq!(Spinor::from_reals(&v), psi);
-        // spin 2, colour 1, imaginary part
+        // spin 2, color 1, imaginary part
         assert_eq!(psi.0[2][1].im, v[2 * (1 + 3 * 2) + 1]);
     }
 }

@@ -520,7 +520,7 @@ iteration but 32.5 ms each, `fold_prolong` 15 ms, `level_restrict` 11%), the fin
 (`hop_gemm` float 22%, double 3%), BLAS 12%. The setup, 314 s: `fold_restrict` about 82 s
 (3800 launches of 21.7 ms; 1280 in each bootstrap round), `hop_split` 29 s, `coarse_pass`
 28 s, the unfused `hop_kernel<float, many>` 15.8 s of the filter's 46 s (34%),
-`fold_orthonormalise` about 12 s; about 19 s of host work before the first kernel and about
+`fold_orthonormalize` about 12 s; about 19 s of host work before the first kernel and about
 40 s of the GPU idle between the phases.
 
 **Priorities (2026-10-20): the multigrid first.** CGNE gets the fix of the double hop kernel
@@ -709,7 +709,7 @@ waiting on V in global memory: V in shared memory too fits the GPU's 164 kB, not
 | `fold_prolong` | DRAM 31% | | −6 s |
 | `blocks_abs_inverse_gamma5` | 3 launches a setup, 3.8 s each, 1.15 TB of DRAM traffic | H in shared memory, rounds of disjoint pairs (done; RTX 3080 0.70 → 0.10 s; GPU to measure) | −11 s |
 | `hop_split<float>` (2 × 1024 launches, 9.4 ms) | 168 registers, one block an SM | two blocks an SM, 128 registers (done; RTX 3080 −20%, DRAM 88%; GPU to measure) | about −8 s |
-| `fold_orthonormalise` | 42 blocks, 12% warps active | more blocks | a few s |
+| `fold_orthonormalize` | 42 blocks, 12% warps active | more blocks | a few s |
 
 `fold_restrict_tiled_kernel` on the GPU (f63b8ad): 11.6–12.2 ms in a solve (was 32.5), 5.8 ms in
 the bootstrap (was 21.7), DRAM 29–34%, warps active 30%: shared memory (28 kB a block) allows 5

@@ -151,7 +151,7 @@ fn largest(v: &[f64]) -> f64 {
 ///   M(x) = Σ_i [U_i(x − i) − U_i(x)],
 ///
 /// |·|² the sum of the squares of all real components, V_t the sites of a time slice. The
-/// factor 4 (the number of dimensions, not of spatial ones) is Bridge++'s normalisation of
+/// factor 4 (the number of dimensions, not of spatial ones) is Bridge++'s normalization of
 /// its convergence criterion.
 ///
 /// The stencil must be periodic in every direction. The sum runs over all processes.
@@ -221,24 +221,24 @@ fn sweep_transformation(
         for (i, b) in back.iter().enumerate() {
             w = w.add(&link(u, i, x)).add(&link(b, i, x).adj());
         }
-        let g = maximise_trace(w);
+        let g = maximize_trace(w);
         // g^ω, to first order: ω g + (1 − ω), projected back onto SU(3).
         let g = g
             .scale(omega)
             .add(&ColorMatrix::identity().scale(1.0 - omega));
-        reunitarise(&g).write_reals(out);
+        reunitarize(&g).write_reals(out);
     });
     g
 }
 
-/// An SU(3) matrix g that increases Re tr(g W): the product of the maximising SU(2)
+/// An SU(3) matrix g that increases Re tr(g W): the product of the maximizing SU(2)
 /// rotations in the subgroups (0,1), (0,2), (1,2), each applied to W before the next is
 /// found.
-fn maximise_trace(mut w: ColorMatrix<f64>) -> ColorMatrix<f64> {
+fn maximize_trace(mut w: ColorMatrix<f64>) -> ColorMatrix<f64> {
     let mut g = ColorMatrix::identity();
     for (i, j) in [(0, 1), (0, 2), (1, 2)] {
-        // The SU(2) element maximising Re tr(h w) over the (i, j) block of w is the
-        // conjugate of the block's SU(2)-like part α 1 + β (…), normalised.
+        // The SU(2) element maximizing Re tr(h w) over the (i, j) block of w is the
+        // conjugate of the block's SU(2)-like part α 1 + β (…), normalized.
         let alpha = w.0[i][i] + w.0[j][j].conj();
         let beta = w.0[i][j] - w.0[j][i].conj();
         let norm = (alpha.norm_sqr() + beta.norm_sqr()).sqrt();
@@ -253,20 +253,20 @@ fn maximise_trace(mut w: ColorMatrix<f64>) -> ColorMatrix<f64> {
     g
 }
 
-/// Project onto SU(3): normalise the first row, orthonormalise the second against it, and
+/// Project onto SU(3): normalize the first row, orthonormalize the second against it, and
 /// take the third as the complex conjugate of their cross product.
-fn reunitarise(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
+fn reunitarize(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
     type Row = [Cplx<f64>; NC];
-    let normalise = |r: Row| {
+    let normalize = |r: Row| {
         let n = 1.0 / r.iter().map(|c| c.norm_sqr()).sum::<f64>().sqrt();
         r.map(|c| c.scale(n))
     };
-    let r0 = normalise(m.0[0]);
+    let r0 = normalize(m.0[0]);
     let mut overlap = Cplx::ZERO;
     for k in 0..NC {
         overlap += r0[k].conj() * m.0[1][k];
     }
-    let r1 = normalise(core::array::from_fn(|k| m.0[1][k] - overlap * r0[k]));
+    let r1 = normalize(core::array::from_fn(|k| m.0[1][k] - overlap * r0[k]));
     let r2 = [
         (r0[1] * r1[2] - r0[2] * r1[1]).conj(),
         (r0[2] * r1[0] - r0[0] * r1[2]).conj(),
@@ -316,7 +316,7 @@ fn random_transformation(
                 *c = Cplx::new(uniform(&mut state), uniform(&mut state));
             }
         }
-        reunitarise(&m).write_reals(out);
+        reunitarize(&m).write_reals(out);
     });
     g
 }

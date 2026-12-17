@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// Which blocks a sweep writes, where their neighbours are, and how both map to the
+/// Which blocks a sweep writes, where their neighbors are, and how both map to the
 /// numbering of all blocks, which the links use. The counterpart of `Geometry`.
 pub(super) struct BlockGeometry<const W: usize> {
     /// Distinguishes the geometries of one operator.
@@ -219,7 +219,7 @@ where
         })
     }
 
-    /// `h` with the lanes that come from the neighbouring process replaced by what
+    /// `h` with the lanes that come from the neighboring process replaced by what
     /// arrived: `lanes` gives, for each lane, the site's position in `buffer`.
     #[inline(always)]
     fn arrived(
@@ -252,7 +252,7 @@ struct EdgeLanes<V, const W: usize> {
     from: [usize; W],
     /// The boundary factor of each lane, in the order of the lanes of the block computed.
     factor: Cplx<V>,
-    /// The same factors in the order of the lanes of the neighbouring block.
+    /// The same factors in the order of the lanes of the neighboring block.
     factor_at_source: Cplx<V>,
 }
 
@@ -276,7 +276,7 @@ impl<V: Lane<W>, const W: usize> EdgeLanes<V, W> {
         }
     }
 
-    /// Bring the lanes of a half spinor from the order of the neighbouring block into the
+    /// Bring the lanes of a half spinor from the order of the neighboring block into the
     /// order of the block computed.
     #[inline(always)]
     fn rotate(&self, h: &HalfSpinor<V>) -> HalfSpinor<V> {

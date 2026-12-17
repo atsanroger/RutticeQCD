@@ -1,6 +1,6 @@
 # Measurements beyond the meson correlators: the mesons at momenta, the proton, and a
 # three-point function by a sequential source through the sink. The quarks of
-# clover_two_flavours.yaml; u is quark 1 and d quark 2.
+# clover_two_flavors.yaml; u is quark 1 and d quark 2.
 #
 #   cargo run --release --bin ruttice -- examples/clover_measurements.yaml
 #

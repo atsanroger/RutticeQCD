@@ -11,7 +11,7 @@ pub(super) mod flops {
     const ADD: f64 = 24.0;
     /// k (1 ± γ5) φ: φ ∓ γ5 φ, then times k.
     const PROJECT: f64 = 2.0 * AXPY;
-    /// (Y φ)_s: two projected neighbours added (`fifth_hop`).
+    /// (Y φ)_s: two projected neighbors added (`fifth_hop`).
     const Y: f64 = 2.0 * PROJECT + ADD;
 
     /// Neff's Q on the spinors of a vector, a mean per spinor: a scaling inside, a scaling and

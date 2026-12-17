@@ -13,7 +13,7 @@ use crate::meter::{MATRIX_PRODUCT as P, MATRIX_REALS, MATRIX_SUM as S};
 const TA: f64 = 2.0 * S + 6.0;
 /// Re tr of a matrix: two additions.
 const TRACE: f64 = 2.0;
-/// The reunitarisation of `exp_update`: the rows normalised and made orthogonal (81), the third
+/// The reunitarization of `exp_update`: the rows normalized and made orthogonal (81), the third
 /// the cross product (42).
 const REUNITARIZE: f64 = 123.0;
 /// exp(iQ) of a stout step: C U† and its projection, Q² and Q³ (3 products and TA), |Q|² (35),
@@ -24,7 +24,7 @@ const POLY: f64 = 9.0 * 14.0 + 6.0;
 /// iΛ of Morningstar–Peardon (73): the scalars r, b (about 250), two polynomials, five
 /// products and two traces, Γ entry by entry (38 each) and its projection.
 const LAMBDA: f64 = 250.0 + 2.0 * POLY + 5.0 * P + 8.0 + 9.0 * 38.0 + TA;
-/// The SU(2) matrix of one subgroup that maximises Re tr(A v) (`su2_max`).
+/// The SU(2) matrix of one subgroup that maximizes Re tr(A v) (`su2_max`).
 const SU2_MAX: f64 = 45.0;
 
 fn path(links: usize) -> f64 {
@@ -108,7 +108,7 @@ pub(crate) fn norm(sites: usize) {
 }
 
 /// U ← exp(ε iP) U by the nested Taylor series to `order` (a product, a scaling and a sum each),
-/// then reunitarised.
+/// then reunitarized.
 pub(crate) fn exp_update(sites: usize, order: usize) {
     count(
         sites,

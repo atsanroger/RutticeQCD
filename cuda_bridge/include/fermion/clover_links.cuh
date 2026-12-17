@@ -12,7 +12,7 @@
 // T = 1 - kappa c_SW sum_(mu<nu) (gamma_mu gamma_nu) (x) F_munu, F_munu = (Q - Q^dag)/8 with Q the
 // four leaves at x (gauge/mod.rs's field_strength). T commutes with gamma_5; on the eigenvectors
 // (e_a + s e_(a+2))/sqrt(2) of gamma_5 (s = +1, -1; a = 0, 1) it is two Hermitian 6 x 6 blocks,
-// index colour + 3 a.
+// index color + 3 a.
 //
 // The derivative goes in two steps. For every pair (zeta, eta) of the force,
 //
@@ -94,7 +94,7 @@ __device__ __forceinline__ C packed_entry(const double* t, int w, size_t site, i
     return {t[block_at(w, k, site)], upper ? im : -im};
 }
 
-// Entry (spin a, colour i; spin b, colour j) of the 12 x 12 matrix of the two blocks of `site`:
+// Entry (spin a, color i; spin b, color j) of the 12 x 12 matrix of the two blocks of `site`:
 // sum_s <a i|v_s> B_s <v_s|b j>, the components of v_s along e_(a+2) carrying s, those of the two
 // 1/sqrt(2) making 1/2.
 __device__ __forceinline__ C clover_entry(const double* t, size_t site, int a, int i, int b, int j) {

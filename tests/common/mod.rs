@@ -26,7 +26,7 @@ pub fn bridge_test_file(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// U_mu(x) -> G(x) U_mu(x) G(x+mu)^†, with periodic neighbours.
+/// U_mu(x) -> G(x) U_mu(x) G(x+mu)^†, with periodic neighbors.
 pub fn gauge_transform(
     u: &Field<f64, Gauge>,
     g: &[ColorMatrix<f64>],
@@ -36,7 +36,7 @@ pub fn gauge_transform(
     for mu in 0..ND {
         for site in 0..u.num_sites() {
             let Source::Local { site: n, .. } = st.source(site, mu, Direction::Forward) else {
-                panic!("gauge_transform needs periodic neighbours");
+                panic!("gauge_transform needs periodic neighbors");
             };
             set_link(
                 &mut out,

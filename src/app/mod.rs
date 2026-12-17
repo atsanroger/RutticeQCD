@@ -34,7 +34,7 @@ use crate::io::{Binary, BridgeText, GaugeFile, Ildg, IoError, Nersc, Scidac};
 use crate::kernel::{Dirac, Gamma, GammaRepre, LaneOf, SPINOR_REALS};
 use crate::measure::{
     channel, conserved_charge, current_insertion, exponential_source, meson_correlator,
-    meson_correlator_with_momentum, point_source, proton_correlator, sequential_source, Flavour,
+    meson_correlator_with_momentum, point_source, proton_correlator, sequential_source, Flavor,
     MesonSink, ProtonSink, Sink, CHANNELS, NUM_SOURCES,
 };
 use crate::solver::preconditioner::multigrid::{Multigrid, MultigridError};

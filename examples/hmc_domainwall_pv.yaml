@@ -1,4 +1,4 @@
-# HMC with two flavours of domain-wall fermions over two Pauli-Villars flavours, on stout
+# HMC with two flavors of domain-wall fermions over two Pauli-Villars flavors, on stout
 # links, with the Iwasaki gauge action: Bridge++'s test_HMC_Domainwall_Nf2_PV. One trajectory
 # from conf_04040408.txt ends at the plaquette 0.62754640357188 (Bridge++).
 #

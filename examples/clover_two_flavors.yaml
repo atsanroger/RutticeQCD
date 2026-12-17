@@ -1,7 +1,7 @@
-# Meson correlators with clover fermions: two flavours with different hopping parameters
+# Meson correlators with clover fermions: two flavors with different hopping parameters
 # and source widths, all channels, for the pairs (1,1), (1,2) and (2,2).
 #
-#   cargo run --release --bin ruttice -- examples/clover_two_flavours.yaml
+#   cargo run --release --bin ruttice -- examples/clover_two_flavors.yaml
 #
 # Fopr and Source at the top are the first quark; Quark_2 (up to Quark_4) adds more, each
 # with its own Fopr and Source. The solver is the same for all of them.

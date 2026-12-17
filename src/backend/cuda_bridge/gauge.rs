@@ -85,18 +85,18 @@ extern "C" {
     );
 }
 
-/// A field of matrices as the kernels of `gauge/stout.cuh` read it at the neighbours of a site:
+/// A field of matrices as the kernels of `gauge/stout.cuh` read it at the neighbors of a site:
 /// on one process the field itself; on several the extended field, the local lattice with a halo
 /// `depth` sites deep on both sides of every direction cut between processes, corners included
 /// (`gauge::paths::Extended` of the CPU). `dims` is what the kernels take: the local extents and
 /// the depths.
-pub(super) struct Neighbourhood<'a> {
+pub(super) struct Neighborhood<'a> {
     field: &'a DeviceLinks,
     extended: Option<DeviceBuffer<f64>>,
     pub(super) dims: [i32; 8],
 }
 
-impl Neighbourhood<'_> {
+impl Neighborhood<'_> {
     pub(super) fn ptr(&self) -> *const f64 {
         self.extended
             .as_ref()
@@ -175,12 +175,12 @@ impl DeviceLinks {
     /// The field with a halo `depth` sites deep, for the kernels that walk paths from a site (a
     /// staple: 1; a rectangle: 2). The halo is filled one direction after the other, the layers
     /// sent in a direction including the halos of the directions before it, so the corners are
-    /// filled too: the first `depth` layers of the interior go to the neighbour behind, the last
+    /// filled too: the first `depth` layers of the interior go to the neighbor behind, the last
     /// to the one ahead.
-    pub(super) fn with_halo(&self, depth: usize) -> Neighbourhood<'_> {
+    pub(super) fn with_halo(&self, depth: usize) -> Neighborhood<'_> {
         let dims = self.dims_with(depth);
         if self.lat.comm.size() == 1 {
-            return Neighbourhood {
+            return Neighborhood {
                 field: self,
                 extended: None,
                 dims,
@@ -238,12 +238,12 @@ impl DeviceLinks {
             layers_of(sent(backward), d[mu], true, &mut extended);
             layers_of(sent(forward), ext[mu] - 2 * d[mu], true, &mut extended);
             super::halo::exchange_now(&self.lat, &send, &recv);
-            // What arrives from ahead is the neighbour's first layers, the halo above; from
+            // What arrives from ahead is the neighbor's first layers, the halo above; from
             // behind its last, the halo below.
             layers_of(got(forward), ext[mu] - d[mu], false, &mut extended);
             layers_of(got(backward), 0, false, &mut extended);
         }
-        Neighbourhood {
+        Neighborhood {
             field: self,
             extended: Some(extended),
             dims,
@@ -285,7 +285,7 @@ impl Stout {
                 STREAM,
             );
         }
-        // i Theta at the neighbours, with the same halo.
+        // i Theta at the neighbors, with the same halo.
         let t = itheta.with_halo(1);
         // SAFETY: as above.
         unsafe {

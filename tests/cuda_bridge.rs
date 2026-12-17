@@ -1346,7 +1346,7 @@ fn test_mg_wilson_and_clover_coarse_operators_on_the_device() {
 
 /// SAP (the Schwarz smoother of the Wilson and clover multigrid) on the device is that of the
 /// CPU: the same algorithm (`Sap`) with the block operator, the block minimal-residual steps
-/// and the colours of the device; to rounding, for one vector and several.
+/// and the colors of the device; to rounding, for one vector and several.
 #[test]
 fn test_mg_sap_on_the_device_is_sap_on_the_cpu() {
     use ruttice::backend::cuda_bridge::device_sap;
@@ -2576,7 +2576,7 @@ fn test_hmc_with_domain_wall_fermions_on_the_device() {
         );
     }
 
-    // Two flavours of the same operator alone (action_type Standard), with Neff's α in its
+    // Two flavors of the same operator alone (action_type Standard), with Neff's α in its
     // solves and the initial guess of the force solves.
     // The even-odd ratio (`Action_F_alt_Ratio_eo`), with three initial guesses.
     let even_odd = text
@@ -3350,7 +3350,7 @@ fn hmc_parts(
 }
 
 /// HMC's operations on the links on several processes, each with its device: the fields are
-/// those of one process bit for bit (the halos of the extended links carry the neighbours,
+/// those of one process bit for bit (the halos of the extended links carry the neighbors,
 /// corners included), the sums the same up to their order.
 #[test]
 fn test_comm_hmc_on_several_processes_is_hmc_on_one() {
@@ -3600,7 +3600,7 @@ fn level_results(
 }
 
 /// The levels below the coarse lattice on several processes: super-blocks within a process,
-/// their operators probed through the ghosts (colours by the global coordinates), the last level
+/// their operators probed through the ghosts (colors by the global coordinates), the last level
 /// dense over all of them: what one process gives, bit for bit.
 #[test]
 fn test_comm_levels_on_several_processes_are_those_on_one() {

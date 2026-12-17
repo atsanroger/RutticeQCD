@@ -89,9 +89,9 @@ keyword_enum! {
 
 keyword_enum! {
     pub(crate) enum FermionActionType {
-        /// Two flavours, φ† (D†D)⁻¹ φ.
+        /// Two flavors, φ† (D†D)⁻¹ φ.
         Standard => ["Standard", "Action_F_Standard", "Action_F_Standard_lex", "Two_flavor"],
-        /// Two flavours over two of `Fopr_denominator` (domain-wall fermions without one: over
+        /// Two flavors over two of `Fopr_denominator` (domain-wall fermions without one: over
         /// Pauli-Villars).
         Ratio => ["Ratio", "Action_F_Ratio", "Action_F_Ratio_lex"],
         /// A power of the determinant by a rational approximation (RHMC).

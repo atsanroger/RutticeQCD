@@ -6,7 +6,7 @@
 
 use super::*;
 
-/// Which sites a sweep writes, where their neighbours are, and how both map to the
+/// Which sites a sweep writes, where their neighbors are, and how both map to the
 /// full-lattice numbering the gauge field uses.
 pub(super) struct Geometry {
     /// Distinguishes the geometries of one operator.
@@ -124,7 +124,7 @@ pub(super) struct EvenOddGeometry {
 
 /// Counts a sweep (`meter`): `sites` sites with `copies` spinors each, Bridge++'s count per
 /// spinor (1320 for the hops, the diagonal term's when it is applied too), and as QUDA counts
-/// the bytes: eight neighbours and the result a spinor (the spinor itself with the diagonal
+/// the bytes: eight neighbors and the result a spinor (the spinor itself with the diagonal
 /// term), the eight links of a site (`rows` rows each) and its clover blocks once.
 pub(super) fn count_sweep<T: Storage, D: DiagTerm<T>>(
     sites: usize,
@@ -169,7 +169,7 @@ pub(super) enum Diagonal {
     Absent,
 }
 
-/// One leg of the stencil resolved for one output site: where the neighbour is and what
+/// One leg of the stencil resolved for one output site: where the neighbor is and what
 /// is still to be done to it.
 #[derive(Clone, Copy)]
 pub(super) enum Hop<'a, T: Storage, R: LinkRepr> {
@@ -181,13 +181,13 @@ pub(super) enum Hop<'a, T: Storage, R: LinkRepr> {
         link: &'a R::Stored<T>,
         phase: Option<Cplx<T::Compute>>,
     },
-    /// A projected spinor from the neighbouring process; the link is on this side.
+    /// A projected spinor from the neighboring process; the link is on this side.
     Projected {
         index: usize,
         link: &'a R::Stored<T>,
         phase: Option<Cplx<T::Compute>>,
     },
-    /// A spinor the neighbouring process has already transported.
+    /// A spinor the neighboring process has already transported.
     Transported { index: usize },
 }
 
@@ -241,7 +241,7 @@ pub fn fifth_hop<N: Number, G: GammaRepre>(
     below: &SiteSpinor<N>,
 ) -> SiteSpinor<N> {
     let number = <N as Number>::from_f64;
-    // The coefficient of the projected neighbour: -1, or +m across the walls.
+    // The coefficient of the projected neighbor: -1, or +m across the walls.
     let across = |wall: bool| number(0.5 * if wall { mass } else { -1.0 });
     // Y takes P- from above and P+ from below; Y† the other way round.
     let (up, down) = if dagger { (1.0, -1.0) } else { (-1.0, 1.0) };

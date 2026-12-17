@@ -24,7 +24,7 @@ type H = Field<f64, Spinor, Half>;
 const GLOBAL: [usize; ND] = [4, 4, 4, 8];
 
 /// One process, one direction split, and several directions split. With two processes
-/// along a direction the neighbour is the same on both sides.
+/// along a direction the neighbor is the same on both sides.
 const GRIDS: [[usize; ND]; 5] = [
     [1, 1, 1, 1],
     [2, 1, 1, 1],

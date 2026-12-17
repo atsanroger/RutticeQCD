@@ -3,7 +3,7 @@
 //! `Halo`).
 //!
 //! For every direction cut between processes, a kernel packs each face of the input into a
-//! buffer of half spinors (12 reals a site and fibre: the leg's (1 ∓ γ_μ) w, with the link
+//! buffer of half spinors (12 reals a site and fiber: the leg's (1 ∓ γ_μ) w, with the link
 //! already applied for a backward leg, so no process needs the links of another). The faces
 //! travel while the interior of the output is computed (the sites none of whose legs comes from
 //! another process); the surface is computed after, every leg of a site in the order of one
@@ -119,7 +119,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
     ///
     /// # Safety
     /// As `DeviceReal::coarse_pass`; `ghost` a coarse field of `ghosts` sites and as many
-    /// vectors, which the neighbours `>= sites` index.
+    /// vectors, which the neighbors `>= sites` index.
     #[allow(clippy::too_many_arguments)]
     unsafe fn coarse_pass_ghost(
         out: *mut Self,
@@ -129,7 +129,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         diag: *const Self,
         links: *const Self,
         inverse: *const Self,
-        neighbours: *const u32,
+        neighbors: *const u32,
         odd: *const u32,
         sizes: [i32; 6],
         ghost: *const Self,
@@ -188,7 +188,7 @@ macro_rules! split_real {
                 diag: *const $t,
                 links: *const $t,
                 inverse: *const $t,
-                neighbours: *const u32,
+                neighbors: *const u32,
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
@@ -291,14 +291,14 @@ macro_rules! split_real {
                 diag: *const $t,
                 links: *const $t,
                 inverse: *const $t,
-                neighbours: *const u32,
+                neighbors: *const u32,
                 odd: *const u32,
                 [n_coarse, dim, parity, minus, gamma5, vectors]: [i32; 6],
                 ghost: *const $t,
                 ghosts: i32,
             ) {
                 $pass(
-                    out, base, diag_of, hops_of, diag, links, inverse, neighbours, odd, n_coarse,
+                    out, base, diag_of, hops_of, diag, links, inverse, neighbors, odd, n_coarse,
                     dim, parity, minus, gamma5, vectors, ghost, ghosts, STREAM,
                 )
             }
@@ -582,14 +582,14 @@ mod nccl {
             })
         }
 
-        /// The faces from `send` to the neighbours, into `recv` from them, on the stream of the
+        /// The faces from `send` to the neighbors, into `recv` from them, on the stream of the
         /// exchange once the default stream has packed them; the default stream waits for them
         /// from `wait` on, which is called after the work that does not need them is launched.
         pub(in super::super) fn exchange<T: SplitReal>(
             &self,
             send: &[Option<DeviceBuffer<T>>],
             recv: &[Option<DeviceBuffer<T>>],
-            neighbour: &[usize; FACES],
+            neighbor: &[usize; FACES],
         ) {
             // An error NCCL found in an earlier exchange (a peer or the network gone) stops the
             // run here rather than letting the next one wait for ever. A hang inside an
@@ -611,12 +611,12 @@ mod nccl {
                 must(check(cudaStreamWaitEvent(self.stream, self.packed, 0)));
                 nccl_check(ncclGroupStart(), "ncclGroupStart");
                 // The sends in the order of the faces, the receives in that of the faces they
-                // left by (what arrives on face f left the neighbour by the opposite face), so
+                // left by (what arrives on face f left the neighbor by the opposite face), so
                 // that two messages between the same two processes (two processes along a
                 // direction) are matched in the same order on both sides.
                 for (face, buf) in send.iter().enumerate() {
                     if let Some(b) = buf {
-                        let peer = neighbour[face] as i32;
+                        let peer = neighbor[face] as i32;
                         let p = b.ptr.cast_const().cast();
                         nccl_check(
                             ncclSend(p, b.len, T::NCCL_TYPE, peer, self.comm, self.stream),
@@ -627,7 +627,7 @@ mod nccl {
                 for left_by in 0..FACES {
                     let face = crate::comm::opposite_face(left_by);
                     if let Some(b) = &recv[face] {
-                        let peer = neighbour[face] as i32;
+                        let peer = neighbor[face] as i32;
                         nccl_check(
                             ncclRecv(
                                 b.ptr.cast(),
@@ -703,19 +703,19 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &HaloSpec) -> Transport<T> 
     Transport::Host(T::host_exchange(lat.comm.as_ref(), spec))
 }
 
-/// The faces `send` to the neighbours and `recv` from them, `between` launched while they
+/// The faces `send` to the neighbors and `recv` from them, `between` launched while they
 /// travel; when this returns, what is launched next on the default stream sees them.
 fn travel<T: DeviceReal>(
     transport: &mut Transport<T>,
     send: &[Option<DeviceBuffer<T>>],
     recv: &[Option<DeviceBuffer<T>>],
-    #[allow(unused_variables)] neighbour: &[usize; FACES],
+    #[allow(unused_variables)] neighbor: &[usize; FACES],
     between: impl FnOnce(),
 ) {
     match transport {
         #[cfg(feature = "nccl")]
         Transport::Nccl(nccl) => {
-            nccl.exchange(send, recv, neighbour);
+            nccl.exchange(send, recv, neighbor);
             between();
             nccl.wait();
         }
@@ -760,10 +760,10 @@ fn travel<T: DeviceReal>(
 }
 
 /// The ranks on the other side of the faces of the local lattice of `lat`.
-pub(super) fn neighbours(lat: &Lattice) -> [usize; FACES] {
+pub(super) fn neighbors(lat: &Lattice) -> [usize; FACES] {
     Stencil::nearest(lat, [Boundary::Periodic; ND])
         .halo_spec(1)
-        .neighbour
+        .neighbor
 }
 
 /// One exchange of buffers of the device between the processes of `lat`, as `travel`, with
@@ -774,13 +774,13 @@ pub(super) fn exchange_now<T: DeviceReal>(
     send: &[Option<DeviceBuffer<T>>],
     recv: &[Option<DeviceBuffer<T>>],
 ) {
-    let neighbour = neighbours(lat);
+    let neighbor = neighbors(lat);
     let spec = HaloSpec {
-        neighbour,
+        neighbor,
         len: core::array::from_fn(|face| send[face].as_ref().map_or(0, |b| b.len)),
     };
     let mut transport = transport_for::<T>(lat, &spec);
-    travel(&mut transport, send, recv, &neighbour, || {});
+    travel(&mut transport, send, recv, &neighbor, || {});
 }
 
 /// Buffers of the device kept for the exchanges of fields of one shape (the faces of a coarse
@@ -789,13 +789,13 @@ pub(super) struct Faces<T> {
     pub(super) send: Vec<Option<DeviceBuffer<T>>>,
     pub(super) recv: Vec<Option<DeviceBuffer<T>>>,
     transport: Transport<T>,
-    neighbour: [usize; FACES],
+    neighbor: [usize; FACES],
 }
 
 impl<T: DeviceReal> Faces<T> {
     /// Buffers of `len[face]` reals for each face (none for 0) between the processes of `lat`.
     pub(super) fn new(lat: &Lattice, len: [usize; FACES]) -> Self {
-        let neighbour = neighbours(lat);
+        let neighbor = neighbors(lat);
         let buffers = || -> Vec<Option<DeviceBuffer<T>>> {
             len.iter()
                 .map(|&n| (n > 0).then(|| must(DeviceBuffer::zeros(n))))
@@ -804,18 +804,18 @@ impl<T: DeviceReal> Faces<T> {
         Self {
             send: buffers(),
             recv: buffers(),
-            transport: transport_for::<T>(lat, &HaloSpec { neighbour, len }),
-            neighbour,
+            transport: transport_for::<T>(lat, &HaloSpec { neighbor, len }),
+            neighbor,
         }
     }
 
-    /// What is in `send` to the neighbours, into `recv` from them.
+    /// What is in `send` to the neighbors, into `recv` from them.
     pub(super) fn exchange(&mut self) {
         travel(
             &mut self.transport,
             &self.send,
             &self.recv,
-            &self.neighbour,
+            &self.neighbor,
             || {},
         );
     }
@@ -865,7 +865,7 @@ pub(super) struct Halos<T> {
     /// Directions cut between processes.
     cut: [bool; ND],
     /// The rank on the other side of each face.
-    neighbour: [usize; FACES],
+    neighbor: [usize; FACES],
     /// What multiplies a leg that arrives on each face: the boundary of the whole lattice where
     /// the face is on it, 1 elsewhere.
     bc: [f64; FACES],
@@ -913,7 +913,7 @@ impl<T: DeviceReal> Halos<T> {
         Some(Rc::new(Self {
             lat: lat.clone(),
             cut,
-            neighbour: neighbours(lat),
+            neighbor: neighbors(lat),
             bc,
             exchanges: RefCell::new(Vec::new()),
         }))
@@ -976,11 +976,11 @@ impl<T: DeviceReal> Halos<T> {
         });
         let buffers = || -> Vec<Option<DeviceBuffer<T>>> {
             len.iter()
-                .map(|&n| (n > 0).then(|| must(DeviceBuffer::uninitialised(n))))
+                .map(|&n| (n > 0).then(|| must(DeviceBuffer::uninitialized(n))))
                 .collect()
         };
         let spec = HaloSpec {
-            neighbour: self.neighbour,
+            neighbor: self.neighbor,
             len,
         };
         exchanges.push(Exchange {
@@ -1064,7 +1064,7 @@ impl<T: DeviceReal> Halos<T> {
             &mut ex.transport,
             &ex.send,
             &ex.recv,
-            &self.neighbour,
+            &self.neighbor,
             || run(&args, INTERIOR),
         );
         run(&args, SURFACE);
@@ -1085,13 +1085,7 @@ impl<T: DeviceReal> Halos<T> {
         let mut exchanges = self.exchanges.borrow_mut();
         let ex = &mut exchanges[i];
         let args = self.pack(ex, geometry, gauge, inp, None, fifth, false);
-        travel(
-            &mut ex.transport,
-            &ex.send,
-            &ex.recv,
-            &self.neighbour,
-            || {},
-        );
+        travel(&mut ex.transport, &ex.send, &ex.recv, &self.neighbor, || {});
         args
     }
 }

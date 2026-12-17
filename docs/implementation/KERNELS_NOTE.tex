@@ -538,9 +538,9 @@ $W=[w_1\dots w_n]$:
 \begin{equation}
 G = W\dg W = LL\dg\ (\text{Cholesky}),\qquad Q = W\,(L\dg)^{-1}\ \Rightarrow\ Q\dg Q = L^{-1}GL^{-\dg} = 1 .
 \end{equation}
-\code{fold\_orthonormalise\_cholesky\_kernel} does this in double precision. Cholesky squares the
+\code{fold\_orthonormalize\_cholesky\_kernel} does this in double precision. Cholesky squares the
 condition number, so where a pivot is below $10^{-12}$ of its diagonal the kernel gives up on that
-site and \code{fold\_orthonormalise\_kernel} redoes it by modified Gram–Schmidt. The folded P holds
+site and \code{fold\_orthonormalize\_kernel} redoes it by modified Gram–Schmidt. The folded P holds
 half of every inner product, so the result is scaled by $1/\sqrt2$.
 
 %======================================================================
@@ -632,7 +632,7 @@ $\mathrm{Im}\langle p,r\rangle$, $\langle p,p\rangle$.
 
 \paragraph{\code{sap\_update\_kernel}.} A grid-stride loop over (site, vector): $\alpha$ of the
 site's block, then $e \mathrel{+}= \alpha r$ and $r \mathrel{-}= \alpha p$ in one pass, $r$ read once
-(five reals read or written for each). \code{sap\_keep\_colour\_kernel} zeroes the sites of the
+(five reals read or written for each). \code{sap\_keep\_color\_kernel} zeroes the sites of the
 other color.
 
 On several processes a block lies within a process, so $D_c$ and the block sums need no

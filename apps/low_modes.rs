@@ -428,7 +428,7 @@ fn coherence<T: DeviceReal>(
     let k = right.len();
     let agg = Aggregation::new(lat, [o.block; ND]);
     let whole = DeviceSpinor::<T>::zeros_fifth(lat, o.ls)?;
-    // u_j = Ã v_j / σ_j, normalised.
+    // u_j = Ã v_j / σ_j, normalized.
     let left: Vec<DeviceSpinor<T>> = right
         .iter()
         .map(|v| {

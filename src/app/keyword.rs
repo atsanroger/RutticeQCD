@@ -3,7 +3,7 @@
 //! and several spellings may name one choice (`CGNE` and `CG_normal`).
 
 /// The canonical form of a keyword: lower case, without `_`, `-` and spaces.
-pub(crate) fn normalise(word: &str) -> String {
+pub(crate) fn normalize(word: &str) -> String {
     word.chars()
         .filter(|c| !matches!(c, '_' | '-' | ' '))
         .flat_map(char::to_lowercase)
@@ -41,10 +41,10 @@ macro_rules! keyword_enum {
 
             /// The choice a keyword names, whatever its case and separators.
             pub(crate) fn from_keyword(word: &str) -> Option<Self> {
-                let key = $crate::app::keyword::normalise(word);
+                let key = $crate::app::keyword::normalize(word);
                 Self::SPELLINGS
                     .iter()
-                    .find(|(s, _)| $crate::app::keyword::normalise(s) == key)
+                    .find(|(s, _)| $crate::app::keyword::normalize(s) == key)
                     .map(|(_, v)| *v)
             }
 

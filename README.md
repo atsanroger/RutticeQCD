@@ -80,7 +80,7 @@ Start from an example; each one is commented.
 | Example | What it runs |
 |---|---|
 | [wilson_pion.yaml](examples/wilson_pion.yaml) | Wilson fermions, pion correlator |
-| [clover_two_flavours.yaml](examples/clover_two_flavours.yaml) | clover fermions, two quarks, smeared sources |
+| [clover_two_flavors.yaml](examples/clover_two_flavors.yaml) | clover fermions, two quarks, smeared sources |
 | [clover_mg.yaml](examples/clover_mg.yaml) | clover fermions with the multigrid |
 | [clover_measurements.yaml](examples/clover_measurements.yaml) | mesons at momenta, the proton, a three-point function |
 | [mdwf_pv_eo_mg.yaml](examples/mdwf_pv_eo_mg.yaml) | domain-wall fermions with the multigrid |

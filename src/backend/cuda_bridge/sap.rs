@@ -27,11 +27,11 @@ pub trait SapReal: Sized + Copy + 'static {
         vectors: i32,
         cut: *const i32,
     );
-    /// `bridge_cuda_sap_keep_colour`.
+    /// `bridge_cuda_sap_keep_color`.
     ///
     /// # Safety
     /// `v` a field of `vectors` vectors on `sites` sites; the tables those of its blocks.
-    unsafe fn keep_colour(
+    unsafe fn keep_color(
         v: *mut Self,
         blocks: *const u32,
         block_of: *const u32,
@@ -42,7 +42,7 @@ pub trait SapReal: Sized + Copy + 'static {
     /// `bridge_cuda_sap_alpha`.
     ///
     /// # Safety
-    /// As `keep_colour`; `alpha` two numbers for every block and vector.
+    /// As `keep_color`; `alpha` two numbers for every block and vector.
     #[allow(clippy::too_many_arguments)]
     unsafe fn alpha(
         alpha: *mut f64,
@@ -59,7 +59,7 @@ pub trait SapReal: Sized + Copy + 'static {
     /// `bridge_cuda_sap_update`.
     ///
     /// # Safety
-    /// As `keep_colour`, three distinct fields; `alpha` as `alpha` made it.
+    /// As `keep_color`, three distinct fields; `alpha` as `alpha` made it.
     #[allow(clippy::too_many_arguments)]
     unsafe fn update(
         e: *mut Self,
@@ -138,7 +138,7 @@ macro_rules! sap_real {
                     out, inp, gauge, from, clover, geometry, kappa, 0, vectors, cut, STREAM,
                 )
             }
-            unsafe fn keep_colour(
+            unsafe fn keep_color(
                 v: *mut $t,
                 blocks: *const u32,
                 block_of: *const u32,
@@ -189,15 +189,15 @@ macro_rules! sap_real {
     };
 }
 
-sap_real!(f32: bridge_cuda_hop_block_f32, bridge_cuda_sap_keep_colour_f32,
+sap_real!(f32: bridge_cuda_hop_block_f32, bridge_cuda_sap_keep_color_f32,
     bridge_cuda_sap_alpha_f32, bridge_cuda_sap_update_f32);
-sap_real!(f64: bridge_cuda_hop_block_f64, bridge_cuda_sap_keep_colour_f64,
+sap_real!(f64: bridge_cuda_hop_block_f64, bridge_cuda_sap_keep_color_f64,
     bridge_cuda_sap_alpha_f64, bridge_cuda_sap_update_f64);
 
 /// The block operator a four-dimensional operator on the device gives SAP.
 pub trait BlockOperator<T: DeviceReal>: FermionOp<DeviceSpinor<T>> {
     /// `out = D_c inp`: D without the hops that leave a block, on the blocks `cut` keeps
-    /// (extent[4], colour, shift: `BlockCut` of `fermion/hops.cuh`), zero on the others.
+    /// (extent[4], color, shift: `BlockCut` of `fermion/hops.cuh`), zero on the others.
     fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]);
 }
 
@@ -205,8 +205,8 @@ pub trait BlockOperator<T: DeviceReal>: FermionOp<DeviceSpinor<T>> {
 pub struct DeviceBlocks<'a, O: BlockOperator<T>, T: DeviceReal> {
     op: &'a O,
     work: O::Work,
-    /// The colour of every block, its sites, and the block of every site.
-    colours: DeviceTable,
+    /// The color of every block, its sites, and the block of every site.
+    colors: DeviceTable,
     block_sites: DeviceTable,
     block_of: DeviceTable,
     n_blocks: usize,
@@ -222,7 +222,7 @@ pub struct DeviceBlocks<'a, O: BlockOperator<T>, T: DeviceReal> {
 impl<'a, O: BlockOperator<T>, T: DeviceReal> DeviceBlocks<'a, O, T> {
     pub fn new(op: &'a O, agg: &Arc<Aggregation>) -> Result<Self, CudaError> {
         let (fine, coarse) = (agg.fine_lattice(), agg.coarse_lattice());
-        let colours: Vec<u32> = (0..coarse.num_sites())
+        let colors: Vec<u32> = (0..coarse.num_sites())
             .map(|c| (coarse.global_coords(c).iter().sum::<usize>() % 2) as u32)
             .collect();
         let block_sites: Vec<u32> = (0..coarse.num_sites())
@@ -237,7 +237,7 @@ impl<'a, O: BlockOperator<T>, T: DeviceReal> DeviceBlocks<'a, O, T> {
         Ok(Self {
             op,
             work: op.work(),
-            colours: DeviceTable::from_host(&colours)?,
+            colors: DeviceTable::from_host(&colors)?,
             block_sites: DeviceTable::from_host(&block_sites)?,
             block_of: DeviceTable::from_host(&block_of)?,
             n_blocks: coarse.num_sites(),
@@ -265,14 +265,14 @@ impl<O: BlockOperator<T>, T: DeviceReal> SapBlocks<DeviceSpinor<T>> for DeviceBl
         );
     }
 
-    fn keep_colour(&mut self, c: u8, v: &mut DeviceSpinor<T>) {
+    fn keep_color(&mut self, c: u8, v: &mut DeviceSpinor<T>) {
         self.check(v);
         crate::meter::vector(v.lattice() * v.vectors, std::mem::size_of::<T>(), 0.0, 1.0);
         // SAFETY: a field of this lattice and the tables of its blocks.
         unsafe {
-            T::keep_colour(
+            T::keep_color(
                 v.data.ptr,
-                self.colours.ptr,
+                self.colors.ptr,
                 self.block_of.ptr,
                 self.sites as i32,
                 v.vectors as i32,
@@ -306,7 +306,7 @@ impl<O: BlockOperator<T>, T: DeviceReal> SapBlocks<DeviceSpinor<T>> for DeviceBl
                 alpha.ptr,
                 p.data.ptr,
                 r.data.ptr,
-                self.colours.ptr,
+                self.colors.ptr,
                 self.block_sites.ptr,
                 self.n_blocks as i32,
                 self.block_volume as i32,

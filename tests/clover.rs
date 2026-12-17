@@ -367,7 +367,7 @@ fn test_clover_bridge_mult_clover_eo() {
     let mut b = H::spinor_half(&lat, 1, Parity::Even);
     fill(&mut b, 1.0);
     let odd = H::spinor_half(&lat, 1, Parity::Odd);
-    // Bridge++ normalises the preconditioned operator by the inverse diagonal block:
+    // Bridge++ normalizes the preconditioned operator by the inverse diagonal block:
     // 1 - T_ee^{-1} M_eo T_oo^{-1} M_oe = T_ee^{-1} (T_ee - M_eo T_oo^{-1} M_oe).
     let (mut s_b, mut y) = (b.zeros_like(), b.zeros_like());
     Schur::new(&op, Parity::Even, &b, &odd).mult(&mut s_b, &b);

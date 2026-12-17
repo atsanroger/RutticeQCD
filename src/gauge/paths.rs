@@ -13,7 +13,7 @@ pub(crate) type Step = (usize, bool);
 const LINK: usize = 18;
 const SITE: usize = ND * LINK;
 
-/// The links of a gauge field (or any field of one colour matrix per site and direction) on
+/// The links of a gauge field (or any field of one color matrix per site and direction) on
 /// this process and a halo `depth` sites deep around it.
 pub struct Extended {
     depth: usize,
@@ -115,7 +115,7 @@ impl Extended {
     fn fill(&mut self, u: &Field<f64, Gauge>, mu: usize) {
         let lat = u.lattice();
         let (d, l) = (self.depth, lat.local[mu]);
-        // What the neighbours need from this process: its first and its last d layers.
+        // What the neighbors need from this process: its first and its last d layers.
         let first = self.slab(lat.local, mu, d..2 * d);
         let last = self.slab(lat.local, mu, l..l + d);
         let low = self.slab(lat.local, mu, 0..d);
@@ -162,8 +162,8 @@ impl Extended {
                 .zip(from.par_iter())
                 .for_each(|(b, &e)| b.copy_from_slice(&data[e * SITE..(e + 1) * SITE]));
         };
-        // The first layers go to the neighbour behind (its high halo), the last ones to the
-        // neighbour ahead (its low halo).
+        // The first layers go to the neighbor behind (its high halo), the last ones to the
+        // neighbor ahead (its low halo).
         gather(ex.send_buffer(bwd), &first);
         gather(ex.send_buffer(fwd), &last);
         ex.start();
@@ -245,10 +245,10 @@ mod tests {
     use crate::gauge::{link, random_gauge};
     use crate::{assemble, local_part, Lattice, LocalComm};
 
-    /// Every link of the halo is the link of the neighbouring site, on one process and on
+    /// Every link of the halo is the link of the neighboring site, on one process and on
     /// several, corners included.
     #[test]
-    fn the_halo_holds_the_neighbours() {
+    fn the_halo_holds_the_neighbors() {
         let global = [4, 6, 4, 4];
         let whole = random_gauge(&Lattice::single_node(global), 3);
         let check = |u: &Field<f64, Gauge>, whole: &Field<f64, Gauge>| {

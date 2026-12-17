@@ -96,7 +96,7 @@ impl<'a, O: MultigridOperator<T> + 'a, T: DeviceReal> MultigridBackend<'a>
         }
     }
 
-    /// As on the CPU: the vectors and γ5 of them brought to the host, orthonormalised there
+    /// As on the CPU: the vectors and γ5 of them brought to the host, orthonormalized there
     /// (`Basis::from_vectors`, the code of the CPU), P kept on the device in single precision.
     fn basis(
         &mut self,

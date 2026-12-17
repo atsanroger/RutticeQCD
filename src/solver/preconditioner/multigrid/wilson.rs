@@ -116,7 +116,7 @@ pub struct SetupHooks<'a, V> {
     /// (`MultigridParams::coarse_even_odd`).
     pub coarse_even_odd: bool,
     /// Build the coarse operator as the Galerkin projection `P† A P` of this map, cut down
-    /// to nearest neighbours (`CoarseOp::probe`), instead of from the parts of the fine
+    /// to nearest neighbors (`CoarseOp::probe`), instead of from the parts of the fine
     /// operator; `coarse_right` is then not used.
     pub galerkin_of: Option<Box<dyn LinearFn<V> + 'a>>,
     /// Makes test vectors for a restriction of its own from the initial vectors: a smoother for the
@@ -166,7 +166,7 @@ pub trait MultigridBackend<'a> {
         agg: &Arc<Aggregation>,
         choice: SmootherChoice,
     ) -> Box<dyn LinearFn<Self::Fine> + 'a>;
-    /// P: the chiral halves (by the operator's Γ5) of the vectors of `x`, orthonormalised on
+    /// P: the chiral halves (by the operator's Γ5) of the vectors of `x`, orthonormalized on
     /// the aggregates.
     fn basis(
         &mut self,
@@ -182,7 +182,7 @@ pub trait MultigridBackend<'a> {
         hooks: &mut SetupHooks<'a, Self::Fine>,
         even_odd: bool,
     ) -> Result<Self::CoarseOp, MultigridError>;
-    /// The current test vectors, orthonormalised on every aggregate, as one fine field: vector
+    /// The current test vectors, orthonormalized on every aggregate, as one fine field: vector
     /// i is P applied to the coarse vector with ones at components i and n + i.
     fn test_vectors(&self, basis: &Self::Basis) -> Self::Fine;
     /// P† x of the smoothed test vectors `x`, from which the levels below are made.
@@ -422,7 +422,7 @@ impl<'a, B: MultigridBackend<'a>> WilsonMultigrid<'a, B> {
                 .coarse_operator(&c.basis, None, &mut mg.hooks, even_odd)?;
         }
         // The smoothed test vectors on the coarse lattice: P† x, which varies from block to
-        // block with the near-null space (P† of the orthonormalised vectors would not).
+        // block with the near-null space (P† of the orthonormalized vectors would not).
         mg.coarse_tests = mg.backend.coarse_tests(mg.basis(), &x);
         Ok(mg)
     }
@@ -439,7 +439,7 @@ impl<'a, B: MultigridBackend<'a>> WilsonMultigrid<'a, B> {
         Ok(applications)
     }
 
-    /// The current test vectors, orthonormalised on every aggregate, as one fine field:
+    /// The current test vectors, orthonormalized on every aggregate, as one fine field:
     /// vector i is P applied to the coarse vector with ones at components i and n + i.
     pub fn test_vectors(&self) -> B::Fine {
         self.backend.test_vectors(self.basis())
@@ -709,7 +709,7 @@ fn build_coarse<F: HopTerms<Fine<T>>, T: Storage>(
     CoarseOp::build_with(op, work, basis, right, hooks.precondition_coarse_diagonal)
 }
 
-/// Orthonormalise the chiral halves of the vectors of `x` on the aggregates, with the
+/// Orthonormalize the chiral halves of the vectors of `x` on the aggregates, with the
 /// chirality given by the operator's Γ5.
 fn basis_from<F: HopTerms<Field<T, Spinor>>, T: Storage>(
     op: &F,

@@ -28,10 +28,10 @@
 // direction mu (+1 periodic, -1 antiperiodic, 0 Dirichlet); the links are periodic.
 //
 // A field may hold several vectors, each as above, one after the other (vector_reals). The
-// kernels take all of them in one launch: a thread for each (site, fibre), a fibre being one
-// spinor of a site, of one vector at one s. threadIdx.x is the site and threadIdx.y the fibre
-// within the block of threads (site_block), so the threads of a warp read neighbouring sites
-// of a field, and the fibres of a site in a block the same links.
+// kernels take all of them in one launch: a thread for each (site, fiber), a fiber being one
+// spinor of a site, of one vector at one s. threadIdx.x is the site and threadIdx.y the fiber
+// within the block of threads (site_block), so the threads of a warp read neighboring sites
+// of a field, and the fibers of a site in a block the same links.
 
 namespace bridge_cuda {
 
@@ -43,18 +43,18 @@ __host__ __device__ __forceinline__ size_t vector_reals(int sites, int Ls) {
 // The limit of a block of threads: a thread of these kernels may use every register it can
 // have (255), and a block has 65536 of them, so with more than 256 threads the launch can fail.
 constexpr int MaxThreads = 256;
-// Fibres of a site in one block of threads.
-constexpr int MaxFibres = 32;
+// Fibers of a site in one block of threads.
+constexpr int MaxFibers = 32;
 
 // The block of threads for fields of `vectors` vectors with Ls spinors to a site: as many
 // sites as MaxThreads allow, a power of two, and of each
-// - in four dimensions its vectors (up to MaxFibres of them), which read the same links;
+// - in four dimensions its vectors (up to MaxFibers of them), which read the same links;
 // - in five the Ls spinors of one vector. More vectors in the block would leave it fewer
-//   sites, and a warp fewer neighbouring reals of a field to read at once: that costs more
+//   sites, and a warp fewer neighboring reals of a field to read at once: that costs more
 //   than the links read again.
 inline dim3 site_block(int Ls, int vectors) {
-    const int fibres = (Ls > 1) ? Ls : vectors;
-    int per = fibres < MaxFibres ? fibres : MaxFibres;
+    const int fibers = (Ls > 1) ? Ls : vectors;
+    int per = fibers < MaxFibers ? fibers : MaxFibers;
     int lanes = 1;
     while (2 * lanes * per <= MaxThreads) lanes *= 2;
     return dim3(lanes, per);
@@ -92,7 +92,7 @@ __device__ __forceinline__ void fifth_term(
         }
     }
     if (y == static_cast<Float>(0.0)) return;
-    // The coefficient of the projected neighbour in Y: -1, or +m across the walls.
+    // The coefficient of the projected neighbor in Y: -1, or +m across the walls.
     const int is_p = (is + 1 < Ls) ? (is + 1) : 0;
     const int is_m = (is >= 1) ? (is - 1) : (Ls - 1);
     const Float factor_p = y * ((is + 1 < Ls) ? static_cast<Float>(-1.0) : mass);
@@ -169,7 +169,7 @@ __device__ __forceinline__ void load_link(
 
 // acc += coef U (1 - s gamma_mu) w, or with U^dag (`adjoint`), s = +-1.
 //
-// (1 - s gamma_mu) w has two independent spin components, so the link multiplies two colour
+// (1 - s gamma_mu) w has two independent spin components, so the link multiplies two color
 // vectors, not four. With (gamma_mu w)[row] = val[row] w[col[row]]: for mu < 3, col takes the
 // rows 0, 1 to the rows 2, 3, the rows a = 0, 1 of (1 - s gamma_mu) w are
 // h_a = w_a - s val[a] w_col[a], and its row col[a] is - s val[col[a]] h_a. gamma_4 is diagonal,
@@ -177,10 +177,10 @@ __device__ __forceinline__ void load_link(
 // s = -1, and zero on the others.
 //
 // In three steps, which the legs from other processes take apart (leg_half on the process that
-// sends, add_leg on the one that receives): the two colour vectors h_a (leg_half), the link on
+// sends, add_leg on the one that receives): the two color vectors h_a (leg_half), the link on
 // each, and the four rows rebuilt from them (add_leg).
 
-// The two colour vectors h_0, h_1 of (1 - s gamma_mu) w.
+// The two color vectors h_0, h_1 of (1 - s gamma_mu) w.
 template <typename Float>
 __device__ __forceinline__ void leg_half(
     Float h_r[2][Nc], Float h_i[2][Nc],
@@ -264,8 +264,8 @@ __device__ __forceinline__ void hop_leg(
 // Several processes (the lattice cut into local lattices along the directions `cut`): the
 // legs of a hop that come from another process arrive in the buffer of their face, one for
 // each face (forward in direction mu: face mu, backward: face 4 + mu, as comm::FACES). What
-// arrives is the half spinor of the leg, 2 colour vectors (12 reals) for every site of the face
-// and every fibre (s and vector): h = (1 - s gamma_mu) w of the forward leg, to which the
+// arrives is the half spinor of the leg, 2 color vectors (12 reals) for every site of the face
+// and every fiber (s and vector): h = (1 - s gamma_mu) w of the forward leg, to which the
 // process that receives applies its link, and U^dag h of the backward leg, the link being the
 // one of the sending site. The receiver multiplies by bc[face], the boundary of the whole
 // lattice where the face crosses it and 1 elsewhere.
@@ -309,7 +309,7 @@ __host__ __device__ __forceinline__ int face_sites(int mu, const int dims[4], bo
     return half ? all / 2 : all;
 }
 
-// Where real k of colour vector a of fibre (vec, is) of face site f is in a buffer.
+// Where real k of color vector a of fiber (vec, is) of face site f is in a buffer.
 __host__ __device__ __forceinline__ size_t in_face(int vec, int is, int Ls, int a, int k, int f, int sites)
 {
     return (static_cast<size_t>(vec * Ls + is) * Nhalf + a * Nvc + k) * sites + f;
@@ -333,7 +333,7 @@ __device__ __forceinline__ bool on_surface(const Halo<Float>& halo, const int xc
 // are kept as load_link says.
 //
 // With `Split` (several processes), the legs across a cut direction come from the buffers of
-// `halo` (fibre `vec`, `is`), and every leg is taken one after the other, in the order of one
+// `halo` (fiber `vec`, `is`), and every leg is taken one after the other, in the order of one
 // process: forward then backward, mu = 0 to 3, the same sums into acc.
 template <typename Float, bool Split = false>
 __device__ __forceinline__ void hops(
@@ -425,7 +425,7 @@ __device__ __forceinline__ void hops(
         b[mu] = wrap_b ? dims[mu] - 1 : xc[mu] - 1;
         const int site_f = coords_to_site(f[0], f[1], f[2], f[3], nx, ny, nz, nt);
         const int site_b = coords_to_site(b[0], b[1], b[2], b[3], nx, ny, nz, nt);
-        // Where the neighbours are in d_in.
+        // Where the neighbors are in d_in.
         const int in_f = half ? f[0] / 2 + (nx / 2) * (f[1] + ny * (f[2] + nz * f[3])) : site_f;
         const int in_b = half ? b[0] / 2 + (nx / 2) * (b[1] + ny * (b[2] + nz * b[3])) : site_b;
         const Float sign_f = wrap_f ? bc[mu] : static_cast<Float>(1.0);
@@ -466,7 +466,7 @@ __device__ __forceinline__ void hops(
 // -------------------------------------------------------------------------
 // The clover term T = 1 - kappa c_SW sigma F (clover.cuh): it commutes with gamma_5 and is kept
 // as RutticeQCD keeps it, 72 reals per site, the block on gamma_5 = +1 and then the one on
-// gamma_5 = -1, each a packed Hermitian 6 x 6 matrix (index colour + 3 spin): the six real
+// gamma_5 = -1, each a packed Hermitian 6 x 6 matrix (index color + 3 spin): the six real
 // diagonal entries, then the upper triangle row by row as (re, im). In the Dirac representation
 // gamma_5 = [[0, 1], [1, 0]], with eigenvectors (e_a +- e_(a+2)) / sqrt(2). Here because the
 // hops of the clover operator start from it (hop_kernel with Clover).
@@ -544,11 +544,11 @@ __device__ __forceinline__ void clover_site(
 
 // The blocks of the Schwarz smoother (multigrid/sap.cuh): with extent[0] > 0 the hops keep only
 // the legs inside a block of extent[mu] sites in direction mu, and the output is zero outside the
-// blocks of colour `colour`. The colour of a block is the parity of its block coordinates on the
+// blocks of color `color`. The color of a block is the parity of its block coordinates on the
 // whole lattice; `shift` that of the block coordinates of the process's origin.
 struct BlockCut {
     int extent[Ndim];
-    int colour;
+    int color;
     int shift;
 };
 
@@ -556,7 +556,7 @@ struct BlockCut {
 // out = H (b - c Y) in, or with H^dag (`sign` -1): on the whole lattice (target_parity < 0),
 // or out on the sites of parity target_parity and in on the others.
 // With d_from not null, out = d_from - that (a field on the sites of out; it may be out).
-// The fibres of a site: its spinors at every s of every vector.
+// The fibers of a site: its spinors at every s of every vector.
 // `Many`: whether the fields may hold more than one vector. These kernels have no register to
 // spare, and where the vector of a thread begins costs a launch with one vector a sixth of
 // its time: it is launched without.
@@ -570,7 +570,7 @@ struct BlockCut {
 // `FourD`: a four-dimensional operator, Ls = 1, b = 1, c = 0 known when compiling, so the
 // fifth dimension leaves no trace in the code (with them only at run time the Wilson operator
 // took half as long again).
-// `Cut` (with `cut`, BlockCut): the operator restricted to the blocks of one colour, the block
+// `Cut` (with `cut`, BlockCut): the operator restricted to the blocks of one color, the block
 // operator of the Schwarz smoother. A template parameter, so that the other instances keep all
 // eight legs as a constant: with the legs known only at run time the Wilson operator in single
 // precision took 40% longer.
@@ -600,11 +600,11 @@ __global__ void hop_kernel(
     const bool half = (target_parity >= 0);
     const int sites = (half ? nx / 2 : nx) * ny * nz * nt;
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
-    const int fibre = blockIdx.y * blockDim.y + threadIdx.y;
-    if (thread >= (P == Surface ? halo.surface_sites : sites) || fibre >= Ls * vectors) return;
+    const int fiber = blockIdx.y * blockDim.y + threadIdx.y;
+    if (thread >= (P == Surface ? halo.surface_sites : sites) || fiber >= Ls * vectors) return;
     const int site = (P == Surface) ? halo.surface[thread] : thread;
-    const int is = Many ? fibre % Ls : fibre;
-    const size_t first = Many ? (fibre / Ls) * vector_reals(sites, Ls) : 0;
+    const int is = Many ? fiber % Ls : fiber;
+    const size_t first = Many ? (fiber / Ls) * vector_reals(sites, Ls) : 0;
     d_out += first;
     d_in += first;
     if (d_from != nullptr) d_from += first;
@@ -621,15 +621,15 @@ __global__ void hop_kernel(
 
     int legs = 0xFF;
     if constexpr (Cut) {
-        int colour = cut.shift;
+        int color = cut.shift;
         #pragma unroll
         for (int mu = 0; mu < Ndim; ++mu) {
             const int e = cut.extent[mu], within = xc[mu] % e;
-            colour += xc[mu] / e;
+            color += xc[mu] / e;
             if (within == e - 1) legs &= ~(1 << mu);
             if (within == 0) legs &= ~(16 << mu);
         }
-        if ((colour & 1) != cut.colour) {
+        if ((color & 1) != cut.color) {
             #pragma unroll
             for (int s = 0; s < Nspin; ++s)
                 #pragma unroll
@@ -648,7 +648,7 @@ __global__ void hop_kernel(
     }
     if constexpr (P == Surface) {
         hops<Float, true>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, half, sign, kappa,
-                          mass, b5, c5, legs, &halo, Many ? fibre / Ls : 0);
+                          mass, b5, c5, legs, &halo, Many ? fiber / Ls : 0);
     } else {
         hops<Float>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, half, sign, kappa, mass, b5, c5, legs);
     }
@@ -679,11 +679,11 @@ __global__ void hop_kernel(
 
 // -------------------------------------------------------------------------
 // The buffer of face `face` (see Halo) out of the field d_in on the whole lattice (in_parity
-// < 0) or on the sites of parity in_parity: for every site of the face and every fibre, the
-// half spinor the neighbour on the other side takes for its leg, w = (b - c Y) psi of d_in at
-// the site: (1 - sign gamma_mu) w for a face backward (the neighbour's forward leg), and
+// < 0) or on the sites of parity in_parity: for every site of the face and every fiber, the
+// half spinor the neighbor on the other side takes for its leg, w = (b - c Y) psi of d_in at
+// the site: (1 - sign gamma_mu) w for a face backward (the neighbor's forward leg), and
 // U_mu^dag (1 + sign gamma_mu) w for a face forward (its backward leg, on the link of this
-// site). The same arithmetic as hops, so the neighbour sums what one process would.
+// site). The same arithmetic as hops, so the neighbor sums what one process would.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void hop_pack_kernel(
@@ -702,9 +702,9 @@ __global__ void hop_pack_kernel(
     const bool forward = (face < 4);
     const int sites = face_sites(mu, dims, half);
     const int f = blockIdx.x * blockDim.x + threadIdx.x;
-    const int fibre = blockIdx.y * blockDim.y + threadIdx.y;
-    if (f >= sites || fibre >= Ls * vectors) return;
-    const int is = fibre % Ls, vec = fibre / Ls;
+    const int fiber = blockIdx.y * blockDim.y + threadIdx.y;
+    if (f >= sites || fiber >= Ls * vectors) return;
+    const int is = fiber % Ls, vec = fiber / Ls;
     const int field_sites = (half ? nx / 2 : nx) * ny * nz * nt;
     d_in += vec * vector_reals(field_sites, Ls);
 
@@ -793,8 +793,8 @@ __host__ __device__ __forceinline__ size_t aggregate_faces_offset(int leg, const
 // face (aggregate_face_site; d_faces holds the faces of the 8 legs one after the other, at
 // aggregate_faces_offset). For the coarse operator: in one pass, where one launch a leg read and
 // wrote `inside` 8 times and wrote 8 fields that were zero on 3/4 of the sites (block 4).
-// The fibres of a site as in hop_kernel. `sum` is added with add_rn so that it rounds as the
-// sums one launch a leg made through memory did. The block is FacesSites x FacesFibres
+// The fibers of a site as in hop_kernel. `sum` is added with add_rn so that it rounds as the
+// sums one launch a leg made through memory did. The block is FacesSites x FacesFibers
 // (launch with faces_block). `sum` lives in shared memory, 24 reals a thread at a stride of the
 // block (no bank conflicts), since it lasts across the legs, and each leg calls hops with its
 // mask known at compile time (the switch). In registers, in single precision, the sum spilled
@@ -803,9 +803,9 @@ __host__ __device__ __forceinline__ size_t aggregate_faces_offset(int leg, const
 // With `Split` (several processes), a leg across a cut comes from the buffers of `halo`; a
 // block never spans two processes, so such a leg always crosses.
 // -------------------------------------------------------------------------
-// The block of threads of hop_faces_kernel: a warp of sites and 4 fibres, 128 threads; in
+// The block of threads of hop_faces_kernel: a warp of sites and 4 fibers, 128 threads; in
 // single precision four blocks an SM, 128 registers a thread, no spill.
-constexpr int FacesSites = WarpSize, FacesFibres = 4, FacesThreads = FacesSites * FacesFibres;
+constexpr int FacesSites = WarpSize, FacesFibers = 4, FacesThreads = FacesSites * FacesFibers;
 
 __device__ __forceinline__ float add_rn(float a, float b) { return __fadd_rn(a, b); }
 __device__ __forceinline__ double add_rn(double a, double b) { return __dadd_rn(a, b); }
@@ -826,9 +826,9 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
 {
     const int sites = nx * ny * nz * nt;
     const int site  = blockIdx.x * blockDim.x + threadIdx.x;
-    const int fibre = blockIdx.y * blockDim.y + threadIdx.y;
-    if (site >= sites || fibre >= Ls * vectors) return;
-    const int is = fibre % Ls, vec = fibre / Ls;
+    const int fiber = blockIdx.y * blockDim.y + threadIdx.y;
+    if (site >= sites || fiber >= Ls * vectors) return;
+    const int is = fiber % Ls, vec = fiber / Ls;
     const size_t first = vec * vector_reals(sites, Ls);
 
     const int dims[4] = {nx, ny, nz, nt};
@@ -915,7 +915,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
 
 // -------------------------------------------------------------------------
 // A field on one parity out of the field on the whole lattice (to_half), or into it; the
-// sites of the other parity are left as they are. The fibres of a site: its vectors.
+// sites of the other parity are left as they are. The fibers of a site: its vectors.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void parity_copy_kernel(

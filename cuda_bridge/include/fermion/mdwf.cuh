@@ -41,11 +41,11 @@ __global__ void mdwf_dslash_1pass_kernel(
     Halo<Float> halo = {})
 {
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
-    const int fibre = blockIdx.y * blockDim.y + threadIdx.y;
-    if (thread >= (P == Surface ? halo.surface_sites : nx * ny * nz * nt) || fibre >= Ls * vectors) return;
+    const int fiber = blockIdx.y * blockDim.y + threadIdx.y;
+    if (thread >= (P == Surface ? halo.surface_sites : nx * ny * nz * nt) || fiber >= Ls * vectors) return;
     const int site = (P == Surface) ? halo.surface[thread] : thread;
-    const int is = Many ? fibre % Ls : fibre;
-    const size_t first = Many ? (fibre / Ls) * vector_reals(nx * ny * nz * nt, Ls) : 0;
+    const int is = Many ? fiber % Ls : fiber;
+    const size_t first = Many ? (fiber / Ls) * vector_reals(nx * ny * nz * nt, Ls) : 0;
     d_out += first;
     d_in += first;
 
@@ -62,7 +62,7 @@ __global__ void mdwf_dslash_1pass_kernel(
     if constexpr (P == Surface) {
         hops<Float, true>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, false,
                           static_cast<Float>(1.0), static_cast<Float>(0.5), mass, b5, c5, 0xFF,
-                          &halo, Many ? fibre / Ls : 0);
+                          &halo, Many ? fiber / Ls : 0);
     } else {
         hops<Float>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, false, static_cast<Float>(1.0),
                     static_cast<Float>(0.5), mass, b5, c5);
@@ -162,7 +162,7 @@ __global__ void gamma5_kernel(
 
 // -------------------------------------------------------------------------
 // Between a field of one spinor per site and the walls of one of Ls, on the `sites` sites of
-// the lattice, for every vector (the fibres of a site, hops.cuh):
+// the lattice, for every vector (the fibers of a site, hops.cuh):
 //
 //   to_4d:   out = P- in_(s_minus) + P+ in_(s_plus)
 //   from_4d: out_(s_minus) = P- in, out_(s_plus) = P+ in; the other s are left as they are.

@@ -1,7 +1,7 @@
 //! Three-point functions by a sequential source through the sink (DESIGN §7.10). Bridge++ has
 //! none, so the checks come from outside the code another way: the conserved vector current
 //! (its charge does not change between the source and the sink, and jumps there by the number
-//! of quarks of its flavour times the two-point function, a Ward identity exact on every
+//! of quarks of its flavor times the two-point function, a Ward identity exact on every
 //! configuration), and the sequential source through the current, which must give the same
 //! numbers with momenta and a current that is not the charge.
 
@@ -10,7 +10,7 @@ use ruttice::gauge::random_gauge;
 use ruttice::kernel::{Dirac, Gamma, GammaRepre};
 use ruttice::measure::{
     conserved_charge, current_insertion, meson_correlator_with_momentum, point_source,
-    sequential_source, Flavour, MesonSink, ProtonSink, Sink,
+    sequential_source, Flavor, MesonSink, ProtonSink, Sink,
 };
 use ruttice::solver::{solve_cgne, Cg, Stop};
 use ruttice::{Boundary, Field, Gauge, Lattice, Spinor, Vector, C64, ND};
@@ -29,7 +29,7 @@ const SOURCE: [usize; ND] = [1, 2, 3, 1];
 const T_SINK: usize = 5;
 const KAPPA: [f64; 2] = [0.12, 0.115];
 
-/// The clover operator of flavour `f` (u: κ 0.12, d: κ 0.115) on `u`.
+/// The clover operator of flavor `f` (u: κ 0.12, d: κ 0.115) on `u`.
 fn clover(lat: &Arc<Lattice>, u: &Field<f64, Gauge>, f: usize) -> Clover<f64> {
     let mut op = Clover::<f64>::new(
         lat,
@@ -77,7 +77,7 @@ fn setup() -> Setup {
     Setup { u, ops, props }
 }
 
-/// The charge of flavour `f` (0 = u, 1 = d) through the sink `sink`: constant on the links
+/// The charge of flavor `f` (0 = u, 1 = d) through the sink `sink`: constant on the links
 /// between the source and the sink and on the others, the jump at the sink `quarks` times the
 /// two-point function there.
 fn check_charge<K: Sink>(s: &Setup, sink: &K, f: usize, quarks: f64) {
@@ -132,7 +132,7 @@ fn test_threept_proton_charges_are_conserved() {
     let identity = Dirac::GAMMA[3].mul(&Dirac::GAMMA[3]);
     let half = C64::new(0.5, 0.0);
     let projection = vec![(identity, half), (Dirac::GAMMA[3], half)];
-    for (current, f, quarks) in [(Flavour::U, 0, 2.0), (Flavour::D, 1, 1.0)] {
+    for (current, f, quarks) in [(Flavor::U, 0, 2.0), (Flavor::D, 1, 1.0)] {
         let sink = ProtonSink::<Dirac> {
             projection: projection.clone(),
             current,

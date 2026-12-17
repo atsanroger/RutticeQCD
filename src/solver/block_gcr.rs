@@ -6,7 +6,7 @@ use crate::{LinearFn, Vector, C64};
 
 /// Flexible block GCR(k). Every step applies the preconditioner to all residuals at once,
 /// Z = M R, makes the columns of Q = A Z orthogonal to those of the last `k` blocks and to one
-/// another (and Z alike), and minimises every residual over the whole block: each right-hand
+/// another (and Z alike), and minimizes every residual over the whole block: each right-hand
 /// side uses the directions made for all of them. With one right-hand side it is `Gcr`.
 pub struct BlockGcr<V> {
     pub stop: Stop,
@@ -137,7 +137,7 @@ impl<V: Vector> Solver<V> for BlockGcr<V> {
                         what: "A Z vanished",
                     });
                 }
-                // Every residual minimised over the block.
+                // Every residual minimized over the block.
                 for i in 0..nv {
                     column_dots(&*qv, i, &*r, &mut dots);
                     add_column(x, &dots, &*zv, i);

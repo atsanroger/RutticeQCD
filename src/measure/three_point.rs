@@ -1,7 +1,7 @@
 //! Connected three-point functions by a sequential source through the sink (DESIGN §7.10).
 //!
 //! A sink is a contraction c(x) at the sink site x, multilinear in the propagators from the
-//! source. The current ū Γ_J u at y on the line of one flavour f replaces one S_f(x, 0) by
+//! source. The current ū Γ_J u at y on the line of one flavor f replaces one S_f(x, 0) by
 //! Σ_y S_f(x, y) Γ_J S_f(y, 0). With G(x)_{ik} = ∂c(x)/∂S_f(x)_{ik} and S_f(x, y) =
 //! γ5 S_f(y, x)† γ5, the sum over x becomes one solve:
 //!
@@ -15,12 +15,12 @@ use crate::gauge::link;
 use crate::kernel::{Cplx, Gamma, GammaRepre, Unit, NC, NS, SPINOR_REALS};
 use crate::{shift, Boundary, Direction, Field, Gauge, Spinor, Stencil, Storage, Vector, C64, ND};
 
-/// A 12 × 12 complex matrix at one site: sink index `colour + 3 spin`, source vector.
+/// A 12 × 12 complex matrix at one site: sink index `color + 3 spin`, source vector.
 pub type SiteMatrix = [[C64; NUM_SOURCES]; NUM_SOURCES];
 
-/// The flavour a current acts on.
+/// The flavor a current acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Flavour {
+pub enum Flavor {
     U,
     D,
 }
@@ -36,12 +36,12 @@ pub trait Sink {
         source_position: [usize; ND],
     ) -> Vec<C64>;
     /// Adds G_{ik} = ∂c/∂S_{ik}, the derivative of the contraction at one site by the
-    /// propagator of the flavour the current acts on; `sites` are the two propagators there.
+    /// propagator of the flavor the current acts on; `sites` are the two propagators there.
     fn derivative(&self, sites: [&[f64]; 2], g: &mut SiteMatrix);
 }
 
 /// The sequential source of `sink` on time slice `t_sink`, momentum n at the sink:
-/// η(x) = e^{−i p·(x − x0)} γ5 conj(G(x)). Solving D Σ = η with the operator of the flavour the
+/// η(x) = e^{−i p·(x − x0)} γ5 conj(G(x)). Solving D Σ = η with the operator of the flavor the
 /// current acts on gives the Σ of `current_insertion` and `conserved_charge`.
 pub fn sequential_source<G: GammaRepre, K: Sink>(
     sink: &K,
@@ -125,10 +125,10 @@ pub fn current_insertion<G: GammaRepre>(
     })
 }
 
-/// The rows of (1 + sign γ) W S at one site, W a colour matrix, S a propagator site:
+/// The rows of (1 + sign γ) W S at one site, W a color matrix, S a propagator site:
 /// ((1 + sign γ) W S)_{(s,c),k} = (W S)_{(s,c),k} + sign γ.val[s] (W S)_{(γ.col[s], c),k}.
 #[inline(always)]
-fn spin_colour_rows(gamma: &Gamma, sign: Unit, w: &[[C64; NC]; NC], s: &[f64]) -> SiteMatrix {
+fn spin_color_rows(gamma: &Gamma, sign: Unit, w: &[[C64; NC]; NC], s: &[f64]) -> SiteMatrix {
     let mut ws = [[Cplx::ZERO; NUM_SOURCES]; NUM_SOURCES];
     for sp in 0..NS {
         for c in 0..NC {
@@ -157,11 +157,11 @@ fn spin_colour_rows(gamma: &Gamma, sign: Unit, w: &[[C64; NC]; NC], s: &[f64]) -
 ///
 ///   J_4(y) = −κ [ū(y) (1 − γ4) U_4(y) u(y + 4) − ū(y + 4) (1 + γ4) U_4(y)† u(y)],
 ///
-/// the Noether current of the vector rotation of that flavour (the clover term is on one site
+/// the Noether current of the vector rotation of that flavor (the clover term is on one site
 /// and does not enter). `boundary` is the time boundary of the operator: the link from the
 /// last time slice to the first carries its phase. The charge is conserved: C3 does not
 /// depend on τ between the source and the sink, and jumps there by the number of quarks of
-/// that flavour times the two-point function.
+/// that flavor times the two-point function.
 pub fn conserved_charge<G: GammaRepre>(
     prop: &Field<f64, Spinor>,
     seq: &Field<f64, Spinor>,
@@ -198,9 +198,9 @@ pub fn conserved_charge<G: GammaRepre>(
         let u_dag: [[C64; NC]; NC] =
             std::array::from_fn(|a| std::array::from_fn(|b| u[b][a].conj()));
         // ū(y) (1 − γ4) U u(y + 4): the current takes S at y + 4, Σ at y.
-        let forward = spin_colour_rows(&g4, Unit::MinusOne, &u, s_up.site(site));
+        let forward = spin_color_rows(&g4, Unit::MinusOne, &u, s_up.site(site));
         // ū(y + 4) (1 + γ4) U† u(y): S at y, Σ at y + 4.
-        let backward = spin_colour_rows(&g4, Unit::One, &u_dag, s.site(site));
+        let backward = spin_color_rows(&g4, Unit::One, &u_dag, s.site(site));
         let t1 = trace_with(&g5, &forward, sigma.site(site));
         let t2 = trace_with(&g5, &backward, sigma_up.site(site));
         (t1 - t2).scale(-kappa)

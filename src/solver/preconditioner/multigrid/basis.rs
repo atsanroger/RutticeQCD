@@ -24,7 +24,7 @@ pub struct Basis<T: Storage, S: Storage = T> {
 }
 
 /// Γ5 = R ⊗ g for fields with a fifth dimension of even extent: R reverses it, s → Ls − 1 − s, and
-/// g is a spin matrix with g² = 1 (γ5 of the representation), the colour untouched.
+/// g is a spin matrix with g² = 1 (γ5 of the representation), the color untouched.
 #[derive(Clone, Copy, Debug)]
 pub struct Reflection(pub Gamma);
 
@@ -443,7 +443,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
 
 /// Builds a [`Basis`] from test vectors given one at a time, so that a caller never needs all of
 /// them, or all their Γ5 images, at once: the chirality parts (1 ± Γ5) v_i / 2 go straight into the
-/// basis storage and are orthonormalised aggregate by aggregate in [`finish`](Self::finish).
+/// basis storage and are orthonormalized aggregate by aggregate in [`finish`](Self::finish).
 pub struct BasisBuilder<T: Storage, S: Storage = T> {
     agg: Arc<Aggregation>,
     n: usize,
@@ -485,7 +485,7 @@ impl<T: Storage, S: Storage> BasisBuilder<T, S> {
     pub fn add<U: Storage>(&mut self, i: usize, x: &Field<U, Spinor>, g5x: &Field<U, Spinor>) {
         let fine = self.agg.fine_lattice();
         // The vector scaled to |x|² = the number of sites, which leaves P as it is (it is
-        // orthonormalised aggregate by aggregate) and keeps the parts far from the smallest
+        // orthonormalized aggregate by aggregate) and keeps the parts far from the smallest
         // numbers of a storage in half precision.
         let mut norm = [0.0];
         x.norm_sqr(&mut norm);
@@ -557,7 +557,7 @@ impl<T: Storage, S: Storage> BasisBuilder<T, S> {
         self.added[i] = true;
     }
 
-    /// Orthonormalise every chirality part over every aggregate and return P.
+    /// Orthonormalize every chirality part over every aggregate and return P.
     pub fn finish(mut self) -> Result<Basis<T, S>, MultigridError> {
         assert!(
             self.added.iter().all(|a| *a),
@@ -568,7 +568,7 @@ impl<T: Storage, S: Storage> BasisBuilder<T, S> {
         // Complex numbers of one vector on one aggregate (both chiralities stored).
         let dim = volume * reals / 2;
         // Folded, the stored half carries half of every inner product (|g v| = |v|): the parts are
-        // orthonormalised on it and scaled by 1/√2 to be orthonormal on all of the fifth dimension.
+        // orthonormalized on it and scaled by 1/√2 to be orthonormal on all of the fifth dimension.
         let (fit, scale) = match self.fold {
             Some(_) => (dim, core::f64::consts::FRAC_1_SQRT_2),
             None => (dim / 2, 1.0),
@@ -599,7 +599,7 @@ impl<T: Storage, S: Storage> BasisBuilder<T, S> {
                 }
             }
             for chirality in w.iter_mut() {
-                orthonormalise(chirality, n, dim).map_err(|vector| {
+                orthonormalize(chirality, n, dim).map_err(|vector| {
                     MultigridError::DependentTestVectors {
                         coarse_site,
                         vector,
@@ -640,7 +640,7 @@ fn add<T: Storage>(slot: &mut [T], z: Cplx<T::Compute>) {
 
 /// Modified Gram-Schmidt on `n` vectors of length `dim` stored one after another. Returns
 /// the index of the first vector that is (numerically) in the span of the earlier ones.
-fn orthonormalise(w: &mut [C64], n: usize, dim: usize) -> Result<(), usize> {
+fn orthonormalize(w: &mut [C64], n: usize, dim: usize) -> Result<(), usize> {
     for i in 0..n {
         let (done, rest) = w.split_at_mut(i * dim);
         let wi = &mut rest[..dim];
@@ -682,7 +682,7 @@ mod tests {
                 )
             })
             .collect();
-        orthonormalise(&mut w, n, dim).unwrap();
+        orthonormalize(&mut w, n, dim).unwrap();
         for i in 0..n {
             for j in 0..n {
                 let mut s = C64::ZERO;
@@ -698,6 +698,6 @@ mod tests {
         for d in 0..dim {
             dependent[2 * dim + d] = dependent[d].scale(2.0) - dependent[dim + d];
         }
-        assert_eq!(orthonormalise(&mut dependent, n, dim), Err(2));
+        assert_eq!(orthonormalize(&mut dependent, n, dim), Err(2));
     }
 }

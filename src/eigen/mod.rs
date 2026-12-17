@@ -12,7 +12,7 @@
 //! eigenvectors) are in [`schur`]; Hermitian ones use `numerics::hermitian_eigen`. Both
 //! iterations stop by a [`Tolerance`] on |A x − λ x| (relative, or Bridge++'s absolute
 //! `convergence_criterion_squared`) and optionally at a threshold (`threshold_value`). Every
-//! method keeps all its Krylov vectors and orthogonalises twice (no loss of orthogonality): the
+//! method keeps all its Krylov vectors and orthogonalizes twice (no loss of orthogonality): the
 //! memory is the Krylov dimension in vectors.
 
 pub mod arnoldi;

@@ -5,7 +5,7 @@
 
 // What HMC does with the links and the momenta on the device, in double precision, on the
 // fields of matrices of stout.cuh (one 3 x 3 complex matrix per link): the momentum update,
-// U <- exp(eps iP) U with the reunitarisation of Bridge++, the traceless anti-Hermitian part,
+// U <- exp(eps iP) U with the reunitarization of Bridge++, the traceless anti-Hermitian part,
 // products link by link, the force and the energy density of the plaquette and rectangle
 // gauge actions, and |P|^2 by site. As hmc/mod.rs and hmc/gauge_action.rs on the CPU.
 
@@ -17,8 +17,8 @@ __global__ void links_axpy_kernel(double* __restrict__ y, double a, const double
     for (const size_t i : GridStride(n)) y[i] += a * x[i];
 }
 
-// reunitarize of hmc/mod.rs: the first row normalised, the second made orthogonal to it and
-// normalised, the third the complex conjugate of their cross product.
+// reunitarize of hmc/mod.rs: the first row normalized, the second made orthogonal to it and
+// normalized, the third the complex conjugate of their cross product.
 __device__ __forceinline__ M3 reunitarize(const M3& m)
 {
     M3 r;
@@ -65,7 +65,7 @@ __device__ __forceinline__ M3 reunitarize(const M3& m)
     return r;
 }
 
-// U <- exp(eps iP) U by the nested Taylor series to order n, then reunitarised.
+// U <- exp(eps iP) U by the nested Taylor series to order n, then reunitarized.
 __global__ void links_exp_update_kernel(double* __restrict__ u, const double* __restrict__ p, double eps, int n, int vol)
 {
     for (const size_t t : GridStride(static_cast<size_t>(vol) * 4)) {

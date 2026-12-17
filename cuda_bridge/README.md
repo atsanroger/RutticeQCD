@@ -75,7 +75,7 @@ for periodic, antiperiodic and Dirichlet boundaries:
   allows.
 - The domain-wall multigrid (`multigrid/fold.cuh`): P folded on the fifth dimension, made from
   test vectors and orthonormalized on the device (`bridge_cuda_fold_fill_*`,
-  `bridge_cuda_fold_orthonormalise`), the restriction and prolongation
+  `bridge_cuda_fold_orthonormalize`), the restriction and prolongation
   (`bridge_cuda_fold_restrict_*`, `bridge_cuda_fold_prolong_*`), with P in single or half
   precision; the coarse operators built on the device (`bridge_cuda_hop_faces_*`, put together
   there by `bridge_cuda_coarse_units_*` and `bridge_cuda_coarse_columns_*`), applied

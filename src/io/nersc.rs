@@ -278,7 +278,7 @@ mod tests {
     }
 
     /// Without a checksum the header's plaquette catches a byte order read wrong: the same
-    /// big-endian data read as big-endian, then labelled little-endian.
+    /// big-endian data read as big-endian, then labeled little-endian.
     #[test]
     fn the_plaquette_of_the_header_catches_the_wrong_byte_order() {
         let lat = Lattice::single_node([2, 2, 2, 4]);

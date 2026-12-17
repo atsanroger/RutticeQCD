@@ -247,7 +247,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     let _ = &dual_bootstrap;
     // How far span(Γ5 y) lies in span(y): the mean of |proj Γ5 y_j|²/|Γ5 y_j|² onto the
-    // orthonormalised y; and how near to null each set is for Ã and for the operator of D†,
+    // orthonormalized y; and how near to null each set is for Ã and for the operator of D†,
     // the mean of |A z_j|²/|z_j|².
     let mut q = y.zeros_like();
     for j in 0..n {

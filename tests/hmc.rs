@@ -214,7 +214,7 @@ fn test_hmc_bridge_test_quenched_rectangle() {
     bridge_general(0.627477459735022, None);
 }
 
-/// `test_HMC_Wilson_Nf2`: two flavours of Wilson fermions (κ = 0.12, antiperiodic in time,
+/// `test_HMC_Wilson_Nf2`: two flavors of Wilson fermions (κ = 0.12, antiperiodic in time,
 /// Dirac γ matrices) on links smeared once by stout smearing with ρ = 0.1.
 #[test]
 fn test_hmc_bridge_test_wilson_nf2_stout() {
@@ -548,7 +548,7 @@ fn test_hmc_bridge_test_domain_wall_nf2_pv() {
 }
 
 /// `test_HMC_Domainwall_Moebius_Nf2_PV` (new in Bridge++ 2.1.3): Möbius' operator, b = 1.5,
-/// c = 0.5, over two Pauli-Villars flavours.
+/// c = 0.5, over two Pauli-Villars flavors.
 #[test]
 fn test_hmc_bridge_test_domain_wall_moebius_nf2_pv() {
     bridge_domain_wall_bc(0.627_529_000_118_808_1, true, (1.5, 0.5));
@@ -642,7 +642,7 @@ fn bridge_alt_domain_wall_pv(expected: f64, steps: usize, even_odd: bool) {
 }
 
 /// `test_HMC_Wilson_Nf2_alt_eo_ratio` (8⁴, conf_04040408 repeated, no smearing): Hasenbusch's
-/// two flavours, the even-odd ratio of κ = 0.12 over κ = 0.11 (`Action_F_alt_Ratio_eo`) on the
+/// two flavors, the even-odd ratio of κ = 0.12 over κ = 0.11 (`Action_F_alt_Ratio_eo`) on the
 /// outer level and the even-odd action of κ = 0.11 with the rectangle gauge action on the inner
 /// one; leapfrog [5, 4] over 0.1, no Metropolis test.
 #[test]
@@ -767,7 +767,7 @@ fn test_hmc_bridge_test_domain_wall_nf2_pv_alt_eo_nosmr_8888() {
     bridge_alt_domain_wall_pv(0.624876160774692, 0, true);
 }
 
-/// `test_HMC_Clover_RHMC_Nf2p1`: 2 + 1 flavours of clover fermions (c_SW = 1, Dirac γ matrices,
+/// `test_HMC_Clover_RHMC_Nf2p1`: 2 + 1 flavors of clover fermions (c_SW = 1, Dirac γ matrices,
 /// antiperiodic in time) on links smeared twice (stout, ρ = 0.1), with the rectangle gauge action.
 #[test]
 fn test_hmc_bridge_test_clover_rhmc_nf2p1() {

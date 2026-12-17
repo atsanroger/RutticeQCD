@@ -1,4 +1,4 @@
-//! Two flavours of fermions in HMC: the pseudofermion action S = φ† (D†D)⁻¹ φ and its force,
+//! Two flavors of fermions in HMC: the pseudofermion action S = φ† (D†D)⁻¹ φ and its force,
 //! for operators of Wilson type made of (optionally smeared) links.
 
 use super::solve::{chebyshev_cg, Pre};
@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// A spinor field of one vector.
 pub(super) type Psi = Field<f64, Spinor>;
 
-/// Σ_spin a(x) b(x)†, a colour matrix per site, accumulated into `m` times `k`; with
+/// Σ_spin a(x) b(x)†, a color matrix per site, accumulated into `m` times `k`; with
 /// several spinors per site (a fifth dimension), summed over them too.
 fn add_outer(m: &mut [f64], a: &Psi, b: &Psi, k: f64) {
     let (sa, sb) = (a.slab(0), b.slab(0));
@@ -511,7 +511,7 @@ pub(super) fn normal_solve<O: ForceOp>(
 pub(crate) type Single<O> =
     Box<dyn super::SingleNormal<<O as ForceOp>::Field, <O as ForceOp>::Links>>;
 
-/// Two degenerate flavours, S = φ† (D†D)⁻¹ φ, with D the operator `op` on the links smeared
+/// Two degenerate flavors, S = φ† (D†D)⁻¹ φ, with D the operator `op` on the links smeared
 /// by `smearing` (none: the links themselves). (D†D)⁻¹ by CG to |r|²/|b|² < `stop`.
 pub struct TwoFlavor<O: ForceOp> {
     pub op: O,
@@ -683,7 +683,7 @@ impl<O: ForceOp> TwoFlavor<O> {
     }
 }
 
-/// Two flavours over two Pauli-Villars flavours, det(D†D)/det(D_PV†D_PV), as Bridge++'s
+/// Two flavors over two Pauli-Villars flavors, det(D†D)/det(D_PV†D_PV), as Bridge++'s
 /// `Action_F_Ratio_lex` writes it with H = Γ5 D: S = φ† H_PV (H†H)⁻¹ H_PV† φ, φ drawn as
 /// H_PV (H_PV†H_PV)⁻¹ H† ξ so that S = |ξ|² at the start.
 pub struct TwoFlavorRatio<O: ForceOp> {

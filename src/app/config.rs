@@ -26,7 +26,7 @@ pub struct Config {
     /// `quark.source`; a key called just `smearing` or `smear` is refused for that reason.
     pub gauge_smearing: Option<GaugeSmearingConfig>,
     pub solver: SolverConfig,
-    /// One entry per quark flavour. Correlators are computed for every pair (i, j), i <= j.
+    /// One entry per quark flavor. Correlators are computed for every pair (i, j), i <= j.
     pub quark: Vec<QuarkConfig>,
     pub measure: MeasureConfig,
     pub output: OutputConfig,
@@ -173,7 +173,7 @@ pub enum GaugeFormat {
     Nersc,
     /// The ILDG format: binary data in a LIME container.
     Ildg,
-    /// A lattice-colour-matrix record written by the SciDAC QIO library, in a LIME
+    /// A lattice-color-matrix record written by the SciDAC QIO library, in a LIME
     /// container.
     Scidac,
     /// The dataset `gauge` of an HDF5 file; needs a program built with the feature `hdf5`.
@@ -222,7 +222,7 @@ pub enum SourceConfig {
     /// Unit sources at one site.
     Point { position: [usize; ND] },
     /// Smeared sources (source smearing, not gauge smearing) on the time slice of
-    /// `position`: the wave function exp(-slope * r^power), normalised.
+    /// `position`: the wave function exp(-slope * r^power), normalized.
     /// Gauge dependent; see `gauge.fixing`.
     Exponential {
         position: [usize; ND],

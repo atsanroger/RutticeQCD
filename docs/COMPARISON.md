@@ -259,7 +259,7 @@ every channel the Bridge++ spectrum test prints, including the composite gamma m
 | What | the same 13 channels and 8 time slices for the flavor pairs (1,1), (2,2) and (1,2): 312 complex numbers |
 | Reference | output of the Bridge++ test `Spectrum.Clover.Hadron2ptFunction` with `gauge_fixing_type` changed from `Coulomb` to `None` |
 | Parameters | c_SW = 1, periodic in space, antiperiodic in time; exponential source at the origin with power 2. Flavor 1: κ = 0.12, slope 0.25. Flavor 2: κ = 0.115, slope 0.5 |
-| RutticeQCD | test `test_ref_clover_two_flavours_exponential_source`; `exponential_source`, even-odd CGNE, `meson_correlator` with two propagators |
+| RutticeQCD | test `test_ref_clover_two_flavors_exponential_source`; `exponential_source`, even-odd CGNE, `meson_correlator` with two propagators |
 | Precision of the reference | 13 significant digits |
 
 | | |
@@ -299,7 +299,7 @@ Coulomb gauge first (entry 11).
 | What | the same 312 numbers as entry 9, and the number of gauge-fixing sweeps |
 | Reference | output of the unmodified Bridge++ test `Spectrum.Clover.Hadron2ptFunction` |
 | Parameters | as entry 9, after Coulomb gauge fixing: overrelaxation ω = 1.6 after 50 sweeps with ω = 1, violation measured every 10 sweeps, stop below 1e-24 on every time slice, random reset every 1000 sweeps |
-| RutticeQCD | test `test_ref_clover_two_flavours_coulomb_gauge`; `fix_coulomb`, then as entry 9. Also through the program: test `test_prop_clover_example_in_coulomb_gauge_reproduces_the_reference_table` |
+| RutticeQCD | test `test_ref_clover_two_flavors_coulomb_gauge`; `fix_coulomb`, then as entry 9. Also through the program: test `test_prop_clover_example_in_coulomb_gauge_reproduces_the_reference_table` |
 | Precision of the reference | 13 significant digits |
 
 | | Bridge++ | RutticeQCD |

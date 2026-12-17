@@ -106,7 +106,7 @@ extern "C" {
         dim: i32,
         stream: *mut c_void,
     );
-    pub(super) fn bridge_cuda_fold_orthonormalise(
+    pub(super) fn bridge_cuda_fold_orthonormalize(
         p: *mut c_void,
         half: i32,
         w: *mut f64,
@@ -120,7 +120,7 @@ extern "C" {
         scale: f64,
         stream: *mut c_void,
     );
-    pub(super) fn bridge_cuda_fold_orthonormalise_cholesky(
+    pub(super) fn bridge_cuda_fold_orthonormalize_cholesky(
         p: *mut c_void,
         half: i32,
         w: *mut f64,
@@ -276,7 +276,7 @@ pub trait DeviceReal:
         diag: *const Self,
         links: *const Self,
         inverse: *const Self,
-        neighbours: *const u32,
+        neighbors: *const u32,
         odd: *const u32,
         n_coarse: i32,
         dim: i32,
@@ -464,7 +464,7 @@ macro_rules! device_real {
                 diag: *const $t,
                 links: *const $t,
                 inverse: *const $t,
-                neighbours: *const u32,
+                neighbors: *const u32,
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
@@ -725,7 +725,7 @@ macro_rules! device_real {
                 diag: *const Self,
                 links: *const Self,
                 inverse: *const Self,
-                neighbours: *const u32,
+                neighbors: *const u32,
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
@@ -735,7 +735,7 @@ macro_rules! device_real {
                 vectors: i32,
             ) {
                 $pass(
-                    out, base, diag_of, hops_of, diag, links, inverse, neighbours, odd, n_coarse,
+                    out, base, diag_of, hops_of, diag, links, inverse, neighbors, odd, n_coarse,
                     dim, parity, minus, gamma5, vectors, STREAM,
                 )
             }

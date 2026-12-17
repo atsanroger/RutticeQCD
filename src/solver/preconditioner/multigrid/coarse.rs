@@ -22,10 +22,10 @@ const DIRECTIONS: [(usize, Direction); 2 * ND] = [
 ];
 
 /// The sites the eight hops of every site of the coarse lattice `lat` come from, in the order of
-/// the links (`CoarseOp::neighbours` without an operator, for coarse operators made elsewhere);
+/// the links (`CoarseOp::neighbors` without an operator, for coarse operators made elsewhere);
 /// on one process.
 #[cfg(feature = "cuda-bridge")]
-pub(crate) fn coarse_neighbours(lat: &Lattice) -> Vec<[usize; 2 * ND]> {
+pub(crate) fn coarse_neighbors(lat: &Lattice) -> Vec<[usize; 2 * ND]> {
     let stencil = Stencil::nearest(lat, [Boundary::Periodic; ND]);
     (0..lat.num_sites())
         .map(|x| {
@@ -37,7 +37,7 @@ pub(crate) fn coarse_neighbours(lat: &Lattice) -> Vec<[usize; 2 * ND]> {
         .collect()
 }
 
-/// The Galerkin coarse operator `P† D P` for a nearest-neighbour fine operator D.
+/// The Galerkin coarse operator `P† D P` for a nearest-neighbor fine operator D.
 ///
 /// The hops join coarse sites of opposite parity (when every extent of the coarse lattice is even),
 /// so with D_c = [[A_ee, B_eo], [B_oe, A_oo]] a solve of D_c c = g is one of the Schur complement
@@ -65,7 +65,7 @@ pub struct CoarseOp<T: Storage> {
     adjoint_from_gamma5: bool,
     /// The buffers of the halo exchange, for fields of this many reals per site.
     exchange: Mutex<Option<Exchange<T>>>,
-    /// The links B_dir(Y) of the neighbours Y on other processes, by the face they arrive
+    /// The links B_dir(Y) of the neighbors Y on other processes, by the face they arrive
     /// on (the hop from here to Y), for `mult_adjoint`.
     ghost_links: OnceLock<[Vec<T>; FACES]>,
     /// What the even-odd form needs (`prepare_even_odd`).
@@ -81,7 +81,7 @@ struct EvenOdd<T> {
 }
 
 /// `acc += M v` for every vector: `m` a dim × dim block (row-major, re and im), the vectors'
-/// components in `(in_re, in_im)`. A plain multiply-add the compiler can vectorise; each row
+/// components in `(in_re, in_im)`. A plain multiply-add the compiler can vectorize; each row
 /// of the block is read once and used for all the vectors.
 #[inline(always)]
 fn add_block<T: Storage>(
@@ -306,7 +306,7 @@ impl<T: Storage> CoarseOp<T> {
     }
 
     /// The coarse operator `R A P` of any map A on the fine lattice, cut down to the couplings of a
-    /// coarse site with itself and its eight neighbours.
+    /// coarse site with itself and its eight neighbors.
     ///
     /// The adjoint of such an operator is not available (`mult_dag` panics): it does not
     /// follow from Γ5 as it does for `build`.
@@ -330,9 +330,9 @@ impl<T: Storage> CoarseOp<T> {
         let mut diag = vec![T::default(); n_coarse * matrix];
         let mut links = vec![T::default(); 2 * ND * n_coarse * matrix];
         let one = T::store(T::Compute::ONE);
-        // Sources of one colour are `colours[mu]` apart in direction mu: three, or a
+        // Sources of one color are `colors[mu]` apart in direction mu: three, or a
         // divisor of the extent above that, or the whole extent when it is small.
-        let colours = lat.local.map(|l| {
+        let colors = lat.local.map(|l| {
             if l <= 4 {
                 l
             } else {
@@ -352,9 +352,9 @@ impl<T: Storage> CoarseOp<T> {
             }
         };
 
-        for colour in 0..colours.iter().product::<usize>() {
-            let mut rest = colour;
-            let want = colours.map(|k| {
+        for color in 0..colors.iter().product::<usize>() {
+            let mut rest = color;
+            let want = colors.map(|k| {
                 let c = rest % k;
                 rest /= k;
                 c
@@ -362,7 +362,7 @@ impl<T: Storage> CoarseOp<T> {
             let sources: Vec<usize> = (0..n_coarse)
                 .filter(|site| {
                     let x = lat.coords(*site);
-                    (0..ND).all(|mu| x[mu] % colours[mu] == want[mu])
+                    (0..ND).all(|mu| x[mu] % colors[mu] == want[mu])
                 })
                 .collect();
             for column in 0..dim {
@@ -475,7 +475,7 @@ impl<T: Storage> CoarseOp<T> {
         &self.lat
     }
 
-    /// The neighbours of `inp` on other processes, by the face they arrive on, `site_len`
+    /// The neighbors of `inp` on other processes, by the face they arrive on, `site_len`
     /// reals each in the order of `Source::Buffer`; empty on one process.
     fn halo(&self, inp: &Field<T, Coarse>) -> [Vec<T>; FACES] {
         if !self.stencil.has_buffers() {
@@ -499,7 +499,7 @@ impl<T: Storage> CoarseOp<T> {
         core::array::from_fn(|face| ex.recv_buffer(face).to_vec())
     }
 
-    /// The links of the neighbours on other processes that `mult_adjoint` needs: for the
+    /// The links of the neighbors on other processes that `mult_adjoint` needs: for the
     /// hop from X to Y = X + dir, B_-dir(Y). Every process sends, through each face, the
     /// links in the direction of that face of the sites on it.
     fn exchange_links(&self) -> [Vec<T>; FACES] {
@@ -700,7 +700,7 @@ impl<T: Storage> CoarseOp<T> {
 
     /// The sites the eight hops of site `x` come from, in the order of the links; on one
     /// process.
-    pub fn neighbours(&self, x: usize) -> [usize; 2 * ND] {
+    pub fn neighbors(&self, x: usize) -> [usize; 2 * ND] {
         DIRECTIONS.map(|(mu, dir)| match self.stencil.source(x, mu, dir) {
             Source::Local { site, .. } => site,
             _ => panic!("a coarse lattice on one process"),
@@ -881,7 +881,7 @@ impl<T: Storage> CoarseOp<T> {
 
             // The sums of the nine terms for every vector, in the compute type, real and imaginary
             // parts apart; the inputs are loaded once per term with Γ5 already applied, so the
-            // inner loop is a plain multiply-add the compiler can vectorise.
+            // inner loop is a plain multiply-add the compiler can vectorize.
             let nv = out.len() / (2 * dim);
             let zero = T::Compute::ZERO;
             let (mut acc_re, mut acc_im) = (vec![zero; nv * dim], vec![zero; nv * dim]);

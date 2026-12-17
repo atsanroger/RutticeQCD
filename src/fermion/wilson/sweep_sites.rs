@@ -206,7 +206,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         }
     }
 
-    /// Send the faces of `inp` that the neighbouring processes need and return what
+    /// Send the faces of `inp` that the neighboring processes need and return what
     /// arrived, by face. Does nothing on a single process.
     fn exchange<'w, R: LinkRepr, SI: Sites>(
         &self,
@@ -222,7 +222,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         }
     }
 
-    /// Fill the faces of `inp` that the neighbouring processes need and start sending
+    /// Fill the faces of `inp` that the neighboring processes need and start sending
     /// them. `None` on a single process.
     fn start_exchange<'w, R: LinkRepr, SI: Sites>(
         &self,

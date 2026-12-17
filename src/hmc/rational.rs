@@ -1,5 +1,5 @@
 //! Fractional powers of the fermion determinant by rational approximation (RHMC): one
-//! flavour of Wilson-type fermions is det(D†D)^(1/2), the strange quark of 2 + 1 flavours.
+//! flavor of Wilson-type fermions is det(D†D)^(1/2), the strange quark of 2 + 1 flavors.
 //! Bridge++'s `Action_F_Rational` with `Fopr_Rational` and `Force_F_Rational`:
 //!
 //! The coefficients are those of the minimax relative approximation (`RationalApprox`), on

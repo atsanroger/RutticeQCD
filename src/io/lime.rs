@@ -1,4 +1,4 @@
-//! Gauge configurations in a LIME container: the ILDG format and the lattice-colour-matrix
+//! Gauge configurations in a LIME container: the ILDG format and the lattice-color-matrix
 //! records of the SciDAC QIO library.
 
 use super::{write_on_root, FilePrecision, IoError, LINK_REALS};
@@ -220,20 +220,20 @@ fn layout(file: &mut (impl Read + Seek), records: &[Record]) -> Result<Layout, I
         "D" => FilePrecision::Double,
         other => return malformed(format!("SciDAC precision {other:?} is not F or D")),
     };
-    // A gauge field is four colour matrices per site.
+    // A gauge field is four color matrices per site.
     let colors = number(required(&xml, "colors", SCIDAC_RECORD)?, "colors")?;
     let count = number(required(&xml, "datacount", SCIDAC_RECORD)?, "datacount")?;
     let size = number(required(&xml, "typesize", SCIDAC_RECORD)?, "typesize")?;
     if colors != 3 || count != ND || size != LINK_REALS * precision.bytes() {
         return malformed(format!(
-            "the SciDAC record holds {count} objects of {size} bytes with {colors} colours \
+            "the SciDAC record holds {count} objects of {size} bytes with {colors} colors \
              per site, not the four links of a gauge field"
         ));
     }
     Ok(Layout { dims, precision })
 }
 
-/// Read a gauge configuration from a LIME file: ILDG, or a lattice-colour-matrix record
+/// Read a gauge configuration from a LIME file: ILDG, or a lattice-color-matrix record
 /// written by QIO. The checksum is verified if the file has one.
 pub fn read_lime(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, IoError> {
     let mut file = BufReader::new(File::open(path)?);
@@ -385,7 +385,7 @@ fn date() -> String {
 
 /// Which records carry the binary data and describe it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Flavour {
+enum Flavor {
     Ildg,
     Scidac,
 }
@@ -396,7 +396,7 @@ fn write(
     path: &Path,
     u: &Field<f64, Gauge>,
     precision: FilePrecision,
-    flavour: Flavour,
+    flavor: Flavor,
 ) -> Result<(), IoError> {
     let lat = u.lattice();
     let [lx, ly, lz, _] = lat.global;
@@ -414,7 +414,7 @@ fn write(
                 || "unknown".to_string(),
                 |name| name.to_string_lossy().into_owned(),
             );
-            begin(&mut out, lat.global, precision, flavour, len, &lfn)?;
+            begin(&mut out, lat.global, precision, flavor, len, &lfn)?;
             Ok((out, Checksum::default()))
         },
         |(out, sum), t, slice| {
@@ -458,7 +458,7 @@ fn begin(
     out: &mut impl Write,
     dims: [usize; ND],
     precision: FilePrecision,
-    flavour: Flavour,
+    flavor: Flavor,
     len: u64,
     lfn: &str,
 ) -> Result<(), IoError> {
@@ -488,9 +488,9 @@ fn begin(
     text_record(out, SCIDAC_RECORD, &of_record, MESSAGE_BEGIN)?;
     let user_record = format!("{XML}<info>SU(3) gauge field, four links per site</info>");
     text_record(out, SCIDAC_USER_RECORD, &user_record, 0)?;
-    let data_kind = match flavour {
-        Flavour::Scidac => SCIDAC_DATA,
-        Flavour::Ildg => {
+    let data_kind = match flavor {
+        Flavor::Scidac => SCIDAC_DATA,
+        Flavor::Ildg => {
             let format = format!(
                 "{XML}<ildgFormat xmlns=\"http://www.lqcd.org/ildg\" \
                  xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" \
@@ -518,15 +518,15 @@ pub fn write_ildg(
     u: &Field<f64, Gauge>,
     precision: FilePrecision,
 ) -> Result<(), IoError> {
-    write(path, u, precision, Flavour::Ildg)
+    write(path, u, precision, Flavor::Ildg)
 }
 
-/// Write a gauge configuration as a lattice-colour-matrix record of QIO, with the data in
+/// Write a gauge configuration as a lattice-color-matrix record of QIO, with the data in
 /// `scidac-binary-data`.
 pub fn write_scidac(
     path: &Path,
     u: &Field<f64, Gauge>,
     precision: FilePrecision,
 ) -> Result<(), IoError> {
-    write(path, u, precision, Flavour::Scidac)
+    write(path, u, precision, Flavor::Scidac)
 }

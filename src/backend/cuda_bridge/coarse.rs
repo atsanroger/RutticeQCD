@@ -716,7 +716,7 @@ impl DeviceBasis {
         let per_site = 2 * n * dim * 2;
         let budget = (super::device_room() / 8).clamp(1 << 28, 1 << 31) / 8;
         let count = (budget / per_site).clamp(1, self.coarse_sites);
-        let scratch = DeviceBuffer::<f64>::uninitialised(count * per_site)?;
+        let scratch = DeviceBuffer::<f64>::uninitialized(count * per_site)?;
         let fail = DeviceTable::from_host(&vec![0; 2 * count])?;
         for first in (0..self.coarse_sites).step_by(count) {
             let sites = count.min(self.coarse_sites - first);
@@ -754,7 +754,7 @@ impl DeviceBasis {
             };
             let mut gram_schmidt = n > 48;
             if !gram_schmidt {
-                run(bridge_cuda_fold_orthonormalise_cholesky);
+                run(bridge_cuda_fold_orthonormalize_cholesky);
                 // Where a block fell back, it left P alone: all of them again by Gram-Schmidt.
                 gram_schmidt = fail.download(2 * sites)?.contains(&u32::MAX);
             }
@@ -764,7 +764,7 @@ impl DeviceBasis {
                         "repair: CholeskyQR fell back to Gram-Schmidt at coarse sites from {first}"
                     );
                 }
-                run(bridge_cuda_fold_orthonormalise);
+                run(bridge_cuda_fold_orthonormalize);
             }
             if let Some((k, vector)) = fail
                 .download(2 * sites)?
@@ -1231,7 +1231,7 @@ impl<T: DeviceReal> AggregateFaces<T> {
             offsets[leg + 1] = offsets[leg] + vectors * super::padded(sites[leg]) * ls * SPINOR;
         }
         Ok(Self {
-            data: DeviceBuffer::uninitialised(offsets[2 * ND])?,
+            data: DeviceBuffer::uninitialized(offsets[2 * ND])?,
             offsets,
             sites,
             lat: basis.lat.clone(),
@@ -1445,14 +1445,14 @@ pub struct DeviceCoarseOp<T = f64> {
     diag_f64: DeviceBuffer<f64>,
     even_odd: bool,
     /// The site every hop of every site comes from, and whether each site is odd.
-    neighbours: DeviceTable,
+    neighbors: DeviceTable,
     odd: DeviceTable,
     /// The same on the host, for what is made of this operator (`adjoint`) without reading
     /// them back from the device.
     tables: (Vec<u32>, Vec<u32>),
     sites: usize,
     dim: usize,
-    /// On several processes, the sites of the neighbouring processes the hops read.
+    /// On several processes, the sites of the neighboring processes the hops read.
     ghosts: Option<Rc<CoarseGhosts>>,
 }
 
@@ -1460,7 +1460,7 @@ pub struct DeviceCoarseOp<T = f64> {
 type KeptKey = (std::any::TypeId, usize);
 
 /// The ghosts of a coarse lattice cut between processes: for the hops of its sites on a face,
-/// the sites of the neighbouring process across it, numbered from `sites` on in the tables of
+/// the sites of the neighboring process across it, numbered from `sites` on in the tables of
 /// the operator (`coarse_pass_kernel` reads them from a field of their own). A face's sites
 /// are numbered by their three other coordinates (as the faces of the fine lattice), the same
 /// on both sides: what arrives on face f is placed from `first[f]` on in that order.
@@ -1503,7 +1503,7 @@ impl CoarseGhosts {
         for f in 1..2 * ND {
             first[f] = first[f - 1] + count[f - 1];
         }
-        let mut neighbours = vec![0u32; 2 * ND * sites];
+        let mut neighbors = vec![0u32; 2 * ND * sites];
         let mut send: Vec<Vec<u32>> = count.iter().map(|&n| vec![0; n]).collect();
         let mut ghost_coords = vec![[0; ND]; count.iter().sum()];
         for x in 0..sites {
@@ -1533,7 +1533,7 @@ impl CoarseGhosts {
                     };
                     index(n)
                 };
-                neighbours[f * sites + x] = y as u32;
+                neighbors[f * sites + x] = y as u32;
                 // The sites on a face go to the process across it.
                 if cut[mu] && edge {
                     send[f][face(c, mu)] = x as u32;
@@ -1541,7 +1541,7 @@ impl CoarseGhosts {
             }
         }
         if lat.comm.size() == 1 {
-            return Ok((neighbours, None));
+            return Ok((neighbors, None));
         }
         let send_host = send.clone();
         let send = send
@@ -1553,7 +1553,7 @@ impl CoarseGhosts {
             })
             .collect::<Result<_, _>>()?;
         Ok((
-            neighbours,
+            neighbors,
             Some(Self {
                 lat: lat.clone(),
                 send,
@@ -1568,11 +1568,11 @@ impl CoarseGhosts {
     }
 
     /// `per_site` reals of every local site (site after site), for the ghosts: what the
-    /// neighbouring processes have at the sites the ghosts stand for, ghost after ghost.
+    /// neighboring processes have at the sites the ghosts stand for, ghost after ghost.
     pub(super) fn of_host(&self, local: &[f64], per_site: usize) -> Vec<f64> {
-        let neighbour = super::halo::neighbours(&self.lat);
+        let neighbor = super::halo::neighbors(&self.lat);
         let spec = crate::comm::HaloSpec {
-            neighbour,
+            neighbor,
             len: self.count.map(|n| n * per_site),
         };
         let mut ex = self.lat.comm.halo_f64(&spec);
@@ -1595,7 +1595,7 @@ impl CoarseGhosts {
         ghosts
     }
 
-    /// The ghosts of `field`: its faces gathered, exchanged with the neighbouring processes,
+    /// The ghosts of `field`: its faces gathered, exchanged with the neighboring processes,
     /// and placed, a coarse field of `ghosts` sites. The buffers are kept for each number of
     /// vectors and precision (a coarse solve exchanges hundreds of times).
     fn of<T: DeviceReal>(&self, field: &DeviceCoarse<T>) -> std::cell::RefMut<'_, DeviceBuffer<T>> {
@@ -1671,7 +1671,7 @@ const ODD: i32 = 1;
 
 /// `src` in the precision `T`.
 fn in_precision<T: DeviceReal>(src: &DeviceBuffer<f64>) -> Result<DeviceBuffer<T>, CudaError> {
-    let mut dst = DeviceBuffer::<T>::uninitialised(src.len)?;
+    let mut dst = DeviceBuffer::<T>::uninitialized(src.len)?;
     convert(&mut dst, src);
     Ok(dst)
 }
@@ -1691,8 +1691,8 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         let reals = |m: &[S]| -> Vec<f64> { m.iter().map(|x| x.load().to_f64()).collect() };
         let (diag, links) = a.blocks();
         debug_assert!({
-            let table = crate::solver::preconditioner::multigrid::coarse_neighbours(a.lattice());
-            (0..sites).all(|x| table[x] == a.neighbours(x))
+            let table = crate::solver::preconditioner::multigrid::coarse_neighbors(a.lattice());
+            (0..sites).all(|x| table[x] == a.neighbors(x))
         });
         Self::on_lattice(
             a.lattice(),
@@ -1715,15 +1715,15 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         even_odd: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let sites = lat.num_sites();
-        let (neighbours, ghosts) = if lat.comm.size() == 1 {
-            let mut neighbours = vec![0u32; 8 * sites];
-            let table = crate::solver::preconditioner::multigrid::coarse_neighbours(lat);
+        let (neighbors, ghosts) = if lat.comm.size() == 1 {
+            let mut neighbors = vec![0u32; 8 * sites];
+            let table = crate::solver::preconditioner::multigrid::coarse_neighbors(lat);
             for (x, hops) in table.iter().enumerate() {
                 for (d, y) in hops.iter().enumerate() {
-                    neighbours[d * sites + x] = *y as u32;
+                    neighbors[d * sites + x] = *y as u32;
                 }
             }
-            (neighbours, None)
+            (neighbors, None)
         } else {
             CoarseGhosts::tables(lat)?
         };
@@ -1733,7 +1733,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         let mut op = Self::from_device_links(
             diag_f64,
             links,
-            &neighbours,
+            &neighbors,
             &odd,
             dim,
             even_odd && lat.global.iter().all(|l| l % 2 == 0),
@@ -1749,7 +1749,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
     pub(super) fn from_parts(
         diag_f64: DeviceBuffer<f64>,
         links_f64: &DeviceBuffer<f64>,
-        neighbours: &[u32],
+        neighbors: &[u32],
         odd: &[u32],
         dim: usize,
         even_odd: bool,
@@ -1758,7 +1758,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         Self::from_device_links(
             diag_f64,
             in_precision(links_f64)?,
-            neighbours,
+            neighbors,
             odd,
             dim,
             even_odd,
@@ -1769,18 +1769,18 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
     pub(super) fn from_device_links(
         diag_f64: DeviceBuffer<f64>,
         links: DeviceBuffer<T>,
-        neighbours: &[u32],
+        neighbors: &[u32],
         odd: &[u32],
         dim: usize,
         even_odd: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let sites = odd.len();
         assert!(diag_f64.len == 2 * sites * dim * dim && links.len == 8 * diag_f64.len);
-        assert_eq!(neighbours.len(), 8 * sites);
+        assert_eq!(neighbors.len(), 8 * sites);
         // The inverses of the blocks, by Gauss-Jordan elimination in double precision.
         crate::solver::preconditioner::multigrid::count::invert_blocks(sites, dim);
-        let inverse = DeviceBuffer::<f64>::uninitialised(diag_f64.len)?;
-        let scratch = DeviceBuffer::<f64>::uninitialised(2 * diag_f64.len)?;
+        let inverse = DeviceBuffer::<f64>::uninitialized(diag_f64.len)?;
+        let scratch = DeviceBuffer::<f64>::uninitialized(2 * diag_f64.len)?;
         let fail = DeviceTable::from_host(&vec![0; sites])?;
         assert!(dim <= 1024, "blocks_inverse_kernel: dim {dim} above 1024");
         // SAFETY: the blocks of `sites` sites, as many places for the inverses and for the
@@ -1828,9 +1828,9 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             inverse: in_precision(&inverse)?,
             diag_f64,
             even_odd,
-            neighbours: DeviceTable::from_host(neighbours)?,
+            neighbors: DeviceTable::from_host(neighbors)?,
             odd: DeviceTable::from_host(odd)?,
-            tables: (neighbours.to_vec(), odd.to_vec()),
+            tables: (neighbors.to_vec(), odd.to_vec()),
             sites,
             dim,
             ghosts: None,
@@ -1900,8 +1900,8 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
     /// in double precision.
     pub fn abs_inverse_of_a_gamma5(&self) -> Result<DeviceBuffer<T>, CudaError> {
         crate::solver::preconditioner::multigrid::count::abs_inverse_blocks(self.sites, self.dim);
-        let out = DeviceBuffer::<f64>::uninitialised(self.diag_f64.len)?;
-        let scratch = DeviceBuffer::<f64>::uninitialised(2 * self.diag_f64.len)?;
+        let out = DeviceBuffer::<f64>::uninitialized(self.diag_f64.len)?;
+        let scratch = DeviceBuffer::<f64>::uninitialized(2 * self.diag_f64.len)?;
         assert!(
             self.dim <= 1024,
             "the |H|⁻¹ kernels: dim {} above 1024",
@@ -1959,7 +1959,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             None => std::ptr::null(),
         };
         // `meter`: a dim × dim complex matrix on a vector is 8 dim² flops; every matrix of a
-        // site read once, each vector it acts on (eight neighbours for the hops) and the result.
+        // site read once, each vector it acts on (eight neighbors for the hops) and the result.
         let sites = if parity == ALL {
             self.sites
         } else {
@@ -2005,7 +2005,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                     self.diag.ptr,
                     self.links.ptr,
                     matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
-                    self.neighbours.ptr,
+                    self.neighbors.ptr,
                     self.odd.ptr,
                     sizes,
                     ghost.ptr.cast_const(),
@@ -2025,7 +2025,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                 self.diag.ptr,
                 self.links.ptr,
                 matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
-                self.neighbours.ptr,
+                self.neighbors.ptr,
                 self.odd.ptr,
                 self.sites as i32,
                 self.dim as i32,

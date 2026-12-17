@@ -397,7 +397,7 @@ fn test_solver_nested_solves_across_gauge_updates() {
 // ---- Comparison with Bridge++ (skipped unless the test inputs are provided) ----
 
 /// `expected_result` of the Bridge++ test `Solver_Wilson_CGNE`: round(Nconv / 10), where Nconv is
-/// one plus the number of CG steps on D D† for a point source at the origin (spin 0, colour 0),
+/// one plus the number of CG steps on D D† for a point source at the origin (spin 0, color 0),
 /// starting from x = b, restarting every 100 steps, until |r|^2 / |b|^2 < 1e-28.
 const BRIDGE_CGNE_NCONV_OVER_10: f64 = 11.0;
 

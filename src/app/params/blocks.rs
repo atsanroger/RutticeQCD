@@ -283,7 +283,7 @@ keyword_enum! {
     pub enum GaugeSmearType {
         /// Stout smearing (Bridge++: `Smear_APE` with `Projection_Stout_SU3`).
         Stout => ["Stout", "Stout_SU3"],
-        /// APE smearing projected to SU(3) by maximising the trace (Bridge++: `Smear_APE` with
+        /// APE smearing projected to SU(3) by maximizing the trace (Bridge++: `Smear_APE` with
         /// `Projection_Maximum_SU_N`).
         Ape => ["APE"],
     }

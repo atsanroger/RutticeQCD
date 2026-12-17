@@ -18,7 +18,7 @@ mod wilson;
 pub use aggregation::Aggregation;
 pub use basis::{Basis, BasisBuilder, Reflection};
 #[cfg(feature = "cuda-bridge")]
-pub(crate) use coarse::coarse_neighbours;
+pub(crate) use coarse::coarse_neighbors;
 pub use coarse::CoarseOp;
 pub(crate) use correction::solve_shared;
 pub(crate) use correction::CoarseOperator;
@@ -68,7 +68,7 @@ use std::fmt;
 #[derive(Debug)]
 pub enum MultigridError {
     /// The test vectors are linearly dependent within one aggregate, so they cannot be
-    /// orthonormalised there. Fewer vectors or larger blocks are needed.
+    /// orthonormalized there. Fewer vectors or larger blocks are needed.
     DependentTestVectors { coarse_site: usize, vector: usize },
     /// The diagonal block of the coarse operator cannot be inverted at this coarse site.
     SingularCoarseDiagonal { coarse_site: usize },

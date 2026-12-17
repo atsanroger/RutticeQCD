@@ -619,7 +619,7 @@ setup 141 → 113 s.
 - The coarse operators are probed with as many columns at a time as a quarter of the free device
   memory holds (between 0.5 and 3 GB; `device_room`), so that P is read once for several: on
   24⁴, P†DP in single precision 6.5 → 4.4 s.
-- P made orthonormal on its aggregates by CholeskyQR2 (`fold_orthonormalise_cholesky_kernel`:
+- P made orthonormal on its aggregates by CholeskyQR2 (`fold_orthonormalize_cholesky_kernel`:
   twice the Gram matrix, its Cholesky factor and W R⁻¹, two sweeps over the vectors a pass
   instead of one for every pair), with as many coarse sites per launch as an eighth of the free
   device memory holds (up to 2 GB): the same Q as modified Gram-Schmidt, and P, kept in half

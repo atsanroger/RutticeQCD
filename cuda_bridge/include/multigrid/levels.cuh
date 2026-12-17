@@ -118,7 +118,7 @@ __global__ void level_prolong_kernel(
 // double precision: a block of LevelThreads threads for each (super-block, half h); local vector
 // h n_t + j is the part of test vector j on the sites of the super-block and on the components
 // of half h, made orthogonal to the earlier ones of that half by Gram-Schmidt twice and
-// normalised, or zero if its norm is not above 1e-8 then (as levels.rs).
+// normalized, or zero if its norm is not above 1e-8 then (as levels.rs).
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void level_basis_kernel(
@@ -194,34 +194,34 @@ __global__ void level_basis_kernel(
 }
 
 // -------------------------------------------------------------------------
-// The sources of colour `colour` of the probing of a level's operator: vector j is 1 in
-// component j of the sites of that colour (d_colour) and zero elsewhere.
+// The sources of color `color` of the probing of a level's operator: vector j is 1 in
+// component j of the sites of that color (d_color) and zero elsewhere.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void level_sources_kernel(
-    Float* __restrict__ d_e, const unsigned* __restrict__ d_colour, unsigned colour,
+    Float* __restrict__ d_e, const unsigned* __restrict__ d_color, unsigned color,
     int n_sites, int nq)
 {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_sites * nq) return;
     const size_t at = blockIdx.y * level_reals(n_sites, nq) + level_at(q);
     const int t = q / nq, i = q % nq;
-    d_e[at] = (d_colour[t] == colour && i == static_cast<int>(blockIdx.y)) ? 1 : 0;
+    d_e[at] = (d_color[t] == color && i == static_cast<int>(blockIdx.y)) ? 1 : 0;
     d_e[at + WarpSize] = 0;
 }
 
 // -------------------------------------------------------------------------
 // The blocks of a level's operator from the response d_r (nq vectors, vector j that to the
-// sources of `colour`, level_sources_kernel), in double precision, in the layout of
-// coarse_pass_kernel: the block of site t if t has the colour, and its link in direction dir
-// (bit dir of `used`) if the site it comes from (d_neighbours[dir n + t]) has it. A thread for
+// sources of `color`, level_sources_kernel), in double precision, in the layout of
+// coarse_pass_kernel: the block of site t if t has the color, and its link in direction dir
+// (bit dir of `used`) if the site it comes from (d_neighbors[dir n + t]) has it. A thread for
 // each (site, row), blockIdx.y the column.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void level_probe_kernel(
     double* __restrict__ d_diag, double* __restrict__ d_links,
-    const Float* __restrict__ d_r, const unsigned* __restrict__ d_colour,
-    const unsigned* __restrict__ d_neighbours, unsigned colour, unsigned used,
+    const Float* __restrict__ d_r, const unsigned* __restrict__ d_color,
+    const unsigned* __restrict__ d_neighbors, unsigned color, unsigned used,
     int n_sites, int nq)
 {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
@@ -231,14 +231,14 @@ __global__ void level_probe_kernel(
     const double re = d_r[at], im = d_r[at + WarpSize];
     const size_t entry = (static_cast<size_t>(i) * nq + j) * 2;
     const size_t matrix = static_cast<size_t>(nq) * nq * 2;
-    if (d_colour[t] == colour) {
+    if (d_color[t] == color) {
         d_diag[matrix * t + entry] = re;
         d_diag[matrix * t + entry + 1] = im;
     }
     for (int dir = 0; dir < 8; ++dir) {
         if (!((used >> dir) & 1u)) continue;
         const size_t link = static_cast<size_t>(dir) * n_sites + t;
-        if (d_colour[d_neighbours[link]] == colour) {
+        if (d_color[d_neighbors[link]] == color) {
             d_links[matrix * link + entry] = re;
             d_links[matrix * link + entry + 1] = im;
         }
@@ -251,7 +251,7 @@ __global__ void level_probe_kernel(
 // -------------------------------------------------------------------------
 __global__ void level_dense_kernel(
     double* __restrict__ d_dense, const double* __restrict__ d_diag,
-    const double* __restrict__ d_links, const unsigned* __restrict__ d_neighbours,
+    const double* __restrict__ d_links, const unsigned* __restrict__ d_neighbors,
     unsigned used, int n_sites, int nq)
 {
     const int n = n_sites * nq;
@@ -271,7 +271,7 @@ __global__ void level_dense_kernel(
         for (int dir = 0; dir < 8; ++dir) {
             if (!((used >> dir) & 1u)) continue;
             const size_t link = static_cast<size_t>(dir) * n_sites + t;
-            add(d_links + matrix * link, d_neighbours[link]);
+            add(d_links + matrix * link, d_neighbors[link]);
         }
     }
 }

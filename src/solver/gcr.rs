@@ -4,11 +4,11 @@ use super::{not_finite, true_residual, true_residual_met, SolveError, SolveInfo,
 use crate::{LinearFn, Vector, C64};
 
 /// Flexible GCR(k): every step applies the preconditioner once, z = M r, makes q = A z orthogonal
-/// to the q of the last `k` steps (and z alike), and minimises the residual along q.
+/// to the q of the last `k` steps (and z alike), and minimizes the residual along q.
 pub struct Gcr<V> {
     pub stop: Stop,
     pub k: usize,
-    /// The pairs (z, q), q = A z normalised, oldest first; one more than `k`.
+    /// The pairs (z, q), q = A z normalized, oldest first; one more than `k`.
     pairs: Vec<(V, V)>,
     r: Option<V>,
     /// With `recording`: |r|²/|b|² of every vector before every step (the residual of the
@@ -153,7 +153,7 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                     }
                     a.mult(qv, zv);
                 }
-                // Orthogonalise against the kept pairs.
+                // Orthogonalize against the kept pairs.
                 for back in 1..=kept {
                     let old = (next + slots - back) % slots;
                     let (left, right) = if old < z {

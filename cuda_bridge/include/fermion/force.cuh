@@ -9,7 +9,7 @@
 //   M_mu(x) = -2 c sum_s sum_spin [U_mu(x) (1 - gamma_mu) eta(x + mu, s)] zeta(x, s)^dag
 //            + 2 c sum_s sum_spin [gamma5 eta(x, s)] [U_mu(x) (1 - gamma_mu) gamma5 zeta(x + mu, s)]^dag,
 //
-// a colour matrix (dS = Re tr X M for dU = X U), with eta the field the hops act on and the
+// a color matrix (dS = Re tr X M for dU = X U), with eta the field the hops act on and the
 // boundary signs of the hops. In double precision; M in the layout of gauge/stout.cuh's
 // fields of matrices (real c of direction mu at site x at ((x / W) 72 + 18 mu + c) W + x % W).
 //

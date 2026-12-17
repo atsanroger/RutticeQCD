@@ -76,9 +76,9 @@ namespace {
             (h != nullptr) ? halo_of<Float>(h) : Halo<Float>{}, d_clover, BlockCut{});
     }
 
-    // The four-dimensional operator restricted to the blocks of one colour (hop_kernel with a
-    // BlockCut; cut: extent[4], colour, shift): out = from - H in, or T from + H in with the
-    // clover blocks, on the blocks of that colour, zero elsewhere. The block operator of the
+    // The four-dimensional operator restricted to the blocks of one color (hop_kernel with a
+    // BlockCut; cut: extent[4], color, shift): out = from - H in, or T from + H in with the
+    // clover blocks, on the blocks of that color, zero elsewhere. The block operator of the
     // Schwarz smoother.
     template <typename Float>
     void hop_block(
@@ -135,9 +135,9 @@ namespace {
     {
         using namespace bridge_cuda;
         const int sites = face_sites(face % 4, geom->dims, in_parity >= 0);
-        const int fibres = geom->Ls * vectors;
+        const int fibers = geom->Ls * vectors;
         const dim3 block(32, 8);
-        const dim3 grid((sites + block.x - 1) / block.x, (fibres + block.y - 1) / block.y);
+        const dim3 grid((sites + block.x - 1) / block.x, (fibers + block.y - 1) / block.y);
         hop_pack_kernel<Float><<<grid, block, 0, stream>>>(
             d_send, d_in, d_gauge, geom->link_rows,
             geom->dims[0], geom->dims[1], geom->dims[2], geom->dims[3],
@@ -391,12 +391,12 @@ void bridge_cuda_fifth_gemm_f64(
 }
 
 namespace {
-    // The threads of hop_faces_kernel (fermion/hops.cuh): FacesSites sites and FacesFibres
-    // fibres a block.
-    dim3 faces_block() { return dim3(bridge_cuda::FacesSites, bridge_cuda::FacesFibres); }
+    // The threads of hop_faces_kernel (fermion/hops.cuh): FacesSites sites and FacesFibers
+    // fibers a block.
+    dim3 faces_block() { return dim3(bridge_cuda::FacesSites, bridge_cuda::FacesFibers); }
     dim3 faces_grid(int sites, int Ls, int vectors) {
         return dim3((sites + bridge_cuda::FacesSites - 1) / bridge_cuda::FacesSites,
-                    (Ls * vectors + bridge_cuda::FacesFibres - 1) / bridge_cuda::FacesFibres);
+                    (Ls * vectors + bridge_cuda::FacesFibers - 1) / bridge_cuda::FacesFibers);
     }
 }
 

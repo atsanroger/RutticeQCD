@@ -11,11 +11,11 @@ namespace {
     }
 
     template <typename Float>
-    void keep_colour(Float* d_v, const unsigned* d_blocks, const unsigned* d_block_of, int sites,
+    void keep_color(Float* d_v, const unsigned* d_blocks, const unsigned* d_block_of, int sites,
                      int vectors, int c, cudaStream_t stream)
     {
         const size_t n = static_cast<size_t>(sites) * vectors;
-        bridge_cuda::sap_keep_colour_kernel<Float><<<get_grid_size(n), BLOCK_SIZE, 0, stream>>>(
+        bridge_cuda::sap_keep_color_kernel<Float><<<get_grid_size(n), BLOCK_SIZE, 0, stream>>>(
             d_v, d_blocks, d_block_of, sites, vectors, c);
     }
 
@@ -41,16 +41,16 @@ namespace {
 
 extern "C" {
 
-void bridge_cuda_sap_keep_colour_f32(float* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
+void bridge_cuda_sap_keep_color_f32(float* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
                                      int sites, int vectors, int c, cudaStream_t stream)
 {
-    keep_colour<float>(d_v, d_blocks, d_block_of, sites, vectors, c, stream);
+    keep_color<float>(d_v, d_blocks, d_block_of, sites, vectors, c, stream);
 }
 
-void bridge_cuda_sap_keep_colour_f64(double* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
+void bridge_cuda_sap_keep_color_f64(double* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
                                      int sites, int vectors, int c, cudaStream_t stream)
 {
-    keep_colour<double>(d_v, d_blocks, d_block_of, sites, vectors, c, stream);
+    keep_color<double>(d_v, d_blocks, d_block_of, sites, vectors, c, stream);
 }
 
 void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_blocks,

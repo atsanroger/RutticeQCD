@@ -126,8 +126,8 @@ fn sorted_eigen(n: usize, a: &[C64]) -> (Vec<f64>, Vec<C64>) {
     (order.iter().map(|o| values[*o]).collect(), vectors)
 }
 
-/// Orthonormalise the vectors of x through their Gram matrix (Löwdin, x ← x G^-1/2 V).
-pub fn orthonormalise_all<V: Subspace>(x: &mut V) {
+/// Orthonormalize the vectors of x through their Gram matrix (Löwdin, x ← x G^-1/2 V).
+pub fn orthonormalize_all<V: Subspace>(x: &mut V) {
     let n = x.num_vectors();
     let (values, mut c) = sorted_eigen(n, &x.gram(x));
     for (j, l) in values.iter().enumerate() {
@@ -207,7 +207,7 @@ pub fn low_modes<V: Subspace, N: LinearFn<V>>(
             crate::solver::ChebyshevFilter::new(normal(&xc), degree, lo, hi, &xc).mult(&mut y, &xc);
             x.assign(c, &y);
         }
-        orthonormalise_all(&mut x);
+        orthonormalize_all(&mut x);
         // G = X† A X, a chunk of columns at a time.
         let mut g = vec![C64::ZERO; m * m];
         for c in &chunks {
@@ -522,7 +522,7 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
             eprintln!("diag gram round {round}: {}", all.join(" "));
         }
         memdiag("bootstrap vectors back");
-        orthonormalise_all(&mut y);
+        orthonormalize_all(&mut y);
         if let Some(l) = lowest.as_mut() {
             let (value, vector) = l(&y);
             on_round(round, &y, value);

@@ -148,7 +148,7 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
   later (`~/.claude/WRITING_STYLE.md` A.0); a reviewer's question is answered in chat, and the text
   changes only when a claim is wrong or unsupported.
 - Internal notes (LaTeX, `docs/implementation/`, `docs/mg_background/`): derivations written out
-  line by line at the level of a new graduate student, every symbol defined; never labelled "for
+  line by line at the level of a new graduate student, every symbol defined; never labeled "for
   beginners". Prose meant for a future wiki in Markdown.
 - Keep `docs/DEVELOPMENT.md`, `USAGE.md`, `CHANGELOG.md` and `TODO.md` in step with features.
 

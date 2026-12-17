@@ -5,13 +5,13 @@
 //! contraction takes no complex conjugate: all three quarks propagate from the source to the
 //! sink, so no γ5-hermiticity is needed.
 
-use super::three_point::{Flavour, Sink, SiteMatrix};
+use super::three_point::{Flavor, Sink, SiteMatrix};
 use super::{element, slice_sum, Propagator};
 use crate::kernel::{Cplx, Gamma, GammaRepre, Unit, NC, NS};
 use crate::{Field, Spinor, Storage, C64, ND};
 use std::marker::PhantomData;
 
-/// The permutations of the colours (a, b, c) with the sign of ε_abc, in Bridge++'s order.
+/// The permutations of the colors (a, b, c) with the sign of ε_abc, in Bridge++'s order.
 const EPSILON: [([usize; 3], f64); 6] = [
     ([0, 1, 2], 1.0),
     ([1, 2, 0], 1.0),
@@ -26,7 +26,7 @@ fn c_gamma5<G: GammaRepre>() -> Gamma {
     G::GAMMA[3].mul(&G::GAMMA[1]).mul(&G::GAMMA5)
 }
 
-/// An element of a propagator: sink index `colour + 3 spin`, source vector.
+/// An element of a propagator: sink index `color + 3 spin`, source vector.
 type At = (usize, usize);
 
 /// Every term of the proton contraction at one site, in Bridge++'s order: the term is
@@ -59,7 +59,7 @@ fn proton_terms(projection: &Gamma, cg5: &Gamma, mut term: impl FnMut(Unit, f64,
     }
 }
 
-/// An element of a propagator site by sink index `colour + 3 spin` and source vector.
+/// An element of a propagator site by sink index `color + 3 spin` and source vector.
 #[inline(always)]
 fn at<T: Storage>(site: &[T], (i, k): At) -> C64 {
     element(site, i / NC, i % NC, k)
@@ -94,7 +94,7 @@ pub fn proton_correlator<G: GammaRepre, T: Storage>(
 /// `[u, d]`.
 pub struct ProtonSink<G: GammaRepre> {
     pub projection: Vec<(Gamma, C64)>,
-    pub current: Flavour,
+    pub current: Flavor,
     pub gammas: PhantomData<G>,
 }
 
@@ -123,12 +123,12 @@ impl<G: GammaRepre> Sink for ProtonSink<G> {
                 let c = *w * unit.times(Cplx::new(sign, 0.0));
                 match self.current {
                     // u enters twice: the derivative is the sum of the two places.
-                    Flavour::U => {
+                    Flavor::U => {
                         let d = at(sd, y);
                         g[x.0][x.1] += c * d * at(su, z);
                         g[z.0][z.1] += c * at(su, x) * d;
                     }
-                    Flavour::D => g[y.0][y.1] += c * at(su, x) * at(su, z),
+                    Flavor::D => g[y.0][y.1] += c * at(su, x) * at(su, z),
                 }
             });
         }

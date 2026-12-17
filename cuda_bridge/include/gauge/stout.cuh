@@ -13,7 +13,7 @@
 // site x is at link_at(18 mu + c, x), in blocks of W sites (fold.cuh's coarse fields are the
 // same with 2 reals). Sites are numbered x + nx (y + ny (z + nz t)), the lattice periodic.
 //
-// On several processes the fields a kernel reads at the neighbours of a site are extended: the
+// On several processes the fields a kernel reads at the neighbors of a site are extended: the
 // local lattice with a halo `depth[mu]` sites deep on both sides of every direction cut between
 // processes, corners included (gauge/paths.rs's Extended on the device; links.cuh fills it).
 // dims are the extents of the extended lattice, which shift walks periodically as before (a path

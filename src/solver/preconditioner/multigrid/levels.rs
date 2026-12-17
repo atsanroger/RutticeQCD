@@ -207,7 +207,7 @@ impl Level {
     }
 }
 
-/// A nearest-neighbour block operator on a level's lattice: per site the diagonal block and one
+/// A nearest-neighbor block operator on a level's lattice: per site the diagonal block and one
 /// block per direction (0..4 forward, 4..8 backward), `nq × nq` row-major.
 struct LevelOp {
     nq: usize,
@@ -241,7 +241,7 @@ impl LevelOp {
 
     /// The operator of `level` (lattice `ext`) from that of the level above (`apply`, on vectors of
     /// `parent_len` components), by probing: sources c_μ apart, c_μ the smallest divisor of the
-    /// extent from 3 up (or the extent), share no neighbour.
+    /// extent from 3 up (or the extent), share no neighbor.
     fn probe(
         level: &Level,
         ext: [usize; ND],
@@ -281,12 +281,12 @@ impl LevelOp {
                     .collect()
             })
             .collect();
-        let colours: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
-        let n_colours: usize = colours.iter().product();
+        let colors: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
+        let n_colors: usize = colors.iter().product();
         let mut applications = 0;
-        for colour in 0..n_colours {
-            let mut rest = colour;
-            let want = colours.map(|k| {
+        for color in 0..n_colors {
+            let mut rest = color;
+            let want = colors.map(|k| {
                 let w = rest % k;
                 rest /= k;
                 w
@@ -294,7 +294,7 @@ impl LevelOp {
             let sources: Vec<usize> = (0..total)
                 .filter(|&s| {
                     let c = site_coords(s, &ext);
-                    (0..ND).all(|mu| c[mu] % colours[mu] == want[mu])
+                    (0..ND).all(|mu| c[mu] % colors[mu] == want[mu])
                 })
                 .collect();
             for j in 0..nq {
@@ -355,7 +355,7 @@ pub struct SignedMultilevel {
 /// Refinement of the test vectors on the lattice of one level before the level below it is built
 /// from them: `rounds` times, every vector t is replaced by an approximation of A_ℓ⁻¹ t
 /// (`iterations` steps of GCR on the level's operator, preconditioned by its V-cycle with the
-/// levels built so far), normalised, and the levels below are built again.
+/// levels built so far), normalized, and the levels below are built again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LevelBootstrap {
     pub rounds: usize,

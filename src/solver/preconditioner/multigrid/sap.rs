@@ -19,27 +19,27 @@ const DIRECTIONS: [(usize, Direction); 2 * ND] = [
 /// Schwarz alternating procedure: an approximate inverse of D built from the inverses of D
 /// restricted to blocks (Lüscher, Comput. Phys. Commun. 156 (2004) 209), written once for any
 /// backend: `blocks` does what touches the fields (`SapBlocks`). The blocks are the aggregates,
-/// coloured by the parity of their block coordinates; a cycle solves the blocks of one colour
+/// colored by the parity of their block coordinates; a cycle solves the blocks of one color
 /// by `block_steps` minimal-residual steps each, adds the update and recomputes the residual
-/// with the whole operator, then the same for the other colour.
+/// with the whole operator, then the same for the other color.
 pub struct Sap<B, V> {
     blocks: B,
     cycles: usize,
     block_steps: usize,
-    /// Residual, the update of one colour's block solves, and the block operator applied to
+    /// Residual, the update of one color's block solves, and the block operator applied to
     /// the block residual; made on first use, and again when the number of vectors changes.
     scratch: Option<[V; 3]>,
 }
 
 /// What `Sap` needs of a backend.
 pub trait SapBlocks<V> {
-    /// `out = D_c inp` on the blocks of colour `c`, D_c being D without the hops that leave a
+    /// `out = D_c inp` on the blocks of color `c`, D_c being D without the hops that leave a
     /// block; zero on the other blocks.
     fn block_mult(&mut self, c: u8, out: &mut V, inp: &V);
-    /// `v = 0` outside the blocks of colour `c`.
-    fn keep_colour(&mut self, c: u8, v: &mut V);
-    /// One minimal-residual step on every block of colour `c` and every vector:
-    /// α = <p, r> / <p, p> (which minimises |r − α p|), `e += α r`, `r −= α p`.
+    /// `v = 0` outside the blocks of color `c`.
+    fn keep_color(&mut self, c: u8, v: &mut V);
+    /// One minimal-residual step on every block of color `c` and every vector:
+    /// α = <p, r> / <p, p> (which minimizes |r − α p|), `e += α r`, `r −= α p`.
     fn step(&mut self, c: u8, e: &mut V, r: &mut V, p: &V);
     /// `out = D inp`.
     fn mult(&mut self, out: &mut V, inp: &V);
@@ -62,7 +62,7 @@ impl<'a, F: HopTerms<Field<T, Spinor>>, T: Storage> Sap<CpuBlocks<'a, F, T>, Fie
     /// `block_steps` the number of minimal-residual steps per block solve.
     pub fn new(op: &'a F, agg: &Arc<Aggregation>, cycles: usize, block_steps: usize) -> Self {
         let coarse = agg.coarse_lattice();
-        let colour = (0..coarse.num_sites())
+        let color = (0..coarse.num_sites())
             .map(|c| (coarse.global_coords(c).iter().sum::<usize>() % 2) as u8)
             .collect();
         let blocks = CpuBlocks {
@@ -70,7 +70,7 @@ impl<'a, F: HopTerms<Field<T, Spinor>>, T: Storage> Sap<CpuBlocks<'a, F, T>, Fie
             work: op.work(),
             blocks: Blocks {
                 agg: agg.clone(),
-                colour,
+                color,
                 hop_coefficient: op.hop_coefficient(),
             },
             hop: None,
@@ -87,31 +87,31 @@ pub struct CpuBlocks<'a, F: HopTerms<Field<T, Spinor>>, T: Storage> {
     hop: Option<Field<T, Spinor>>,
 }
 
-/// The blocks and their colours.
+/// The blocks and their colors.
 struct Blocks {
     agg: Arc<Aggregation>,
-    /// Colour (0 or 1) of each block.
-    colour: Vec<u8>,
+    /// Color (0 or 1) of each block.
+    color: Vec<u8>,
     hop_coefficient: f64,
 }
 
 impl Blocks {
     #[inline(always)]
-    fn colour_of(&self, site: usize) -> u8 {
-        self.colour[self.agg.coarse_site(site)]
+    fn color_of(&self, site: usize) -> u8 {
+        self.color[self.agg.coarse_site(site)]
     }
 
-    /// Set `v` to zero outside the blocks of colour `c`.
-    fn keep_colour<T: Storage>(&self, c: u8, v: &mut Field<T, Spinor>) {
+    /// Set `v` to zero outside the blocks of color `c`.
+    fn keep_color<T: Storage>(&self, c: u8, v: &mut Field<T, Spinor>) {
         let site_len = v.site_len();
         for_sites(v.slab_mut(0), site_len, |x, o| {
-            if self.colour_of(x) != c {
+            if self.color_of(x) != c {
                 o.fill(T::default());
             }
         });
     }
 
-    /// `out = D_c inp` on the blocks of colour `c`, where D_c is D without the hops that
+    /// `out = D_c inp` on the blocks of color `c`, where D_c is D without the hops that
     /// leave a block; zero on the other blocks. `hop` is scratch.
     fn mult<F, T>(
         &self,
@@ -137,17 +137,17 @@ impl Blocks {
             }
             let hop = &*hop;
             for_sites(out.slab_mut(0), site_len, |x, o| {
-                if self.colour_of(x) == c && !self.agg.crosses(x, mu, dir) {
+                if self.color_of(x) == c && !self.agg.crosses(x, mu, dir) {
                     for (o, h) in o.iter_mut().zip(hop.site(0, x)) {
                         *o = T::store(o.load() + k * h.load());
                     }
                 }
             });
         }
-        self.keep_colour(c, out);
+        self.keep_color(c, out);
     }
 
-    /// One minimal-residual step on the blocks of colour `c`, every vector independently:
+    /// One minimal-residual step on the blocks of color `c`, every vector independently:
     /// α = <p, r> / <p, p>, `e += α r`, `r −= α p`.
     fn step<T: Storage>(
         &self,
@@ -158,12 +158,12 @@ impl Blocks {
     ) {
         let nv = r.num_vectors();
         let reals = r.site_len() / nv;
-        let mut alpha = vec![C64::ZERO; self.colour.len() * nv];
-        // α = <p, r> / <p, p> per block and vector, which minimises |r - α p|.
+        let mut alpha = vec![C64::ZERO; self.color.len() * nv];
+        // α = <p, r> / <p, p> per block and vector, which minimizes |r - α p|.
         let r_ref = &*r;
         for_sites(&mut alpha, nv, |block, a| {
             a.fill(C64::ZERO);
-            if self.colour[block] != c {
+            if self.color[block] != c {
                 return;
             }
             for v in 0..nv {
@@ -229,7 +229,7 @@ impl<F: HopTerms<Field<T, Spinor>>, T: Storage> SapBlocks<Field<T, Spinor>>
         if !self.hop.as_ref().is_some_and(|h| h.same_shape(inp)) {
             self.hop = Some(inp.zeros_like());
         }
-        // As the device counts its block operator (one pass of the operator: eight neighbours,
+        // As the device counts its block operator (one pass of the operator: eight neighbors,
         // the spinor and the result, the links of a site); the pieces here, one direction at a
         // time, count nothing of their own.
         let n = (inp.num_sites() * inp.num_vectors()) as f64;
@@ -244,9 +244,9 @@ impl<F: HopTerms<Field<T, Spinor>>, T: Storage> SapBlocks<Field<T, Spinor>>
         let (op, work, blocks) = (self.op, &mut self.work, &self.blocks);
         crate::meter::uncounted(|| blocks.mult(op, work, hop, c, out, inp));
     }
-    fn keep_colour(&mut self, c: u8, v: &mut Field<T, Spinor>) {
+    fn keep_color(&mut self, c: u8, v: &mut Field<T, Spinor>) {
         crate::meter::vector(v.as_slice().len(), std::mem::size_of::<T>(), 0.0, 1.0);
-        self.blocks.keep_colour(c, v);
+        self.blocks.keep_color(c, v);
     }
     fn step(
         &mut self,
@@ -283,10 +283,10 @@ impl<B: SapBlocks<V>, V: Vector> LinearFn<V> for Sap<B, V> {
         r.copy_from(b);
         for _ in 0..self.cycles {
             for c in [0, 1] {
-                // e ≈ D_c⁻¹ r on the blocks of colour c; r left holding the remaining residual
+                // e ≈ D_c⁻¹ r on the blocks of color c; r left holding the remaining residual
                 // of the block systems.
                 e.set_zero();
-                self.blocks.keep_colour(c, r);
+                self.blocks.keep_color(c, r);
                 for _ in 0..self.block_steps {
                     self.blocks.block_mult(c, p, r);
                     self.blocks.step(c, e, r, p);

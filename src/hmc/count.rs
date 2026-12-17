@@ -10,7 +10,7 @@ use crate::meter::{add, gauss_jordan, Work, MATRIX_PRODUCT as P, MATRIX_REALS, M
 
 /// One leg of the hops of a spinor, Bridge++'s count of the eight (1320) shared out.
 const LEG: f64 = 1320.0 / 8.0;
-/// a b† summed into a colour matrix, for the four spins: 9 entries, the products and the
+/// a b† summed into a color matrix, for the four spins: 9 entries, the products and the
 /// coefficient of the two terms (20 each).
 const OUTER: f64 = 4.0 * 9.0 * 20.0;
 /// γ_μ γ_ν of a plane from the table (4 complex products).
@@ -41,7 +41,7 @@ pub(crate) fn hop_force(sites: usize, ls: usize) {
 }
 
 /// The clover insertion of one pair (ζ, η): for the six planes, A = Σ_spin γ_μγ_ν η ζ† (for
-/// every spin and colour i, (γη)_i and its three products with conj ζ_j: 6 + 24) and B += coef
+/// every spin and color i, (γη)_i and its three products with conj ζ_j: 6 + 24) and B += coef
 /// (A − A†). Reads the two spinors, reads and writes B.
 pub(crate) fn clover_insertion(sites: usize) {
     let plane = GAMMA_PAIR + 4.0 * 3.0 * (6.0 + 24.0) + INSERT;

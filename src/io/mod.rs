@@ -168,7 +168,7 @@ impl GaugeFile for Ildg {
     }
 }
 
-/// A lattice-colour-matrix record of the SciDAC QIO library: a LIME container with the
+/// A lattice-color-matrix record of the SciDAC QIO library: a LIME container with the
 /// record `scidac-binary-data`. Reading is the same as for `Ildg`: either kind of binary
 /// record is accepted.
 #[derive(Clone, Copy, Debug, Default)]

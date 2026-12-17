@@ -5,7 +5,7 @@ use crate::kernel::{ColorMatrix, Cplx};
 use crate::{Field, Gauge, Lattice, TestRng, ND};
 use std::sync::Arc;
 
-/// A random SU(3) matrix: two orthonormalised random rows, third row from their cross product.
+/// A random SU(3) matrix: two orthonormalized random rows, third row from their cross product.
 pub fn random_su3(rng: &mut TestRng) -> ColorMatrix<f64> {
     type Row = [Cplx<f64>; 3];
     let dot = |a: &Row, b: &Row| a[0].conj() * b[0] + a[1].conj() * b[1] + a[2].conj() * b[2];

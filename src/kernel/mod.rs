@@ -1,4 +1,4 @@
-//! Arithmetic on small by-value objects: reals, complex numbers, 3x3 colour matrices.
+//! Arithmetic on small by-value objects: reals, complex numbers, 3x3 color matrices.
 
 mod lanes;
 mod spin;
@@ -14,7 +14,7 @@ pub use spin::{Dirac, Gamma, GammaRepre, Spinor, Unit, SPINOR_REALS};
 
 use core::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
-/// Number of colours. Fixed at compile time.
+/// Number of colors. Fixed at compile time.
 pub(crate) const NC: usize = 3;
 
 /// What the kernels compute with: a real number, or several of them in lanes
@@ -181,13 +181,13 @@ impl<T: Number> AddAssign for Cplx<T> {
     }
 }
 
-/// A 3x3 complex matrix in colour space, row-major. Not necessarily in SU(3).
+/// A 3x3 complex matrix in color space, row-major. Not necessarily in SU(3).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorMatrix<T>(pub [[Cplx<T>; NC]; NC]);
 
 const _: () = assert!(
     NC == 3,
-    "mul_vec and adj_mul_vec are written out for three colours"
+    "mul_vec and adj_mul_vec are written out for three colors"
 );
 
 impl<T: Number> ColorMatrix<T> {

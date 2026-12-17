@@ -19,7 +19,7 @@ The commented examples show every key:
 | File | What it runs |
 |---|---|
 | [examples/wilson_pion.yaml](../examples/wilson_pion.yaml) | Wilson fermions, point source, pion correlator |
-| [examples/clover_two_flavours.yaml](../examples/clover_two_flavours.yaml) | clover fermions, two quarks, smeared sources, every channel |
+| [examples/clover_two_flavors.yaml](../examples/clover_two_flavors.yaml) | clover fermions, two quarks, smeared sources, every channel |
 | [examples/clover_mg.yaml](../examples/clover_mg.yaml) | clover fermions with the multigrid |
 | [examples/mdwf_pv_eo_mg.yaml](../examples/mdwf_pv_eo_mg.yaml) | Möbius domain-wall fermions with the multigrid (and `.toml`: the same in TOML, the multigrid from a file of its own) |
 | [examples/hmc_domainwall_pv.yaml](../examples/hmc_domainwall_pv.yaml) | HMC: two flavors of domain-wall fermions over Pauli-Villars, stout links |

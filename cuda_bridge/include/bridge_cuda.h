@@ -56,8 +56,8 @@ void bridge_cuda_hop_f32(
     int dagger, int target_parity, int vectors, cudaStream_t stream
 );
 
-// The four-dimensional operator on the blocks of one colour (fermion/hops.cuh, BlockCut; cut:
-// extent[4], colour, shift): out = d_from - H in at kappa, or with the clover blocks d_clover
+// The four-dimensional operator on the blocks of one color (fermion/hops.cuh, BlockCut; cut:
+// extent[4], color, shift): out = d_from - H in at kappa, or with the clover blocks d_clover
 // T d_from + H in, on those blocks with the legs that stay inside them; zero elsewhere. The
 // block operator of the Schwarz smoother (multigrid/sap.cuh).
 void bridge_cuda_hop_block_f32(
@@ -70,13 +70,13 @@ void bridge_cuda_hop_block_f64(
     cudaStream_t stream);
 
 // The Schwarz smoother (multigrid/sap.cuh), four-dimensional fields of `vectors` vectors on
-// `sites` sites: v = 0 outside the blocks of colour c; alpha = <p, r> / <p, p> of every block
-// of colour c and vector (0 for the others), in double precision; e += alpha r, r -= alpha p.
-// blocks: the colour of every block; block_sites: the block_volume sites of every block;
+// `sites` sites: v = 0 outside the blocks of color c; alpha = <p, r> / <p, p> of every block
+// of color c and vector (0 for the others), in double precision; e += alpha r, r -= alpha p.
+// blocks: the color of every block; block_sites: the block_volume sites of every block;
 // block_of: the block of every site.
-void bridge_cuda_sap_keep_colour_f32(float* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
+void bridge_cuda_sap_keep_color_f32(float* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
                                      int sites, int vectors, int c, cudaStream_t stream);
-void bridge_cuda_sap_keep_colour_f64(double* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
+void bridge_cuda_sap_keep_color_f64(double* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
                                      int sites, int vectors, int c, cudaStream_t stream);
 void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_blocks,
                                const unsigned* d_block_sites, int n_blocks, int block_volume, int sites,

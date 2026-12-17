@@ -1,4 +1,4 @@
-//! Times the coarse operator of the multigrid (`CoarseOp`, nearest neighbour, dense blocks)
+//! Times the coarse operator of the multigrid (`CoarseOp`, nearest neighbor, dense blocks)
 //! on its own: GFlop/s of `mult` and `mult_dag` for a given coarse lattice and dimension.
 //!
 //! ```text

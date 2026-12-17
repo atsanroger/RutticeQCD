@@ -460,7 +460,7 @@ impl<T: DeviceReal> CudaClover<T> {
             });
         }
         let in_precision = |src: &DeviceBuffer<f64>| {
-            let mut dst = must(DeviceBuffer::<T>::uninitialised(reals));
+            let mut dst = must(DeviceBuffer::<T>::uninitialized(reals));
             // The blocks' bytes are those of `hmc::count::clover_blocks`.
             cast(&mut dst, src);
             dst
@@ -667,7 +667,7 @@ impl CudaClover<f64> {
     }
 }
 
-/// The Wilson operator on the blocks of one colour, for SAP: `inp − H inp` at −κ with the legs
+/// The Wilson operator on the blocks of one color, for SAP: `inp − H inp` at −κ with the legs
 /// inside the blocks.
 impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
     fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]) {
@@ -692,7 +692,7 @@ impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
     }
 }
 
-/// The clover operator on the blocks of one colour, for SAP: `T inp + H inp` with the legs
+/// The clover operator on the blocks of one color, for SAP: `T inp + H inp` with the legs
 /// inside the blocks.
 impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaClover<T> {
     fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]) {

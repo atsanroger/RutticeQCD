@@ -84,8 +84,8 @@ impl Aggregation {
         self.coarse_of[fine_site] as usize
     }
 
-    /// Whether the neighbour of `fine_site` in direction (mu, dir) lies in another block.
-    /// With a single block along mu the neighbour across the lattice boundary is counted as
+    /// Whether the neighbor of `fine_site` in direction (mu, dir) lies in another block.
+    /// With a single block along mu the neighbor across the lattice boundary is counted as
     /// another block too (the block's own periodic image).
     pub fn crosses(&self, fine_site: usize, mu: usize, dir: Direction) -> bool {
         let x = self.fine.coords(fine_site)[mu] % self.block[mu];

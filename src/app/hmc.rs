@@ -125,7 +125,7 @@ pub enum ActionConfig {
         c_rect: f64,
         level: usize,
     },
-    /// Two flavours, S = φ† (D†D)⁻¹ φ.
+    /// Two flavors, S = φ† (D†D)⁻¹ φ.
     TwoFlavor {
         fermion: HmcFermion,
         level: usize,
@@ -137,8 +137,8 @@ pub enum ActionConfig {
         even_odd: bool,
         solver: HmcSolver,
     },
-    /// Two flavours over two of `denominator` (Hasenbusch), S = φ† H_d (H†H)⁻¹ H_d† φ; for
-    /// domain-wall fermions without `denominator`, over two Pauli-Villars flavours.
+    /// Two flavors over two of `denominator` (Hasenbusch), S = φ† H_d (H†H)⁻¹ H_d† φ; for
+    /// domain-wall fermions without `denominator`, over two Pauli-Villars flavors.
     TwoFlavorRatio {
         fermion: HmcFermion,
         denominator: Option<HmcFermion>,
@@ -149,7 +149,7 @@ pub enum ActionConfig {
         even_odd: bool,
         solver: HmcSolver,
     },
-    /// det(D†D)^(p/q) by rational approximation (RHMC), p/q = `power` (one flavour: [1, 2]): S = φ†
+    /// det(D†D)^(p/q) by rational approximation (RHMC), p/q = `power` (one flavor: [1, 2]): S = φ†
     /// r(D†D) φ, r ≈ x^(−p/q), φ = r'(D†D) ξ, r' ≈ x^(p/2q), minimax with `poles` poles on [lower²,
     /// upper²], `bounds` = [lower, upper] those of the eigenvalues of |D| = √(D†D), as Bridge++'s
     /// `lower_bound` and `upper_bound`.
@@ -176,7 +176,7 @@ pub enum HmcFermion {
         csw: f64,
         boundary: [BoundaryConfig; ND],
     },
-    /// Möbius domain-wall fermions (b = 1, c = 0: Shamir's), the normalisation of Bridge++.
+    /// Möbius domain-wall fermions (b = 1, c = 0: Shamir's), the normalization of Bridge++.
     DomainWall {
         ls: usize,
         m5: f64,
@@ -190,7 +190,7 @@ pub enum HmcFermion {
 /// The solver of an action's forces and energies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HmcSolverKind {
-    /// CG on D†D: the default of the two-flavour actions.
+    /// CG on D†D: the default of the two-flavor actions.
     Cg,
     /// D† y = φ and then D x = y, by BiCGStab.
     Bicgstab,
@@ -308,7 +308,7 @@ pub struct HmcSolver {
     pub mixed: Option<f64>,
     /// Start each force solve from the best combination of the solutions of the last this
     /// many force solves of the trajectory (`hmc::Chrono`); 0 (the default): from zero, as
-    /// Bridge++ does, so that its runs are repeated number by number. Two flavours only.
+    /// Bridge++ does, so that its runs are repeated number by number. Two flavors only.
     pub initial_guess: usize,
 }
 
@@ -322,7 +322,7 @@ impl HmcSolver {
         .then(|| self.normal())
     }
 
-    /// The solver of a two-flavour action.
+    /// The solver of a two-flavor action.
     fn normal(&self) -> NormalSolver {
         match self.kind {
             None | Some(HmcSolverKind::Cg) => NormalSolver::Cg,
@@ -1297,7 +1297,7 @@ struct Common<'a> {
     solver: &'a HmcSolver,
 }
 
-/// Two flavours of `op`, on all sites or even-odd: with the clover term's coefficient κ c_SW
+/// Two flavors of `op`, on all sites or even-odd: with the clover term's coefficient κ c_SW
 /// for an operator that has one, and the better conditioned operator to solve with if any.
 fn two_flavor<O: EvenOddForceOp + 'static>(
     op: O,
@@ -1339,7 +1339,7 @@ fn two_flavor<O: EvenOddForceOp + 'static>(
     }
 }
 
-/// Two flavours of the first operator over two of the second.
+/// Two flavors of the first operator over two of the second.
 fn ratio<O: ForceOp + 'static>(
     (op, denominator): (O, O),
     clover: Option<(f64, f64)>,
@@ -1362,7 +1362,7 @@ fn ratio<O: ForceOp + 'static>(
     Box::new(a)
 }
 
-/// Two flavours of the first operator over two of the second, even-odd.
+/// Two flavors of the first operator over two of the second, even-odd.
 fn ratio_eo<O: EvenOddHalves + 'static>(
     (op, denominator): (O, O),
     single: Option<Box<dyn SingleNormal<O::Half, O::Links>>>,
@@ -1504,7 +1504,7 @@ fn device_ratio_eo(
     Ok(ratio_eo((make(p)?, make(pd)?), single, q, c))
 }
 
-/// Two flavours of the domain-wall operator of `p` on the device, solved with Neff's `alpha`
+/// Two flavors of the domain-wall operator of `p` on the device, solved with Neff's `alpha`
 /// if it is not 1: `two_flavor`, on all sites or even-odd.
 #[cfg(feature = "cuda-bridge")]
 fn device_two_flavor(
@@ -1568,7 +1568,7 @@ fn clover_coefficient(f: &HmcFermion) -> Option<f64> {
     }
 }
 
-/// The Wilson or clover action `a` (two flavours, their ratio, or a rational power) with the
+/// The Wilson or clover action `a` (two flavors, their ratio, or a rational power) with the
 /// operators `make` builds of a fermion: on the CPU or on the device, wired the same way.
 fn wilson_type<O: EvenOddForceOp + 'static>(
     a: &ActionConfig,

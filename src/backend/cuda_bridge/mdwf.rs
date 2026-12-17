@@ -311,7 +311,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         );
         let mut geometry = geometry(&other.gauge.lat, params.boundary, params.ls);
         geometry.link_rows = other.geometry.link_rows;
-        let mut links = DeviceBuffer::<T>::uninitialised(other.gauge.links.len)?;
+        let mut links = DeviceBuffer::<T>::uninitialized(other.gauge.links.len)?;
         // Storing the links of an operator is not counted (nor on the CPU).
         super::cast(&mut links, &other.gauge.links);
         Ok(Self {
@@ -724,7 +724,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             c5: self.params.c,
         };
         let gauge = self.gauge.links.ptr.cast_const();
-        // Bridge++'s count of the operator; eight neighbours, the spinor itself and the result.
+        // Bridge++'s count of the operator; eight neighbors, the spinor itself and the result.
         let flops = (464 * NC + 240) as f64;
         count_fine::<T>(
             inp.sites(),
@@ -878,7 +878,7 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaMdwf<T> {
     /// `B Q (C Q)_o⁻¹ = B C_o⁻¹`, so the matrix the second hops act on goes into the product
     /// after the first, `inp − (C Q)_e⁻¹ H B C_o⁻¹ H B Q inp`. With α one pass over the fields
     /// fewer than two `hop_then` (each with `B Q` before its hops); without, the second hops
-    /// read one spinor of a neighbour instead of three (B made as they read: s and s ± 1).
+    /// read one spinor of a neighbor instead of three (B made as they read: s and s ± 1).
     /// The adjoint: two `hop_then`, which have B† in their products already.
     fn inverse_hops_twice(
         &self,
@@ -1258,7 +1258,7 @@ impl crate::hmc::ForceOp for CudaMdwf<f64> {
     }
 }
 
-/// The even-odd two-flavour action on the device (`hmc::TwoFlavorEo`): domain-wall fermions have
+/// The even-odd two-flavor action on the device (`hmc::TwoFlavorEo`): domain-wall fermions have
 /// no clover term, and the multigrid of the whole operator is on the CPU.
 impl crate::hmc::EvenOddForceOp for CudaMdwf<f64> {}
 

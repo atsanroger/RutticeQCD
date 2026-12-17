@@ -37,7 +37,7 @@ pub struct Stout {
     pub rho: Weights,
 }
 
-/// APE smearing with weights ρ_μν, projected back to SU(3) by maximising the trace.
+/// APE smearing with weights ρ_μν, projected back to SU(3) by maximizing the trace.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ape {
     pub rho: Weights,
@@ -441,7 +441,7 @@ impl Ape {
         v
     }
 
-    /// G maximising Re tr(A G) site by site, by sweeps over the three SU(2) subgroups until
+    /// G maximizing Re tr(A G) site by site, by sweeps over the three SU(2) subgroups until
     /// the sweep changes G by less than the tolerance on average over all processes.
     fn max_trace(&self, a: Vec<ColorMatrix<f64>>, lat: &crate::Lattice) -> Vec<ColorMatrix<f64>> {
         let mut ag: Vec<_> = a
@@ -483,7 +483,7 @@ fn sweep(ag: &mut [(ColorMatrix<f64>, ColorMatrix<f64>)]) -> f64 {
     sums[0]
 }
 
-/// The SU(2) matrix in rows and columns i1, i2 that maximises Re tr(A v).
+/// The SU(2) matrix in rows and columns i1, i2 that maximizes Re tr(A v).
 fn su2_max(a: &ColorMatrix<f64>, i1: usize, i2: usize) -> ColorMatrix<f64> {
     let (j1, j2, k1, k2) = (a.0[i1][i1], a.0[i2][i2], a.0[i1][i2], a.0[i2][i1]);
     let lam = j1.norm_sqr() + 2.0 * j1.re * j2.re + k1.norm_sqr() - 2.0 * j1.im * j2.im

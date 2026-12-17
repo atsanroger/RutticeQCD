@@ -10,7 +10,7 @@
 //!   D ψ = ψ + Y ψ + W (b ψ - c Y ψ),        W = (4 - M5) Dw,
 //!
 //! where Dw = 1 - κ Σ hops is the Wilson operator with κ = 1 / (8 - 2 M5), so that W is the Wilson
-//! operator with mass -M5 in the normalisation with unit hopping coefficient 1/2.
+//! operator with mass -M5 in the normalization with unit hopping coefficient 1/2.
 //!
 //! The part of D that stays within a four-dimensional site is
 //!

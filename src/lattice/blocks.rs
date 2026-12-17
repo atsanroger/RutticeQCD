@@ -104,10 +104,10 @@ impl Blocks {
     }
 }
 
-/// What the lanes of a neighbouring block need when the hop to it leaves the sub-lattice.
+/// What the lanes of a neighboring block need when the hop to it leaves the sub-lattice.
 #[derive(Clone, Debug)]
 pub(crate) struct Edge<const W: usize> {
-    /// Lane `i` of the block being computed reads lane `from[i]` of the neighbouring block.
+    /// Lane `i` of the block being computed reads lane `from[i]` of the neighboring block.
     pub from: [usize; W],
     /// For each lane of the block being computed: the factor (re, im) of the boundary
     /// condition if its hop crosses the boundary of the global lattice, (1, 0) otherwise.
@@ -118,21 +118,21 @@ pub(crate) struct Edge<const W: usize> {
 /// In `BlockStencil::received`: the lane does not come from another process.
 pub(crate) const NOT_RECEIVED: u32 = u32::MAX;
 
-/// Nearest neighbours of blocks: the counterpart of `Stencil` for the SIMD layout.
+/// Nearest neighbors of blocks: the counterpart of `Stencil` for the SIMD layout.
 pub(crate) struct BlockStencil<const W: usize> {
     blocks: Blocks,
     /// Blocks covered: all of them, or those of one parity.
     num_blocks: usize,
-    /// `[block * LEGS + leg]`: the neighbouring block, with the top bit set if the hop
+    /// `[block * LEGS + leg]`: the neighboring block, with the top bit set if the hop
     /// leaves the sub-lattice.
     neighbor: Vec<u32>,
     /// Per leg, what to do to the lanes of such a hop.
     edge: [Edge<W>; Stencil::LEGS],
     /// Rank on the other side of each face.
-    neighbour_rank: [usize; FACES],
+    neighbor_rank: [usize; FACES],
     /// Whether leaving through each face crosses the boundary of the global lattice.
     at_global_boundary: [bool; FACES],
-    /// For each face, the (block, lane) of the input sites the neighbour on that side
+    /// For each face, the (block, lane) of the input sites the neighbor on that side
     /// needs, in the order of `Stencil::send_sites`.
     send: [Vec<(u32, u32)>; FACES],
     /// `[block * LEGS + leg]`: the entry of `received` for that hop, or `NOT_RECEIVED`.
@@ -146,7 +146,7 @@ pub(crate) struct BlockStencil<const W: usize> {
 const EDGE: u32 = 1 << 31;
 
 impl<const W: usize> BlockStencil<W> {
-    /// All blocks; neighbours are numbered among all blocks. `None` if the lattice cannot
+    /// All blocks; neighbors are numbered among all blocks. `None` if the lattice cannot
     /// be cut into W sub-lattices.
     pub fn new(lat: &Lattice, boundary: [Boundary; ND]) -> Option<Self> {
         let blocks = Blocks::new(lat.local, W)?;
@@ -154,7 +154,7 @@ impl<const W: usize> BlockStencil<W> {
         Some(Self::build(lat, boundary, blocks, covered, Some))
     }
 
-    /// The blocks of one parity; neighbours are numbered within the other parity. `index`
+    /// The blocks of one parity; neighbors are numbered within the other parity. `index`
     /// is the even-odd decomposition of the lattice of blocks (`Blocks::even_odd_index`).
     pub(crate) fn new_parity(
         lat: &Lattice,
@@ -171,7 +171,7 @@ impl<const W: usize> BlockStencil<W> {
     }
 
     /// `covered` are the blocks of this stencil, in order. `input_index` gives the index of
-    /// a block in the field the neighbours are read from, or `None` if that field does not
+    /// a block in the field the neighbors are read from, or `None` if that field does not
     /// live on the block.
     fn build(
         lat: &Lattice,
@@ -222,7 +222,7 @@ impl<const W: usize> BlockStencil<W> {
                 let (mu, dir) = legs(leg);
                 let (to, leaves) = step(o, mu, dir, reduced);
                 let to = input_index(lex(to, reduced))
-                    .expect("the neighbour of a covered block holds no input");
+                    .expect("the neighbor of a covered block holds no input");
                 neighbor[i * Stencil::LEGS + leg] = small(to) | if leaves { EDGE } else { 0 };
             }
         }
@@ -290,9 +290,9 @@ impl<const W: usize> BlockStencil<W> {
             num_blocks: n,
             neighbor,
             edge,
-            neighbour_rank: core::array::from_fn(|leg| {
+            neighbor_rank: core::array::from_fn(|leg| {
                 let (mu, dir) = legs(leg);
-                lat.neighbour_rank(mu, dir)
+                lat.neighbor_rank(mu, dir)
             }),
             at_global_boundary,
             send,
@@ -301,13 +301,13 @@ impl<const W: usize> BlockStencil<W> {
         }
     }
 
-    /// Whether any neighbour comes from another process.
+    /// Whether any neighbor comes from another process.
     pub(crate) fn has_buffers(&self) -> bool {
         self.send.iter().any(|s| !s.is_empty())
     }
 
     /// The (block, lane) in the input field of the sites to send through face `leg`, in
-    /// the order the neighbour indexes them. Empty if that direction has a single process.
+    /// the order the neighbor indexes them. Empty if that direction has a single process.
     pub(crate) fn send_lanes(&self, leg: usize) -> &[(u32, u32)] {
         &self.send[leg]
     }
@@ -320,12 +320,12 @@ impl<const W: usize> BlockStencil<W> {
     /// The exchange that carries `reals_per_site` reals for every site of every face.
     pub(crate) fn halo_spec(&self, reals_per_site: usize) -> HaloSpec {
         HaloSpec {
-            neighbour: self.neighbour_rank,
+            neighbor: self.neighbor_rank,
             len: core::array::from_fn(|face| reals_per_site * self.send[face].len()),
         }
     }
 
-    /// For a hop of `block` along `leg` that takes lanes from the neighbouring process:
+    /// For a hop of `block` along `leg` that takes lanes from the neighboring process:
     /// the position of each lane in what arrived on the face of the leg, `NOT_RECEIVED` for
     /// the lanes found on this process.
     #[inline(always)]
@@ -350,7 +350,7 @@ impl<const W: usize> BlockStencil<W> {
         &self.edge[leg]
     }
 
-    /// The neighbouring block of `block` along `leg` (numbered as `Stencil::leg`), and what
+    /// The neighboring block of `block` along `leg` (numbered as `Stencil::leg`), and what
     /// to do to its lanes if the hop leaves the sub-lattice.
     #[inline(always)]
     pub fn source(&self, block: usize, leg: usize) -> (usize, Option<&Edge<W>>) {
@@ -397,10 +397,10 @@ mod tests {
         assert!(Blocks::new([2, 2, 2, 2], 32).is_none());
     }
 
-    /// The block stencil names, lane by lane, the same neighbour sites and the same
+    /// The block stencil names, lane by lane, the same neighbor sites and the same
     /// boundary crossings as the site stencil.
     #[test]
-    fn block_neighbours_are_the_site_neighbours() {
+    fn block_neighbors_are_the_site_neighbors() {
         let lat = Lattice::single_node([4, 4, 4, 8]);
         let boundary = [
             Boundary::Phase(0.6, 0.8),
@@ -455,7 +455,7 @@ mod tests {
     }
 
     /// On several processes, for all blocks and for the blocks of each parity: every lane
-    /// of every hop is the neighbour `Stencil` names, on this process or at the same
+    /// of every hop is the neighbor `Stencil` names, on this process or at the same
     /// position of what arrives, with the same factor; and the same sites are sent.
     #[test]
     fn exchanged_lanes_are_the_exchanged_sites() {

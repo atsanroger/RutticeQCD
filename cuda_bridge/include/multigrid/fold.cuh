@@ -21,7 +21,7 @@
 // (gamma_5 = [[0, 1], [1, 0]]), so the 12 reals of spins 0 and 1 are kept, the same formula
 // with s = Ls - 1 - s = 0 and the kept entries those of spins 0 and 1:
 //
-//   d_p[((x n + i) 2 + c) 12 Ls + 24 s + 2 (colour + 3 spin) + ri],   x a site of the whole lattice,
+//   d_p[((x n + i) 2 + c) 12 Ls + 24 s + 2 (color + 3 spin) + ri],   x a site of the whole lattice,
 //
 // in single precision, or in half precision (`Stored`: float or __half), which halves what is
 // the largest thing a multigrid keeps; the coarse operator is built from P as it is stored, so
@@ -183,17 +183,17 @@ __global__ void fold_restrict_kernel(
             if (g.leg >= 0 && !fold_face_site(xc, g, at)) continue;
         }
         const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept;
-        // The kept numbers in order: s, spin, colour (Ls = 1: the spins 0 and 1 of s = 0,
+        // The kept numbers in order: s, spin, color (Ls = 1: the spins 0 and 1 of s = 0,
         // whose mirrors col[a] are 2 and 3 of the same s; see the top of the file).
         for (int e = 0; e < kept; e += Ncomplex) {
             const int s = e / Nspinor, a = (e % Nspinor) / (Ncomplex * Nc);
-            const int colour = (e % Nspinor) / Ncomplex % Nc;
+            const int color = (e % Nspinor) / Ncomplex % Nc;
             const Float sign = chirality * fold_pick(g.sign, a);
             const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
-            const int near_r = aosoa_5d_spinor_idx(colour, a, 0, s, Ls, at);
-            const int near_i = aosoa_5d_spinor_idx(colour, a, 1, s, Ls, at);
-            const int far_r = aosoa_5d_spinor_idx(colour, fold_pick(g.col, a), 0, Ls - 1 - s, Ls, at);
-            const int far_i = aosoa_5d_spinor_idx(colour, fold_pick(g.col, a), 1, Ls - 1 - s, Ls, at);
+            const int near_r = aosoa_5d_spinor_idx(color, a, 0, s, Ls, at);
+            const int near_i = aosoa_5d_spinor_idx(color, a, 1, s, Ls, at);
+            const int far_r = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 0, Ls - 1 - s, Ls, at);
+            const int far_i = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 1, Ls - 1 - s, Ls, at);
             for (int v = 0; v < count; ++v) {
                 // f_s + or - gamma_5 f_(Ls-1-s)
                 const Float* f = fine + v * fine_reals;
@@ -226,7 +226,7 @@ __global__ void fold_restrict_kernel(
 // f_s +- gamma_5 f_(Ls-1-s), which every thread of a group reads alike. Thread (group, k) adds
 // row k against them; at the end the groups are added in order, so the result does not depend
 // on the timing. (A thread for each output read its own row of P one number at a time, its
-// neighbours 192 bytes away: on the GPU 11% of the bandwidth, held up by the load units.)
+// neighbors 192 bytes away: on the GPU 11% of the bandwidth, held up by the load units.)
 //
 // Shared memory: groups dim fold_row_stride Stored, then groups `per_site` 2 kept Float (the
 // folded fine fields of up to `per_site` vectors), then the active sites (x and its index in
@@ -358,10 +358,10 @@ __global__ void fold_restrict_tiled_kernel(
             const int s_slot = w / (count * kept), rest = w % (count * kept);
             const int v = rest / kept, e = rest % kept;
             const int at = active_at[a0 + s_slot];
-            const int s = e / 24, q = (e % 24) / 2, ri = e % 2, a = q / Nc, colour = q % Nc;
+            const int s = e / 24, q = (e % 24) / 2, ri = e % 2, a = q / Nc, color = q % Nc;
             const Float* f = fine + v * fine_reals;
-            const Float near = f[aosoa_5d_spinor_idx(colour, a, ri, s, Ls, at)];
-            const Float far = fold_pick(g.sign, a) * f[aosoa_5d_spinor_idx(colour, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, at)];
+            const Float near = f[aosoa_5d_spinor_idx(color, a, ri, s, Ls, at)];
+            const Float far = fold_pick(g.sign, a) * f[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, at)];
             Float* to = f_sh + ((static_cast<size_t>(s_slot) * per_site + v) * 2) * kept + e;
             to[0] = near + far;
             to[kept] = near - far;
@@ -414,7 +414,7 @@ __global__ void fold_restrict_tiled_kernel(
 }
 
 // -------------------------------------------------------------------------
-// fine = P coarse. A thread for each (fine site, s < Ls/2, spin, colour), which writes the
+// fine = P coarse. A thread for each (fine site, s < Ls/2, spin, color), which writes the
 // spinor at s and its mirror at Ls - 1 - s.
 // d_coarse_of: the coarse site of every site of the whole lattice.
 // -------------------------------------------------------------------------
@@ -466,7 +466,7 @@ __global__ void fold_prolong_kernel(
             }
         }
     }
-    const int s = e / 12, a = (e % 12) / Nc, colour = e % Nc;
+    const int s = e / 12, a = (e % 12) / Nc, color = e % Nc;
     // The mirror: gamma_5 (a_+ - a_-), whose row `to` takes this spin.
     int to = 0;
     #pragma unroll
@@ -476,10 +476,10 @@ __global__ void fold_prolong_kernel(
     const Float sign = fold_pick(g.sign, to);
     for (int v = 0; v < count; ++v) {
         Float* fine = d_fine + (first_vector + v) * vector_reals(sites, Ls);
-        fine[aosoa_5d_spinor_idx(colour, a, 0, s, Ls, at)] = ar[0][v] + ar[1][v];
-        fine[aosoa_5d_spinor_idx(colour, a, 1, s, Ls, at)] = ai[0][v] + ai[1][v];
-        fine[aosoa_5d_spinor_idx(colour, to, 0, Ls - 1 - s, Ls, at)] = sign * (ar[0][v] - ar[1][v]);
-        fine[aosoa_5d_spinor_idx(colour, to, 1, Ls - 1 - s, Ls, at)] = sign * (ai[0][v] - ai[1][v]);
+        fine[aosoa_5d_spinor_idx(color, a, 0, s, Ls, at)] = ar[0][v] + ar[1][v];
+        fine[aosoa_5d_spinor_idx(color, a, 1, s, Ls, at)] = ai[0][v] + ai[1][v];
+        fine[aosoa_5d_spinor_idx(color, to, 0, Ls - 1 - s, Ls, at)] = sign * (ar[0][v] - ar[1][v]);
+        fine[aosoa_5d_spinor_idx(color, to, 1, Ls - 1 - s, Ls, at)] = sign * (ai[0][v] - ai[1][v]);
     }
 }
 
@@ -487,7 +487,7 @@ __global__ void fold_prolong_kernel(
 // fine = P coarse as fold_prolong_kernel, for one vector, with P read in 32-byte sectors and
 // the fine field written whole: a block for each 32 sites of the fine field (one block of its
 // layout, base/aosoa.cuh), thread (lane, k) for site lane and the FoldPerThread entries
-// k FoldPerThread ... of its 6 Ls (s < Ls/2, spin, colour). A thread reads its entries of P for
+// k FoldPerThread ... of its 6 Ls (s < Ls/2, spin, color). A thread reads its entries of P for
 // every (i, c) at once, two 16-byte words of half precision; the results go into the shared
 // memory in the order of the field, which the block then writes as one stretch in 16-byte
 // words. (A thread for each entry read P 4 bytes at a time, and wrote the field 32 reals apart:
@@ -557,15 +557,15 @@ __global__ void fold_prolong_tiled_kernel(
     #pragma unroll
     for (int j = 0; j < FoldPerThread; ++j) {
         const int e = e0 + j;
-        const int s = e / 12, a = (e % 12) / Nc, colour = e % Nc;
+        const int s = e / 12, a = (e % 12) / Nc, color = e % Nc;
         int to = 0;
         #pragma unroll
         for (int row = 0; row < Nspin; ++row) {
             if (g.col[row] == a) to = row;
         }
         const Float sign = fold_pick(g.sign, to);
-        const int near = (s * (Nspin * Nc * Ncomplex) + 2 * (colour + Nc * a)) * WarpSize + lane;
-        const int far = ((Ls - 1 - s) * (Nspin * Nc * Ncomplex) + 2 * (colour + Nc * to)) * WarpSize + lane;
+        const int near = (s * (Nspin * Nc * Ncomplex) + 2 * (color + Nc * a)) * WarpSize + lane;
+        const int far = ((Ls - 1 - s) * (Nspin * Nc * Ncomplex) + 2 * (color + Nc * to)) * WarpSize + lane;
         tile[near] = ar[0][j] + ar[1][j];
         tile[near + WarpSize] = ai[0][j] + ai[1][j];
         tile[far] = sign * (ar[0][j] - ar[1][j]);
@@ -584,7 +584,7 @@ __global__ void fold_prolong_tiled_kernel(
 // -------------------------------------------------------------------------
 // Making P. First the chirality parts (1 +- Gamma_5) v / 2 of the test vectors, as they are
 // kept: vector blockIdx.y of the field d_fine on the whole lattice is test vector
-// first + blockIdx.y. A thread for each (site, s < Ls/2, spin, colour).
+// first + blockIdx.y. A thread for each (site, s < Ls/2, spin, color).
 // -------------------------------------------------------------------------
 template <typename Float, typename Stored>
 __global__ void fold_fill_kernel(
@@ -598,13 +598,13 @@ __global__ void fold_fill_kernel(
     const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (t >= static_cast<size_t>(sites) * entries) return;
     const int x = t / entries, e = t % entries;
-    const int s = e / 12, a = (e % 12) / Nc, colour = e % Nc;
+    const int s = e / 12, a = (e % 12) / Nc, color = e % Nc;
     const Float* fine = d_fine + blockIdx.y * vector_reals(sites, Ls);
     #pragma unroll
     for (int ri = 0; ri < Ncomplex; ++ri) {
         // (Gamma_5 v)_s = gamma_5 v_(Ls-1-s)
-        const Float near = fine[aosoa_5d_spinor_idx(colour, a, ri, s, Ls, x)];
-        const Float far = fold_pick(g.sign, a) * fine[aosoa_5d_spinor_idx(colour, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, x)];
+        const Float near = fine[aosoa_5d_spinor_idx(color, a, ri, s, Ls, x)];
+        const Float far = fold_pick(g.sign, a) * fine[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, x)];
         Stored* b = d_p + (static_cast<size_t>(x) * n + first + blockIdx.y) * 2 * kept + 2 * e + ri;
         to_stored(b[0], static_cast<float>(static_cast<Float>(0.5) * (near + far)));
         to_stored(b[kept], static_cast<float>(static_cast<Float>(0.5) * (near - far)));
@@ -624,7 +624,7 @@ __global__ void fold_fill_kernel(
 constexpr int FoldThreads = 256;
 
 template <typename Stored>
-__global__ void fold_orthonormalise_kernel(
+__global__ void fold_orthonormalize_kernel(
     Stored* __restrict__ d_p,
     double* __restrict__ d_w,
     const unsigned* __restrict__ d_sites,
@@ -714,17 +714,17 @@ __global__ void fold_orthonormalise_kernel(
 }
 
 // -------------------------------------------------------------------------
-// fold_orthonormalise_kernel by CholeskyQR2: twice, the Gram matrix G = W^dag W of the n
+// fold_orthonormalize_kernel by CholeskyQR2: twice, the Gram matrix G = W^dag W of the n
 // vectors of a block, G = R^dag R (Cholesky), W = W R^-1. W is read twice a pass, where the
 // modified Gram-Schmidt procedure reads it once for every pair of vectors and is held up by
 // that (on 24^4 with 20 test vectors 46 ms a launch of 34 coarse sites, about 2 s for P). The
 // result is the Q of W = Q R with the positive diagonal of R, which modified Gram-Schmidt
 // gives too; only the rounding differs.
 //
-// The Cholesky factorisation in double precision loses what Gram-Schmidt keeps when the vectors
+// The Cholesky factorization in double precision loses what Gram-Schmidt keeps when the vectors
 // are nearly dependent (it squares their condition number). So where a pivot of the first pass
 // is below 1e-12 of its diagonal element, the block leaves P alone and sets d_fail to
-// FoldCholeskyFallback: then fold_orthonormalise_kernel is to be run again on these sites.
+// FoldCholeskyFallback: then fold_orthonormalize_kernel is to be run again on these sites.
 // Shared memory: fold_cholesky_shared(n).
 // -------------------------------------------------------------------------
 constexpr unsigned FoldCholeskyFallback = 0xffffffffu;
@@ -740,7 +740,7 @@ __host__ __device__ __forceinline__ size_t fold_cholesky_shared(int n)
 }
 
 template <typename Stored>
-__global__ void fold_orthonormalise_cholesky_kernel(
+__global__ void fold_orthonormalize_cholesky_kernel(
     Stored* __restrict__ d_p,
     double* __restrict__ d_w,
     const unsigned* __restrict__ d_sites,
@@ -901,7 +901,7 @@ __global__ void fold_orthonormalise_cholesky_kernel(
 //
 //   d_diag[(X dim + row) dim + col],   d_links[((dir n_coarse + X) dim + row) dim + col],
 //
-// with d_neighbours[dir n_coarse + X] the site the hop dir of X comes from. Everything that is
+// with d_neighbors[dir n_coarse + X] the site the hop dir of X comes from. Everything that is
 // done with it is one pass over the coarse sites of one parity (the others are set to zero;
 // parity < 0: all of them),
 //
@@ -917,7 +917,7 @@ __global__ void fold_orthonormalise_cholesky_kernel(
 // lanes the pairs of columns (2 lane, 2 lane + 1), (2 lane + 64, ...), ..., so that a warp reads
 // a row of a matrix as one stretch of memory in 16-byte words (a thread for each row read the
 // rows 2 dim reals apart: about a third of the bandwidth on 2592 sites of dim 64). The fields
-// at X and its eight neighbours, the same for every row, are read once into shared memory
+// at X and its eight neighbors, the same for every row, are read once into shared memory
 // (Gamma_5 applied); the eight links of a row are read before they are used. The sum of a row
 // is the lanes' parts added in a fixed order (the butterfly of coarse_pass_sum), so the result
 // does not depend on timing. out must be none of the fields. dim is even.
@@ -927,7 +927,7 @@ __global__ void fold_orthonormalise_cholesky_kernel(
 template <typename Float>
 __host__ __device__ __forceinline__ size_t coarse_pass_shared(int dim, bool hops) {
     // The sums of the rows (2 dim), then the fields at X and, with the hops, its eight
-    // neighbours (9 x 2 dim).
+    // neighbors (9 x 2 dim).
     return static_cast<size_t>(hops ? 20 : 4) * dim * sizeof(Float);
 }
 
@@ -968,7 +968,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
     const Float* __restrict__ d_diag,
     const Float* __restrict__ d_links,
     const Float* __restrict__ d_inverse,
-    const unsigned* __restrict__ d_neighbours,
+    const unsigned* __restrict__ d_neighbors,
     const unsigned* __restrict__ d_odd,
     int n_coarse, int dim,
     int parity, Float sign, int gamma5,
@@ -976,7 +976,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
 {
     extern __shared__ __align__(16) unsigned char shared_bytes[];
     Float* sum = reinterpret_cast<Float*>(shared_bytes);
-    // Site s (0: X, 1 + dir: the neighbour of hop dir): re at fields[2 s dim + col], im dim further.
+    // Site s (0: X, 1 + dir: the neighbor of hop dir): re at fields[2 s dim + col], im dim further.
     Float* fields = sum + 2 * dim;
     const int X = blockIdx.x;
     const int lane = threadIdx.x % WarpSize, warp = threadIdx.x / WarpSize, warps = blockDim.x / WarpSize;
@@ -996,9 +996,9 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
         const int s = e / dim, col = e % dim;
         const Float* v = (s == 0) ? d_diag_of : d_hops_of;
         if (v == nullptr) continue;
-        size_t Y = (s == 0) ? X : d_neighbours[static_cast<size_t>(s - 1) * n_coarse + X];
-        // On several processes a neighbour Y >= n_coarse is a ghost: site Y - n_coarse of
-        // d_ghost, a field of n_ghost sites (the faces of the neighbouring processes).
+        size_t Y = (s == 0) ? X : d_neighbors[static_cast<size_t>(s - 1) * n_coarse + X];
+        // On several processes a neighbor Y >= n_coarse is a ghost: site Y - n_coarse of
+        // d_ghost, a field of n_ghost sites (the faces of the neighboring processes).
         size_t q;
         if (Y >= static_cast<size_t>(n_coarse)) {
             Y -= n_coarse;
@@ -1096,7 +1096,7 @@ __host__ __device__ __forceinline__ size_t coarse_adjoint_pass_shared(int dim) {
 
 // The exact adjoint of the coarse operator applied without building it:
 //   out(X) = A(X)^dag v(X) + sum_dir B_dir(Y)^dag v(Y),  Y = d_from[dir][X],
-// the site whose hop dir reaches X (d_neighbours[dir][Y] = X). The matrices are read as
+// the site whose hop dir reaches X (d_neighbors[dir][Y] = X). The matrices are read as
 // coarse_pass_kernel reads them, a row at a time across the lanes of a warp: warp w takes the
 // rows k = w, w + warps, ... of every matrix M and adds conj(M[k][c]) v_k into column c, a lane
 // holding the columns 2 lane + 2 WarpSize i. The sums of the warps are then added in the order

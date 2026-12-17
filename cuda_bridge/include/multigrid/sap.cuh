@@ -9,13 +9,13 @@
 
 // The parts of the Schwarz alternating procedure (multigrid/sap.rs) that touch the fields, for
 // four-dimensional fields of several vectors (fermion/hops.cuh's layout): the blocks are the
-// aggregates of the multigrid, coloured by the parity of their block coordinates; the block
-// operator is hop_kernel with a BlockCut. A minimal-residual step on every block of one colour
+// aggregates of the multigrid, colored by the parity of their block coordinates; the block
+// operator is hop_kernel with a BlockCut. A minimal-residual step on every block of one color
 // and every vector:
 //
 //   alpha = <p, r>_block / <p, p>_block,   e += alpha r,   r -= alpha p,
 //
-// the sums in double precision. d_blocks: the colour of every block; d_sites: the block_volume
+// the sums in double precision. d_blocks: the color of every block; d_sites: the block_volume
 // sites of every block; d_block_of: the block of every site.
 
 namespace bridge_cuda {
@@ -23,9 +23,9 @@ namespace bridge_cuda {
 // The sums of sap_alpha_kernel: threads a block (a power of two).
 constexpr int SapThreads = 128;
 
-// v = 0 outside the blocks of colour c. Every (site, vector).
+// v = 0 outside the blocks of color c. Every (site, vector).
 template <typename Float>
-__global__ void sap_keep_colour_kernel(
+__global__ void sap_keep_color_kernel(
     Float* __restrict__ d_v, const unsigned* __restrict__ d_blocks,
     const unsigned* __restrict__ d_block_of, int sites, int vectors, int c)
 {
@@ -38,7 +38,7 @@ __global__ void sap_keep_colour_kernel(
     }
 }
 
-// alpha of block blockIdx.x and vector blockIdx.y, 0 for a block of the other colour or with
+// alpha of block blockIdx.x and vector blockIdx.y, 0 for a block of the other color or with
 // p = 0: (re, im) at 2 (block vectors + vector). Each thread adds its sites of the block in
 // order, then a fixed tree over the threads, so the result does not depend on the timing.
 template <typename Float>

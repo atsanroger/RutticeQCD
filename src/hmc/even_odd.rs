@@ -1,4 +1,4 @@
-//! Two flavours with even-odd preconditioning: the pseudofermions live on the even sites and
+//! Two flavors with even-odd preconditioning: the pseudofermions live on the even sites and
 //! the action is that of the Schur complement there,
 //!
 //!   S = φ_e† (Ŝ†Ŝ)⁻¹ φ_e − 2 ln |det T_oo|,   Ŝ = T_ee − M_eo T_oo⁻¹ M_oe,
@@ -75,7 +75,7 @@ pub trait EvenOddHalves: ForceOp + EvenOdd<Self::Half> {
     }
 }
 
-/// What the even-odd two-flavour action needs besides: the clover term and the multigrid of
+/// What the even-odd two-flavor action needs besides: the clover term and the multigrid of
 /// Wilson and clover fermions, which the operators of the usual layout on the CPU have
 /// (`EvenOddSites`); the others panic, refused when the parameter file is read.
 pub trait EvenOddForceOp: EvenOddHalves {
@@ -144,7 +144,7 @@ where
             .expect("even-odd preconditioning needs even extents")
     }
     fn gamma5_on_half(&self, out: &mut HalfPsi, inp: &HalfPsi) {
-        // (γ5 ψ)_s = v_s ψ_(col s), colour by colour.
+        // (γ5 ψ)_s = v_s ψ_(col s), color by color.
         let (g5, from) = (G::GAMMA5, inp.slab(0));
         for_sites(out.slab_mut(0), 24, |x, o| {
             let i = &from[24 * x..24 * (x + 1)];
@@ -249,7 +249,7 @@ impl<O: EvenOddSites> EvenOddForceOp for O {
     }
 }
 
-/// The unit vector e_k (k = colour + 3 spin) on every site of `parity`.
+/// The unit vector e_k (k = color + 3 spin) on every site of `parity`.
 fn unit<O: EvenOddSites>(op: &O, lat: &Arc<Lattice>, parity: Parity, k: usize) -> HalfPsi {
     let mut e = op.half(lat, parity);
     for site in e.slab_mut(0).as_chunks_mut::<24>().0 {
@@ -340,7 +340,7 @@ fn add_log_det_insertion<O: EvenOddSites>(
     });
 }
 
-/// Two degenerate flavours with even-odd preconditioning (module documentation), D the
+/// Two degenerate flavors with even-odd preconditioning (module documentation), D the
 /// operator `op` on the links smeared by `smearing`. (Ŝ†Ŝ)⁻¹ by CG to |r|²/|b|² < `stop`.
 pub struct TwoFlavorEo<O: EvenOddForceOp> {
     pub op: O,
@@ -600,7 +600,7 @@ fn lift_to_whole<O: EvenOddHalves>(
     (y, x)
 }
 
-/// Two flavours over two Pauli-Villars flavours with even-odd preconditioning, as Bridge++'s
+/// Two flavors over two Pauli-Villars flavors with even-odd preconditioning, as Bridge++'s
 /// `Action_F_alt_Ratio_eo` writes it: with K = T_ee⁻¹ Ŝ = 1 − T_ee⁻¹ M_eo T_oo⁻¹ M_oe (the left
 /// form of `SchurFactor`, Bridge++'s even-odd operator) and H = Γ5 K,
 ///

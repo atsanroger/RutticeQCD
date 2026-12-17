@@ -1,5 +1,5 @@
 //! Comparisons against output of the Bridge++ test program that we produced ourselves
-//!: every meson channel and time slice, a second quark flavour, an
+//!: every meson channel and time slice, a second quark flavor, an
 //! exponential source, Coulomb gauge fixing, and a clover coefficient other than one. The numbers are in
 //! `tests/data/`, with their provenance in the file headers; the gauge configuration is
 //! still read from `RUTTICE_BRIDGE_TESTS`.
@@ -35,7 +35,7 @@ const TIME_ANTIPERIODIC: [Boundary; ND] = [
 ];
 
 struct Row {
-    flavours: String,
+    flavors: String,
     channel: String,
     t: usize,
     value: C64,
@@ -48,7 +48,7 @@ fn parse(table: &str) -> Vec<Row> {
         .map(|l| {
             let f: Vec<&str> = l.split_whitespace().collect();
             Row {
-                flavours: f[0].to_string(),
+                flavors: f[0].to_string(),
                 channel: f[1].to_string(),
                 t: f[2].parse().unwrap(),
                 value: C64::new(f[3].parse().unwrap(), f[4].parse().unwrap()),
@@ -87,7 +87,7 @@ fn propagator<T: Storage, D: DiagTerm<T>>(
     s
 }
 
-/// Compare every row of a table with `meson_correlator`. `props` maps a flavour digit to
+/// Compare every row of a table with `meson_correlator`. `props` maps a flavor digit to
 /// a propagator. Returns the number of rows compared.
 fn compare(table: &str, props: &[&V]) -> usize {
     let rows = parse(table);
@@ -101,20 +101,20 @@ fn compare(table: &str, props: &[&V]) -> usize {
     for row in &rows {
         if !cache
             .as_ref()
-            .is_some_and(|(f, c, _)| *f == row.flavours && *c == row.channel)
+            .is_some_and(|(f, c, _)| *f == row.flavors && *c == row.channel)
         {
-            let flavour = |i: usize| props[row.flavours.as_bytes()[i] as usize - b'1' as usize];
+            let flavor = |i: usize| props[row.flavors.as_bytes()[i] as usize - b'1' as usize];
             let (sink, source) = channel::<Dirac>(&row.channel).expect("known channel");
-            let c = meson_correlator(flavour(0), flavour(1), &sink, &source, &Dirac::GAMMA5);
-            cache = Some((row.flavours.clone(), row.channel.clone(), c));
+            let c = meson_correlator(flavor(0), flavor(1), &sink, &source, &Dirac::GAMMA5);
+            cache = Some((row.flavors.clone(), row.channel.clone(), c));
         }
         let ours = cache.as_ref().unwrap().2[row.t];
         let diff = (ours - row.value).norm_sqr().sqrt();
         worst = worst.max(diff);
         assert!(
             diff <= tolerance,
-            "flavours {} channel {} t = {}: ours {:?}, reference {:?}",
-            row.flavours,
+            "flavors {} channel {} t = {}: ours {:?}, reference {:?}",
+            row.flavors,
             row.channel,
             row.t,
             ours,
@@ -147,13 +147,13 @@ fn test_ref_wilson_meson_channels() {
     assert_eq!(n, 13 * 8);
 }
 
-/// Clover fermions, two flavours, exponential source, no gauge fixing on either side:
+/// Clover fermions, two flavors, exponential source, no gauge fixing on either side:
 /// all channels and time slices for the pairs (1,1), (2,2) and (1,2).
 #[test]
-fn test_ref_clover_two_flavours_exponential_source() {
+fn test_ref_clover_two_flavors_exponential_source() {
     let lat = Lattice::single_node([4, 4, 4, 8]);
     let Some(u) = gauge(&lat) else { return };
-    let (s1, s2) = clover_two_flavours(&lat, &u);
+    let (s1, s2) = clover_two_flavors(&lat, &u);
     let n = compare(
         include_str!("data/bridge_spectrum_clover_nogfix.txt"),
         &[&s1, &s2],
@@ -162,12 +162,12 @@ fn test_ref_clover_two_flavours_exponential_source() {
 }
 
 /// Meson correlators with momentum, Bridge++'s `meson_momentum_all`: PS, V1, V2, V3 at ten
-/// momenta for the pairs (1,1), (2,2) and (1,2) of `test_ref_clover_two_flavours_exponential_source`.
+/// momenta for the pairs (1,1), (2,2) and (1,2) of `test_ref_clover_two_flavors_exponential_source`.
 #[test]
 fn test_ref_clover_mesons_with_momentum() {
     let lat = Lattice::single_node([4, 4, 4, 8]);
     let Some(u) = gauge(&lat) else { return };
-    let (s1, s2) = clover_two_flavours(&lat, &u);
+    let (s1, s2) = clover_two_flavors(&lat, &u);
     let props = [&s1, &s2];
     let table = include_str!("data/bridge_momentum_clover.txt");
     let rows: Vec<Vec<&str>> = table
@@ -189,12 +189,12 @@ fn test_ref_clover_mesons_with_momentum() {
     for f in &rows {
         let key = format!("{} {} {}", f[0], f[1], f[2]);
         if !cache.as_ref().is_some_and(|(k, _)| *k == key) {
-            let flavour = |i: usize| props[f[0].as_bytes()[i] as usize - b'1' as usize];
+            let flavor = |i: usize| props[f[0].as_bytes()[i] as usize - b'1' as usize];
             let n: [i64; 3] = std::array::from_fn(|mu| i64::from(f[2].as_bytes()[mu] - b'0'));
             let (sink, source) = channel::<Dirac>(f[1]).expect("known channel");
             let c = meson_correlator_with_momentum(
-                flavour(0),
-                flavour(1),
+                flavor(0),
+                flavor(1),
                 &sink,
                 &source,
                 &Dirac::GAMMA5,
@@ -221,12 +221,12 @@ fn test_ref_clover_mesons_with_momentum() {
 }
 
 /// Proton correlators, Bridge++'s `proton_test`: Γ = 1, γ4 and their mean (UPPER), with
-/// u = flavour 1 and d = flavour 2, and with both from flavour 1.
+/// u = flavor 1 and d = flavor 2, and with both from flavor 1.
 #[test]
 fn test_ref_clover_proton() {
     let lat = Lattice::single_node([4, 4, 4, 8]);
     let Some(u) = gauge(&lat) else { return };
-    let (s1, s2) = clover_two_flavours(&lat, &u);
+    let (s1, s2) = clover_two_flavors(&lat, &u);
     let props = [&s1, &s2];
     let identity = Dirac::GAMMA[3].mul(&Dirac::GAMMA[3]);
     let table = include_str!("data/bridge_proton_clover.txt");
@@ -245,12 +245,11 @@ fn test_ref_clover_proton() {
     // The table carries 13 significant digits.
     let tolerance = 2e-12 * scale;
     let mut worst = 0.0f64;
-    for flavours in ["12", "11"] {
-        let flavour = |i: usize| props[flavours.as_bytes()[i] as usize - b'1' as usize];
-        let proton =
-            |g| proton_correlator::<Dirac, f64>(flavour(0), flavour(1), g, [0; 3], [0; ND]);
+    for flavors in ["12", "11"] {
+        let flavor = |i: usize| props[flavors.as_bytes()[i] as usize - b'1' as usize];
+        let proton = |g| proton_correlator::<Dirac, f64>(flavor(0), flavor(1), g, [0; 3], [0; ND]);
         let (unity, gamma4) = (proton(&identity), proton(&Dirac::GAMMA[3]));
-        for f in rows.iter().filter(|f| f[0] == flavours) {
+        for f in rows.iter().filter(|f| f[0] == flavors) {
             let t: usize = f[2].parse().unwrap();
             let ours = match f[1] {
                 "UNITY" => unity[t],
@@ -263,7 +262,7 @@ fn test_ref_clover_proton() {
             worst = worst.max(diff);
             assert!(
                 diff <= tolerance,
-                "{flavours} {} t = {t}: ours {ours:?}, reference {reference:?}",
+                "{flavors} {} t = {t}: ours {ours:?}, reference {reference:?}",
                 f[1]
             );
         }
@@ -275,10 +274,10 @@ fn test_ref_clover_proton() {
     assert_eq!(rows.len(), 2 * 3 * 8);
 }
 
-/// Two clover propagators from exponential sources, for the flavours of the Bridge++ test
+/// Two clover propagators from exponential sources, for the flavors of the Bridge++ test
 /// `Spectrum_Clover_Hadron2ptFunction`.
-fn clover_two_flavours(lat: &Arc<Lattice>, u: &Field<f64, Gauge>) -> (V, V) {
-    // Each flavour has its own hopping parameter and its own source width.
+fn clover_two_flavors(lat: &Arc<Lattice>, u: &Field<f64, Gauge>) -> (V, V) {
+    // Each flavor has its own hopping parameter and its own source width.
     let solve = |kappa: f64, slope: f64| {
         let mut op = Clover::<f64>::new(
             lat,
@@ -295,10 +294,10 @@ fn clover_two_flavours(lat: &Arc<Lattice>, u: &Field<f64, Gauge>) -> (V, V) {
 }
 
 /// The unmodified Bridge++ test `Spectrum_Clover_Hadron2ptFunction`: Coulomb gauge first,
-/// then the same as `test_ref_clover_two_flavours_exponential_source`. Its `expected_result` is the
+/// then the same as `test_ref_clover_two_flavors_exponential_source`. Its `expected_result` is the
 /// first row of the table.
 #[test]
-fn test_ref_clover_two_flavours_coulomb_gauge() {
+fn test_ref_clover_two_flavors_coulomb_gauge() {
     let lat = Lattice::single_node([4, 4, 4, 8]);
     let Some(mut u) = gauge(&lat) else { return };
     let st = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
@@ -307,7 +306,7 @@ fn test_ref_clover_two_flavours_coulomb_gauge() {
     // Bridge++ printed "converged at iter = 120" and a plaquette change of 4.9e-15.
     assert_eq!(report.iterations, 120);
     assert!((plaquette(&u, &st) - before).abs() < 1e-13);
-    let (s1, s2) = clover_two_flavours(&lat, &u);
+    let (s1, s2) = clover_two_flavors(&lat, &u);
     let n = compare(
         include_str!("data/bridge_spectrum_clover_coulomb.txt"),
         &[&s1, &s2],

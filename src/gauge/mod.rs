@@ -55,14 +55,14 @@ pub fn set_unit<T: Storage>(u: &mut Field<T, Gauge>) {
     }
 }
 
-/// Average plaquette, normalised so that a unit gauge field gives 1:
+/// Average plaquette, normalized so that a unit gauge field gives 1:
 /// the mean over sites and the six planes of Re tr[U_mu(x) U_nu(x+mu) U_mu(x+nu)^† U_nu(x)^†] / Nc.
 pub fn plaquette<T: Storage>(u: &Field<T, Gauge>, st: &Stencil) -> f64 {
     let lat = u.lattice();
     let num_sites = u.num_sites();
     assert_eq!(st.num_sites(), num_sites);
     count::plaquettes(num_sites);
-    // up[mu] holds U(x + mu); zero where the stencil has no neighbour.
+    // up[mu] holds U(x + mu); zero where the stencil has no neighbor.
     let up: [Field<T, Gauge>; ND] = core::array::from_fn(|mu| shifted(u, st, mu, FWD));
     let sum = reduce_sites(num_sites, |x| {
         let mut s = 0.0;
@@ -86,7 +86,7 @@ pub fn plaquette<T: Storage>(u: &Field<T, Gauge>, st: &Stencil) -> f64 {
 const FWD: Direction = Direction::Forward;
 const BWD: Direction = Direction::Backward;
 
-/// A copy of a field of colour matrices moved by one site: the result at x is the field at
+/// A copy of a field of color matrices moved by one site: the result at x is the field at
 /// x ± mu.
 fn shifted<T: Storage>(
     u: &Field<T, Gauge>,
@@ -116,11 +116,11 @@ pub const PLANES: [(usize, usize); 6] = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3),
 /// Q the sum of the four plaquettes in the μν plane that start and end at x, all turning the
 /// same way. F is anti-Hermitian; its trace is not removed.
 ///
-/// The stencil must give a neighbour in every direction (no Dirichlet boundaries).
+/// The stencil must give a neighbor in every direction (no Dirichlet boundaries).
 pub fn field_strength(u: &Field<f64, Gauge>, st: &Stencil) -> Field<f64, Gauge> {
     assert!(
         (0..ND).all(|mu| st.boundary(mu) != Boundary::Dirichlet),
-        "field_strength needs a neighbour in every direction"
+        "field_strength needs a neighbor in every direction"
     );
     // The gauge field at x + d and at x - d.
     let plus: [_; ND] = core::array::from_fn(|d| shifted(u, st, d, FWD));

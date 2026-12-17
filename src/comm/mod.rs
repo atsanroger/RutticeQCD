@@ -20,7 +20,7 @@ pub fn opposite_face(face: usize) -> usize {
 /// reals sent (and received) there. A length of zero means the face is not exchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HaloSpec {
-    pub neighbour: [usize; FACES],
+    pub neighbor: [usize; FACES],
     pub len: [usize; FACES],
 }
 
@@ -29,7 +29,7 @@ pub struct HaloSpec {
 /// One exchange: fill the send buffers, `start`, `wait`, read the receive buffers. Between
 /// `start` and `wait` the buffers belong to the transfer (MPI reads and writes them then):
 /// the accessors and a second `start` panic. `wait` without `start` does nothing. A message
-/// is matched by its face, so when two exchanges with the same neighbour are under way at
+/// is matched by its face, so when two exchanges with the same neighbor are under way at
 /// once, every process must start them in the same order.
 pub trait HaloExchange<T>: Send {
     fn send_buffer(&mut self, face: usize) -> &mut [T];
@@ -68,7 +68,7 @@ impl<T> HaloExchange<T> for NoExchange {
     }
 }
 
-/// One process. Neighbours across the lattice boundary are local sites, so nothing is
+/// One process. Neighbors across the lattice boundary are local sites, so nothing is
 /// ever exchanged.
 pub struct SingleComm;
 
@@ -276,7 +276,7 @@ struct LocalExchange<T> {
     rank: usize,
     shared: Arc<Shared>,
     mailbox: fn(&Shared) -> &Mailbox<T>,
-    neighbour: [usize; FACES],
+    neighbor: [usize; FACES],
     send: [Vec<T>; FACES],
     recv: [Vec<T>; FACES],
     /// Between `start` and `wait`. The buffers are refused then, as `MpiExchange` refuses
@@ -290,7 +290,7 @@ impl<T: Copy + Default> LocalExchange<T> {
             rank: comm.rank,
             shared: comm.shared.clone(),
             mailbox,
-            neighbour: spec.neighbour,
+            neighbor: spec.neighbor,
             send: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
             recv: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
             under_way: false,
@@ -313,12 +313,7 @@ impl<T: Copy + Default + Send> HaloExchange<T> for LocalExchange<T> {
                 continue;
             }
             let tag = u32::try_from(face).expect("there are eight faces");
-            mailbox.send(
-                self.rank,
-                self.neighbour[face],
-                tag,
-                self.send[face].clone(),
-            );
+            mailbox.send(self.rank, self.neighbor[face], tag, self.send[face].clone());
         }
     }
 
@@ -332,13 +327,13 @@ impl<T: Copy + Default + Send> HaloExchange<T> for LocalExchange<T> {
             if self.recv[face].is_empty() {
                 continue;
             }
-            // What arrives on this face left the neighbour through its opposite face.
+            // What arrives on this face left the neighbor through its opposite face.
             let tag = u32::try_from(opposite_face(face)).expect("there are eight faces");
-            let data = mailbox.recv(self.neighbour[face], self.rank, tag, &self.shared.failed);
+            let data = mailbox.recv(self.neighbor[face], self.rank, tag, &self.shared.failed);
             assert_eq!(
                 data.len(),
                 self.recv[face].len(),
-                "neighbours disagree on a face"
+                "neighbors disagree on a face"
             );
             self.recv[face] = data;
         }
@@ -388,7 +383,7 @@ mod tests {
     /// An exchange with itself across the t faces of one rank.
     fn exchange_with_itself(lat: &Lattice) -> Box<dyn HaloExchange<f64>> {
         let mut spec = HaloSpec {
-            neighbour: [0; FACES],
+            neighbor: [0; FACES],
             len: [0; FACES],
         };
         spec.len[3] = 2;
@@ -423,15 +418,15 @@ mod tests {
 
     #[test]
     fn faces_arrive_on_the_opposite_side() {
-        // Two ranks along t: each rank's forward and backward neighbour is the other one.
+        // Two ranks along t: each rank's forward and backward neighbor is the other one.
         let got = LocalComm::run([2, 2, 2, 4], [1, 1, 1, 2], |lat| {
             let me = lat.comm.rank();
             let mut spec = HaloSpec {
-                neighbour: [me; FACES],
+                neighbor: [me; FACES],
                 len: [0; FACES],
             };
             for face in [3, ND + 3] {
-                spec.neighbour[face] = 1 - me;
+                spec.neighbor[face] = 1 - me;
                 spec.len[face] = 2;
             }
             let mut ex = lat.comm.halo_f64(&spec);

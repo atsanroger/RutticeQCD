@@ -11,7 +11,7 @@
 //
 // T, the block of D within a site (1 - kappa c_SW sigma F, or its inverse), commutes with
 // gamma_5 and is stored as RutticeQCD stores it: 72 reals per site, the block on gamma_5 = +1
-// and then the one on gamma_5 = -1, each a packed Hermitian 6 x 6 matrix (index colour +
+// and then the one on gamma_5 = -1, each a packed Hermitian 6 x 6 matrix (index color +
 // 3 spin): the six real diagonal entries, then the upper triangle row by row as (re, im).
 // In the Dirac representation gamma_5 = [[0, 1], [1, 0]], with eigenvectors
 // (e_a +- e_(a+2)) / sqrt(2).
@@ -21,7 +21,7 @@ namespace bridge_cuda {
 // -------------------------------------------------------------------------
 // out = T in, with the blocks of T (or of its inverse) in d_clover: on the whole lattice
 // (parity < 0), or in and out on the sites of `parity`. The blocks are those of every site of
-// the lattice. Every vector of the fields; the fibres of a site (hops.cuh) are its vectors,
+// the lattice. Every vector of the fields; the fibers of a site (hops.cuh) are its vectors,
 // which read the same block.
 // -------------------------------------------------------------------------
 template <typename Float>

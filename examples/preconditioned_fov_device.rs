@@ -803,7 +803,7 @@ mod device {
         }
     }
 
-    /// Re x† B x for a normalised x.
+    /// Re x† B x for a normalized x.
     fn rayleigh(pair: &mut Pair<'_>, x: &V) -> f64 {
         let mut bx = x.zeros_like();
         (pair.b)(&mut bx, x);

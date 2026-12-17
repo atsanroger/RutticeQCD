@@ -3,7 +3,7 @@
 use super::*;
 use rayon::prelude::*;
 
-/// Rows of the dense site matrix (spin ⊗ colour) and of one chiral block.
+/// Rows of the dense site matrix (spin ⊗ color) and of one chiral block.
 const DENSE: usize = 12;
 const BLOCK: usize = 6;
 /// Reals stored per site for one matrix: the two chiral blocks, γ5 = +1 first.
@@ -75,7 +75,7 @@ impl<T: Storage> CloverDiag<T> {
         out
     }
 
-    /// The dense 12 × 12 matrix T at one site, row-major (re, im), index `colour + 3 spin`.
+    /// The dense 12 × 12 matrix T at one site, row-major (re, im), index `color + 3 spin`.
     fn dense_block(&self, f: &Field<f64, Gauge>, site: usize) -> [f64; 2 * DENSE * DENSE] {
         let mut t = [0.0f64; 2 * DENSE * DENSE];
         for d in 0..DENSE {
@@ -83,7 +83,7 @@ impl<T: Storage> CloverDiag<T> {
         }
         for (plane, gamma) in self.gamma_pairs.iter().enumerate() {
             let fs = f.site(plane, site);
-            // Row (spin a, colour i), column (spin gamma.col[a], colour j):
+            // Row (spin a, color i), column (spin gamma.col[a], color j):
             // -κ c_SW (γγ)_{a, col[a]} F_{ij}
             for a in 0..4 {
                 let b = gamma.col[a];
@@ -148,7 +148,7 @@ fn pack_hermitian(m: &[f64]) -> ([f64; HERMITIAN6_REALS], f64) {
 impl<T: Storage> DiagTerm<T> for CloverDiag<T> {
     const IS_UNIT: bool = false;
     /// The count Bridge++ uses for its clover term, `Nc Nd (2 + 48 Nc)`, plus the
-    /// `2 Nc Nd` additions that combine it with the hopping term: 1776 for three colours.
+    /// `2 Nc Nd` additions that combine it with the hopping term: 1776 for three colors.
     const FLOPS_PER_SITE: usize = NC * NS * (2 + 48 * NC) + 2 * NC * NS;
 
     #[inline(always)]

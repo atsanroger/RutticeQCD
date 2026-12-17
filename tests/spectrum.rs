@@ -174,7 +174,7 @@ fn test_spectrum_axial_axial_channel_is_the_trace_with_gamma4_on_both_sides() {
     let got = meson_correlator(&s, &s, &sink, &source, &Dirac::GAMMA5);
     assert_eq!(got.len(), 8);
 
-    // γ4 = diag(1, 1, -1, -1); sink spin a, source spin b of vector k = colour + 3 b.
+    // γ4 = diag(1, 1, -1, -1); sink spin a, source spin b of vector k = color + 3 b.
     let sign = |spin: usize| if spin < 2 { 1.0 } else { -1.0 };
     let mut want = [0.0; 8];
     for site in 0..lat.num_sites() {

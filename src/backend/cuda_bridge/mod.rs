@@ -5,7 +5,7 @@
 //! A device field is the AoSoA layout of the kernels, 32 sites to a block: component `c` of
 //! site `x` is at `((x / 32) * n + c) * 32 + x % 32` for `n` components per site, the number of
 //! sites padded to a multiple of 32. The components of a spinor and of a link are in the order
-//! of the fields here (spin outermost, then colour, then real and imaginary part; a link row by
+//! of the fields here (spin outermost, then color, then real and imaginary part; a link row by
 //! row, the four directions of a site one after the other).
 //!
 //! `DeviceSpinor` is a `Vector` (of one or several vectors) and the operators are `FermionOp`
@@ -176,7 +176,7 @@ pub(crate) fn live_buffers() -> String {
 
 /// The stream-ordered memory pool of the device the fields are allocated from, made to keep
 /// what is freed for the next allocation (by default it gives it back at every
-/// synchronisation); null where the device has no pools, and then every field is a
+/// synchronization); null where the device has no pools, and then every field is a
 /// `cudaMalloc` of its own and freeing one waits for the device.
 ///
 /// The solvers and cycles make and drop work fields all the time (a few for every application
@@ -401,14 +401,14 @@ impl<T: DeviceReal> DeviceBuffer<T> {
     }
 
     fn zeros(len: usize) -> Result<Self, CudaError> {
-        let mut buffer = Self::uninitialised(len)?;
+        let mut buffer = Self::uninitialized(len)?;
         if len > 0 {
             buffer.set_zero()?;
         }
         Ok(buffer)
     }
 
-    fn uninitialised(len: usize) -> Result<Self, CudaError> {
+    fn uninitialized(len: usize) -> Result<Self, CudaError> {
         let ptr = device_alloc(len * std::mem::size_of::<T>())?;
         Ok(Self {
             ptr: ptr.cast(),
@@ -425,7 +425,7 @@ impl<T: DeviceReal> DeviceBuffer<T> {
 
     /// The reals `host` as they are, on the device.
     fn upload(host: &[T]) -> Result<Self, CudaError> {
-        let buffer = Self::uninitialised(host.len())?;
+        let buffer = Self::uninitialized(host.len())?;
         // SAFETY: both ranges hold `len` reals: the device one was allocated with that size.
         check(unsafe {
             cudaMemcpy(
@@ -586,7 +586,7 @@ impl<T: DeviceReal> DeviceGauge<T> {
         if u.lat.local != self.lat.local {
             return Err(GaugeError::LatticeMismatch);
         }
-        let mut links = must(DeviceBuffer::<T>::uninitialised(u.data.len));
+        let mut links = must(DeviceBuffer::<T>::uninitialized(u.data.len));
         // Storing the links of an operator is not counted (nor on the CPU).
         cast(&mut links, &u.data);
         self.links = links;
@@ -599,12 +599,12 @@ impl<T: DeviceReal> DeviceGauge<T> {
 /// Bridge++'s count for the eight legs of the hops of one spinor.
 const HOP_FLOPS: f64 = 1320.0;
 
-/// Counts work on the fine lattice (`meter`): `sites` sites with `fibres` spinors each (the
-/// fifth dimension times the vectors), `flops` and `spinors` read or written for every fibre,
-/// and `site_reals` read once a site (links, clover blocks), shared by its fibres. As QUDA counts
+/// Counts work on the fine lattice (`meter`): `sites` sites with `fibers` spinors each (the
+/// fifth dimension times the vectors), `flops` and `spinors` read or written for every fiber,
+/// and `site_reals` read once a site (links, clover blocks), shared by its fibers. As QUDA counts
 /// its kernels: every value a site reads from memory, the caches left out.
-fn count_fine<T>(sites: usize, fibres: usize, flops: f64, spinors: f64, site_reals: f64) {
-    let n = (sites * fibres) as f64;
+fn count_fine<T>(sites: usize, fibers: usize, flops: f64, spinors: f64, site_reals: f64) {
+    let n = (sites * fibers) as f64;
     let size = std::mem::size_of::<T>();
     let bytes = (n * spinors * 24.0 + sites as f64 * site_reals) * size as f64;
     crate::meter::add(crate::meter::Work::Fine, size, n * flops, bytes);
@@ -615,7 +615,7 @@ fn hop_link_reals(geometry: &Geometry) -> f64 {
     8.0 * 6.0 * geometry.link_rows as f64
 }
 
-/// Counts the hops of `inp` (`hops`, the parts of the several processes): eight neighbours and
+/// Counts the hops of `inp` (`hops`, the parts of the several processes): eight neighbors and
 /// the result a spinor, one more with `from`.
 fn count_hops<T: DeviceReal>(
     geometry: &Geometry,
@@ -629,10 +629,10 @@ fn count_hops<T: DeviceReal>(
     } else {
         (HOP_FLOPS, 9.0)
     };
-    let fibres = inp.ls * inp.vectors;
+    let fibers = inp.ls * inp.vectors;
     count_fine::<T>(
         inp.sites(),
-        fibres,
+        fibers,
         flops + extra_flops,
         spinors,
         hop_link_reals(geometry) + extra_site_reals,

@@ -22,7 +22,7 @@ pub enum Direction {
     Backward,
 }
 
-/// Where the neighbour of a site comes from. `wrapped` is true if the hop crossed the
+/// Where the neighbor of a site comes from. `wrapped` is true if the hop crossed the
 /// boundary of the global lattice, so the caller can apply the boundary phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -31,7 +31,7 @@ pub enum Source {
         site: usize,
         wrapped: bool,
     },
-    /// A site of the neighbouring process: position `index` in what was received on the
+    /// A site of the neighboring process: position `index` in what was received on the
     /// face in the direction of the hop.
     Buffer {
         index: usize,
@@ -44,17 +44,17 @@ const WRAPPED: u8 = 1;
 const ZERO: u8 = 2;
 const BUFFER: u8 = 4;
 
-/// Nearest-neighbour geometry of a lattice, built once and shared by kernels and `shift`.
+/// Nearest-neighbor geometry of a lattice, built once and shared by kernels and `shift`.
 pub struct Stencil {
     num_sites: usize,
     neighbor: Vec<u32>,
     flags: Vec<u8>,
     boundary: [Boundary; ND],
     /// Rank on the other side of each face.
-    neighbour_rank: [usize; FACES],
+    neighbor_rank: [usize; FACES],
     /// Whether leaving through each face crosses the boundary of the global lattice.
     at_global_boundary: [bool; FACES],
-    /// For each face, the input sites whose data the neighbour on that side needs.
+    /// For each face, the input sites whose data the neighbor on that side needs.
     send_sites: [Vec<u32>; FACES],
 }
 
@@ -69,12 +69,12 @@ impl Stencil {
         }
     }
 
-    /// All sites of the lattice; neighbours are full-lattice indices.
+    /// All sites of the lattice; neighbors are full-lattice indices.
     pub fn nearest(lat: &Lattice, boundary: [Boundary; ND]) -> Self {
         Self::build(lat, boundary, 0..lat.num_sites(), Some)
     }
 
-    /// The sites of one parity; neighbours are indices within the opposite parity.
+    /// The sites of one parity; neighbors are indices within the opposite parity.
     pub(crate) fn nearest_parity(
         lat: &Lattice,
         boundary: [Boundary; ND],
@@ -89,7 +89,7 @@ impl Stencil {
     }
 
     /// `sites` are the full-lattice indices this stencil covers, in order. `input_index`
-    /// gives the index of a full-lattice site in the field the neighbours are read from, or
+    /// gives the index of a full-lattice site in the field the neighbors are read from, or
     /// `None` if that field does not live on the site; it must increase with the site.
     fn build(
         lat: &Lattice,
@@ -133,7 +133,7 @@ impl Stencil {
                     let mut y = x;
                     y[mu] = xn;
                     let n = input_index(lat.site(y))
-                        .expect("the neighbour of a covered site holds no input");
+                        .expect("the neighbor of a covered site holds no input");
                     neighbor[k] = n as u32;
                     flags[k] = if wrapped { WRAPPED } else { 0 };
                 }
@@ -159,11 +159,11 @@ impl Stencil {
             neighbor,
             flags,
             boundary,
-            neighbour_rank: {
+            neighbor_rank: {
                 let mut rank = [lat.comm.rank(); FACES];
                 for mu in 0..ND {
-                    rank[mu] = lat.neighbour_rank(mu, Direction::Forward);
-                    rank[ND + mu] = lat.neighbour_rank(mu, Direction::Backward);
+                    rank[mu] = lat.neighbor_rank(mu, Direction::Forward);
+                    rank[ND + mu] = lat.neighbor_rank(mu, Direction::Backward);
                 }
                 rank
             },
@@ -194,12 +194,12 @@ impl Stencil {
         }
     }
 
-    /// Whether any neighbour comes from another process.
+    /// Whether any neighbor comes from another process.
     pub(crate) fn has_buffers(&self) -> bool {
         self.send_sites.iter().any(|s| !s.is_empty())
     }
 
-    /// The input sites to send through the face (mu, dir), in the order the neighbour
+    /// The input sites to send through the face (mu, dir), in the order the neighbor
     /// indexes them. Empty if that direction has a single process.
     pub(crate) fn send_sites(&self, mu: usize, dir: Direction) -> &[u32] {
         &self.send_sites[Self::leg(mu, dir)]
@@ -215,7 +215,7 @@ impl Stencil {
     /// face receives as many sites as the opposite face sends.
     pub(crate) fn halo_spec(&self, reals_per_site: usize) -> HaloSpec {
         HaloSpec {
-            neighbour: self.neighbour_rank,
+            neighbor: self.neighbor_rank,
             len: core::array::from_fn(|face| {
                 debug_assert_eq!(
                     self.send_sites[face].len(),
@@ -227,7 +227,7 @@ impl Stencil {
     }
 }
 
-/// `out(x) = inp(x ± mu)` for every outer slab. Sites whose neighbour is `Zero` are set to
+/// `out(x) = inp(x ± mu)` for every outer slab. Sites whose neighbor is `Zero` are set to
 /// the default value. No boundary phase is applied.
 pub fn shift<T, K, S>(
     out: &mut Field<T, K, S, Aos, Cpu>,
@@ -244,7 +244,7 @@ pub fn shift<T, K, S>(
     assert_eq!(out.site_len(), inp.site_len());
     assert_eq!(st.num_sites(), inp.num_sites());
     let site_len = inp.site_len();
-    // What this process receives from direction `dir` is what the neighbour there sends
+    // What this process receives from direction `dir` is what the neighbor there sends
     // through its opposite face; only that pair of faces carries data.
     let (face, back) = (Stencil::leg(mu, dir), opposite_face(Stencil::leg(mu, dir)));
     let back_dir = match dir {

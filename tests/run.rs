@@ -13,7 +13,7 @@ use ruttice::Lattice;
 use std::path::{Path, PathBuf};
 
 const WILSON_YAML: &str = include_str!("../examples/wilson_pion.yaml");
-const CLOVER_YAML: &str = include_str!("../examples/clover_two_flavours.yaml");
+const CLOVER_YAML: &str = include_str!("../examples/clover_two_flavors.yaml");
 const CLOVER_MG_YAML: &str = include_str!("../examples/clover_mg.yaml");
 const MEASUREMENTS_YAML: &str = include_str!("../examples/clover_measurements.yaml");
 
@@ -515,7 +515,7 @@ fn test_io_the_binary_file_of_bridge_is_its_text_file() {
     assert!(worst < 1e-14, "{worst:e}");
 }
 
-/// The two-flavour example, run on the Bridge++ test configuration, reproduces the
+/// The two-flavor example, run on the Bridge++ test configuration, reproduces the
 /// reference table produced with Bridge++ (tests/data).
 #[test]
 fn test_prop_clover_example_reproduces_the_reference_table() {
@@ -731,7 +731,7 @@ Measure: {channels: [PS]}
 }
 
 /// The HMC example file: one trajectory of Bridge++'s test_HMC_Domainwall_Nf2_PV, through the
-/// program; also its file is recognised as an HMC file.
+/// program; also its file is recognized as an HMC file.
 #[test]
 fn test_hmc_the_hmc_example_repeats_bridge() {
     use ruttice::app::hmc::{is_hmc_file, run_on, HmcConfig};
@@ -1302,7 +1302,7 @@ Action_F_1:
 }
 
 /// The RHMC example file: one trajectory of Bridge++'s test_HMC_Clover_RHMC_Nf2p1 (2 + 1
-/// flavours, the strange quark by a rational approximation computed by the program), to
+/// flavors, the strange quark by a rational approximation computed by the program), to
 /// Bridge++'s relative 1e-11.
 #[test]
 fn test_hmc_the_rhmc_example_repeats_bridge() {
@@ -1351,7 +1351,7 @@ fn test_hmc_the_rhmc_example_repeats_bridge() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A `rational` action (one flavour of Wilson fermions from a cold start, no Bridge++ input):
+/// A `rational` action (one flavor of Wilson fermions from a cold start, no Bridge++ input):
 /// the trajectory conserves H, and the coefficients read from Bridge++-format files in
 /// `coefficients` give the run of the computed ones.
 #[test]
@@ -1422,7 +1422,7 @@ Action_F_1:
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `even_odd` and `initial_guess` of a two-flavour action in the HMC file: one trajectory of
+/// `even_odd` and `initial_guess` of a two-flavor action in the HMC file: one trajectory of
 /// even-odd clover fermions through the program is the trajectory of `TwoFlavorEo` built by
 /// hand, number by number; with the guess the same to the precision of the solves; and a
 /// guess on a ratio action is refused.

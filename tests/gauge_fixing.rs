@@ -1,5 +1,5 @@
 //! Checks: gauge transformations and Coulomb gauge fixing. These hold for any
-//! configuration; the comparison with Bridge++ is `test_ref_clover_two_flavours_coulomb_gauge` in
+//! configuration; the comparison with Bridge++ is `test_ref_clover_two_flavors_coulomb_gauge` in
 //! `reference_runs.rs`.
 
 mod common;
@@ -24,7 +24,7 @@ fn whole() -> Arc<Lattice> {
     Lattice::single_node(GLOBAL)
 }
 
-/// Σ_x Σ_{i spatial} Re tr U_i(x): what Coulomb gauge fixing maximises.
+/// Σ_x Σ_{i spatial} Re tr U_i(x): what Coulomb gauge fixing maximizes.
 fn spatial_trace(u: &Field<f64, Gauge>) -> f64 {
     reduce_sites(u.num_sites(), |x| {
         (0..ND - 1).map(|i| link(u, i, x).trace().re).sum()

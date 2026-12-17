@@ -835,8 +835,8 @@ fn three_point(
         let sink = ProtonSink::<Dirac> {
             projection: vec![(identity, half), (Dirac::GAMMA[3], half)],
             current: match t.current_on {
-                CurrentOn::U => Flavour::U,
-                CurrentOn::D => Flavour::D,
+                CurrentOn::U => Flavor::U,
+                CurrentOn::D => Flavor::D,
             },
             gammas: std::marker::PhantomData,
         };

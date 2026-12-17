@@ -812,7 +812,7 @@ fn test_mg_frozen_polynomial_smoother() {
 
 /// How much of `P† A P` the probed coarse operator keeps: applied to a random coarse
 /// vector, against restricting A applied to the prolonged vector. The difference is the
-/// couplings to diagonal neighbours that probing leaves out.
+/// couplings to diagonal neighbors that probing leaves out.
 #[test]
 fn test_mg_probed_coarse_operator_against_the_projection() {
     let lat = Lattice::single_node([8, 8, 4, 4]);
@@ -1296,7 +1296,7 @@ fn test_mg_even_odd_pv_multigrid_solves_d() {
     };
     let like = even_random(1, 1);
 
-    // Four approximate low modes of Ã, orthonormalised.
+    // Four approximate low modes of Ã, orthonormalized.
     let mut a = PvEvenOdd::new(&op, &pv, EoForm::Right, &like);
     let hi = 1.1 * largest_magnitude(&mut a, &mut even_random(1, 162), 50);
     let mut filter = ChebyshevFilter::new(

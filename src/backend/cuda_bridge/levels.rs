@@ -52,7 +52,7 @@ pub trait LevelReal: DeviceReal {
         n_parent: i32,
         pd: i32,
     );
-    unsafe fn level_sources(e: *mut Self, colour_of: *const u32, colour: u32, sites: i32, nq: i32);
+    unsafe fn level_sources(e: *mut Self, color_of: *const u32, color: u32, sites: i32, nq: i32);
     unsafe fn dense_apply(out: *mut Self, r: *const Self, m: *const Self, n: i32, vectors: i32);
     unsafe fn coarse_adjoint(
         out: *mut Self,
@@ -76,9 +76,9 @@ pub trait LevelReal: DeviceReal {
         diag: *mut f64,
         links: *mut f64,
         r: *const Self,
-        colour_of: *const u32,
-        neighbours: *const u32,
-        colour: u32,
+        color_of: *const u32,
+        neighbors: *const u32,
+        color: u32,
         used: u32,
         sites: i32,
         nq: i32,
@@ -112,7 +112,7 @@ extern "C" {
         dense: *mut f64,
         diag: *const f64,
         links: *const f64,
-        neighbours: *const u32,
+        neighbors: *const u32,
         used: u32,
         sites: i32,
         nq: i32,
@@ -192,8 +192,8 @@ macro_rules! level_real {
             );
             fn $sources(
                 e: *mut $t,
-                colour_of: *const u32,
-                colour: u32,
+                color_of: *const u32,
+                color: u32,
                 sites: i32,
                 nq: i32,
                 stream: *mut c_void,
@@ -202,9 +202,9 @@ macro_rules! level_real {
                 diag: *mut f64,
                 links: *mut f64,
                 r: *const $t,
-                colour_of: *const u32,
-                neighbours: *const u32,
-                colour: u32,
+                color_of: *const u32,
+                neighbors: *const u32,
+                color: u32,
                 used: u32,
                 sites: i32,
                 nq: i32,
@@ -292,26 +292,26 @@ macro_rules! level_real {
             }
             unsafe fn level_sources(
                 e: *mut Self,
-                colour_of: *const u32,
-                colour: u32,
+                color_of: *const u32,
+                color: u32,
                 sites: i32,
                 nq: i32,
             ) {
-                $sources(e, colour_of, colour, sites, nq, STREAM)
+                $sources(e, color_of, color, sites, nq, STREAM)
             }
             unsafe fn level_probe(
                 diag: *mut f64,
                 links: *mut f64,
                 r: *const Self,
-                colour_of: *const u32,
-                neighbours: *const u32,
-                colour: u32,
+                color_of: *const u32,
+                neighbors: *const u32,
+                color: u32,
                 used: u32,
                 sites: i32,
                 nq: i32,
             ) {
                 $probe(
-                    diag, links, r, colour_of, neighbours, colour, used, sites, nq, STREAM,
+                    diag, links, r, color_of, neighbors, color, used, sites, nq, STREAM,
                 )
             }
         }
@@ -338,7 +338,7 @@ fn dense_of<T: LevelReal>(
     let dense_from = |sites: usize,
                       diag: &DeviceBuffer<f64>,
                       links: &DeviceBuffer<f64>,
-                      neighbours: &DeviceTable|
+                      neighbors: &DeviceTable|
      -> Result<(DeviceBuffer<f64>, usize), CudaError> {
         let n = sites * nq;
         let dense = DeviceBuffer::<f64>::zeros(2 * n * n)?;
@@ -349,7 +349,7 @@ fn dense_of<T: LevelReal>(
                 dense.ptr,
                 diag.ptr,
                 links.ptr,
-                neighbours.ptr,
+                neighbors.ptr,
                 probed.used,
                 sites as i32,
                 nq as i32,
@@ -363,7 +363,7 @@ fn dense_of<T: LevelReal>(
             last.sites(),
             last.diag_f64(),
             &probed.links,
-            &probed.neighbours,
+            &probed.neighbors,
         );
     }
     // Every matrix of a site to its place in the whole level, summed over the processes (the
@@ -384,22 +384,22 @@ fn dense_of<T: LevelReal>(
     }
     lat.comm.sum(&mut all_diag);
     lat.comm.sum(&mut all_links);
-    let mut neighbours = vec![0u32; 2 * ND * total];
+    let mut neighbors = vec![0u32; 2 * ND * total];
     for g in 0..total {
         let c = lat.global_site_coords(g);
         for mu in 0..ND {
             let (mut f, mut b) = (c, c);
             f[mu] = (c[mu] + 1) % lat.global[mu];
             b[mu] = (c[mu] + lat.global[mu] - 1) % lat.global[mu];
-            neighbours[mu * total + g] = site_index(&f, &lat.global) as u32;
-            neighbours[(ND + mu) * total + g] = site_index(&b, &lat.global) as u32;
+            neighbors[mu * total + g] = site_index(&f, &lat.global) as u32;
+            neighbors[(ND + mu) * total + g] = site_index(&b, &lat.global) as u32;
         }
     }
     dense_from(
         total,
         &DeviceBuffer::from_host(&all_diag)?,
         &DeviceBuffer::from_host(&all_links)?,
-        &DeviceTable::from_host(&neighbours)?,
+        &DeviceTable::from_host(&neighbors)?,
     )
 }
 
@@ -486,7 +486,7 @@ fn dense_map<T: LevelReal>(
             )
         }
     }
-    let mut converted = DeviceBuffer::<T>::uninitialised(out.len)?;
+    let mut converted = DeviceBuffer::<T>::uninitialized(out.len)?;
     convert(&mut converted, &out);
     Ok(converted)
 }
@@ -603,7 +603,7 @@ impl<T: LevelReal> Level<T> {
                 pd as i32,
             );
         }
-        let mut q = DeviceBuffer::<T>::uninitialised(q64.len)?;
+        let mut q = DeviceBuffer::<T>::uninitialized(q64.len)?;
         convert(&mut q, &q64);
         Ok(Self {
             lat,
@@ -682,15 +682,15 @@ impl<T: LevelReal> Level<T> {
 /// precision, the sites they come from, and the directions that are used.
 struct Probed {
     links: DeviceBuffer<f64>,
-    neighbours: DeviceTable,
+    neighbors: DeviceTable,
     used: u32,
 }
 
 /// The operator of `level` from that of the level above (`apply`), by probing as
 /// `LevelOp::probe` of the CPU: sources c_μ apart, c_μ the smallest divisor of the extent from 3
-/// up (or the extent), share no neighbour. Also the applications of the operator above. The
-/// colours go by the global coordinates, so a ghost (a site of the neighbouring process) has
-/// the colour of the site it stands for.
+/// up (or the extent), share no neighbor. Also the applications of the operator above. The
+/// colors go by the global coordinates, so a ghost (a site of the neighboring process) has
+/// the color of the site it stands for.
 fn probe<T: LevelReal>(
     level: &Level<T>,
     apply: &mut dyn FnMut(&mut DeviceCoarse<T>, &DeviceCoarse<T>),
@@ -703,7 +703,7 @@ fn probe<T: LevelReal>(
     let lat = &level.lat;
     let ext = lat.global;
     let total = lat.num_sites();
-    let (neighbours, ghosts) = CoarseGhosts::tables(lat)?;
+    let (neighbors, ghosts) = CoarseGhosts::tables(lat)?;
     // A direction of extent 1 is in the block; of extent 2 its two hops are the same one.
     let used = (0..2 * ND)
         .filter(|&d| {
@@ -711,19 +711,19 @@ fn probe<T: LevelReal>(
             !(e == 1 || (e == 2 && d >= ND))
         })
         .fold(0u32, |m, d| m | (1 << d));
-    let colours: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
-    let n_colours: usize = colours.iter().product();
-    let colour = |c: [usize; ND]| {
+    let colors: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
+    let n_colors: usize = colors.iter().product();
+    let color = |c: [usize; ND]| {
         (0..ND)
             .rev()
-            .fold(0, |s, mu| s * colours[mu] + c[mu] % colours[mu]) as u32
+            .fold(0, |s, mu| s * colors[mu] + c[mu] % colors[mu]) as u32
     };
-    let mut colour_of: Vec<u32> = (0..total).map(|t| colour(lat.global_coords(t))).collect();
+    let mut color_of: Vec<u32> = (0..total).map(|t| color(lat.global_coords(t))).collect();
     if let Some(g) = &ghosts {
-        colour_of.extend(g.ghost_coords.iter().map(|&c| colour(c)));
+        color_of.extend(g.ghost_coords.iter().map(|&c| color(c)));
     }
-    let colour_table = DeviceTable::from_host(&colour_of)?;
-    let neighbour_table = DeviceTable::from_host(&neighbours)?;
+    let color_table = DeviceTable::from_host(&color_of)?;
+    let neighbor_table = DeviceTable::from_host(&neighbors)?;
     let matrix = 2 * nq * nq;
     let diag = DeviceBuffer::<f64>::zeros(matrix * total)?;
     let links = DeviceBuffer::<f64>::zeros(2 * ND * matrix * total)?;
@@ -731,18 +731,10 @@ fn probe<T: LevelReal>(
     let mut p = must(DeviceCoarse::<T>::zeros(level.parent_sites, level.pd, nq));
     let mut ap = p.zeros_like();
     let mut applications = 0;
-    for colour in 0..n_colours as u32 {
+    for color in 0..n_colors as u32 {
         crate::solver::preconditioner::multigrid::count::copy(e.data.len, std::mem::size_of::<T>());
-        // SAFETY: a field of nq vectors on this level's lattice and its table of colours.
-        unsafe {
-            T::level_sources(
-                e.data.ptr,
-                colour_table.ptr,
-                colour,
-                total as i32,
-                nq as i32,
-            )
-        };
+        // SAFETY: a field of nq vectors on this level's lattice and its table of colors.
+        unsafe { T::level_sources(e.data.ptr, color_table.ptr, color, total as i32, nq as i32) };
         level.prolong(&mut p, &e, false);
         apply(&mut ap, &p);
         let r = level.restrict(&ap);
@@ -754,22 +746,22 @@ fn probe<T: LevelReal>(
                 diag.ptr,
                 links.ptr,
                 r.data.ptr,
-                colour_table.ptr,
-                neighbour_table.ptr,
-                colour,
+                color_table.ptr,
+                neighbor_table.ptr,
+                color,
                 used,
                 total as i32,
                 nq as i32,
             );
         }
     }
-    let op = DeviceCoarseOp::from_parts(diag, &links, &neighbours, &vec![0; total], nq, false)?
+    let op = DeviceCoarseOp::from_parts(diag, &links, &neighbors, &vec![0; total], nq, false)?
         .with_ghosts(ghosts.map(Rc::new));
     Ok((
         op,
         Probed {
             links,
-            neighbours: neighbour_table,
+            neighbors: neighbor_table,
             used,
         },
         applications,
@@ -1037,8 +1029,8 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
                 op.sites(),
                 op.dim(),
             );
-            let out = DeviceBuffer::<f64>::uninitialised(diag.len)?;
-            let scratch = DeviceBuffer::<f64>::uninitialised(2 * diag.len)?;
+            let out = DeviceBuffer::<f64>::uninitialized(diag.len)?;
+            let scratch = DeviceBuffer::<f64>::uninitialized(2 * diag.len)?;
             assert!(
                 op.dim() <= 1024,
                 "the |H|⁻¹ kernels: dim {} above 1024",
@@ -1059,7 +1051,7 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
                 );
             }
             launched();
-            let mut converted = DeviceBuffer::<T>::uninitialised(out.len)?;
+            let mut converted = DeviceBuffer::<T>::uninitialized(out.len)?;
             convert(&mut converted, &out);
             abs_blocks.push(converted);
         }
@@ -1110,17 +1102,17 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
             return self.adjoint_across(ghosts);
         }
         let (sites, dim) = (self.sites(), self.dim());
-        let (neighbours, odd) = self.tables();
+        let (neighbors, odd) = self.tables();
         // Every hop is a permutation of the sites: Y = its inverse at X.
         let mut from = vec![0u32; 2 * ND * sites];
         for d in 0..2 * ND {
             for y in 0..sites {
-                from[d * sites + neighbours[d * sites + y] as usize] = y as u32;
+                from[d * sites + neighbors[d * sites + y] as usize] = y as u32;
             }
         }
         let from_table = DeviceTable::from_host(&from)?;
-        let diag = DeviceBuffer::<f64>::uninitialised(self.diag_f64().len)?;
-        let links = DeviceBuffer::<T>::uninitialised(self.links().len)?;
+        let diag = DeviceBuffer::<f64>::uninitialized(self.diag_f64().len)?;
+        let links = DeviceBuffer::<T>::uninitialized(self.links().len)?;
         crate::solver::preconditioner::multigrid::count::copy(
             diag.len + links.len,
             std::mem::size_of::<T>(),
@@ -1161,11 +1153,11 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
             self.dim().is_multiple_of(2),
             "coarse_adjoint_pass_kernel takes an even dimension"
         );
-        let (sites, (neighbours, _)) = (self.sites(), self.tables());
+        let (sites, (neighbors, _)) = (self.sites(), self.tables());
         let mut from = vec![0u32; 2 * ND * sites];
         for d in 0..2 * ND {
             for y in 0..sites {
-                from[d * sites + neighbours[d * sites + y] as usize] = y as u32;
+                from[d * sites + neighbors[d * sites + y] as usize] = y as u32;
             }
         }
         Ok(Some(AdjointPass {
@@ -1175,19 +1167,19 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
     }
 
     /// `adjoint` on a lattice cut between processes: Y = the site hop d of X comes from in the
-    /// adjoint is X's neighbour the other way, maybe a ghost, whose links come from the
-    /// neighbouring process (exchanged on the host, once); the links of the adjoint are their
+    /// adjoint is X's neighbor the other way, maybe a ghost, whose links come from the
+    /// neighboring process (exchanged on the host, once); the links of the adjoint are their
     /// conjugate transposes, made on the host (a copy with signs: the same numbers as the
     /// kernel's).
     fn adjoint_across(&self, ghosts: &Rc<CoarseGhosts>) -> Result<Self, Box<dyn Error>> {
         let (sites, dim) = (self.sites(), self.dim());
-        let (neighbours, odd) = self.tables();
+        let (neighbors, odd) = self.tables();
         let matrix = 2 * dim * dim;
         let mut from = vec![0u32; 2 * ND * sites];
         for d in 0..2 * ND {
             let back = (d + ND) % (2 * ND);
             from[d * sites..(d + 1) * sites]
-                .copy_from_slice(&neighbours[back * sites..(back + 1) * sites]);
+                .copy_from_slice(&neighbors[back * sites..(back + 1) * sites]);
         }
         // The links of every site, all directions together, and those of the ghosts.
         let links = self.links().download()?;
@@ -1220,7 +1212,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
                 }
             }
         }
-        let diag = DeviceBuffer::<f64>::uninitialised(self.diag_f64().len)?;
+        let diag = DeviceBuffer::<f64>::uninitialized(self.diag_f64().len)?;
         // SAFETY: the blocks of this lattice and as many places for those of the adjoint.
         unsafe {
             f64::coarse_adjoint(
@@ -1233,7 +1225,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
             );
         }
         let links = DeviceBuffer::<f64>::from_host(&adjoint)?;
-        let mut converted = DeviceBuffer::<T>::uninitialised(links.len)?;
+        let mut converted = DeviceBuffer::<T>::uninitialized(links.len)?;
         convert(&mut converted, &links);
         Ok(
             Self::from_device_links(diag, converted, &from, odd, dim, self.has_even_odd())?

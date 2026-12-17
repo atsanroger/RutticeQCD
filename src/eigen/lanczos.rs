@@ -116,7 +116,7 @@ pub struct LanczosParams {
 /// The eigenpairs found, in the order asked for.
 pub struct Eigenpairs<V> {
     pub values: Vec<f64>,
-    /// Normalised.
+    /// Normalized.
     pub vectors: Vec<V>,
     /// |A x − λ x| of each.
     pub residuals: Vec<f64>,
@@ -379,7 +379,7 @@ pub fn lanczos<V: Vector, A: LinearFn<V>>(
 }
 
 /// The Rayleigh-Ritz procedure of A on the orthonormal vectors `x`: (λ, |A z − λ z|, z) for
-/// each eigenpair of x† A x, z normalised. A is applied twice per vector, one vector at a time.
+/// each eigenpair of x† A x, z normalized. A is applied twice per vector, one vector at a time.
 fn rayleigh_ritz<V: Vector, A: LinearFn<V>>(
     b: &mut Operator<'_, V, A>,
     x: &[V],

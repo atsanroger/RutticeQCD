@@ -130,7 +130,7 @@ impl Lattice {
     }
 
     /// Rank of the process next to this one in direction (mu, dir), periodically.
-    pub(crate) fn neighbour_rank(&self, mu: usize, dir: Direction) -> usize {
+    pub(crate) fn neighbor_rank(&self, mu: usize, dir: Direction) -> usize {
         let mut p = self.grid_position();
         let n = self.grid[mu];
         p[mu] = match dir {
@@ -200,14 +200,14 @@ mod tests {
     }
 
     #[test]
-    fn neighbours_wrap_around_the_process_grid() {
+    fn neighbors_wrap_around_the_process_grid() {
         let got = LocalComm::run([4, 6, 4, 8], [2, 3, 1, 1], |lat| {
             let (f, b) = (Direction::Forward, Direction::Backward);
             (
                 lat.grid_position(),
-                [lat.neighbour_rank(0, f), lat.neighbour_rank(0, b)],
-                [lat.neighbour_rank(1, f), lat.neighbour_rank(1, b)],
-                lat.neighbour_rank(2, f),
+                [lat.neighbor_rank(0, f), lat.neighbor_rank(0, b)],
+                [lat.neighbor_rank(1, f), lat.neighbor_rank(1, b)],
+                lat.neighbor_rank(2, f),
                 [lat.at_global_boundary(1, f), lat.at_global_boundary(1, b)],
             )
         });

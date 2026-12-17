@@ -4,7 +4,7 @@ use crate::kernel::Cplx;
 
 type C64 = Cplx<f64>;
 
-/// Minimises `|| beta e1 - H y ||` for an upper Hessenberg matrix H that grows by one
+/// Minimizes `|| beta e1 - H y ||` for an upper Hessenberg matrix H that grows by one
 /// column per Arnoldi step, by Givens rotations. After `k` columns H is (k+1) × k.
 pub(crate) struct HessenbergLsq {
     capacity: usize,
@@ -79,7 +79,7 @@ impl HessenbergLsq {
         self.residual()
     }
 
-    /// The minimiser `y` (length `len()`). A direction whose diagonal entry vanished gets
+    /// The minimizer `y` (length `len()`). A direction whose diagonal entry vanished gets
     /// coefficient zero.
     pub fn solve(&self, y: &mut [C64]) {
         let k = self.len;

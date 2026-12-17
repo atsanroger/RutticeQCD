@@ -110,7 +110,7 @@ serde_yaml_ng = "0.10"
 libc = "0.2"
 
 [lints.clippy]
-# Lattice, spin and colour indices (mu, a, c) are written as explicit index loops so the
+# Lattice, spin and color indices (mu, a, c) are written as explicit index loops so the
 # code reads like the formulas it implements.
 needless_range_loop = "allow"
 

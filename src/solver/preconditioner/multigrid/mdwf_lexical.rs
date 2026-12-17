@@ -50,10 +50,10 @@ pub enum MdwfSmoother {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MdwfCoarse {
     /// `P† D C_PV^-1 P`, from the parts of D with the exact site-local `C_PV^-1` as a right
-    /// factor: reaches the eight neighbouring aggregates exactly.
+    /// factor: reaches the eight neighboring aggregates exactly.
     RightPreconditioned,
     /// `P† A P` of the operator of the cycle, found by probing and cut down to the eight
-    /// neighbouring aggregates.
+    /// neighboring aggregates.
     Galerkin,
     /// `R A P` with a restriction of its own, from test vectors smoothed with A†; found by
     /// probing like `Galerkin`. A is not Γ5-Hermitian, so what its smoother leaves is not

@@ -10,15 +10,15 @@ use std::os::raw::{c_int, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// The world communicator, and the lock that serialises the calls made through it.
+/// The world communicator, and the lock that serializes the calls made through it.
 #[derive(Clone)]
 struct World {
     raw: ffi::MPI_Comm,
     calls: Arc<Mutex<()>>,
 }
 
-// SAFETY: `raw` is the handle of MPI_COMM_WORLD, which stays valid from initialisation to
-// finalisation and is not changed by anything here. MPI was initialised with at least
+// SAFETY: `raw` is the handle of MPI_COMM_WORLD, which stays valid from initialization to
+// finalization and is not changed by anything here. MPI was initialized with at least
 // `Threading::Serialized` (checked in `run`), and every call through the handle is made
 // while holding `calls`, so calls from different threads never overlap.
 unsafe impl Send for World {}
@@ -45,13 +45,13 @@ pub struct MpiComm {
     world: World,
 }
 
-/// Initialise MPI, call `f` with the communicator of all processes, and finalise.
+/// Initialize MPI, call `f` with the communicator of all processes, and finalize.
 ///
 /// Everything that holds the communicator (lattices, fields, operators) must be dropped
 /// before `f` returns. If `f` panics, all processes are aborted.
 pub fn run<R>(f: impl FnOnce(Arc<MpiComm>) -> R) -> R {
     let (universe, threading) = mpi::initialize_with_threading(Threading::Serialized)
-        .expect("MPI has already been initialised");
+        .expect("MPI has already been initialized");
     assert!(
         matches!(threading, Threading::Serialized | Threading::Multiple),
         "the MPI library does not support calls from more than one thread"
@@ -70,7 +70,7 @@ pub fn run<R>(f: impl FnOnce(Arc<MpiComm>) -> R) -> R {
             assert_eq!(
                 Arc::strong_count(&comm),
                 1,
-                "something still holds the communicator at finalisation"
+                "something still holds the communicator at finalization"
             );
             drop(comm);
             drop(universe);
@@ -100,7 +100,7 @@ impl Comm for MpiComm {
         let n = x.len();
         let mut all = vec![0.0f64; n * self.size];
         {
-            let _serialised = self.world.lock();
+            let _serialized = self.world.lock();
             // SAFETY: `x` holds `n` doubles and `all` room for `n` from each of the `size`
             // processes; both outlive the call, which blocks until it is complete, and they
             // do not overlap. Every process passes the same `n` (the callers reduce the same
@@ -136,7 +136,7 @@ impl Comm for MpiComm {
         let root = self.rank == 0;
         let mine = count(x.len());
         let mut counts: Vec<c_int> = vec![0; if root { self.size } else { 0 }];
-        let _serialised = self.world.lock();
+        let _serialized = self.world.lock();
         // SAFETY: one int is sent from `mine`; on rank 0 `counts` has room for one int per
         // process, and the other ranks' receive buffer is not used by MPI. The call blocks
         // until the buffers are no longer needed.
@@ -210,7 +210,7 @@ impl Comm for MpiComm {
 struct MpiExchange<T> {
     world: World,
     datatype: ffi::MPI_Datatype,
-    neighbour: [c_int; FACES],
+    neighbor: [c_int; FACES],
     send: [Vec<T>; FACES],
     recv: [Vec<T>; FACES],
     /// Not empty exactly between `start` and `wait`. While it is not, MPI may read the
@@ -228,8 +228,8 @@ impl<T: Copy + Default> MpiExchange<T> {
         Self {
             world: comm.world.clone(),
             datatype,
-            neighbour: spec
-                .neighbour
+            neighbor: spec
+                .neighbor
                 .map(|rank| c_int::try_from(rank).expect("MPI ranks fit in an int")),
             send: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
             recv: core::array::from_fn(|face| vec![T::default(); spec.len[face]]),
@@ -241,7 +241,7 @@ impl<T: Copy + Default> MpiExchange<T> {
         if self.requests.is_empty() {
             return;
         }
-        let _serialised = self.world.lock();
+        let _serialized = self.world.lock();
         // SAFETY: `requests` holds the live requests created by `start`, and the buffers
         // they refer to are still in place. After the call all of them are complete.
         let code = unsafe {
@@ -267,12 +267,12 @@ impl<T: Copy + Default + Send> HaloExchange<T> for MpiExchange<T> {
             self.requests.is_empty(),
             "the exchange is already under way"
         );
-        let _serialised = self.world.lock();
+        let _serialized = self.world.lock();
         for face in 0..FACES {
             if self.recv[face].is_empty() {
                 continue;
             }
-            // What arrives on a face left the neighbour through its opposite face.
+            // What arrives on a face left the neighbor through its opposite face.
             let tag = count(opposite_face(face));
             // SAFETY: a zeroed request handle is a valid value to be overwritten by MPI.
             let mut request: ffi::MPI_Request = unsafe { core::mem::zeroed() };
@@ -284,7 +284,7 @@ impl<T: Copy + Default + Send> HaloExchange<T> for MpiExchange<T> {
                     self.recv[face].as_mut_ptr().cast::<c_void>(),
                     count(self.recv[face].len()),
                     self.datatype,
-                    self.neighbour[face],
+                    self.neighbor[face],
                     tag,
                     self.world.raw,
                     &mut request,
@@ -305,7 +305,7 @@ impl<T: Copy + Default + Send> HaloExchange<T> for MpiExchange<T> {
                     self.send[face].as_ptr().cast::<c_void>(),
                     count(self.send[face].len()),
                     self.datatype,
-                    self.neighbour[face],
+                    self.neighbor[face],
                     count(face),
                     self.world.raw,
                     &mut request,
@@ -330,7 +330,7 @@ impl<T> Drop for MpiExchange<T> {
     fn drop(&mut self) {
         // MPI must not be left holding pointers into buffers that are about to be freed.
         if !self.requests.is_empty() {
-            let _serialised = self.world.lock();
+            let _serialized = self.world.lock();
             // SAFETY: as in `finish`.
             unsafe {
                 ffi::MPI_Waitall(

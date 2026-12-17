@@ -78,7 +78,7 @@ pub fn kinetic_energy(p: &Field<f64, Gauge>) -> f64 {
 }
 
 /// U made unitary again as Bridge++ does it for SU(3) (`reunit_SU3`): the first row
-/// normalised, the second made orthogonal to it and normalised, the third the complex
+/// normalized, the second made orthogonal to it and normalized, the third the complex
 /// conjugate of their cross product.
 pub(crate) fn reunitarize(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
     let [r0, r1, _] = m.0;
@@ -342,7 +342,7 @@ mod tests {
         }
     }
 
-    /// The force of two flavours of Wilson fermions, on the links and on stout links.
+    /// The force of two flavors of Wilson fermions, on the links and on stout links.
     #[test]
     fn wilson_force_is_the_derivative() {
         use crate::fermion::{Wilson, WilsonParams};
@@ -391,7 +391,7 @@ mod tests {
         }
     }
 
-    /// The force of two flavours of clover fermions, on the links and on stout links.
+    /// The force of two flavors of clover fermions, on the links and on stout links.
     #[test]
     fn clover_force_is_the_derivative() {
         use crate::fermion::{Clover, CloverParams};
@@ -904,8 +904,8 @@ mod tests {
         assert!(chrono.md_iterations * 10 < plain.md_iterations * 9);
     }
 
-    /// The forces of Möbius domain-wall fermions: two flavours (on the whole lattice and
-    /// even-odd), and two over two Pauli-Villars flavours, on stout links.
+    /// The forces of Möbius domain-wall fermions: two flavors (on the whole lattice and
+    /// even-odd), and two over two Pauli-Villars flavors, on stout links.
     /// Solving with Neff's D Q changes neither the action nor the force, on all sites,
     /// even-odd and for the ratio to Pauli-Villars.
     #[test]
@@ -1520,9 +1520,9 @@ mod tests {
         );
     }
 
-    /// One flavour of clover fermions by rational approximation (RHMC), on stout links: the
+    /// One flavor of clover fermions by rational approximation (RHMC), on stout links: the
     /// force, and the heat bath (S = |ξ|² at the start, to the error of the approximations);
-    /// and the ratio of two clover operators, which the 2 + 1 flavours need too.
+    /// and the ratio of two clover operators, which the 2 + 1 flavors need too.
     #[test]
     fn rational_and_clover_ratio_forces_are_the_derivatives() {
         use crate::fermion::{Clover, CloverParams};

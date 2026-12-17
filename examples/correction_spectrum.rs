@@ -1,4 +1,4 @@
-//! The factorised coarse correction C of the even-odd Pauli-Villars multigrid with exact coarse
+//! The factorized coarse correction C of the even-odd Pauli-Villars multigrid with exact coarse
 //! solves, on its own: C Ã maps the fine space into the range of C, of the dimension N_c of the
 //! coarse space, so its non-zero eigenvalues are those of K = U† C Ã U for an orthonormal basis
 //! U of that range. For a Galerkin correction of Ã itself K would be the identity; the farther

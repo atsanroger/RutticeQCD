@@ -1,4 +1,4 @@
-//! Sources of point-to-all propagators: twelve vectors, one for each spin and colour.
+//! Sources of point-to-all propagators: twelve vectors, one for each spin and color.
 
 use super::NUM_SOURCES;
 use crate::kernel::{Number, SPINOR_REALS};

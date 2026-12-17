@@ -37,22 +37,22 @@ namespace {
     }
 
     template <typename Float>
-    void sources_any(Float* d_e, const unsigned* d_colour, unsigned colour, int n_sites, int nq,
+    void sources_any(Float* d_e, const unsigned* d_color, unsigned color, int n_sites, int nq,
                      cudaStream_t stream)
     {
         dim3 grid(blocks_for(n_sites * nq), nq);
         bridge_cuda::level_sources_kernel<Float><<<grid, BLOCK_SIZE, 0, stream>>>(
-            d_e, d_colour, colour, n_sites, nq);
+            d_e, d_color, color, n_sites, nq);
     }
 
     template <typename Float>
-    void probe_any(double* d_diag, double* d_links, const Float* d_r, const unsigned* d_colour,
-                   const unsigned* d_neighbours, unsigned colour, unsigned used, int n_sites, int nq,
+    void probe_any(double* d_diag, double* d_links, const Float* d_r, const unsigned* d_color,
+                   const unsigned* d_neighbors, unsigned color, unsigned used, int n_sites, int nq,
                    cudaStream_t stream)
     {
         dim3 grid(blocks_for(n_sites * nq), nq);
         bridge_cuda::level_probe_kernel<Float><<<grid, BLOCK_SIZE, 0, stream>>>(
-            d_diag, d_links, d_r, d_colour, d_neighbours, colour, used, n_sites, nq);
+            d_diag, d_links, d_r, d_color, d_neighbors, color, used, n_sites, nq);
     }
 }
 
@@ -78,16 +78,16 @@ void bridge_cuda_level_basis_##SUFFIX(                                          
     basis_any<Float>(d_q, d_tests, d_members, n_blocks, n_t, bs, n_parent, pd, stream);         \
 }                                                                                               \
 void bridge_cuda_level_sources_##SUFFIX(                                                         \
-    Float* d_e, const unsigned* d_colour, unsigned colour, int n_sites, int nq, cudaStream_t stream) \
+    Float* d_e, const unsigned* d_color, unsigned color, int n_sites, int nq, cudaStream_t stream) \
 {                                                                                               \
-    sources_any<Float>(d_e, d_colour, colour, n_sites, nq, stream);                             \
+    sources_any<Float>(d_e, d_color, color, n_sites, nq, stream);                             \
 }                                                                                               \
 void bridge_cuda_level_probe_##SUFFIX(                                                           \
-    double* d_diag, double* d_links, const Float* d_r, const unsigned* d_colour,                \
-    const unsigned* d_neighbours, unsigned colour, unsigned used, int n_sites, int nq,          \
+    double* d_diag, double* d_links, const Float* d_r, const unsigned* d_color,                \
+    const unsigned* d_neighbors, unsigned color, unsigned used, int n_sites, int nq,          \
     cudaStream_t stream)                                                                        \
 {                                                                                               \
-    probe_any<Float>(d_diag, d_links, d_r, d_colour, d_neighbours, colour, used, n_sites, nq, stream); \
+    probe_any<Float>(d_diag, d_links, d_r, d_color, d_neighbors, color, used, n_sites, nq, stream); \
 }
 
 LEVEL_FUNCTIONS(f32, float)
@@ -118,11 +118,11 @@ void bridge_cuda_coarse_adjoint_f64(double* d_out, const double* d_m, const unsi
 }
 
 void bridge_cuda_level_dense(
-    double* d_dense, const double* d_diag, const double* d_links, const unsigned* d_neighbours,
+    double* d_dense, const double* d_diag, const double* d_links, const unsigned* d_neighbors,
     unsigned used, int n_sites, int nq, cudaStream_t stream)
 {
     bridge_cuda::level_dense_kernel<<<get_grid_size(static_cast<size_t>(n_sites) * nq), BLOCK_SIZE, 0, stream>>>(
-        d_dense, d_diag, d_links, d_neighbours, used, n_sites, nq);
+        d_dense, d_diag, d_links, d_neighbors, used, n_sites, nq);
 }
 
 } // extern "C"

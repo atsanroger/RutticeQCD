@@ -603,7 +603,7 @@ impl Remez {
             return None;
         }
         // On each piece the error has one sign: the largest |error|, from the largest on the
-        // grid refined by golden section between its neighbours (a piece may hold more than
+        // grid refined by golden section between its neighbors (a piece may hold more than
         // one bump, the endpoint of the interval and one inside), or an endpoint.
         let g = 0.5 * (5.0_f64.sqrt() - 1.0);
         let mut points = Vec::with_capacity(2 * n + 2);

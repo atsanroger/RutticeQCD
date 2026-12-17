@@ -34,7 +34,7 @@ keyword_enum! {
         /// The NERSC format: a text header, then the links.
         Nersc => ["NERSC"],
         Ildg => ["ILDG"],
-        /// A lattice-colour-matrix record of the SciDAC QIO library, in a LIME container.
+        /// A lattice-color-matrix record of the SciDAC QIO library, in a LIME container.
         Scidac => ["SciDAC", "QIO"],
         /// The dataset `gauge` of an HDF5 file (a program built with the feature `hdf5`).
         Hdf5 => ["HDF5"],
@@ -170,10 +170,10 @@ keyword_enum! {
 
 keyword_enum! {
     pub enum SourceType {
-        /// A unit source at one site, twelve columns (colour × spin).
+        /// A unit source at one site, twelve columns (color × spin).
         Local => ["Local", "Point"],
         /// Wilson and clover: smeared sources on the time slice of `source_position`, the
-        /// wave function exp(−slope r^power), normalised (`slope`, `power`). Gauge dependent:
+        /// wave function exp(−slope r^power), normalized (`slope`, `power`). Gauge dependent:
         /// see `GaugeFixing`.
         Exponential => ["Exponential"],
     }

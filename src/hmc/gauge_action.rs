@@ -11,7 +11,7 @@ use crate::{for_sites, Boundary, Field, Gauge, Stencil, ND};
 pub(crate) use crate::gauge::paths::Step;
 pub(crate) use crate::gauge::smearing::traceless_antihermitian;
 
-/// The plaquette action S_G = β Σ_P (1 − Re tr U_P / 3), with the normalisation of Bridge++
+/// The plaquette action S_G = β Σ_P (1 − Re tr U_P / 3), with the normalization of Bridge++
 /// (`Action_G_Plaq`): β (1 − ⟨plaquette⟩) times the number of plaquettes.
 #[derive(Clone, Copy, Debug)]
 pub struct PlaquetteAction {
@@ -34,7 +34,7 @@ impl PlaquetteAction {
         self.beta * (1.0 - plaquette(u, &st)) * lat.num_global_sites() as f64 * planes
     }
 
-    /// The force on the momenta, −∂S_G/∂U as the momenta are normalised (iP = i P^a T^a,
+    /// The force on the momenta, −∂S_G/∂U as the momenta are normalized (iP = i P^a T^a,
     /// H = ½ |iP|²): F_μ(x) = −(β/3) TA[U_μ(x) Σ_μ(x)†], TA the traceless anti-Hermitian part.
     pub fn force(&self, u: &Field<f64, Gauge>) -> Field<f64, Gauge> {
         // The staples walked site by site through the links and a halo one site deep, with

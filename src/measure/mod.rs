@@ -1,7 +1,7 @@
 //! Sources and hadron correlators.
 //!
 //! A propagator from one source point is a spinor field with twelve vectors: vector
-//! `k = colour + 3 * spin` is the solution for a unit source in that spin and colour.
+//! `k = color + 3 * spin` is the solution for a unit source in that spin and color.
 //! `source` makes the sources, `meson` and `baryon` the correlators and their sinks,
 //! `three_point` the three-point functions; this module holds what they share: the view of a propagator and the sum over time slices with a momentum.
 
@@ -12,7 +12,7 @@ mod three_point;
 
 pub use baryon::{proton_correlator, ProtonSink};
 pub use three_point::{
-    conserved_charge, current_insertion, sequential_source, Flavour, Sink, SiteMatrix,
+    conserved_charge, current_insertion, sequential_source, Flavor, Sink, SiteMatrix,
 };
 
 pub use meson::{
@@ -57,7 +57,7 @@ impl<'a, T: Storage> Propagator<'a, T> {
     }
 }
 
-/// Element of the propagator at one site: sink (spin `a`, colour `i`), source vector `k`.
+/// Element of the propagator at one site: sink (spin `a`, color `i`), source vector `k`.
 #[inline(always)]
 pub(crate) fn element<T: Storage>(site: &[T], a: usize, i: usize, k: usize) -> C64 {
     let at = k * SPINOR_REALS + 2 * (i + NC * a);
