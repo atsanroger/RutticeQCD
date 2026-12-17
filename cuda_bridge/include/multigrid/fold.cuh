@@ -46,7 +46,7 @@ struct FoldGeometry {
     // face lattice (fermion/hops.cuh, index_in_aggregate_face), for the field on the whole lattice
     // that is zero off the face; only the sites of the face are read. neighbor < 0: all sites.
     int neighbor;
-    int block[4];
+    int block[NDim];
 };
 
 __device__ __forceinline__ float from_stored(float x) { return x; }
@@ -57,19 +57,19 @@ __device__ __forceinline__ void to_stored(__half& slot, float x) { slot = __floa
 // Entry a of one of the arrays of FoldGeometry, without indexing it at run time: an index known
 // only at run time puts the whole struct (a kernel argument) on the stack, in local memory
 // (fold_restrict_tiled_kernel had a 96-byte stack frame and 0.5 GB of local loads a launch).
-__device__ __forceinline__ int fold_pick(const int (&v)[4], int a) {
+__device__ __forceinline__ int fold_pick(const int (&v)[NDim], int a) {
     return a == 0 ? v[0] : a == 1 ? v[1] : a == 2 ? v[2] : v[3];
 }
 
 // The face of neighbor term g.neighbor (fermion/hops.cuh: on_aggregate_face, index_in_aggregate_face) with
 // fold_pick for the entries, so that no array is indexed at run time: whether site xc is on it,
 // and if so its number on the face lattice in `at`.
-__device__ __forceinline__ bool fold_face_site(const int (&xc)[4], const FoldGeometry& g, int& at) {
+__device__ __forceinline__ bool fold_face_site(const int (&xc)[NDim], const FoldGeometry& g, int& at) {
     const int mu = g.neighbor % 4, b = fold_pick(g.block, mu), x = fold_pick(xc, mu);
     if (x % b != (g.neighbor < 4 ? b - 1 : 0)) return false;
-    const int f[4] = {mu == 0 ? x / b : xc[0], mu == 1 ? x / b : xc[1],
+    const int f[NDim] = {mu == 0 ? x / b : xc[0], mu == 1 ? x / b : xc[1],
                       mu == 2 ? x / b : xc[2], mu == 3 ? x / b : xc[3]};
-    const int d[4] = {mu == 0 ? g.nx / b : g.nx, mu == 1 ? g.ny / b : g.ny,
+    const int d[NDim] = {mu == 0 ? g.nx / b : g.nx, mu == 1 ? g.ny / b : g.ny,
                       mu == 2 ? g.nz / b : g.nz, mu == 3 ? g.nt / b : g.nt};
     at = coords_to_site(f, d);
     return true;
@@ -174,8 +174,8 @@ __global__ void fold_restrict_kernel(
         const int x = d_sites[static_cast<size_t>(X) * block_volume + j];
         int at = x;
         if (half || g.neighbor >= 0) {
-            int xc[4];
-            const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+            int xc[NDim];
+            const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
             site_to_coords(x, xc, dims);
             if (half) {
                 if (((xc[0] + xc[1] + xc[2] + xc[3]) & 1) != g.parity) continue;
@@ -308,8 +308,8 @@ __global__ void fold_restrict_tiled_kernel(
                 at = x;
                 take = true;
                 if (half || g.neighbor >= 0) {
-                    int xc[4];
-                    const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+                    int xc[NDim];
+                    const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
                     site_to_coords(x, xc, dims);
                     if (half) {
                         take = ((xc[0] + xc[1] + xc[2] + xc[3]) & 1) == g.parity;
@@ -438,8 +438,8 @@ __global__ void fold_prolong_kernel(
     const int at = t / entries, e = t % entries;
     int x = at;
     if (half) {
-        int xc[4];
-        const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+        int xc[NDim];
+        const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
         half_site_to_coords(at, g.parity, xc, dims);
         x = coords_to_site(xc, dims);
     }
@@ -534,8 +534,8 @@ __global__ void fold_prolong_tiled_kernel(
     if (at < sites) {
         int x = at;
         if (half) {
-            int xc[4];
-            const int dims[4] = {g.nx, g.ny, g.nz, g.nt};
+            int xc[NDim];
+            const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
             half_site_to_coords(at, g.parity, xc, dims);
             x = coords_to_site(xc, dims);
         }

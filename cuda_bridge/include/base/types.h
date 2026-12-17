@@ -18,9 +18,9 @@ typedef enum {
 
 // 4D / 5D Lattice geometry descriptor - aligned with Ruttice dims: [usize; 4]
 typedef struct {
-    int32_t dims[4];  // [nx, ny, nz, nt]
+    int32_t dims[bridge_cuda::NDim];  // [nx, ny, nz, nt]
     int32_t Ls;       // 5th dimension size for Mobius Domain Wall (1 for 4D Wilson/Clover)
-    int32_t bc[4];    // Boundary conditions: +1 for periodic, -1 for anti-periodic, 0 for open
+    int32_t bc[bridge_cuda::NDim];    // Boundary conditions: +1 for periodic, -1 for anti-periodic, 0 for open
     int32_t vol;      // Local 4D volume = dims[0] * dims[1] * dims[2] * dims[3]
     int32_t vol5d;    // Local 5D volume = vol * Ls
     int32_t vol_pad;  // Volume padded to multiple of BRIDGE_CUDA_WARP_SIZE (W=32)
@@ -34,7 +34,7 @@ typedef struct {
 typedef struct {
     const void* recv[8];
     double bc[8];
-    int32_t do_comm[4];
+    int32_t do_comm[bridge_cuda::NDim];
     const int32_t* boundary;
     int32_t boundary_sites;
 } BridgeCudaCommInfo;

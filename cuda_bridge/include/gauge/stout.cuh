@@ -28,16 +28,16 @@ __host__ __device__ __forceinline__ size_t link_at(int c, size_t x) {
 }
 
 struct StoutGeometry {
-    int dims[4];
+    int dims[NDim];
     int vol;
-    double rho[4][4];
-    int local[4];
-    int depth[4];
+    double rho[NDim][NDim];
+    int local[NDim];
+    int depth[NDim];
 };
 
 // The extended number of local site x.
 __host__ __device__ __forceinline__ size_t extended(size_t x, const StoutGeometry& g) {
-    int c[4];
+    int c[NDim];
     #pragma unroll
     for (int mu = 0; mu < 4; ++mu) {
         c[mu] = static_cast<int>(x % g.local[mu]) + g.depth[mu];
@@ -317,7 +317,7 @@ struct StoutExp {
 };
 
 __device__ __forceinline__ size_t shift(size_t x, int mu, int step, const StoutGeometry& g) {
-    int c[4];
+    int c[NDim];
     size_t r = x;
     #pragma unroll
     for (int nu = 0; nu < 4; ++nu) {

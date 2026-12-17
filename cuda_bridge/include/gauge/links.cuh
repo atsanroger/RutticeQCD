@@ -189,11 +189,11 @@ __global__ void links_extend_kernel(double* __restrict__ ext, const double* __re
 // real fastest across a warp of sites: (c / 72 ...) as link_at with the layer's sites.
 __global__ void links_layers_kernel(double* __restrict__ buf, double* __restrict__ ext, int mu, int first, int pack, StoutGeometry g)
 {
-    int extent[4] = {g.dims[0], g.dims[1], g.dims[2], g.dims[3]};
+    int extent[NDim] = {g.dims[0], g.dims[1], g.dims[2], g.dims[3]};
     extent[mu] = g.depth[mu];
     const size_t sites = static_cast<size_t>(extent[0]) * extent[1] * extent[2] * extent[3];
     for (const size_t s : GridStride(sites)) {
-        int c[4];
+        int c[NDim];
         size_t r = s;
         #pragma unroll
         for (int nu = 0; nu < 4; ++nu) {

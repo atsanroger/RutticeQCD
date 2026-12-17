@@ -41,7 +41,7 @@ __host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int color, int spin,
 // 4D Site Index and Coordinates Mapping
 // -------------------------------------------------------------------------
 // The coordinates xc of site `site` of a lattice of extent dims, x running fastest, t slowest.
-__host__ __device__ __forceinline__ void site_to_coords(int site, int xc[4], const int dims[4])
+__host__ __device__ __forceinline__ void site_to_coords(int site, int xc[NDim], const int dims[NDim])
 {
     xc[0] = site % dims[0];
     int rem = site / dims[0];
@@ -52,14 +52,14 @@ __host__ __device__ __forceinline__ void site_to_coords(int site, int xc[4], con
 }
 
 // The number of the site at coordinates xc of a lattice of extent dims.
-__host__ __device__ __forceinline__ int coords_to_site(const int xc[4], const int dims[4])
+__host__ __device__ __forceinline__ int coords_to_site(const int xc[NDim], const int dims[NDim])
 {
     return xc[0] + dims[0] * (xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]));
 }
 
 // The coordinates of site `site` of the field of parity `parity` on a lattice of extent dims.
 __host__ __device__ __forceinline__ void half_site_to_coords(
-    int site, int parity, int xc[4], const int dims[4])
+    int site, int parity, int xc[NDim], const int dims[NDim])
 {
     int rem = site / (dims[0] / 2);
     xc[1] = rem % dims[1]; rem /= dims[1];
@@ -70,7 +70,7 @@ __host__ __device__ __forceinline__ void half_site_to_coords(
 
 // Where the site at coordinates xc is in a field: coords_to_site, or on a field of one parity
 // the inverse of half_site_to_coords.
-__host__ __device__ __forceinline__ int coords_to_field_site(const int xc[4], const int dims[4], bool one_parity)
+__host__ __device__ __forceinline__ int coords_to_field_site(const int xc[NDim], const int dims[NDim], bool one_parity)
 {
     const int rest = xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]);
     return one_parity ? xc[0] / 2 + (dims[0] / 2) * rest : xc[0] + dims[0] * rest;

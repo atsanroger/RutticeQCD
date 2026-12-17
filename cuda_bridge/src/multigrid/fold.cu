@@ -85,7 +85,7 @@ namespace {
             mine.store(want, std::memory_order_release);
     }
 
-    // dims: the extents of the fine lattice; fold: col[4] and sign[4] of gamma_5, then whether P
+    // dims: the extents of the fine lattice; fold: col[NSpin] and sign[NSpin] of gamma_5, then whether P
     // is in half precision.
     inline bridge_cuda::FoldGeometry geometry(
         const int* dims, int Ls, int parity, const int* gamma, int neighbor = -1, const int* block = nullptr)

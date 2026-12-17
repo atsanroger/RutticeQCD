@@ -49,9 +49,9 @@ __global__ void mdwf_dslash_1pass_kernel(
     d_out += first;
     d_in += first;
 
-    const int dims[4] = {nx, ny, nz, nt};
-    const Float bc[4] = {bcx, bcy, bcz, bct};
-    int xc[4];
+    const int dims[NDim] = {nx, ny, nz, nt};
+    const Float bc[NDim] = {bcx, bcy, bcz, bct};
+    int xc[NDim];
     site_to_coords(site, xc, dims);
     if (ComputedSites == BulkSites && on_boundary(info, xc, dims)) return;
     const Float d_plus  = static_cast<Float>(1.0) + b5 * (static_cast<Float>(4.0) - M5);

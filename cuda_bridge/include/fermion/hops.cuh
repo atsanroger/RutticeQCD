@@ -275,7 +275,7 @@ template <typename Float>
 struct CommInfo {
     const Float* recv[8];
     Float bc[8];
-    int do_comm[4];
+    int do_comm[NDim];
     // The sites of the boundary, in the numbering of the output; their number.
     const int* boundary;
     int boundary_sites;
@@ -286,7 +286,7 @@ enum Sites { AllSites = 0, BulkSites = 1, BoundarySites = 2 };
 
 // The number of site xc on the face orthogonal to mu; with one_parity the fastest axis of the
 // face is halved.
-__host__ __device__ __forceinline__ int index_in_face(const int xc[4], int mu, const int dims[4], bool one_parity)
+__host__ __device__ __forceinline__ int index_in_face(const int xc[NDim], int mu, const int dims[NDim], bool one_parity)
 {
     int face_axes[3], n = 0;
     #pragma unroll
@@ -298,7 +298,7 @@ __host__ __device__ __forceinline__ int index_in_face(const int xc[4], int mu, c
 }
 
 // The number of sites on the face orthogonal to mu.
-__host__ __device__ __forceinline__ int sites_in_face(int mu, const int dims[4], bool one_parity)
+__host__ __device__ __forceinline__ int sites_in_face(int mu, const int dims[NDim], bool one_parity)
 {
     const int all = dims[0] * dims[1] * dims[2] * dims[3] / dims[mu];
     return one_parity ? all / 2 : all;
@@ -316,7 +316,7 @@ __host__ __device__ __forceinline__ size_t face_buffer_index(
 
 // Whether a neighbor term of the site xc comes across a face cut between processes (info.cut).
 template <typename Float>
-__device__ __forceinline__ bool on_boundary(const CommInfo<Float>& info, const int xc[4], const int dims[4])
+__device__ __forceinline__ bool on_boundary(const CommInfo<Float>& info, const int xc[NDim], const int dims[NDim])
 {
     bool on = false;
     #pragma unroll
@@ -339,8 +339,8 @@ __device__ __forceinline__ void hops(
     Float site_out[NSpin][NColor][NComplex],
     const Float* __restrict__ d_in,
     const Float* __restrict__ d_gauge, int link_rows,
-    const int xc[4], int s_slice, int Ls,
-    const int dims[4], const Float bc[4],
+    const int xc[NDim], int s_slice, int Ls,
+    const int dims[NDim], const Float bc[NDim],
     bool one_parity, Float sign, Float kappa,
     Float mass, Float b5, Float c5,
     int neighbors = 0xFF,
@@ -350,8 +350,8 @@ __device__ __forceinline__ void hops(
     if constexpr (Comm) {
         #pragma unroll
         for (int mu = 0; mu < NDim; ++mu) {
-            int xc_forward[4] = {xc[0], xc[1], xc[2], xc[3]};
-            int xc_backward[4] = {xc[0], xc[1], xc[2], xc[3]};
+            int xc_forward[NDim] = {xc[0], xc[1], xc[2], xc[3]};
+            int xc_backward[NDim] = {xc[0], xc[1], xc[2], xc[3]};
             const bool at_forward_edge = (xc[mu] + 1 == dims[mu]);
             const bool at_backward_edge = (xc[mu] == 0);
             const bool forward_remote = info->do_comm[mu] && at_forward_edge;
@@ -417,8 +417,8 @@ __device__ __forceinline__ void hops(
     }
     #pragma unroll
     for (int mu = 0; mu < NDim; ++mu) {
-        int xc_forward[4] = {xc[0], xc[1], xc[2], xc[3]};
-        int xc_backward[4] = {xc[0], xc[1], xc[2], xc[3]};
+        int xc_forward[NDim] = {xc[0], xc[1], xc[2], xc[3]};
+        int xc_backward[NDim] = {xc[0], xc[1], xc[2], xc[3]};
         const bool at_forward_edge = (xc[mu] + 1 == dims[mu]);
         const bool at_backward_edge = (xc[mu] == 0);
         xc_forward[mu] = at_forward_edge ? 0 : xc[mu] + 1;
@@ -608,9 +608,9 @@ __global__ void hop_kernel(
     d_in += first;
     if (d_from != nullptr) d_from += first;
 
-    const int dims[4] = {nx, ny, nz, nt};
-    const Float bc[4] = {bcx, bcy, bcz, bct};
-    int xc[4];
+    const int dims[NDim] = {nx, ny, nz, nt};
+    const Float bc[NDim] = {bcx, bcy, bcz, bct};
+    int xc[NDim];
     if (one_parity) {
         half_site_to_coords(site, target_parity, xc, dims);
     } else {
@@ -696,7 +696,7 @@ __global__ void hop_pack_kernel(
     Float mass, Float b5, Float c5)
 {
     const bool one_parity = (in_parity >= 0);
-    const int dims[4] = {nx, ny, nz, nt};
+    const int dims[NDim] = {nx, ny, nz, nt};
     const int mu = face % 4;
     const bool forward = (face < 4);
     const int face_sites = sites_in_face(mu, dims, one_parity);
@@ -712,7 +712,7 @@ __global__ void hop_pack_kernel(
     #pragma unroll
     for (int nu = 0; nu < 4; ++nu) if (nu != mu) face_axes[n++] = nu;
     const int a0 = face_axes[0], a1 = face_axes[1], a2 = face_axes[2];
-    int xc[4];
+    int xc[NDim];
     xc[mu] = forward ? dims[mu] - 1 : 0;
     const int d0 = one_parity ? dims[a0] / 2 : dims[a0];
     xc[a0] = face_site % d0;
@@ -753,22 +753,22 @@ __global__ void hop_pack_kernel(
 // coordinate there, numbered x fastest like the lattice: a field on it holds a neighbor term of the hops
 // only where the neighbor term is not zero (hop_faces_kernel, fold_restrict_kernel).
 // -------------------------------------------------------------------------
-__host__ __device__ __forceinline__ bool on_aggregate_face(const int xc[4], int neighbor, const int block[4])
+__host__ __device__ __forceinline__ bool on_aggregate_face(const int xc[NDim], int neighbor, const int block[NDim])
 {
     const int mu = neighbor % NDim, within = xc[mu] % block[mu];
     return (neighbor < NDim) ? (within == block[mu] - 1) : (within == 0);
 }
 
-__host__ __device__ __forceinline__ int sites_in_aggregate_face(int neighbor, const int dims[4], const int block[4])
+__host__ __device__ __forceinline__ int sites_in_aggregate_face(int neighbor, const int dims[NDim], const int block[NDim])
 {
     return dims[0] * dims[1] * dims[2] * dims[3] / block[neighbor % NDim];
 }
 
-__host__ __device__ __forceinline__ int index_in_aggregate_face(const int xc[4], int neighbor, const int dims[4], const int block[4])
+__host__ __device__ __forceinline__ int index_in_aggregate_face(const int xc[NDim], int neighbor, const int dims[NDim], const int block[NDim])
 {
     const int mu = neighbor % NDim;
-    int face_xc[4] = {xc[0], xc[1], xc[2], xc[3]};
-    int face_dims[4] = {dims[0], dims[1], dims[2], dims[3]};
+    int face_xc[NDim] = {xc[0], xc[1], xc[2], xc[3]};
+    int face_dims[NDim] = {dims[0], dims[1], dims[2], dims[3]};
     face_xc[mu] /= block[mu];
     face_dims[mu] /= block[mu];
     return coords_to_site(face_xc, face_dims);
@@ -819,10 +819,10 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
     const int s_slice = site_spinor % Ls, vector = site_spinor / Ls;
     const size_t first = vector * floats_per_vector(sites, Ls);
 
-    const int dims[4] = {nx, ny, nz, nt};
-    const int block[4] = {bx, by, bz, bt};
-    const Float bc[4] = {bcx, bcy, bcz, bct};
-    int xc[4];
+    const int dims[NDim] = {nx, ny, nz, nt};
+    const int block[NDim] = {bx, by, bz, bt};
+    const Float bc[NDim] = {bcx, bcy, bcz, bct};
+    int xc[NDim];
     site_to_coords(site, xc, dims);
     __shared__ Float sum_shared[NSpin * NColor * NComplex * FacesThreads];
     const int tid = threadIdx.y * FacesSites + threadIdx.x, stride = FacesThreads;
@@ -921,8 +921,8 @@ __global__ void parity_copy_kernel(
     if (half >= sites || v >= vectors) return;
     Float* __restrict__ h = d_half + v * floats_per_vector(sites, Ls);
     Float* __restrict__ f = d_full + v * floats_per_vector(2 * sites, Ls);
-    int xc[4];
-    const int dims[4] = {nx, ny, nz, nt};
+    int xc[NDim];
+    const int dims[NDim] = {nx, ny, nz, nt};
     half_site_to_coords(half, parity, xc, dims);
     const int site = coords_to_site(xc, dims);
     for (int s_slice = 0; s_slice < Ls; ++s_slice) {

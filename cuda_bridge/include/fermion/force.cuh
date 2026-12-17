@@ -32,9 +32,9 @@ __global__ void hop_force_kernel(
     const int sites = nx * ny * nz * nt;
     for (const size_t index : GridStride(sites)) {
         const int site = static_cast<int>(index);
-        const int dims[4] = {nx, ny, nz, nt};
-        const double bc[4] = {bcx, bcy, bcz, bct};
-        int xc[4];
+        const int dims[NDim] = {nx, ny, nz, nt};
+        const double bc[NDim] = {bcx, bcy, bcz, bct};
+        int xc[NDim];
         site_to_coords(site, xc, dims);
         auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int s_slice) {
             #pragma unroll

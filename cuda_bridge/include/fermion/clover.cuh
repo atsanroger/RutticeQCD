@@ -41,8 +41,8 @@ __global__ void clover_term_kernel(
     Float* __restrict__ out = d_out + v * floats_per_vector(sites, 1);
     int site = at;
     if (parity >= 0) {
-        int xc[4];
-        const int dims[4] = {nx, ny, nz, nt};
+        int xc[NDim];
+        const int dims[NDim] = {nx, ny, nz, nt};
         half_site_to_coords(at, parity, xc, dims);
         site = coords_to_site(xc, dims);
     }

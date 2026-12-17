@@ -77,7 +77,7 @@ namespace {
     }
 
     // The four-dimensional operator restricted to the blocks of one color (hop_kernel with a
-    // SAPBlockCut; cut: extent[4], color, shift): out = from - H in, or T from + H in with the
+    // SAPBlockCut; cut: extent[NDim], color, shift): out = from - H in, or T from + H in with the
     // clover blocks, on the blocks of that color, zero elsewhere. The block operator of the
     // Schwarz smoother.
     template <typename Float>
@@ -87,7 +87,7 @@ namespace {
         int vectors, const int* cut, cudaStream_t stream)
     {
         using namespace bridge_cuda;
-        const SAPBlockCut blocks{{cut[0], cut[1], cut[2], cut[3]}, cut[4], cut[5]};
+        const SAPBlockCut blocks{{cut[0], cut[1], cut[2], cut[3]}, cut[NDim], cut[5]};
         auto kernel = (d_clover != nullptr)
             ? ((vectors == 1) ? hop_kernel<Float, false, AllSites, true, true, true> : hop_kernel<Float, true, AllSites, true, true, true>)
             : ((vectors == 1) ? hop_kernel<Float, false, AllSites, false, true, true> : hop_kernel<Float, true, AllSites, false, true, true>);
@@ -517,7 +517,7 @@ int bridge_cuda_hop_gemm_f32(
     const size_t shared = static_cast<size_t>(2 * Ls) * 12 * lanes * sizeof(float) + matrix;
     dim3 block(lanes, Ls);
     dim3 grid((sites + lanes - 1) / lanes, vectors);
-    const float bc[4] = {static_cast<float>(geom->bc[0]), static_cast<float>(geom->bc[1]),
+    const float bc[bridge_cuda::NDim] = {static_cast<float>(geom->bc[0]), static_cast<float>(geom->bc[1]),
                         static_cast<float>(geom->bc[2]), static_cast<float>(geom->bc[3])};
     const float sign = dagger ? -1 : 1;
     switch (nt) {
@@ -553,7 +553,7 @@ int bridge_cuda_hop_gemm_f64(
     const size_t shared = static_cast<size_t>(2 * Ls) * 12 * lanes * sizeof(double) + matrix;
     dim3 block(lanes, Ls);
     dim3 grid((sites + lanes - 1) / lanes, vectors);
-    const double bc[4] = {static_cast<double>(geom->bc[0]), static_cast<double>(geom->bc[1]),
+    const double bc[bridge_cuda::NDim] = {static_cast<double>(geom->bc[0]), static_cast<double>(geom->bc[1]),
                         static_cast<double>(geom->bc[2]), static_cast<double>(geom->bc[3])};
     const double sign = dagger ? -1 : 1;
     switch (nt) {

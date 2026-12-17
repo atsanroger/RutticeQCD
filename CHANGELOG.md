@@ -24,6 +24,9 @@
   of the layout, and names its constants (`NSpinorHalf`, `NSpinor`). A device field whose one
   vector would hold more than 2^31 reals is refused when made, since the kernels index a vector
   with an int.
+- CUDA: arrays over the four directions are sized `NDim` (coordinates, extents, boundary
+  conditions, `do_comm`, stout's rho), gamma_5's tables `NSpin`; the 4 of an mma fragment, of a
+  `uint4` and of the four links of a plaquette stay.
 - Device hops: the spin projection and its reconstruction are written out for each direction,
   as Bridge++'s `set_sp2` and `set_sp4`, instead of read from the gamma table
   (`spin_project`, `spin_reconstruct_add`; were `leg_half`, `add_leg`); the unused

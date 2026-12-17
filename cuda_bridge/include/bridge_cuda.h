@@ -57,7 +57,7 @@ void bridge_cuda_hop_f32(
 );
 
 // The four-dimensional operator on the blocks of one color (fermion/hops.cuh, SAPBlockCut; cut:
-// extent[4], color, shift): out = d_from - H in at kappa, or with the clover blocks d_clover
+// extent[NDim], color, shift): out = d_from - H in at kappa, or with the clover blocks d_clover
 // T d_from + H in, on those blocks with the neighbor terms that stay inside them; zero elsewhere. The
 // block operator of the Schwarz smoother (multigrid/sap.cuh).
 void bridge_cuda_hop_block_f32(

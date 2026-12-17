@@ -347,9 +347,9 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     {
         Float site_out[NSpin][NColor][NComplex] = {0};
         if (live) {
-            const int dims[4] = {nx, ny, nz, nt};
-            const Float bc[4] = {bcx, bcy, bcz, bct};
-            int xc[4];
+            const int dims[NDim] = {nx, ny, nz, nt};
+            const Float bc[NDim] = {bcx, bcy, bcz, bct};
+            int xc[NDim];
             if (one_parity) {
                 half_site_to_coords(at, target_parity, xc, dims);
             } else {
