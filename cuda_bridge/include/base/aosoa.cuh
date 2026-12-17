@@ -6,7 +6,7 @@
 
 namespace bridge_cuda {
 
-constexpr int W = BRIDGE_CUDA_WARP_SIZE; // AoSoA inner SIMD/SIMT lane width W=32
+constexpr int W = WarpSize; // AoSoA inner SIMD/SIMT lane width W=32
 
 // -------------------------------------------------------------------------
 // AoSoA Indexing functions (aligned with RutticeQCD Aosoa<32>)
@@ -21,8 +21,8 @@ __host__ __device__ __forceinline__ int aosoa_idx(int comp, int site, int N) {
 
 // 4D Spinor field index: color c in [0,2], spin s in [0,3], ri in [0,1]
 __host__ __device__ __forceinline__ int aosoa_spinor_idx(int c, int s, int ri, int site) {
-    int comp = ri + 2 * (c + BRIDGE_CUDA_NC * s); // 0 .. 23
-    return aosoa_idx(comp, site, BRIDGE_CUDA_NSP);
+    int comp = ri + 2 * (c + NColor * s); // 0 .. 23
+    return aosoa_idx(comp, site, NSpinor);
 }
 
 // 5D Spinor field index: is in [0, Ls-1], site4d in [0, vol4d-1]
@@ -30,8 +30,8 @@ __host__ __device__ __forceinline__ int aosoa_spinor_idx(int c, int s, int ri, i
 __host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int c, int s, int ri, int is, int Ls, int site4d) {
     int outer = (site4d / W) * Ls + is;
     int lane  = site4d % W;
-    int comp  = ri + 2 * (c + BRIDGE_CUDA_NC * s);
-    return (outer * BRIDGE_CUDA_NSP + comp) * W + lane;
+    int comp  = ri + 2 * (c + NColor * s);
+    return (outer * NSpinor + comp) * W + lane;
 }
 
 

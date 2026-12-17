@@ -340,7 +340,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     if (d_from != nullptr) d_from += first;
 
     {
-        Float acc[Nspin][Nc][Ncomplex] = {0};
+        Float acc[NSpin][NColor][NComplex] = {0};
         if (live) {
             const int dims[4] = {nx, ny, nz, nt};
             const Float bc[4] = {bcx, bcy, bcz, bct};
@@ -355,7 +355,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         }
         // The upper two spin components are row 2 s, the lower two row 2 s + 1.
         #pragma unroll
-        for (int k = 0; k < Nspin * Nc * Ncomplex; ++k) {
+        for (int k = 0; k < NSpin * NColor * NComplex; ++k) {
             const int row = 2 * is + k / 12, column = (k % 12) * lanes + lane;
             tile[row * width + (column ^ (8 * (row & 1)))] = (&acc[0][0][0])[k];
         }
@@ -366,7 +366,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     auto in_field = [&](int row, int column) {
         const int site = blockIdx.x * lanes + column % lanes;
         const int comp = column / lanes + 12 * (row % 2);
-        return ((site / WarpSize) * Ls + row / 2) * (Nspin * Nc * Ncomplex) * WarpSize
+        return ((site / WarpSize) * Ls + row / 2) * (NSpin * NColor * NComplex) * WarpSize
                + comp * WarpSize + site % WarpSize;
     };
 

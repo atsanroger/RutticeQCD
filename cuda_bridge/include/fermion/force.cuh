@@ -36,31 +36,31 @@ __global__ void hop_force_kernel(
         const double bc[4] = {bcx, bcy, bcz, bct};
         int xc[4];
         site_to_coords(site, xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
-        auto load = [&](double v[Nspin][Nc][Ncomplex], const double* f, int is) {
+        auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int is) {
             #pragma unroll
-            for (int s = 0; s < Nspin; ++s)
+            for (int s = 0; s < NSpin; ++s)
                 #pragma unroll
-                for (int c = 0; c < Nc; ++c)
+                for (int c = 0; c < NColor; ++c)
                     #pragma unroll
-                    for (int ri = 0; ri < Ncomplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)];
+                    for (int ri = 0; ri < NComplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)];
         };
-        for (int mu = 0; mu < Ndim; ++mu) {
-            double m_r[Nc][Nc] = {{0}}, m_i[Nc][Nc] = {{0}};
+        for (int mu = 0; mu < NDim; ++mu) {
+            double m_r[NColor][NColor] = {{0}}, m_i[NColor][NColor] = {{0}};
             for (int is = 0; is < Ls; ++is) {
                 // The forward hop of eta and of gamma5 zeta: U (1 - gamma_mu) w(x + mu), with the
                 // boundary sign (kappa = -1 makes the coefficient of hops +1).
-                double h1[Nspin][Nc][Ncomplex] = {{{0}}}, h2[Nspin][Nc][Ncomplex] = {{{0}}};
+                double h1[NSpin][NColor][NComplex] = {{{0}}}, h2[NSpin][NColor][NComplex] = {{{0}}};
                 hops<double, Split>(h1, d_eta, d_gauge, link_rows, xc, is, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_eta);
                 hops<double, Split>(h2, d_g5zeta, d_gauge, link_rows, xc, is, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_g5zeta);
-                double z[Nspin][Nc][Ncomplex], e[Nspin][Nc][Ncomplex];
+                double z[NSpin][NColor][NComplex], e[NSpin][NColor][NComplex];
                 load(z, d_zeta, is);
                 load(e, d_g5eta, is);
                 #pragma unroll
-                for (int s = 0; s < Nspin; ++s)
+                for (int s = 0; s < NSpin; ++s)
                     #pragma unroll
-                    for (int i = 0; i < Nc; ++i)
+                    for (int i = 0; i < NColor; ++i)
                         #pragma unroll
-                        for (int j = 0; j < Nc; ++j) {
+                        for (int j = 0; j < NColor; ++j) {
                             // a b^dag: a_i conj(b_j)
                             m_r[i][j] += -2.0 * coef * (h1[s][i][0] * z[s][j][0] + h1[s][i][1] * z[s][j][1])
                                        + 2.0 * coef * (e[s][i][0] * h2[s][j][0] + e[s][i][1] * h2[s][j][1]);
@@ -69,11 +69,11 @@ __global__ void hop_force_kernel(
                         }
             }
             #pragma unroll
-            for (int i = 0; i < Nc; ++i)
+            for (int i = 0; i < NColor; ++i)
                 #pragma unroll
-                for (int j = 0; j < Nc; ++j) {
-                    const size_t c = Ndf * mu + Ncomplex * (Nc * i + j);
-                    const size_t at = ((static_cast<size_t>(site) / W) * (Ndim * Ndf) + c) * W + site % W;
+                for (int j = 0; j < NColor; ++j) {
+                    const size_t c = NLinkMatrix * mu + NComplex * (NColor * i + j);
+                    const size_t at = ((static_cast<size_t>(site) / W) * (NDim * NLinkMatrix) + c) * W + site % W;
                     d_m[at] = m_r[i][j];
                     d_m[at + W] = m_i[i][j];
                 }

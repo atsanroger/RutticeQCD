@@ -18,7 +18,7 @@ cuda_bridge/
 │   ├── bridge_cuda.h             # The C interface Rust binds (every entry commented)
 │   ├── base/
 │   │   ├── alloc.cuh             # Allocations that give back what the memory pool keeps if refused; the current device
-│   │   ├── constant.h            # Nc, Nd, the warp size
+│   │   ├── constant.h            # NColor, Nd, the warp size
 │   │   ├── types.h               # Geometry, CommInfo (several processes), parameter structs
 │   │   ├── aosoa.cuh             # Blocks of 32 sites; GridStride
 │   │   ├── su3.cuh               # SU(3) products and the third row from the first two

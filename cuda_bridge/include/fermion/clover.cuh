@@ -45,12 +45,12 @@ __global__ void clover_term_kernel(
         half_site_to_coords(at, parity, xc, nx, ny, nz);
         site = coords_to_site(xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
     }
-    Float acc[Nspin][Nc][Ncomplex];
+    Float acc[NSpin][NColor][NComplex];
     clover_site<Float>(acc, in, d_clover, at, site);
     #pragma unroll
-    for (int s = 0; s < Nspin; ++s) {
+    for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             out[aosoa_spinor_idx(c, s, 0, at)] = acc[s][c][0];
             out[aosoa_spinor_idx(c, s, 1, at)] = acc[s][c][1];
         }

@@ -34,16 +34,16 @@ __device__ __forceinline__ void c_conj_macc(Float &cr, Float &ci, Float ar, Floa
 // SU(3) matrix times color vector: out = U * in
 template <typename Float>
 __device__ __forceinline__ void su3_mult_vec(
-    Float out_r[Nc], Float out_i[Nc],
-    const Float u_r[Nc][Nc], const Float u_i[Nc][Nc],
-    const Float in_r[Nc], const Float in_i[Nc])
+    Float out_r[NColor], Float out_i[NColor],
+    const Float u_r[NColor][NColor], const Float u_i[NColor][NColor],
+    const Float in_r[NColor], const Float in_i[NColor])
 {
     #pragma unroll
-    for (int r = 0; r < Nc; ++r) {
+    for (int r = 0; r < NColor; ++r) {
         out_r[r] = 0;
         out_i[r] = 0;
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             c_macc(out_r[r], out_i[r], u_r[r][c], u_i[r][c], in_r[c], in_i[c]);
         }
     }
@@ -52,16 +52,16 @@ __device__ __forceinline__ void su3_mult_vec(
 // SU(3) dagger matrix times color vector: out = U^dag * in
 template <typename Float>
 __device__ __forceinline__ void su3_dagger_mult_vec(
-    Float out_r[Nc], Float out_i[Nc],
-    const Float u_r[Nc][Nc], const Float u_i[Nc][Nc],
-    const Float in_r[Nc], const Float in_i[Nc])
+    Float out_r[NColor], Float out_i[NColor],
+    const Float u_r[NColor][NColor], const Float u_i[NColor][NColor],
+    const Float in_r[NColor], const Float in_i[NColor])
 {
     #pragma unroll
-    for (int r = 0; r < Nc; ++r) {
+    for (int r = 0; r < NColor; ++r) {
         out_r[r] = 0;
         out_i[r] = 0;
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             c_conj_macc(out_r[r], out_i[r], u_r[c][r], u_i[c][r], in_r[c], in_i[c]);
         }
     }

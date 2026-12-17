@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- CUDA constants named in full, N and CamelCase (`NColor`, `NSpin`, `NDim`, `NComplex`,
+  `NSpinor`, `NClover`, `NColorVector`, `NLinkMatrix`, `NSpinorHalf`, `NSpinHalf`,
+  `NCloverBlockRows`, `NFieldStrength`); the short aliases (`Nc`, `Nd`, `Ns`), the C macros
+  `BRIDGE_CUDA_N*` and `BRIDGE_CUDA_WARP_SIZE`, and the `GPU_FER_*` aliases removed. The gamma
+  helpers default to the Dirac representation, that of every operator.
 - Names: the "fiber" of the fermion kernels is now the spinor of a site (`site_spinor` =
   vector × Ls + s; `MaxSiteSpinorsInBlock`, `FacesSiteSpinors`), and `lanes` in `site_block` is
   `sites_in_block`; comments and notes say "the spinors of a site".

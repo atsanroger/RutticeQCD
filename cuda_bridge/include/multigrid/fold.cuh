@@ -40,8 +40,8 @@ struct FoldGeometry {
     int nx, ny, nz, nt;
     int Ls;
     int parity;
-    int col[Nspin];
-    int sign[Nspin];
+    int col[NSpin];
+    int sign[NSpin];
     // leg >= 0: the field is the face of leg `leg` of the aggregates of `block` sites, on the
     // face lattice (fermion/hops.cuh, aggregate_face_site), for the field on the whole lattice
     // that is zero off the face; only the sites of the face are read. leg < 0: all sites.
@@ -185,9 +185,9 @@ __global__ void fold_restrict_kernel(
         const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept;
         // The kept numbers in order: s, spin, color (Ls = 1: the spins 0 and 1 of s = 0,
         // whose mirrors col[a] are 2 and 3 of the same s; see the top of the file).
-        for (int e = 0; e < kept; e += Ncomplex) {
-            const int s = e / Nspinor, a = (e % Nspinor) / (Ncomplex * Nc);
-            const int color = (e % Nspinor) / Ncomplex % Nc;
+        for (int e = 0; e < kept; e += NComplex) {
+            const int s = e / NSpinor, a = (e % NSpinor) / (NComplex * NColor);
+            const int color = (e % NSpinor) / NComplex % NColor;
             const Float sign = chirality * fold_pick(g.sign, a);
             const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
             const int near_r = aosoa_5d_spinor_idx(color, a, 0, s, Ls, at);
@@ -358,7 +358,7 @@ __global__ void fold_restrict_tiled_kernel(
             const int s_slot = w / (count * kept), rest = w % (count * kept);
             const int v = rest / kept, e = rest % kept;
             const int at = active_at[a0 + s_slot];
-            const int s = e / 24, q = (e % 24) / 2, ri = e % 2, a = q / Nc, color = q % Nc;
+            const int s = e / 24, q = (e % 24) / 2, ri = e % 2, a = q / NColor, color = q % NColor;
             const Float* f = fine + v * fine_reals;
             const Float near = f[aosoa_5d_spinor_idx(color, a, ri, s, Ls, at)];
             const Float far = fold_pick(g.sign, a) * f[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, at)];
@@ -466,11 +466,11 @@ __global__ void fold_prolong_kernel(
             }
         }
     }
-    const int s = e / 12, a = (e % 12) / Nc, color = e % Nc;
+    const int s = e / 12, a = (e % 12) / NColor, color = e % NColor;
     // The mirror: gamma_5 (a_+ - a_-), whose row `to` takes this spin.
     int to = 0;
     #pragma unroll
-    for (int row = 0; row < Nspin; ++row) {
+    for (int row = 0; row < NSpin; ++row) {
         if (g.col[row] == a) to = row;
     }
     const Float sign = fold_pick(g.sign, to);
@@ -557,15 +557,15 @@ __global__ void fold_prolong_tiled_kernel(
     #pragma unroll
     for (int j = 0; j < FoldPerThread; ++j) {
         const int e = e0 + j;
-        const int s = e / 12, a = (e % 12) / Nc, color = e % Nc;
+        const int s = e / 12, a = (e % 12) / NColor, color = e % NColor;
         int to = 0;
         #pragma unroll
-        for (int row = 0; row < Nspin; ++row) {
+        for (int row = 0; row < NSpin; ++row) {
             if (g.col[row] == a) to = row;
         }
         const Float sign = fold_pick(g.sign, to);
-        const int near = (s * (Nspin * Nc * Ncomplex) + 2 * (color + Nc * a)) * WarpSize + lane;
-        const int far = ((Ls - 1 - s) * (Nspin * Nc * Ncomplex) + 2 * (color + Nc * to)) * WarpSize + lane;
+        const int near = (s * (NSpin * NColor * NComplex) + 2 * (color + NColor * a)) * WarpSize + lane;
+        const int far = ((Ls - 1 - s) * (NSpin * NColor * NComplex) + 2 * (color + NColor * to)) * WarpSize + lane;
         tile[near] = ar[0][j] + ar[1][j];
         tile[near + WarpSize] = ai[0][j] + ai[1][j];
         tile[far] = sign * (ar[0][j] - ar[1][j]);
@@ -574,8 +574,8 @@ __global__ void fold_prolong_tiled_kernel(
     __syncthreads();
     // The block of the field, 16 bytes at a time (the sites past the last are zero).
     constexpr int per_word = 16 / sizeof(Float);
-    const int words = Ls * (Nspin * Nc * Ncomplex) * WarpSize / per_word;
-    Float* out = d_fine + static_cast<size_t>(blockIdx.x) * Ls * (Nspin * Nc * Ncomplex) * WarpSize;
+    const int words = Ls * (NSpin * NColor * NComplex) * WarpSize / per_word;
+    Float* out = d_fine + static_cast<size_t>(blockIdx.x) * Ls * (NSpin * NColor * NComplex) * WarpSize;
     for (int w = threadIdx.x; w < words; w += blockDim.x) {
         reinterpret_cast<uint4*>(out)[w] = reinterpret_cast<const uint4*>(tile)[w];
     }
@@ -598,10 +598,10 @@ __global__ void fold_fill_kernel(
     const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (t >= static_cast<size_t>(sites) * entries) return;
     const int x = t / entries, e = t % entries;
-    const int s = e / 12, a = (e % 12) / Nc, color = e % Nc;
+    const int s = e / 12, a = (e % 12) / NColor, color = e % NColor;
     const Float* fine = d_fine + blockIdx.y * vector_reals(sites, Ls);
     #pragma unroll
-    for (int ri = 0; ri < Ncomplex; ++ri) {
+    for (int ri = 0; ri < NComplex; ++ri) {
         // (Gamma_5 v)_s = gamma_5 v_(Ls-1-s)
         const Float near = fine[aosoa_5d_spinor_idx(color, a, ri, s, Ls, x)];
         const Float far = fold_pick(g.sign, a) * fine[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, x)];

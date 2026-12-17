@@ -47,16 +47,6 @@ typedef struct {
     double c5;        // Mobius c parameter
 } BridgeCudaMdwfParams;
 
-// =========================================================================
-// Backward Compatibility Aliases
-// =========================================================================
-#define GPU_FER_NC         BRIDGE_CUDA_NC
-#define GPU_FER_ND         BRIDGE_CUDA_ND
-#define GPU_FER_NVC        BRIDGE_CUDA_NVC
-#define GPU_FER_NSP        BRIDGE_CUDA_NSP
-#define GPU_FER_NDF        BRIDGE_CUDA_NDF
-#define GPU_FER_WARP_SIZE  BRIDGE_CUDA_WARP_SIZE
-
 #ifdef __cplusplus
 }
 #endif

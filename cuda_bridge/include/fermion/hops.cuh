@@ -7,6 +7,7 @@
 #include "../base/su3.cuh"
 #include "../base/gamma.cuh"
 #include <cuda_runtime.h>
+#include <algorithm>
 #include <type_traits>
 
 // What the Wilson, clover and domain-wall operators share, in the Dirac representation: the
@@ -39,7 +40,7 @@ namespace bridge_cuda {
 
 // Reals of one vector of a field of `sites` sites with Ls spinors each.
 __host__ __device__ __forceinline__ size_t vector_reals(int sites, int Ls) {
-    return static_cast<size_t>((sites + WarpSize - 1) / WarpSize) * WarpSize * Ls * (Nspin * Nc * Ncomplex);
+    return static_cast<size_t>((sites + WarpSize - 1) / WarpSize) * WarpSize * Ls * (NSpin * NColor * NComplex);
 }
 
 // The limit of a block of threads: a thread of these kernels may use every register it can
@@ -55,9 +56,8 @@ constexpr int MaxSiteSpinorsInBlock = 32;
 //   sites, and a warp fewer neighboring reals of a field to read at once: that costs more
 //   than the links read again.
 inline dim3 site_block(int Ls, int vectors) {
-    // The spinors of a site a block takes: in five dimensions those of one vector.
-    const int wanted = (Ls > 1) ? Ls : vectors;
-    const int spinors_in_block = wanted < MaxSiteSpinorsInBlock ? wanted : MaxSiteSpinorsInBlock;
+    // 5D: the Ls spinors of one vector (other vectors in other blocks); 4D: all vectors.
+    const int spinors_in_block = std::min((Ls > 1) ? Ls : vectors, MaxSiteSpinorsInBlock);
     int sites_in_block = 1;
     while (2 * sites_in_block * spinors_in_block <= MaxThreads) sites_in_block *= 2;
     return dim3(sites_in_block, spinors_in_block);
@@ -81,15 +81,15 @@ __host__ __device__ __forceinline__ void half_site_to_coords(
 // w = a psi_s + y (Y psi)_s, or with Y^dag, at fifth coordinate `is` of site `site`.
 template <typename Float>
 __device__ __forceinline__ void fifth_term(
-    Float w[Nspin][Nc][Ncomplex],
+    Float w[NSpin][NColor][NComplex],
     const Float* __restrict__ d_in,
     int is, int Ls, int site,
     Float mass, Float a, Float y, bool dagger)
 {
     #pragma unroll
-    for (int s = 0; s < Nspin; ++s) {
+    for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             w[s][c][0] = a * d_in[aosoa_5d_spinor_idx(c, s, 0, is, Ls, site)];
             w[s][c][1] = a * d_in[aosoa_5d_spinor_idx(c, s, 1, is, Ls, site)];
         }
@@ -100,11 +100,11 @@ __device__ __forceinline__ void fifth_term(
     const int is_m = (is >= 1) ? (is - 1) : (Ls - 1);
     const Float factor_p = y * ((is + 1 < Ls) ? static_cast<Float>(-1.0) : mass);
     const Float factor_m = y * ((is >= 1) ? static_cast<Float>(-1.0) : mass);
-    Float above[Nspin][Nc][Ncomplex], below[Nspin][Nc][Ncomplex];
+    Float above[NSpin][NColor][NComplex], below[NSpin][NColor][NComplex];
     #pragma unroll
-    for (int s = 0; s < Nspin; ++s) {
+    for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             above[s][c][0] = factor_p * d_in[aosoa_5d_spinor_idx(c, s, 0, is_p, Ls, site)];
             above[s][c][1] = factor_p * d_in[aosoa_5d_spinor_idx(c, s, 1, is_p, Ls, site)];
             below[s][c][0] = factor_m * d_in[aosoa_5d_spinor_idx(c, s, 0, is_m, Ls, site)];
@@ -112,7 +112,7 @@ __device__ __forceinline__ void fifth_term(
         }
     }
     // Y takes P- from above and P+ from below; Y^dag the other way round.
-    Float from_above[Nspin][Nc][Ncomplex], from_below[Nspin][Nc][Ncomplex];
+    Float from_above[NSpin][NColor][NComplex], from_below[NSpin][NColor][NComplex];
     if (dagger) {
         proj_pr<Float, BRIDGE_CUDA_GAMMA_DIRAC>(from_above, above);
         proj_pl<Float, BRIDGE_CUDA_GAMMA_DIRAC>(from_below, below);
@@ -121,9 +121,9 @@ __device__ __forceinline__ void fifth_term(
         proj_pr<Float, BRIDGE_CUDA_GAMMA_DIRAC>(from_below, below);
     }
     #pragma unroll
-    for (int s = 0; s < Nspin; ++s) {
+    for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             w[s][c][0] += from_above[s][c][0] + from_below[s][c][0];
             w[s][c][1] += from_above[s][c][1] + from_below[s][c][1];
         }
@@ -136,24 +136,24 @@ __device__ __forceinline__ void fifth_term(
 // for a link, which is most of what a four-dimensional operator reads.
 template <typename Float>
 __device__ __forceinline__ void load_link(
-    Float u_r[Nc][Nc], Float u_i[Nc][Nc],
+    Float u_r[NColor][NColor], Float u_i[NColor][NColor],
     const Float* __restrict__ d_gauge,
     int mu, int site, int rows)
 {
-    const int reals = 4 * 2 * Nc * rows;
+    const int reals = 4 * 2 * NColor * rows;
     #pragma unroll
     for (int r = 0; r < 2; ++r) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
-            const int comp = 2 * (c + Nc * (r + rows * mu));
+        for (int c = 0; c < NColor; ++c) {
+            const int comp = 2 * (c + NColor * (r + rows * mu));
             u_r[r][c] = d_gauge[aosoa_idx(comp, site, reals)];
             u_i[r][c] = d_gauge[aosoa_idx(comp + 1, site, reals)];
         }
     }
     if (rows == 2) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
-            const int a = (c + 1) % Nc, b = (c + 2) % Nc;
+        for (int c = 0; c < NColor; ++c) {
+            const int a = (c + 1) % NColor, b = (c + 2) % NColor;
             // conj(u0[a] u1[b] - u0[b] u1[a]), the fused products fixed (su3.cuh, mul_rn).
             u_r[2][c] = fma(u_r[0][a], u_r[1][b], -mul_rn(u_i[0][a], u_i[1][b]))
                       - fma(u_r[0][b], u_r[1][a], -mul_rn(u_i[0][b], u_i[1][a]));
@@ -162,8 +162,8 @@ __device__ __forceinline__ void load_link(
         }
     } else {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
-            const int comp = 2 * (c + Nc * (2 + rows * mu));
+        for (int c = 0; c < NColor; ++c) {
+            const int comp = 2 * (c + NColor * (2 + rows * mu));
             u_r[2][c] = d_gauge[aosoa_idx(comp, site, reals)];
             u_i[2][c] = d_gauge[aosoa_idx(comp + 1, site, reals)];
         }
@@ -186,8 +186,8 @@ __device__ __forceinline__ void load_link(
 // The two color vectors h_0, h_1 of (1 - s gamma_mu) w.
 template <typename Float>
 __device__ __forceinline__ void leg_half(
-    Float h_r[2][Nc], Float h_i[2][Nc],
-    const Float w[Nspin][Nc][Ncomplex],
+    Float h_r[2][NColor], Float h_i[2][NColor],
+    const Float w[NSpin][NColor][NComplex],
     int mu, Float s)
 {
     #pragma unroll
@@ -197,14 +197,14 @@ __device__ __forceinline__ void leg_half(
             const Float vr = s * static_cast<Float>(dirac_re(mu, a));
             const Float vi = s * static_cast<Float>(dirac_im(mu, a));
             #pragma unroll
-            for (int c = 0; c < Nc; ++c) {
+            for (int c = 0; c < NColor; ++c) {
                 h_r[a][c] = w[a][c][0] - (vr * w[other][c][0] - vi * w[other][c][1]);
                 h_i[a][c] = w[a][c][1] - (vr * w[other][c][1] + vi * w[other][c][0]);
             }
         } else {
             const int row = (s > static_cast<Float>(0.0)) ? a + 2 : a;
             #pragma unroll
-            for (int c = 0; c < Nc; ++c) {
+            for (int c = 0; c < NColor; ++c) {
                 h_r[a][c] = static_cast<Float>(2.0) * w[row][c][0];
                 h_i[a][c] = static_cast<Float>(2.0) * w[row][c][1];
             }
@@ -215,8 +215,8 @@ __device__ __forceinline__ void leg_half(
 // acc += coef times the rows of (1 - s gamma_mu) w that t = U h_a (or U^dag h_a) gives.
 template <typename Float>
 __device__ __forceinline__ void add_leg(
-    Float acc[Nspin][Nc][Ncomplex],
-    const Float t_r[Nc], const Float t_i[Nc],
+    Float acc[NSpin][NColor][NComplex],
+    const Float t_r[NColor], const Float t_i[NColor],
     int mu, int a, Float s, Float coef)
 {
     int row, other = -1;
@@ -232,7 +232,7 @@ __device__ __forceinline__ void add_leg(
     // Fused in a fixed order (su3.cuh, mul_rn); fr and fi are 0 or +-1, so their products are
     // exact.
     #pragma unroll
-    for (int c = 0; c < Nc; ++c) {
+    for (int c = 0; c < NColor; ++c) {
         acc[row][c][0] = fma(coef, t_r[c], acc[row][c][0]);
         acc[row][c][1] = fma(coef, t_i[c], acc[row][c][1]);
         if (mu < 3) {
@@ -244,16 +244,16 @@ __device__ __forceinline__ void add_leg(
 
 template <typename Float>
 __device__ __forceinline__ void hop_leg(
-    Float acc[Nspin][Nc][Ncomplex],
-    const Float w[Nspin][Nc][Ncomplex],
-    const Float u_r[Nc][Nc], const Float u_i[Nc][Nc],
+    Float acc[NSpin][NColor][NComplex],
+    const Float w[NSpin][NColor][NComplex],
+    const Float u_r[NColor][NColor], const Float u_i[NColor][NColor],
     bool adjoint, int mu, Float s, Float coef)
 {
-    Float h_r[2][Nc], h_i[2][Nc];
+    Float h_r[2][NColor], h_i[2][NColor];
     leg_half<Float>(h_r, h_i, w, mu, s);
     #pragma unroll
     for (int a = 0; a < 2; ++a) {
-        Float t_r[Nc], t_i[Nc];
+        Float t_r[NColor], t_i[NColor];
         if (adjoint) {
             su3_dagger_mult_vec(t_r, t_i, u_r, u_i, h_r[a], h_i[a]);
         } else {
@@ -315,7 +315,7 @@ __host__ __device__ __forceinline__ int face_sites(int mu, const int dims[4], bo
 // Where real k of color vector a of the spinor (vec, is) of face site f is in a buffer.
 __host__ __device__ __forceinline__ size_t in_face(int vec, int is, int Ls, int a, int k, int f, int sites)
 {
-    return (static_cast<size_t>(vec * Ls + is) * Nhalf + a * Nvc + k) * sites + f;
+    return (static_cast<size_t>(vec * Ls + is) * NSpinorHalf + a * NColorVector + k) * sites + f;
 }
 
 // Whether a leg of the site xc comes from another process.
@@ -340,7 +340,7 @@ __device__ __forceinline__ bool on_surface(const CommInfo<Float>& info, const in
 // process: forward then backward, mu = 0 to 3, the same sums into acc.
 template <typename Float, bool Split = false>
 __device__ __forceinline__ void hops(
-    Float acc[Nspin][Nc][Ncomplex],
+    Float acc[NSpin][NColor][NComplex],
     const Float* __restrict__ d_in,
     const Float* __restrict__ d_gauge, int link_rows,
     const int xc[4], int is, int Ls,
@@ -354,7 +354,7 @@ __device__ __forceinline__ void hops(
     const int site = coords_to_site(xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
     if constexpr (Split) {
         #pragma unroll
-        for (int mu = 0; mu < Ndim; ++mu) {
+        for (int mu = 0; mu < NDim; ++mu) {
             int f[4] = {xc[0], xc[1], xc[2], xc[3]};
             int b[4] = {xc[0], xc[1], xc[2], xc[3]};
             const bool wrap_f = (xc[mu] + 1 == dims[mu]);
@@ -369,16 +369,16 @@ __device__ __forceinline__ void hops(
             const int in_b = half ? b[0] / 2 + (nx / 2) * (b[1] + ny * (b[2] + nz * b[3])) : site_b;
             const int face = face_site(xc, mu, dims, half), sites = face_sites(mu, dims, half);
             if (legs & (1 << mu)) {
-                Float u_r[Nc][Nc], u_i[Nc][Nc];
+                Float u_r[NColor][NColor], u_i[NColor][NColor];
                 load_link<Float>(u_r, u_i, d_gauge, mu, site, link_rows);
                 if (remote_f) {
                     const Float* buf = info->recv[mu];
                     const Float coef = -kappa * info->bc[mu];
                     #pragma unroll
                     for (int a = 0; a < 2; ++a) {
-                        Float h_r[Nc], h_i[Nc], t_r[Nc], t_i[Nc];
+                        Float h_r[NColor], h_i[NColor], t_r[NColor], t_i[NColor];
                         #pragma unroll
-                        for (int c = 0; c < Nc; ++c) {
+                        for (int c = 0; c < NColor; ++c) {
                             h_r[c] = buf[in_face(vec, is, Ls, a, 2 * c, face, sites)];
                             h_i[c] = buf[in_face(vec, is, Ls, a, 2 * c + 1, face, sites)];
                         }
@@ -386,7 +386,7 @@ __device__ __forceinline__ void hops(
                         add_leg<Float>(acc, t_r, t_i, mu, a, sign, coef);
                     }
                 } else {
-                    Float w[Nspin][Nc][Ncomplex];
+                    Float w[NSpin][NColor][NComplex];
                     fifth_term<Float>(w, d_in, is, Ls, in_f, mass, b5, -c5, false);
                     const Float sign_f = wrap_f ? bc[mu] : static_cast<Float>(1.0);
                     hop_leg<Float>(acc, w, u_r, u_i, false, mu, sign, -kappa * sign_f);
@@ -398,18 +398,18 @@ __device__ __forceinline__ void hops(
                     const Float coef = -kappa * info->bc[4 + mu];
                     #pragma unroll
                     for (int a = 0; a < 2; ++a) {
-                        Float t_r[Nc], t_i[Nc];
+                        Float t_r[NColor], t_i[NColor];
                         #pragma unroll
-                        for (int c = 0; c < Nc; ++c) {
+                        for (int c = 0; c < NColor; ++c) {
                             t_r[c] = buf[in_face(vec, is, Ls, a, 2 * c, face, sites)];
                             t_i[c] = buf[in_face(vec, is, Ls, a, 2 * c + 1, face, sites)];
                         }
                         add_leg<Float>(acc, t_r, t_i, mu, a, -sign, coef);
                     }
                 } else {
-                    Float w[Nspin][Nc][Ncomplex];
+                    Float w[NSpin][NColor][NComplex];
                     fifth_term<Float>(w, d_in, is, Ls, in_b, mass, b5, -c5, false);
-                    Float u_r[Nc][Nc], u_i[Nc][Nc];
+                    Float u_r[NColor][NColor], u_i[NColor][NColor];
                     load_link<Float>(u_r, u_i, d_gauge, mu, site_b, link_rows);
                     const Float sign_b = wrap_b ? bc[mu] : static_cast<Float>(1.0);
                     hop_leg<Float>(acc, w, u_r, u_i, true, mu, -sign, -kappa * sign_b);
@@ -419,7 +419,7 @@ __device__ __forceinline__ void hops(
         return;
     }
     #pragma unroll
-    for (int mu = 0; mu < Ndim; ++mu) {
+    for (int mu = 0; mu < NDim; ++mu) {
         int f[4] = {xc[0], xc[1], xc[2], xc[3]};
         int b[4] = {xc[0], xc[1], xc[2], xc[3]};
         const bool wrap_f = (xc[mu] + 1 == dims[mu]);
@@ -439,25 +439,25 @@ __device__ __forceinline__ void hops(
             // one leg live at a time, not those of both (what lets hop_gemm_kernel<double> keep
             // to 168 registers, three blocks an SM). The sums into acc are in the same order.
             if (legs & (1 << mu)) {
-                Float w[Nspin][Nc][Ncomplex];
+                Float w[NSpin][NColor][NComplex];
                 fifth_term<Float>(w, d_in, is, Ls, in_f, mass, b5, -c5, false);
-                Float u_r[Nc][Nc], u_i[Nc][Nc];
+                Float u_r[NColor][NColor], u_i[NColor][NColor];
                 load_link<Float>(u_r, u_i, d_gauge, mu, site, link_rows);
                 hop_leg<Float>(acc, w, u_r, u_i, false, mu, sign, -kappa * sign_f);
             }
             if (legs & (16 << mu)) {
-                Float w[Nspin][Nc][Ncomplex];
+                Float w[NSpin][NColor][NComplex];
                 fifth_term<Float>(w, d_in, is, Ls, in_b, mass, b5, -c5, false);
-                Float u_r[Nc][Nc], u_i[Nc][Nc];
+                Float u_r[NColor][NColor], u_i[NColor][NColor];
                 load_link<Float>(u_r, u_i, d_gauge, mu, site_b, link_rows);
                 hop_leg<Float>(acc, w, u_r, u_i, true, mu, -sign, -kappa * sign_b);
             }
             continue;
         }
-        Float w_f[Nspin][Nc][Ncomplex], w_b[Nspin][Nc][Ncomplex];
+        Float w_f[NSpin][NColor][NComplex], w_b[NSpin][NColor][NComplex];
         fifth_term<Float>(w_f, d_in, is, Ls, in_f, mass, b5, -c5, false);
         fifth_term<Float>(w_b, d_in, is, Ls, in_b, mass, b5, -c5, false);
-        Float u_f_r[Nc][Nc], u_f_i[Nc][Nc], u_b_r[Nc][Nc], u_b_i[Nc][Nc];
+        Float u_f_r[NColor][NColor], u_f_i[NColor][NColor], u_b_r[NColor][NColor], u_b_i[NColor][NColor];
         load_link<Float>(u_f_r, u_f_i, d_gauge, mu, site, link_rows);
         load_link<Float>(u_b_r, u_b_i, d_gauge, mu, site_b, link_rows);
         // `legs`: bit mu for the forward hop in direction mu, bit 4 + mu for the backward one.
@@ -477,29 +477,29 @@ __device__ __forceinline__ void hops(
 // y = M x for the packed Hermitian 6 x 6 matrix `which` (0 or 1) of `site`.
 template <typename Float>
 __device__ __forceinline__ void hermitian6_mul(
-    Float y[Nblock][Ncomplex],
+    Float y[NCloverBlockRows][NComplex],
     const Float* __restrict__ d_clover,
     int which, int site,
-    const Float x[Nblock][Ncomplex])
+    const Float x[NCloverBlockRows][NComplex])
 {
-    const int base = (Nclover / 2) * which;
+    const int base = (NClover / 2) * which;
     #pragma unroll
-    for (int r = 0; r < Nblock; ++r) {
-        const Float d = d_clover[aosoa_idx(base + r, site, Nclover)];
+    for (int r = 0; r < NCloverBlockRows; ++r) {
+        const Float d = d_clover[aosoa_idx(base + r, site, NClover)];
         y[r][0] = mul_rn(d, x[r][0]);
         y[r][1] = mul_rn(d, x[r][1]);
     }
-    int k = Nblock;
+    int k = NCloverBlockRows;
     #pragma unroll
-    for (int r = 0; r < Nblock; ++r) {
+    for (int r = 0; r < NCloverBlockRows; ++r) {
         #pragma unroll
-        for (int c = r + 1; c < Nblock; ++c) {
-            const Float zr = d_clover[aosoa_idx(base + k, site, Nclover)];
-            const Float zi = d_clover[aosoa_idx(base + k + 1, site, Nclover)];
+        for (int c = r + 1; c < NCloverBlockRows; ++c) {
+            const Float zr = d_clover[aosoa_idx(base + k, site, NClover)];
+            const Float zi = d_clover[aosoa_idx(base + k + 1, site, NClover)];
             // y_r += z x_c,  y_c += conj(z) x_r, fused in a fixed order (su3.cuh, mul_rn)
             c_macc(y[r][0], y[r][1], zr, zi, x[c][0], x[c][1]);
             c_conj_macc(y[c][0], y[c][1], zr, zi, x[r][0], x[r][1]);
-            k += Ncomplex;
+            k += NComplex;
         }
     }
 }
@@ -507,39 +507,39 @@ __device__ __forceinline__ void hermitian6_mul(
 // out = T psi: psi at `at` of d_in, T that of the site `site` of the lattice.
 template <typename Float>
 __device__ __forceinline__ void clover_site(
-    Float out[Nspin][Nc][Ncomplex],
+    Float out[NSpin][NColor][NComplex],
     const Float* __restrict__ d_in,
     const Float* __restrict__ d_clover,
     int at, int site)
 {
     // The components along e_a + e_(a+2) and e_a - e_(a+2), without the 1/sqrt(2).
-    Float plus[Nblock][Ncomplex], minus[Nblock][Ncomplex];
+    Float plus[NCloverBlockRows][NComplex], minus[NCloverBlockRows][NComplex];
     #pragma unroll
-    for (int s = 0; s < Nspin2; ++s) {
+    for (int s = 0; s < NSpinHalf; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             #pragma unroll
-            for (int ri = 0; ri < Ncomplex; ++ri) {
+            for (int ri = 0; ri < NComplex; ++ri) {
                 const Float upper = d_in[aosoa_spinor_idx(c, s, ri, at)];
-                const Float lower = d_in[aosoa_spinor_idx(c, s + Nspin2, ri, at)];
-                plus[c + Nc * s][ri]  = upper + lower;
-                minus[c + Nc * s][ri] = upper - lower;
+                const Float lower = d_in[aosoa_spinor_idx(c, s + NSpinHalf, ri, at)];
+                plus[c + NColor * s][ri]  = upper + lower;
+                minus[c + NColor * s][ri] = upper - lower;
             }
         }
     }
-    Float p[Nblock][Ncomplex], m[Nblock][Ncomplex];
+    Float p[NCloverBlockRows][NComplex], m[NCloverBlockRows][NComplex];
     hermitian6_mul<Float>(p, d_clover, 0, site, plus);
     hermitian6_mul<Float>(m, d_clover, 1, site, minus);
     // Back to spin components; the two 1/sqrt(2) make 1/2.
     #pragma unroll
-    for (int s = 0; s < Nspin2; ++s) {
+    for (int s = 0; s < NSpinHalf; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             #pragma unroll
-            for (int ri = 0; ri < Ncomplex; ++ri) {
-                const int k = c + Nc * s;
+            for (int ri = 0; ri < NComplex; ++ri) {
+                const int k = c + NColor * s;
                 out[s][c][ri]     = static_cast<Float>(0.5) * (p[k][ri] + m[k][ri]);
-                out[s + Nspin2][c][ri] = static_cast<Float>(0.5) * (p[k][ri] - m[k][ri]);
+                out[s + NSpinHalf][c][ri] = static_cast<Float>(0.5) * (p[k][ri] - m[k][ri]);
             }
         }
     }
@@ -550,7 +550,7 @@ __device__ __forceinline__ void clover_site(
 // blocks of color `color`. The color of a block is the parity of its block coordinates on the
 // whole lattice; `shift` that of the block coordinates of the process's origin.
 struct BlockCut {
-    int extent[Ndim];
+    int extent[NDim];
     int color;
     int shift;
 };
@@ -626,7 +626,7 @@ __global__ void hop_kernel(
     if constexpr (Cut) {
         int color = cut.shift;
         #pragma unroll
-        for (int mu = 0; mu < Ndim; ++mu) {
+        for (int mu = 0; mu < NDim; ++mu) {
             const int e = cut.extent[mu], within = xc[mu] % e;
             color += xc[mu] / e;
             if (within == e - 1) legs &= ~(1 << mu);
@@ -634,17 +634,17 @@ __global__ void hop_kernel(
         }
         if ((color & 1) != cut.color) {
             #pragma unroll
-            for (int s = 0; s < Nspin; ++s)
+            for (int s = 0; s < NSpin; ++s)
                 #pragma unroll
-                for (int c = 0; c < Nc; ++c)
+                for (int c = 0; c < NColor; ++c)
                     #pragma unroll
-                    for (int ri = 0; ri < Ncomplex; ++ri)
+                    for (int ri = 0; ri < NComplex; ++ri)
                         d_out[aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)] = 0;
             return;
         }
     }
 
-    Float acc[Nspin][Nc][Ncomplex] = {0};
+    Float acc[NSpin][NColor][NComplex] = {0};
     if constexpr (Clover) {
         const int full = half ? coords_to_site(xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt) : site;
         clover_site<Float>(acc, d_from, d_clover, site, full);
@@ -660,20 +660,20 @@ __global__ void hop_kernel(
     if constexpr (!Clover) {
         if (d_from != nullptr) {
             #pragma unroll
-            for (int s = 0; s < Nspin; ++s)
+            for (int s = 0; s < NSpin; ++s)
                 #pragma unroll
-                for (int c = 0; c < Nc; ++c)
+                for (int c = 0; c < NColor; ++c)
                     #pragma unroll
-                    for (int ri = 0; ri < Ncomplex; ++ri)
+                    for (int ri = 0; ri < NComplex; ++ri)
                         acc[s][c][ri] = d_from[aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)] - acc[s][c][ri];
         }
     }
     #pragma unroll
-    for (int s = 0; s < Nspin; ++s) {
+    for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             #pragma unroll
-            for (int ri = 0; ri < Ncomplex; ++ri) {
+            for (int ri = 0; ri < NComplex; ++ri) {
                 d_out[aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)] = acc[s][c][ri];
             }
         }
@@ -729,23 +729,23 @@ __global__ void hop_pack_kernel(
     const int site = coords_to_site(xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
     const int in = half ? xc[0] / 2 + (nx / 2) * (xc[1] + ny * (xc[2] + nz * xc[3])) : site;
 
-    Float w[Nspin][Nc][Ncomplex];
+    Float w[NSpin][NColor][NComplex];
     fifth_term<Float>(w, d_in, is, Ls, in, mass, b5, -c5, false);
-    Float h_r[2][Nc], h_i[2][Nc];
+    Float h_r[2][NColor], h_i[2][NColor];
     leg_half<Float>(h_r, h_i, w, mu, forward ? -sign : sign);
-    Float u_r[Nc][Nc], u_i[Nc][Nc];
+    Float u_r[NColor][NColor], u_i[NColor][NColor];
     if (forward) load_link<Float>(u_r, u_i, d_gauge, mu, site, link_rows);
     #pragma unroll
     for (int a = 0; a < 2; ++a) {
-        Float t_r[Nc], t_i[Nc];
+        Float t_r[NColor], t_i[NColor];
         if (forward) {
             su3_dagger_mult_vec(t_r, t_i, u_r, u_i, h_r[a], h_i[a]);
         } else {
             #pragma unroll
-            for (int c = 0; c < Nc; ++c) { t_r[c] = h_r[a][c]; t_i[c] = h_i[a][c]; }
+            for (int c = 0; c < NColor; ++c) { t_r[c] = h_r[a][c]; t_i[c] = h_i[a][c]; }
         }
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             d_send[in_face(vec, is, Ls, a, 2 * c, f, sites)] = t_r[c];
             d_send[in_face(vec, is, Ls, a, 2 * c + 1, f, sites)] = t_i[c];
         }
@@ -839,27 +839,27 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
     const Float bc[4] = {bcx, bcy, bcz, bct};
     int xc[4];
     site_to_coords(site, xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
-    __shared__ Float sum_shared[Nspin * Nc * Ncomplex * FacesThreads];
+    __shared__ Float sum_shared[NSpin * NColor * NComplex * FacesThreads];
     const int tid = threadIdx.y * FacesSites + threadIdx.x, stride = FacesThreads;
     // Real r of this thread's sum.
     auto sum = [&](int s, int c, int ri) -> Float& {
-        return sum_shared[((s * Nc + c) * Ncomplex + ri) * stride + tid];
+        return sum_shared[((s * NColor + c) * NComplex + ri) * stride + tid];
     };
     #pragma unroll
-    for (int s = 0; s < Nspin; ++s) {
+    for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             #pragma unroll
-            for (int ri = 0; ri < Ncomplex; ++ri) {
+            for (int ri = 0; ri < NComplex; ++ri) {
                 sum(s, c, ri) = d_inside[first + aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)];
             }
         }
     }
     size_t face_first = 0;
     #pragma unroll 1
-    for (int leg = 0; leg < 2 * Ndim; ++leg) {
+    for (int leg = 0; leg < 2 * NDim; ++leg) {
         const int face_n = aggregate_face_sites(leg, dims, block);
-        Float acc[Nspin][Nc][Ncomplex] = {0};
+        Float acc[NSpin][NColor][NComplex] = {0};
         // hops of one leg known at compile time: with the leg known only at run time it keeps
         // the code of all eight and spills.
         auto leg_of = [&](auto known) {
@@ -881,22 +881,22 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
             Float* face = d_faces + face_first + vec * vector_reals(face_n, Ls);
             const int at = aggregate_face_site(xc, leg, dims, block);
             #pragma unroll
-            for (int s = 0; s < Nspin; ++s) {
+            for (int s = 0; s < NSpin; ++s) {
                 #pragma unroll
-                for (int c = 0; c < Nc; ++c) {
+                for (int c = 0; c < NColor; ++c) {
                     #pragma unroll
-                    for (int ri = 0; ri < Ncomplex; ++ri) {
+                    for (int ri = 0; ri < NComplex; ++ri) {
                         face[aosoa_5d_spinor_idx(c, s, ri, is, Ls, at)] = acc[s][c][ri];
                     }
                 }
             }
         } else {
             #pragma unroll
-            for (int s = 0; s < Nspin; ++s) {
+            for (int s = 0; s < NSpin; ++s) {
                 #pragma unroll
-                for (int c = 0; c < Nc; ++c) {
+                for (int c = 0; c < NColor; ++c) {
                     #pragma unroll
-                    for (int ri = 0; ri < Ncomplex; ++ri) {
+                    for (int ri = 0; ri < NComplex; ++ri) {
                         sum(s, c, ri) = add_rn(sum(s, c, ri), acc[s][c][ri]);
                     }
                 }
@@ -905,11 +905,11 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
         face_first += vectors * vector_reals(face_n, Ls);
     }
     #pragma unroll
-    for (int s = 0; s < Nspin; ++s) {
+    for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
-        for (int c = 0; c < Nc; ++c) {
+        for (int c = 0; c < NColor; ++c) {
             #pragma unroll
-            for (int ri = 0; ri < Ncomplex; ++ri) {
+            for (int ri = 0; ri < NComplex; ++ri) {
                 d_inside[first + aosoa_5d_spinor_idx(c, s, ri, is, Ls, site)] = sum(s, c, ri);
             }
         }
@@ -941,8 +941,8 @@ __global__ void parity_copy_kernel(
     const int site = coords_to_site(xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
     for (int is = 0; is < Ls; ++is) {
         #pragma unroll
-        for (int j = 0; j < Nspin * Nc * Ncomplex; ++j) {
-            const int sp = j / (Nc * Ncomplex), c = (j / Ncomplex) % Nc, ri = j % Ncomplex;
+        for (int j = 0; j < NSpin * NColor * NComplex; ++j) {
+            const int sp = j / (NColor * NComplex), c = (j / NComplex) % NColor, ri = j % NComplex;
             const int at_half = aosoa_5d_spinor_idx(c, sp, ri, is, Ls, half);
             const int at_full = aosoa_5d_spinor_idx(c, sp, ri, is, Ls, site);
             if (to_half) {

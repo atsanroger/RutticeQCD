@@ -34,7 +34,7 @@ constexpr int Chiralities = 2;
 
 // The planes (mu, nu), mu < nu, in the order of gauge/mod.rs's PLANES.
 __device__ __forceinline__ void plane_of(int plane, int& mu, int& nu) {
-    const int m[Nplanes] = {0, 0, 0, 1, 1, 2}, n[Nplanes] = {1, 2, 3, 2, 3, 3};
+    const int m[NFieldStrength] = {0, 0, 0, 1, 1, 2}, n[NFieldStrength] = {1, 2, 3, 2, 3, 3};
     mu = m[plane];
     nu = n[plane];
 }
@@ -42,9 +42,9 @@ __device__ __forceinline__ void plane_of(int plane, int& mu, int& nu) {
 // gamma_mu gamma_nu in the Dirac representation (gamma.cuh's table): row r has one entry, in
 // column col[r], of value re[r] + i im[r]. (gamma_mu gamma_nu)_(r, col_nu[col_mu[r]]) =
 // val_mu[r] val_nu[col_mu[r]].
-__device__ __forceinline__ void gamma_pair(int mu, int nu, int col[Nspin], double re[Nspin], double im[Nspin]) {
+__device__ __forceinline__ void gamma_pair(int mu, int nu, int col[NSpin], double re[NSpin], double im[NSpin]) {
     #pragma unroll
-    for (int r = 0; r < Nspin; ++r) {
+    for (int r = 0; r < NSpin; ++r) {
         const int k = dirac_col(mu, r);
         col[r] = dirac_col(nu, k);
         const double a = dirac_re(mu, r), b = dirac_im(mu, r), c = dirac_re(nu, k), d = dirac_im(nu, k);
@@ -79,17 +79,17 @@ __device__ __forceinline__ M3 field_strength(const double* u, size_t x, int mu, 
 
 // Real k of block w (0: gamma_5 = +1) of `site` in the blocks t.
 __device__ __forceinline__ size_t block_at(int w, int k, size_t site) {
-    return (site / W * Nclover + (Nclover / 2) * w + k) * W + site % W;
+    return (site / W * NClover + (NClover / 2) * w + k) * W + site % W;
 }
 
-// Entry (r, c) of the packed Hermitian block w of `site`: the Nblock real diagonal entries, then
-// the upper triangle row by row as (re, im); before row a come a (Nblock - 1) - a (a - 1) / 2 of
-// them (row q has Nblock - 1 - q).
+// Entry (r, c) of the packed Hermitian block w of `site`: the NCloverBlockRows real diagonal entries, then
+// the upper triangle row by row as (re, im); before row a come a (NCloverBlockRows - 1) - a (a - 1) / 2 of
+// them (row q has NCloverBlockRows - 1 - q).
 __device__ __forceinline__ C packed_entry(const double* t, int w, size_t site, int r, int c) {
     if (r == c) return {t[block_at(w, r, site)], 0.0};
     const bool upper = r < c;
     const int a = upper ? r : c, b = upper ? c : r;
-    const int k = Nblock + Ncomplex * (a * (Nblock - 1) - a * (a - 1) / 2 + b - a - 1);
+    const int k = NCloverBlockRows + NComplex * (a * (NCloverBlockRows - 1) - a * (a - 1) / 2 + b - a - 1);
     const double im = t[block_at(w, k + 1, site)];
     return {t[block_at(w, k, site)], upper ? im : -im};
 }
@@ -102,8 +102,8 @@ __device__ __forceinline__ C clover_entry(const double* t, size_t site, int a, i
     #pragma unroll
     for (int w = 0; w < Chiralities; ++w) {
         const double s = (w == 0) ? 1.0 : -1.0;
-        const double f = 0.5 * ((a >= Nspin2) ? s : 1.0) * ((b >= Nspin2) ? s : 1.0);
-        const int r = i + Nc * (a % Nspin2), c = j + Nc * (b % Nspin2);
+        const double f = 0.5 * ((a >= NSpinHalf) ? s : 1.0) * ((b >= NSpinHalf) ? s : 1.0);
+        const int r = i + NColor * (a % NSpinHalf), c = j + NColor * (b % NSpinHalf);
         z = cadd(z, cscale(packed_entry(t, w, site, r, c), f));
     }
     return z;
@@ -121,86 +121,86 @@ __global__ void clover_blocks_kernel(
         const size_t here = id % g.vol, x = extended(here, g);
         const double s = (w == 0) ? 1.0 : -1.0;
 
-        double ar[Nblock][Nblock], ai[Nblock][Nblock];
+        double ar[NCloverBlockRows][NCloverBlockRows], ai[NCloverBlockRows][NCloverBlockRows];
         #pragma unroll
-        for (int r = 0; r < Nblock; ++r)
+        for (int r = 0; r < NCloverBlockRows; ++r)
             #pragma unroll
-            for (int c = 0; c < Nblock; ++c) {
+            for (int c = 0; c < NCloverBlockRows; ++c) {
                 ar[r][c] = (r == c) ? 1.0 : 0.0;
                 ai[r][c] = 0.0;
             }
-        for (int plane = 0; plane < Nplanes; ++plane) {
+        for (int plane = 0; plane < NFieldStrength; ++plane) {
             int mu, nu;
             plane_of(plane, mu, nu);
             const M3 fs = field_strength(u, x, mu, nu, g);
-            int col[Nspin];
-            double gre[Nspin], gim[Nspin];
+            int col[NSpin];
+            double gre[NSpin], gim[NSpin];
             gamma_pair(mu, nu, col, gre, gim);
             // The 2 x 2 block of gamma_mu gamma_nu between the chiral vectors of sign s:
             // h_ab = (G_ab + s G_a,b+2 + s G_a+2,b + G_a+2,b+2) / 2.
-            double hr[Nspin2][Nspin2] = {{0, 0}, {0, 0}}, hi[Nspin2][Nspin2] = {{0, 0}, {0, 0}};
+            double hr[NSpinHalf][NSpinHalf] = {{0, 0}, {0, 0}}, hi[NSpinHalf][NSpinHalf] = {{0, 0}, {0, 0}};
             #pragma unroll
-            for (int r = 0; r < Nspin; ++r) {
-                const double f = 0.5 * ((r >= Nspin2) ? s : 1.0) * ((col[r] >= Nspin2) ? s : 1.0);
-                hr[r % Nspin2][col[r] % Nspin2] += f * gre[r];
-                hi[r % Nspin2][col[r] % Nspin2] += f * gim[r];
+            for (int r = 0; r < NSpin; ++r) {
+                const double f = 0.5 * ((r >= NSpinHalf) ? s : 1.0) * ((col[r] >= NSpinHalf) ? s : 1.0);
+                hr[r % NSpinHalf][col[r] % NSpinHalf] += f * gre[r];
+                hi[r % NSpinHalf][col[r] % NSpinHalf] += f * gim[r];
             }
             #pragma unroll
-            for (int a = 0; a < Nspin2; ++a)
+            for (int a = 0; a < NSpinHalf; ++a)
                 #pragma unroll
-                for (int b = 0; b < Nspin2; ++b)
+                for (int b = 0; b < NSpinHalf; ++b)
                     #pragma unroll
-                    for (int i = 0; i < Nc; ++i)
+                    for (int i = 0; i < NColor; ++i)
                         #pragma unroll
-                        for (int j = 0; j < Nc; ++j) {
+                        for (int j = 0; j < NColor; ++j) {
                             const double zr = hr[a][b] * fs.re[i][j] - hi[a][b] * fs.im[i][j];
                             const double zi = hr[a][b] * fs.im[i][j] + hi[a][b] * fs.re[i][j];
-                            ar[i + Nc * a][j + Nc * b] -= kappa_csw * zr;
-                            ai[i + Nc * a][j + Nc * b] -= kappa_csw * zi;
+                            ar[i + NColor * a][j + NColor * b] -= kappa_csw * zr;
+                            ai[i + NColor * a][j + NColor * b] -= kappa_csw * zi;
                         }
         }
 
         // Pack T before the elimination overwrites it.
         double scale_of = 0.0;
-        int k = Nblock;
+        int k = NCloverBlockRows;
         #pragma unroll
-        for (int r = 0; r < Nblock; ++r) {
+        for (int r = 0; r < NCloverBlockRows; ++r) {
             t[block_at(w, r, here)] = ar[r][r];
             #pragma unroll
-            for (int c = r + 1; c < Nblock; ++c) {
+            for (int c = r + 1; c < NCloverBlockRows; ++c) {
                 t[block_at(w, k, here)] = ar[r][c];
                 t[block_at(w, k + 1, here)] = ai[r][c];
-                k += Ncomplex;
+                k += NComplex;
             }
             #pragma unroll
-            for (int c = 0; c < Nblock; ++c) scale_of = fmax(scale_of, fmax(fabs(ar[r][c]), fabs(ai[r][c])));
+            for (int c = 0; c < NCloverBlockRows; ++c) scale_of = fmax(scale_of, fmax(fabs(ar[r][c]), fabs(ai[r][c])));
         }
 
-        double br[Nblock][Nblock], bi[Nblock][Nblock];
+        double br[NCloverBlockRows][NCloverBlockRows], bi[NCloverBlockRows][NCloverBlockRows];
         #pragma unroll
-        for (int r = 0; r < Nblock; ++r)
+        for (int r = 0; r < NCloverBlockRows; ++r)
             #pragma unroll
-            for (int c = 0; c < Nblock; ++c) {
+            for (int c = 0; c < NCloverBlockRows; ++c) {
                 br[r][c] = (r == c) ? 1.0 : 0.0;
                 bi[r][c] = 0.0;
             }
         double log_det = 0.0;
-        for (int col = 0; col < Nblock; ++col) {
+        for (int col = 0; col < NCloverBlockRows; ++col) {
             int pivot = col;
             double best = 0.0;
-            for (int r = col; r < Nblock; ++r) {
+            for (int r = col; r < NCloverBlockRows; ++r) {
                 const double size = ar[r][col] * ar[r][col] + ai[r][col] * ai[r][col];
                 if (size > best) {
                     best = size;
                     pivot = r;
                 }
             }
-            if (sqrt(best) <= scale_of * 2.220446049250313e-16 * Nblock) {
+            if (sqrt(best) <= scale_of * 2.220446049250313e-16 * NCloverBlockRows) {
                 *singular = static_cast<double>(here + 1);
                 best = 1.0;
             }
             if (pivot != col) {
-                for (int c = 0; c < Nblock; ++c) {
+                for (int c = 0; c < NCloverBlockRows; ++c) {
                     double tmp;
                     tmp = ar[pivot][c]; ar[pivot][c] = ar[col][c]; ar[col][c] = tmp;
                     tmp = ai[pivot][c]; ai[pivot][c] = ai[col][c]; ai[col][c] = tmp;
@@ -211,7 +211,7 @@ __global__ void clover_blocks_kernel(
             log_det += 0.5 * log(best);
             // The pivot row times 1/pivot = conj(pivot)/|pivot|^2.
             const double ir = ar[col][col] / best, ii = -ai[col][col] / best;
-            for (int c = 0; c < Nblock; ++c) {
+            for (int c = 0; c < NCloverBlockRows; ++c) {
                 double xr = ar[col][c], xi = ai[col][c];
                 ar[col][c] = xr * ir - xi * ii;
                 ai[col][c] = xr * ii + xi * ir;
@@ -220,11 +220,11 @@ __global__ void clover_blocks_kernel(
                 br[col][c] = xr * ir - xi * ii;
                 bi[col][c] = xr * ii + xi * ir;
             }
-            for (int r = 0; r < Nblock; ++r) {
+            for (int r = 0; r < NCloverBlockRows; ++r) {
                 if (r == col) continue;
                 const double fr = ar[r][col], fi = ai[r][col];
                 if (fr == 0.0 && fi == 0.0) continue;
-                for (int c = 0; c < Nblock; ++c) {
+                for (int c = 0; c < NCloverBlockRows; ++c) {
                     ar[r][c] -= fr * ar[col][c] - fi * ai[col][c];
                     ai[r][c] -= fr * ai[col][c] + fi * ar[col][c];
                     br[r][c] -= fr * br[col][c] - fi * bi[col][c];
@@ -234,15 +234,15 @@ __global__ void clover_blocks_kernel(
         }
 
         // The inverse of a Hermitian matrix is Hermitian up to rounding: pack its upper triangle.
-        k = Nblock;
+        k = NCloverBlockRows;
         #pragma unroll
-        for (int r = 0; r < Nblock; ++r) {
+        for (int r = 0; r < NCloverBlockRows; ++r) {
             t_inv[block_at(w, r, here)] = br[r][r];
             #pragma unroll
-            for (int c = r + 1; c < Nblock; ++c) {
+            for (int c = r + 1; c < NCloverBlockRows; ++c) {
                 t_inv[block_at(w, k, here)] = br[r][c];
                 t_inv[block_at(w, k + 1, here)] = bi[r][c];
-                k += Ncomplex;
+                k += NComplex;
             }
         }
         ln_det[id] = log_det;
@@ -258,40 +258,40 @@ __global__ void clover_insertion_kernel(
 {
     for (const size_t index : GridStride(vol)) {
         const int here = static_cast<int>(index);
-        double er[Nspin][Nc], ei[Nspin][Nc], zr[Nspin][Nc], zi[Nspin][Nc];
+        double er[NSpin][NColor], ei[NSpin][NColor], zr[NSpin][NColor], zi[NSpin][NColor];
         #pragma unroll
-        for (int s = 0; s < Nspin; ++s)
+        for (int s = 0; s < NSpin; ++s)
             #pragma unroll
-            for (int c = 0; c < Nc; ++c) {
+            for (int c = 0; c < NColor; ++c) {
                 er[s][c] = eta[aosoa_spinor_idx(c, s, 0, here)];
                 ei[s][c] = eta[aosoa_spinor_idx(c, s, 1, here)];
                 zr[s][c] = zeta[aosoa_spinor_idx(c, s, 0, here)];
                 zi[s][c] = zeta[aosoa_spinor_idx(c, s, 1, here)];
             }
-        for (int plane = 0; plane < Nplanes; ++plane) {
+        for (int plane = 0; plane < NFieldStrength; ++plane) {
             int mu, nu;
             plane_of(plane, mu, nu);
-            int col[Nspin];
-            double gre[Nspin], gim[Nspin];
+            int col[NSpin];
+            double gre[NSpin], gim[NSpin];
             gamma_pair(mu, nu, col, gre, gim);
             M3 a = m3_zero();
             #pragma unroll
-            for (int s = 0; s < Nspin; ++s) {
+            for (int s = 0; s < NSpin; ++s) {
                 const int t = col[s];
                 #pragma unroll
-                for (int i = 0; i < Nc; ++i) {
+                for (int i = 0; i < NColor; ++i) {
                     const double gr = gre[s] * er[t][i] - gim[s] * ei[t][i];
                     const double gi = gre[s] * ei[t][i] + gim[s] * er[t][i];
                     #pragma unroll
-                    for (int j = 0; j < Nc; ++j) {
+                    for (int j = 0; j < NColor; ++j) {
                         // (gr + i gi) conj(zr + i zi)
                         a.re[i][j] += gr * zr[s][j] + gi * zi[s][j];
                         a.im[i][j] += gi * zr[s][j] - gr * zi[s][j];
                     }
                 }
             }
-            double* b = (plane < Ndim) ? b_lo : b_hi;
-            const int p = plane % Ndim;
+            double* b = (plane < NDim) ? b_lo : b_hi;
+            const int p = plane % NDim;
             store(b, p, here, add(load(b, p, here), scale(sub(a, adj(a)), coef)));
         }
     }
@@ -307,34 +307,34 @@ __global__ void clover_log_det_insertion_kernel(
 {
     for (const size_t index : GridStride(g.vol)) {
         const int here = static_cast<int>(index);
-        int c[Ndim], r = here, sum = 0;
+        int c[NDim], r = here, sum = 0;
         #pragma unroll
-        for (int mu = 0; mu < Ndim; ++mu) {
+        for (int mu = 0; mu < NDim; ++mu) {
             c[mu] = r % g.local[mu];
             r /= g.local[mu];
             sum += c[mu];
         }
         if (sum % 2 != parity) continue;
-        for (int plane = 0; plane < Nplanes; ++plane) {
+        for (int plane = 0; plane < NFieldStrength; ++plane) {
             int mu, nu;
             plane_of(plane, mu, nu);
-            int col[Nspin];
-            double gre[Nspin], gim[Nspin];
+            int col[NSpin];
+            double gre[NSpin], gim[NSpin];
             gamma_pair(mu, nu, col, gre, gim);
             M3 a = m3_zero();
             #pragma unroll
-            for (int s = 0; s < Nspin; ++s)
+            for (int s = 0; s < NSpin; ++s)
                 #pragma unroll
-                for (int i = 0; i < Nc; ++i)
+                for (int i = 0; i < NColor; ++i)
                     #pragma unroll
-                    for (int j = 0; j < Nc; ++j) {
+                    for (int j = 0; j < NColor; ++j) {
                         const C z = clover_entry(t_inv, here, s, j, col[s], i);
                         // (gre + i gim) conj(z)
                         a.re[i][j] += gre[s] * z.re + gim[s] * z.im;
                         a.im[i][j] += gim[s] * z.re - gre[s] * z.im;
                     }
-            double* b = (plane < Ndim) ? b_lo : b_hi;
-            const int p = plane % Ndim;
+            double* b = (plane < NDim) ? b_lo : b_hi;
+            const int p = plane % NDim;
             store(b, p, here, add(load(b, p, here), scale(sub(a, adj(a)), coef)));
         }
     }
@@ -348,17 +348,17 @@ __global__ void clover_leaves_kernel(
     double* __restrict__ m, const double* __restrict__ u,
     const double* __restrict__ b_lo, const double* __restrict__ b_hi, StoutGeometry g)
 {
-    for (const size_t id : GridStride(Ndim * static_cast<size_t>(g.vol))) {
+    for (const size_t id : GridStride(NDim * static_cast<size_t>(g.vol))) {
         const int rho = static_cast<int>(id / g.vol);
         const size_t here = id % g.vol, e = extended(here, g);
         M3 acc = m3_zero();
-        for (int plane = 0; plane < Nplanes; ++plane) {
+        for (int plane = 0; plane < NFieldStrength; ++plane) {
             int mu, nu;
             plane_of(plane, mu, nu);
             if (rho != mu && rho != nu) continue;
             int d[Leaves][LeafLinks], f[Leaves][LeafLinks];
             leaves_of(mu, nu, d, f);
-            const double* b = (plane < Ndim) ? b_lo : b_hi;
+            const double* b = (plane < NDim) ? b_lo : b_hi;
             for (int l = 0; l < Leaves; ++l)
                 for (int k = 0; k < LeafLinks; ++k) {
                     if (d[l][k] != rho) continue;
@@ -366,7 +366,7 @@ __global__ void clover_leaves_kernel(
                     size_t corner;
                     const M3 w1 = walk(u, e, d[l] + cut, f[l] + cut, LeafLinks - cut, g, &corner);
                     const M3 w2 = walk(u, corner, d[l], f[l], cut, g);
-                    const M3 term = mul(mul(w1, load(b, plane % Ndim, corner)), w2);
+                    const M3 term = mul(mul(w1, load(b, plane % NDim, corner)), w2);
                     acc = f[l][k] ? add(acc, term) : sub(acc, term);
                 }
         }
