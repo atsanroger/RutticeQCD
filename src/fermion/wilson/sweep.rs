@@ -391,7 +391,7 @@ pub enum LinkFormat {
 
 /// Largest deviation from unitarity and from unit determinant that `set_gauge` accepts
 /// for `LinkFormat::TwoRows`.
-pub(super) const SU3_TOLERANCE: f64 = 1e-10;
+pub(crate) const SU3_TOLERANCE: f64 = 1e-10;
 
 /// The links of the operator, `[mu * num_sites + site]`, in the format it was asked for. Shared
 /// by the operators made from one gauge field that differ only in their parameters (mass, α,
@@ -516,13 +516,25 @@ pub(super) fn su3_deviation(u: &ColorMatrix<f64>) -> f64 {
     worst.max((det - Cplx::ONE).norm_sqr().sqrt())
 }
 
+/// The first link of `u` (direction by direction, site by site) that is not in SU(3) as closely
+/// as two rows of a link ask, as the error that names it; none if every link is.
+pub(crate) fn first_not_su3(u: &Field<f64, Gauge>) -> Option<GaugeError> {
+    let stored: &[[f64; FULL_LINK_REALS]] = u.as_slice().as_chunks().0;
+    let n = u.num_sites();
+    stored.iter().enumerate().find_map(|(i, link)| {
+        let deviation = su3_deviation(&ColorMatrix::from_reals(link));
+        (deviation.is_nan() || deviation > SU3_TOLERANCE).then_some(GaugeError::NotSpecialUnitary {
+            mu: i / n,
+            site: i % n,
+            deviation,
+        })
+    })
+}
+
 /// Whether every link of `u` is in SU(3) as closely as `LinkFormat::TwoRows` asks: two rows of
 /// each are then enough to keep.
 pub fn links_in_su3(u: &Field<f64, Gauge>) -> bool {
-    let stored: &[[f64; FULL_LINK_REALS]] = u.as_slice().as_chunks().0;
-    stored
-        .iter()
-        .all(|link| su3_deviation(&ColorMatrix::from_reals(link)) <= SU3_TOLERANCE)
+    first_not_su3(u).is_none()
 }
 
 /// What is the same for every site of a sweep: the gauge field and, for each leg, the

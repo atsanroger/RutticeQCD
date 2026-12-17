@@ -409,6 +409,7 @@ pub(crate) fn run_file_on(
     if hmc::is_hmc_file(path)? {
         let config = hmc::HmcConfig::load(path)?;
         set_threads(config.cpu_thread)?;
+        set_su3_recon(config.su3_recon, config.device, "HMC.su3_recon")?;
         let base = path.parent().unwrap_or(Path::new("."));
         let mut sink = std::io::sink();
         let out: &mut dyn Write = if root { stdout } else { &mut sink };
@@ -417,6 +418,8 @@ pub(crate) fn run_file_on(
     if params::EigenParams::is_eigen_file(path)? {
         let p = params::EigenParams::load(path)?;
         set_threads(p.main.cpu_thread)?;
+        let device = p.main.backend == params::Backend::CudaBridge;
+        set_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
         let mut sink = std::io::sink();
         let out: &mut dyn Write = if root { stdout } else { &mut sink };
         for line in p.to_string().lines() {
@@ -433,6 +436,8 @@ pub(crate) fn run_file_on(
     }
     let p = params::Params::load(path)?;
     set_threads(p.main.cpu_thread)?;
+    let device = p.main.backend == params::Backend::CudaBridge;
+    set_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
     if p.fopr.fermion_type.is_domain_wall() {
         // Only rank 0 prints.
         let mut sink = std::io::sink();
@@ -447,6 +452,23 @@ pub(crate) fn run_file_on(
         }
     }
     wilson::run_config(&p.to_config(), path, stdout, comm)
+}
+
+/// How the operators keep the links in this run (`key` of the file, `Su3Recon`): on the device
+/// as it says; the CPU keeps whole links, and refuses `12` until it follows the key too
+/// (docs/TODO.md, item 29).
+fn set_su3_recon(recon: crate::fermion::Su3Recon, device: bool, key: &str) -> Result<(), CliError> {
+    if device {
+        #[cfg(feature = "cuda-bridge")]
+        crate::backend::cuda_bridge::set_su3_recon(recon);
+        return Ok(());
+    }
+    if recon == crate::fermion::Su3Recon::Twelve {
+        return invalid(format!(
+            "{key} 12: on the CPU the operators keep whole links for now; write auto or 18, or run on backend cuda_bridge"
+        ));
+    }
+    Ok(())
 }
 
 /// Make the thread pool of this process with `threads` threads (`cpu_thread` of a

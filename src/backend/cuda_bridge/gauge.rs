@@ -3,6 +3,7 @@
 //! for step.
 
 use super::*;
+use crate::fermion::SU3_TOLERANCE;
 use crate::gauge::smearing::{Stout, Weights};
 use crate::gauge::{GaugeSmearing, Smear};
 use std::error::Error;
@@ -44,6 +45,17 @@ extern "C" {
         stream: *mut c_void,
     );
     fn bridge_cuda_links_norm2(out: *mut f64, m: *const f64, vol: i32, stream: *mut c_void);
+    fn bridge_cuda_links_su3_check_blocks(vol: i32) -> i32;
+    fn bridge_cuda_links_su3_check(
+        dev: *mut f64,
+        at: *mut f64,
+        u: *const f64,
+        tol: f64,
+        vol: i32,
+        stream: *mut c_void,
+    );
+    fn bridge_cuda_links_two_rows_f32(out: *mut f32, u: *const f64, vol: i32, stream: *mut c_void);
+    fn bridge_cuda_links_two_rows_f64(out: *mut f64, u: *const f64, vol: i32, stream: *mut c_void);
     fn bridge_cuda_stout_step(
         v: *mut f64,
         u: *const f64,
@@ -156,6 +168,55 @@ impl DeviceLinks {
 
     pub fn lattice(&self) -> &Arc<Lattice> {
         &self.lat
+    }
+
+    /// The first link of this process (direction by direction, site by site) not in SU(3) as
+    /// closely as two rows of a link ask, found on the device as `fermion::first_not_su3`
+    /// finds it on the host; none if every link is in SU(3).
+    pub(super) fn first_not_su3(&self) -> Option<GaugeError> {
+        let vol = self.vol();
+        // SAFETY: no pointers; the number of blocks of the check for this lattice.
+        let blocks = unsafe { bridge_cuda_links_su3_check_blocks(vol) } as usize;
+        let dev = must(DeviceBuffer::<f64>::uninitialized(blocks));
+        let at = must(DeviceBuffer::<f64>::uninitialized(blocks));
+        // SAFETY: the links of this lattice (4 vol matrices), and a real of each output for each
+        // of the `blocks` blocks the launcher uses.
+        unsafe {
+            bridge_cuda_links_su3_check(dev.ptr, at.ptr, self.data.ptr, SU3_TOLERANCE, vol, STREAM)
+        };
+        launched();
+        let (dev, at) = (must(dev.download()), must(at.download()));
+        // The smallest link number over the blocks; -1: a block without a failing link.
+        let b = (0..blocks)
+            .filter(|&b| at[b] >= 0.0)
+            .min_by(|&a, &b| at[a].total_cmp(&at[b]))?;
+        let link = at[b] as usize;
+        Some(GaugeError::NotSpecialUnitary {
+            mu: link / vol as usize,
+            site: link % vol as usize,
+            deviation: dev[b],
+        })
+    }
+
+    /// The first two rows of every link in the precision `T`, as `DeviceGauge` keeps links in
+    /// SU(3) (48 reals per site).
+    pub(super) fn two_rows<T: DeviceReal>(&self) -> DeviceBuffer<T> {
+        use std::any::TypeId;
+        let out = must(DeviceBuffer::<T>::uninitialized(
+            padded(self.lat.num_sites()) * 2 * LINK_ROW,
+        ));
+        // SAFETY: the links of this lattice, and room for two rows of each in the type the
+        // check says.
+        unsafe {
+            if TypeId::of::<T>() == TypeId::of::<f32>() {
+                bridge_cuda_links_two_rows_f32(out.ptr.cast(), self.data.ptr, self.vol(), STREAM);
+            } else {
+                assert_eq!(TypeId::of::<T>(), TypeId::of::<f64>());
+                bridge_cuda_links_two_rows_f64(out.ptr.cast(), self.data.ptr, self.vol(), STREAM);
+            }
+        }
+        launched();
+        out
     }
 
     /// The local extents and the depth of an extended field: `depth` in the

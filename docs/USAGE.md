@@ -30,7 +30,7 @@ The sections of a file that solves for propagators:
 | Section | What it holds |
 |---|---|
 | `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes` |
-| `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`) |
+| `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`); `su3_recon` (`auto`, `12`, `18`: how the device keeps the links, see GPU) |
 | `GaugeFixing` | optional: `gauge_fixing_type : Coulomb` and its parameters (Bridge++'s keys; `iteration_to_reset` a multiple of `interval_of_measurement`, since a reset uses the violation measured at that sweep) |
 | `GaugeSmearing` | optional: `smear_type` (`Stout`, `APE`), `rho_uniform`, `number_of_smearing`, `spatial_only`; APE also `convergence_criterion` (1e-15) and `maximum_number_of_iteration` (100) of its projection to SU(3), refused with stout |
 | `Fopr` | the fermion: `fermion_type` (`Wilson`, `Clover`, `Mobius`) and its parameters |
@@ -194,6 +194,15 @@ can be kept in the project's or the user's `.cargo/config.toml`:
 RUTTICE_CUDA_ARCH = "80;90"
 ```
 )
+The operators on the device keep the links as `su3_recon` says (`Gauge.su3_recon`, in an HMC
+file `HMC.su3_recon`). A link in SU(3) is fixed by its first two rows: the third is the
+conjugate of their cross product. `12` keeps the two rows (12 reals per link) and rebuilds the
+third where a link is read; links that are not in SU(3) to 1e-10 are refused, the first one
+named. `18` keeps whole links. `auto`, the default, is `12` when every link is in SU(3) and
+`18` otherwise. Two rows read a third less of each link, and the links are most of what the
+four-dimensional hops read. The smeared links of HMC are checked on the device each time the
+operators take them. The CPU keeps whole links, since rebuilding the third row made its hops
+slower (16⁴, 12 threads: 2.60 ms whole, 3.09 ms with two rows); a CPU run refuses `12`.
 Wilson and clover fermions take the solvers and operator types of the CPU; domain-wall fermions
 everything the CPU has: the outer solvers and operator types, mixed-precision CGNE, no
 preconditioner, `Chebyshev` or the multigrid with its setup, the same keys meaning the same
@@ -351,7 +360,8 @@ the coefficients computed by the program. The links the fermions see can be stou
 The integrator is leapfrog or Omelyan on several time scales; the force solves can start
 from the solutions before them.
 
-The `HMC` section says where the run starts and what it saves. `save_config_interval` and
+The `HMC` section says where the run starts and what it saves, and `su3_recon` how the device
+keeps the links (see GPU). `save_config_interval` and
 `config_filename_output` save the configuration after every so many trajectories and after the
 last (`{n}` in the name is the trajectory number, six digits). `rand_filename_output` saves the
 state of the random numbers with each of them, in the format of Bridge++'s

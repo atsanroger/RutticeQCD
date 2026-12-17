@@ -233,6 +233,51 @@ fn test_parse_mistakes_in_the_file_are_reported() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `Gauge.su3_recon`: auto (any case), 12 or 18, also in quotes, auto without the key; other
+/// values refused naming the key; 12 refused on the CPU before the gauge file is looked for.
+#[test]
+fn test_parse_su3_recon() {
+    use ruttice::fermion::Su3Recon;
+    let line = "  config_filename_input   : conf_04040408.txt\n";
+    let recon = |value: &str| {
+        Params::from_yaml(&with(
+            WILSON_YAML,
+            line,
+            &format!("{line}  su3_recon : {value}\n"),
+        ))
+        .map(|p| p.gauge.su3_recon)
+    };
+    assert_eq!(
+        Params::from_yaml(WILSON_YAML).unwrap().gauge.su3_recon,
+        Su3Recon::Auto
+    );
+    for (value, expected) in [
+        ("auto", Su3Recon::Auto),
+        ("AUTO", Su3Recon::Auto),
+        ("12", Su3Recon::Twelve),
+        ("\"18\"", Su3Recon::Eighteen),
+    ] {
+        assert_eq!(recon(value).unwrap(), expected, "{value}");
+    }
+    match recon("8") {
+        Err(CliError::Parse(m)) => assert!(m.contains("su3_recon") && m.contains("18"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    let dir = scratch("su3_recon");
+    let file = dir.join("twelve.yaml");
+    let text = with(
+        WILSON_YAML,
+        line,
+        "  config_filename_input   : missing.txt\n  su3_recon : 12\n",
+    );
+    std::fs::write(&file, text).unwrap();
+    match ruttice::app::run_file(&file, &mut Vec::new()) {
+        Err(CliError::Invalid(m)) => assert!(m.contains("su3_recon 12"), "{m}"),
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn test_parse_impossible_requests_are_rejected_before_any_work() {
     // Refused when the file is read, or when the run is set up, before the gauge

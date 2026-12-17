@@ -197,6 +197,129 @@ fn test_op_links_outside_su3_on_the_device() {
     same_operator(&cpu, &gpu, &psi, 1e-12, "MDWF, links not in SU(3)");
 }
 
+/// `su3_recon` back to `auto` when a test that sets it ends, also by a failed assertion.
+struct Su3ReconReset;
+
+impl Drop for Su3ReconReset {
+    fn drop(&mut self) {
+        ruttice::backend::cuda_bridge::set_su3_recon(ruttice::fermion::Su3Recon::Auto);
+    }
+}
+
+/// D applied to `x` by `op`, on the host, in double precision.
+fn applied<T: DeviceReal>(op: &CudaMdwf<T>, x: &Psi) -> Psi {
+    let x = DeviceSpinor::<T>::from_host(x).unwrap();
+    let mut out = x.zeros_like();
+    op.mult(&mut op.work(), &mut out, &x, Variant::D);
+    out.to_host().unwrap()
+}
+
+/// `su3_recon` on the device: links from the host (`set_gauge`) and links already there
+/// (`set_gauge_on_device`, as HMC gives its smeared links) are kept alike, so D is the same bit
+/// for bit, in both precisions; 12 and 18 agree to rounding; auto is 12 on links in SU(3) and
+/// 18 on others; 12 refuses links not in SU(3) on both paths, naming the same link.
+#[test]
+fn test_su3_recon_on_the_device() {
+    use ruttice::backend::cuda_bridge::{set_su3_recon, DeviceLinks};
+    use ruttice::fermion::{GaugeError, Su3Recon};
+    use ruttice::gauge::smearing::{uniform, Stout};
+    use ruttice::gauge::{GaugeSmearing, Smear};
+    let _reset = Su3ReconReset;
+    let lat = Lattice::single_node([4, 4, 4, 8]);
+    let u = random_gauge(&lat, 481);
+    let smearing = GaugeSmearing {
+        smear: Smear::Stout(Stout { rho: uniform(0.1) }),
+        steps: 2,
+    };
+    let device_v = smearing
+        .levels_on_device(&DeviceLinks::from_host(&u).unwrap())
+        .unwrap()
+        .pop()
+        .unwrap();
+    let v = device_v.to_host().unwrap();
+    assert!(ruttice::fermion::links_in_su3(&v));
+    let params = MdwfParams {
+        ls: 4,
+        m5: 1.0,
+        mass: 0.05,
+        b: 1.5,
+        c: 0.5,
+        boundary: ANTIPERIODIC_T,
+    };
+    let x = random_fifth(&lat, 4, 482);
+    let both = |recon: Su3Recon| -> (Psi, Psi) {
+        set_su3_recon(recon);
+        let mut host = CudaMdwf::<f64>::new(&lat, params).unwrap();
+        host.set_gauge(&v).unwrap();
+        let mut device = CudaMdwf::<f64>::new(&lat, params).unwrap();
+        device.set_gauge_on_device(&device_v).unwrap();
+        let (a, b) = (applied(&host, &x), applied(&device, &x));
+        assert_eq!(
+            a.as_slice(),
+            b.as_slice(),
+            "{recon:?}: set_gauge and set_gauge_on_device"
+        );
+        let mut host = CudaMdwf::<f32>::new(&lat, params).unwrap();
+        host.set_gauge(&v).unwrap();
+        let mut device = CudaMdwf::<f32>::new(&lat, params).unwrap();
+        device.set_gauge_on_device(&device_v).unwrap();
+        let (a32, b32) = (applied(&host, &x), applied(&device, &x));
+        assert_eq!(
+            a32.as_slice(),
+            b32.as_slice(),
+            "{recon:?}: the same in single precision"
+        );
+        (a, a32)
+    };
+    let (twelve, twelve32) = both(Su3Recon::Twelve);
+    let (eighteen, _) = both(Su3Recon::Eighteen);
+    let (auto, auto32) = both(Su3Recon::Auto);
+    assert_eq!(
+        auto.as_slice(),
+        twelve.as_slice(),
+        "auto keeps two rows of links in SU(3)"
+    );
+    assert_eq!(auto32.as_slice(), twelve32.as_slice());
+    assert_ne!(
+        twelve.as_slice(),
+        eighteen.as_slice(),
+        "12 rebuilds the third row"
+    );
+    let d = worst(&twelve, &eighteen);
+    assert!(d < 1e-13, "12 and 18 differ by {d:e}");
+
+    // Links not in SU(3): auto keeps them whole on both paths; 12 refuses them on both.
+    let mut w = device_v.to_host().unwrap();
+    let (mu, site) = (2, 37);
+    w.site_mut(mu, site)[0] *= 1.001;
+    w.site_mut(3, 100)[4] *= 1.002;
+    let device_w = DeviceLinks::from_host(&w).unwrap();
+    set_su3_recon(Su3Recon::Auto);
+    let mut host = CudaMdwf::<f64>::new(&lat, params).unwrap();
+    host.set_gauge(&w).unwrap();
+    let mut device = CudaMdwf::<f64>::new(&lat, params).unwrap();
+    device.set_gauge_on_device(&device_w).unwrap();
+    assert_eq!(
+        applied(&host, &x).as_slice(),
+        applied(&device, &x).as_slice()
+    );
+    set_su3_recon(Su3Recon::Eighteen);
+    let mut whole = CudaMdwf::<f64>::new(&lat, params).unwrap();
+    whole.set_gauge(&w).unwrap();
+    assert_eq!(
+        applied(&host, &x).as_slice(),
+        applied(&whole, &x).as_slice()
+    );
+    set_su3_recon(Su3Recon::Twelve);
+    let refused = |e: Result<(), GaugeError>| match e {
+        Err(GaugeError::NotSpecialUnitary { mu, site, .. }) => (mu, site),
+        other => panic!("12 took links not in SU(3): {other:?}"),
+    };
+    let mut op = CudaMdwf::<f64>::new(&lat, params).unwrap();
+    assert_eq!(refused(op.set_gauge(&w)), (mu, site));
+    assert_eq!(refused(op.set_gauge_on_device(&device_w)), (mu, site));
+}
+
 /// The Wilson operator, for the three kinds of boundary.
 #[test]
 fn test_op_wilson_on_the_device_is_wilson_on_the_cpu() {

@@ -226,6 +226,102 @@ __global__ void links_norm2_kernel(double* __restrict__ out, const double* __res
     }
 }
 
+// How far a link is from SU(3), as su3_deviation of fermion/wilson/sweep.rs: the largest
+// |(U U^dag - 1)_ab| and |det U - 1|. Real c of the link is u[link_at(c0 + c, x)].
+__device__ __forceinline__ double su3_deviation(const double* __restrict__ u, int c0, size_t x)
+{
+    double r[3][3], i[3][3];
+    for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+            r[a][b] = u[link_at(c0 + 6 * a + 2 * b, x)];
+            i[a][b] = u[link_at(c0 + 6 * a + 2 * b + 1, x)];
+        }
+    }
+    double worst = 0;
+    for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+            // (U U^dag)_ab = sum_k U_ak conj(U_bk).
+            double pr = 0, pi = 0;
+            for (int k = 0; k < 3; ++k) {
+                pr += r[a][k] * r[b][k] + i[a][k] * i[b][k];
+                pi += i[a][k] * r[b][k] - r[a][k] * i[b][k];
+            }
+            if (a == b) pr -= 1;
+            worst = fmax(worst, sqrt(pr * pr + pi * pi));
+        }
+    }
+    // det U by the first row: U_0k times the cofactor (U_1(k+1) U_2(k+2) - U_1(k+2) U_2(k+1)).
+    double dr = 0, di = 0;
+    for (int k = 0; k < 3; ++k) {
+        const int p = (k + 1) % 3, q = (k + 2) % 3;
+        const double cr = r[1][p] * r[2][q] - i[1][p] * i[2][q] - (r[1][q] * r[2][p] - i[1][q] * i[2][p]);
+        const double ci = r[1][p] * i[2][q] + i[1][p] * r[2][q] - (r[1][q] * i[2][p] + i[1][q] * r[2][p]);
+        dr += r[0][k] * cr - i[0][k] * ci;
+        di += r[0][k] * ci + i[0][k] * cr;
+    }
+    dr -= 1;
+    return fmax(worst, sqrt(dr * dr + di * di));
+}
+
+// The first link of u not in SU(3) to `tol` (deviation NaN or above tol), as fermion::
+// first_not_su3 finds it on the host: the link of direction mu at site x is numbered mu vol + x,
+// and block b writes the smallest number among the failing links its threads take to at[b] (a
+// double, exact below 2^53; -1 for none) and that link's deviation to dev[b]. The host takes
+// the smallest over the blocks. blockDim.x: SU3CheckThreads.
+constexpr int SU3CheckThreads = 256;
+
+__global__ void __launch_bounds__(SU3CheckThreads) links_su3_check_kernel(
+    double* __restrict__ dev, double* __restrict__ at, const double* __restrict__ u, double tol, int vol)
+{
+    __shared__ double d_shared[SU3CheckThreads];
+    __shared__ long long a_shared[SU3CheckThreads];
+    double first_d = 0;
+    long long first = -1;
+    for (const size_t k : GridStride(4 * static_cast<size_t>(vol))) {
+        const double d = su3_deviation(u, Ndf * static_cast<int>(k / vol), k % vol);
+        // A thread takes its links in increasing order: the first failing one is its smallest.
+        if (first < 0 && (isnan(d) || d > tol)) {
+            first_d = d;
+            first = static_cast<long long>(k);
+        }
+    }
+    d_shared[threadIdx.x] = first_d;
+    a_shared[threadIdx.x] = first;
+    __syncthreads();
+    for (int half = SU3CheckThreads / 2; half > 0; half /= 2) {
+        if (threadIdx.x < half) {
+            const int o = threadIdx.x + half;
+            const long long mine = a_shared[threadIdx.x], other = a_shared[o];
+            if (other >= 0 && (mine < 0 || other < mine)) {
+                d_shared[threadIdx.x] = d_shared[o];
+                a_shared[threadIdx.x] = other;
+            }
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) {
+        dev[blockIdx.x] = d_shared[0];
+        at[blockIdx.x] = static_cast<double>(a_shared[0]);
+    }
+}
+
+// The first two rows of every link of u (whole links, double precision, 72 reals per site) into
+// out, which keeps 48 reals per site as fermion/hops.cuh's load_link reads them with rows 2:
+// real 2 (c + Nc (r + 2 mu)) + ri at aosoa_idx(.., x, 48).
+template <typename Float>
+__global__ void links_two_rows_kernel(Float* __restrict__ out, const double* __restrict__ u, int vol)
+{
+    constexpr int Kept = 2 * Nc * 2;  // reals of the two rows of one link
+    const size_t n = static_cast<size_t>(vol) * Ndim * Kept;
+    for (const size_t k : GridStride(n)) {
+        // Consecutive threads take consecutive sites, so reads and writes are coalesced.
+        const size_t x = k % vol;
+        const int c = static_cast<int>(k / vol);  // 0 .. 47: mu, then the 12 reals of its rows
+        const int mu = c / Kept, j = c % Kept;
+        out[aosoa_idx(c, static_cast<int>(x), Ndim * Kept)] = static_cast<Float>(u[link_at(Ndf * mu + j, x)]);
+    }
+}
+
 } // namespace bridge_cuda
 
 #endif

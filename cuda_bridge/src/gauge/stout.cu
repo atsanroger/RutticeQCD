@@ -106,6 +106,31 @@ void bridge_cuda_links_norm2(double* d_out, const double* d_m, int vol, cudaStre
     bridge_cuda::links_norm2_kernel<<<get_grid_size(static_cast<size_t>(vol)), BLOCK_SIZE, 0, stream>>>(d_out, d_m, vol);
 }
 
+// The first link of u not in SU(3) to tol (links.cuh, links_su3_check_kernel): one deviation and
+// one link number per block into dev and at, as many blocks as
+// bridge_cuda_links_su3_check_blocks gives.
+int bridge_cuda_links_su3_check_blocks(int vol)
+{
+    return get_grid_size(4 * static_cast<size_t>(vol));
+}
+
+void bridge_cuda_links_su3_check(double* d_dev, double* d_at, const double* d_u, double tol, int vol, cudaStream_t stream)
+{
+    bridge_cuda::links_su3_check_kernel<<<get_grid_size(4 * static_cast<size_t>(vol)), bridge_cuda::SU3CheckThreads, 0, stream>>>(
+        d_dev, d_at, d_u, tol, vol);
+}
+
+// The first two rows of the links u into out (links.cuh, links_two_rows_kernel).
+void bridge_cuda_links_two_rows_f32(float* d_out, const double* d_u, int vol, cudaStream_t stream)
+{
+    bridge_cuda::links_two_rows_kernel<float><<<get_grid_size(48 * static_cast<size_t>(vol)), BLOCK_SIZE, 0, stream>>>(d_out, d_u, vol);
+}
+
+void bridge_cuda_links_two_rows_f64(double* d_out, const double* d_u, int vol, cudaStream_t stream)
+{
+    bridge_cuda::links_two_rows_kernel<double><<<get_grid_size(48 * static_cast<size_t>(vol)), BLOCK_SIZE, 0, stream>>>(d_out, d_u, vol);
+}
+
 // The clover term made of the links (fermion/clover_links.cuh).
 void bridge_cuda_clover_blocks(
     double* d_t, double* d_t_inv, double* d_ln_det, double* d_singular, const double* d_u,

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Device: `su3_recon` (`Gauge.su3_recon`, `HMC.su3_recon`: `auto`, `12`, `18`) says how the
+  operators keep the links: two rows with the third rebuilt where a link is read, or whole.
+  `auto` (the default) keeps two rows when every link is in SU(3) to 1e-10, as before for links
+  from the host; links smeared on the device for HMC, kept whole before, are now checked there
+  (`links_su3_check_kernel`) and kept as two rows when they pass (`links_two_rows_kernel`), the
+  same bits as the same links from the host. The processes agree on the choice. `12` refuses
+  links outside SU(3), naming the first. The CPU keeps whole links and refuses `12`.
 - Names: the "fiber" of the fermion kernels is now the spinor of a site (`site_spinor` =
   vector × Ls + s; `MaxSiteSpinorsInBlock`, `FacesSiteSpinors`), and `lanes` in `site_block` is
   `sites_in_block`; comments and notes say "the spinors of a site".

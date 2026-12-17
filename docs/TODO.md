@@ -1108,6 +1108,27 @@ Next:
   for all of them, but 16 FGMRES(4) at once need about 50 GB on 24³×48 (estimated: about 3 GB per
   vector in single precision), beyond the GPU; at most 2 at a time there.
 
+### 29. `su3_recon`: one rule for how the operators keep the links (2026-12-17; device done, CPU open)
+
+Done on the device (`exp/su3-recon`): the key `su3_recon: auto | 12 | 18` (QUDA's numbering) in
+`Gauge` (propagators, eigenvalues) and `HMC` (where Bridge++'s HMC files keep the gauge keys),
+read by both device paths. Links from the host are checked on the host (`first_not_su3`), links
+already on the device (the smeared links of HMC, kept whole before) by `links_su3_check_kernel`,
+and copied into two rows by `links_two_rows_kernel`; both paths give the same bits. The choice
+is run-wide (`cuda_bridge::set_su3_recon`, set by `app::run_file_on` like the thread count), and
+the processes agree on it.
+
+Open:
+- The CPU. It keeps whole links (`LinkFormat::Full`; only `app/bench.rs` uses `TwoRows`) and
+  refuses `12`. Measured 2026-10-07 on a 12-core Xeon (ms per Wilson application, whole / two
+  rows): 1 thread 16⁴ 26.6 / 32.3; 12 threads 16⁴ 2.60 / 3.09, 32⁴ 38.7 / 44.8; AVX2 12 threads
+  32⁴ 33.8 / 31.6. So `auto` on the CPU would keep whole links, except perhaps the AVX2 build on
+  large lattices: decide what `auto` means there (user, 2026-12-17: "auto的選擇有點微妙") and
+  how to explain it to Kanamori and Matsufuru. The SIMD layout (`Aosoa`) has no two-row sweep.
+- The gain in HMC: two rows save 20% of what a four-dimensional hop moves but 5% for the
+  domain-wall operator at Ls 8 (KERNELS_NOTE, "Links: two rows are enough"). To measure on an
+  HMC run on the device, before and after (binaries `fflowHPC_{hash}`).
+
 ## Ideas from the literature (to evaluate later)
 
 - **Test vectors from a renormalization-group blocked lattice** (Eick and Mawhinney,
