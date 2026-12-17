@@ -20,7 +20,7 @@
 //
 // a matrix per site and plane; then once for all pairs, the leaves through every link with B
 // inserted at their corner. B of planes 0-3 is kept as the four directions of a field of links,
-// that of planes 4-5 as the first two of another, so the halo code of links extends them.
+// that of planes 4-5 as the first two of another, so the code of the extended links extends them.
 //
 // The links and B are extended (stout.cuh) one site deep: a leaf leaves its corner by one step in
 // each of two directions.

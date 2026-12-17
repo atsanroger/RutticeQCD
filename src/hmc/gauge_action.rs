@@ -37,7 +37,7 @@ impl PlaquetteAction {
     /// The force on the momenta, −∂S_G/∂U as the momenta are normalized (iP = i P^a T^a,
     /// H = ½ |iP|²): F_μ(x) = −(β/3) TA[U_μ(x) Σ_μ(x)†], TA the traceless anti-Hermitian part.
     pub fn force(&self, u: &Field<f64, Gauge>) -> Field<f64, Gauge> {
-        // The staples walked site by site through the links and a halo one site deep, with
+        // The staples walked site by site through the links extended by one site, with
         // no shifted copies of the whole field.
         crate::gauge::count::gauge_force(u.num_sites(), true, false);
         let ext = Extended::new(u, 1);

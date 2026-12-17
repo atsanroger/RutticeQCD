@@ -320,8 +320,8 @@ A_{\mu\nu,ij}(x) &= \sum_{s}(G_{\mu\nu}\eta)_{s,i}(x)\,\overline{\zeta_{s,j}(x)}
 B_{\mu\nu}(x) &\mathrel{+}= \frac{w\,\kappa c_{SW}}{4}\big(A_{\mu\nu}(x) - A_{\mu\nu}(x)\dg\big).
 \end{align}
 One thread a site; the 24 reals of each spinor read once. $B$ of planes 0–3 sits in the four
-directions of one field of links and that of planes 4–5 in the first two of another, so the halo
-code of the links extends it.
+directions of one field of links and that of planes 4–5 in the first two of another, so the
+code of the extended links extends it.
 
 \paragraph{\code{clover\_log\_det\_insertion\_kernel}.} The derivative of $-2\ln|\det T_o|$ (the
 even-odd action) is the same insertion for the twelve pairs $(T^{-1}e_k, e_k)$ on the odd sites,
@@ -636,7 +636,7 @@ site's block, then $e \mathrel{+}= \alpha r$ and $r \mathrel{-}= \alpha p$ in on
 other color.
 
 On several processes a block lies within a process, so $D_c$ and the block sums need no
-exchange; only $r=b-Dx$ does, through the operator's halos. The device SAP agrees with the CPU's
+exchange; only $r=b-Dx$ does, through the operator's face exchanges. The device SAP agrees with the CPU's
 to $10^{-15}$ (Wilson, clover, one vector and three).
 
 \subsection{\code{coarse\_pass\_kernel}}

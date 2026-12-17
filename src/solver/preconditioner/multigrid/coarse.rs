@@ -3,7 +3,7 @@ use crate::fermion::{HopTerms, Variant};
 use crate::kernel::{Cplx, Number, Real};
 use crate::numerics::invert_complex;
 use crate::{
-    fit, for_sites, Boundary, Coarse, Direction, Field, HaloExchange, Lattice, LinearFn, LinearOp,
+    fit, for_sites, Boundary, Coarse, CommBuffers, Direction, Field, Lattice, LinearFn, LinearOp,
     Source, Spinor, Stencil, Storage, Vector, C64, FACES, ND,
 };
 use std::sync::{Arc, Mutex, OnceLock};
@@ -63,7 +63,7 @@ pub struct CoarseOp<T: Storage> {
     /// Whether `D_c† = Γ5 D_c Γ5`: true for an operator built from the parts of a fine
     /// operator with that property, not for a probed one or one with a right factor.
     adjoint_from_gamma5: bool,
-    /// The buffers of the halo exchange, for fields of this many reals per site.
+    /// The buffers of the face exchange, for fields of this many reals per site.
     exchange: Mutex<Option<Exchange<T>>>,
     /// The links B_dir(Y) of the neighbors Y on other processes, by the face they arrive
     /// on (the hop from here to Y), for `mult_adjoint`.
@@ -111,8 +111,8 @@ fn add_block<T: Storage>(
     }
 }
 
-/// Halo buffers for fields of this many reals per site.
-type Exchange<T> = (usize, Box<dyn HaloExchange<T>>);
+/// Exchange buffers for fields of this many reals per site.
+type Exchange<T> = (usize, Box<dyn CommBuffers<T>>);
 
 /// The inverses of the diagonal blocks of a coarse operator.
 fn invert_blocks<T: Storage>(
@@ -477,15 +477,15 @@ impl<T: Storage> CoarseOp<T> {
 
     /// The neighbors of `inp` on other processes, by the face they arrive on, `site_len`
     /// reals each in the order of `Source::Buffer`; empty on one process.
-    fn halo(&self, inp: &Field<T, Coarse>) -> [Vec<T>; FACES] {
+    fn exchanged_faces(&self, inp: &Field<T, Coarse>) -> [Vec<T>; FACES] {
         if !self.stencil.has_buffers() {
             return Default::default();
         }
         let site_len = inp.site_len();
         let mut slot = self.exchange.lock().unwrap_or_else(|e| e.into_inner());
         if slot.as_ref().is_none_or(|(len, _)| *len != site_len) {
-            let spec = self.stencil.halo_spec(site_len);
-            *slot = Some((site_len, T::halo(&*self.lat.comm, &spec)));
+            let spec = self.stencil.exchange_spec(site_len);
+            *slot = Some((site_len, T::comm_buffers(&*self.lat.comm, &spec)));
         }
         let ex = &mut slot.as_mut().expect("just set").1;
         for (face, (mu, dir)) in DIRECTIONS.into_iter().enumerate() {
@@ -507,7 +507,7 @@ impl<T: Storage> CoarseOp<T> {
             return Default::default();
         }
         let (matrix, n_coarse) = (2 * self.dim * self.dim, self.lat.num_sites());
-        let mut ex = T::halo(&*self.lat.comm, &self.stencil.halo_spec(matrix));
+        let mut ex = T::comm_buffers(&*self.lat.comm, &self.stencil.exchange_spec(matrix));
         for (face, (mu, dir)) in DIRECTIONS.into_iter().enumerate() {
             let buffer = ex.send_buffer(face);
             for (k, s) in self.stencil.send_sites(mu, dir).iter().enumerate() {
@@ -558,7 +558,7 @@ impl<T: Storage> CoarseOp<T> {
         let (dim, matrix) = (self.dim, 2 * self.dim * self.dim);
         let n_coarse = self.lat.num_sites();
         let site_len = inp.site_len();
-        let ghost = self.halo(inp);
+        let ghost = self.exchanged_faces(inp);
         let ghost_links = self.ghost_links.get_or_init(|| self.exchange_links());
         for_sites(out.slab_mut(0), site_len, |x, out| {
             out.fill(T::default());
@@ -740,7 +740,7 @@ impl<T: Storage> CoarseOp<T> {
         let read = read + if hops_of.is_some() { 8 } else { 0 };
         count::<T>(self.dim, n_coarse / 2, out.num_vectors(), matrices, read);
         let site_len = out.site_len();
-        let ghost = hops_of.map(|(h, _)| self.halo(h));
+        let ghost = hops_of.map(|(h, _)| self.exchanged_faces(h));
         for_sites(out.slab_mut(0), site_len, |x, out| {
             if eo.odd[x] != odd {
                 out.fill(T::default());
@@ -861,7 +861,7 @@ impl<T: Storage> CoarseOp<T> {
         let site_len = inp.site_len();
         let half = dim / 2;
 
-        let ghost = self.halo(inp);
+        let ghost = self.exchanged_faces(inp);
 
         for_sites(out.slab_mut(0), site_len, |x, out| {
             // (matrix, the field it multiplies)

@@ -23,16 +23,16 @@ namespace {
     using bridge_cuda::site_grid;
 
     template <typename Float>
-    bridge_cuda::Halo<Float> halo_of(const BridgeCudaHalo* h) {
-        bridge_cuda::Halo<Float> halo{};
+    bridge_cuda::CommInfo<Float> comm_info_of(const BridgeCudaCommInfo* h) {
+        bridge_cuda::CommInfo<Float> info{};
         for (int f = 0; f < 8; ++f) {
-            halo.recv[f] = static_cast<const Float*>(h->recv[f]);
-            halo.bc[f] = static_cast<Float>(h->bc[f]);
+            info.recv[f] = static_cast<const Float*>(h->recv[f]);
+            info.bc[f] = static_cast<Float>(h->bc[f]);
         }
-        for (int mu = 0; mu < 4; ++mu) halo.cut[mu] = h->cut[mu];
-        halo.surface = h->surface;
-        halo.surface_sites = h->surface_sites;
-        return halo;
+        for (int mu = 0; mu < 4; ++mu) info.cut[mu] = h->cut[mu];
+        info.surface = h->surface;
+        info.surface_sites = h->surface_sites;
+        return info;
     }
 
     // The hops (hop_kernel) on the interior (part 1) or the surface (part 2) of the output.
@@ -54,7 +54,7 @@ namespace {
         Float* d_out, const Float* d_in, const Float* d_gauge, const Float* d_from,
         const Float* d_clover, const BridgeCudaGeometry* geom, double kappa, double mass,
         double b5, double c5, int dagger, int target_parity, int vectors,
-        const BridgeCudaHalo* h, int part, cudaStream_t stream)
+        const BridgeCudaCommInfo* h, int part, cudaStream_t stream)
     {
         using namespace bridge_cuda;
         const int sites = (target_parity >= 0) ? volume(geom) / 2 : volume(geom);
@@ -73,7 +73,7 @@ namespace {
             geom->Ls, vectors, target_parity,
             static_cast<Float>(dagger ? -1 : 1), static_cast<Float>(kappa),
             static_cast<Float>(mass), static_cast<Float>(b5), static_cast<Float>(c5),
-            (h != nullptr) ? halo_of<Float>(h) : Halo<Float>{}, d_clover, BlockCut{});
+            (h != nullptr) ? comm_info_of<Float>(h) : CommInfo<Float>{}, d_clover, BlockCut{});
     }
 
     // The four-dimensional operator restricted to the blocks of one color (hop_kernel with a
@@ -99,7 +99,7 @@ namespace {
             1, vectors, -1,
             static_cast<Float>(dagger ? -1 : 1), static_cast<Float>(kappa),
             static_cast<Float>(0), static_cast<Float>(1), static_cast<Float>(0),
-            Halo<Float>{}, d_clover, blocks);
+            CommInfo<Float>{}, d_clover, blocks);
     }
 
     // D in one pass (mdwf_dslash_1pass_kernel) on the interior or the surface.
@@ -107,7 +107,7 @@ namespace {
     void dslash_part(
         Float* d_out, const Float* d_in, const Float* d_gauge,
         const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-        int vectors, const BridgeCudaHalo* h, int part, cudaStream_t stream)
+        int vectors, const BridgeCudaCommInfo* h, int part, cudaStream_t stream)
     {
         using namespace bridge_cuda;
         const int threads = (part == Surface) ? h->surface_sites : volume(geom);
@@ -123,7 +123,7 @@ namespace {
             geom->Ls, vectors,
             static_cast<Float>(params->M5), static_cast<Float>(params->mass),
             static_cast<Float>(params->b5), static_cast<Float>(params->c5),
-            halo_of<Float>(h));
+            comm_info_of<Float>(h));
     }
 
     // The buffer of one face (hop_pack_kernel).
@@ -168,37 +168,37 @@ void bridge_cuda_hop_block_f64(
 void bridge_cuda_hop_part_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaHalo* halo, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
     cudaStream_t stream)
 {
     hop_part<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
-                    target_parity, vectors, halo, part, stream);
+                    target_parity, vectors, info, part, stream);
 }
 
 void bridge_cuda_hop_part_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaHalo* halo, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
     cudaStream_t stream)
 {
     hop_part<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
-                     target_parity, vectors, halo, part, stream);
+                     target_parity, vectors, info, part, stream);
 }
 
 void bridge_cuda_mdwf_dslash_part_f32(
     float* d_out, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaHalo* halo, int part, cudaStream_t stream)
+    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream)
 {
-    dslash_part<float>(d_out, d_in, d_gauge, geom, params, vectors, halo, part, stream);
+    dslash_part<float>(d_out, d_in, d_gauge, geom, params, vectors, info, part, stream);
 }
 
 void bridge_cuda_mdwf_dslash_part_f64(
     double* d_out, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaHalo* halo, int part, cudaStream_t stream)
+    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream)
 {
-    dslash_part<double>(d_out, d_in, d_gauge, geom, params, vectors, halo, part, stream);
+    dslash_part<double>(d_out, d_in, d_gauge, geom, params, vectors, info, part, stream);
 }
 
 void bridge_cuda_hop_pack_f32(
@@ -230,7 +230,7 @@ void bridge_cuda_mdwf_dslash_1pass_f32(
         static_cast<float>(geom->bc[2]), static_cast<float>(geom->bc[3]),
         geom->Ls, vectors,
         static_cast<float>(params->M5), static_cast<float>(params->mass), static_cast<float>(params->b5), static_cast<float>(params->c5),
-        bridge_cuda::Halo<float>{}
+        bridge_cuda::CommInfo<float>{}
     );
 }
 
@@ -286,7 +286,7 @@ void bridge_cuda_mdwf_dslash_1pass_f64(
         static_cast<double>(geom->bc[2]), static_cast<double>(geom->bc[3]),
         geom->Ls, vectors,
         static_cast<double>(params->M5), static_cast<double>(params->mass), static_cast<double>(params->b5), static_cast<double>(params->c5),
-        bridge_cuda::Halo<double>{}
+        bridge_cuda::CommInfo<double>{}
     );
 }
 
@@ -400,10 +400,10 @@ namespace {
     }
 }
 
-void bridge_cuda_hop_faces_halo_f32(
+void bridge_cuda_hop_faces_comm_f32(
     float* d_faces, float* d_inside, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    const int* block, int vectors, const BridgeCudaHalo* halo, cudaStream_t stream)
+    const int* block, int vectors, const BridgeCudaCommInfo* info, cudaStream_t stream)
 {
     bridge_cuda::hop_faces_kernel<float, true><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
@@ -412,14 +412,14 @@ void bridge_cuda_hop_faces_halo_f32(
         static_cast<float>(geom->bc[2]), static_cast<float>(geom->bc[3]),
         geom->Ls, vectors, block[0], block[1], block[2], block[3],
         static_cast<float>(kappa), static_cast<float>(mass), static_cast<float>(b5), static_cast<float>(c5),
-        halo_of<float>(halo)
+        comm_info_of<float>(info)
     );
 }
 
-void bridge_cuda_hop_faces_halo_f64(
+void bridge_cuda_hop_faces_comm_f64(
     double* d_faces, double* d_inside, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    const int* block, int vectors, const BridgeCudaHalo* halo, cudaStream_t stream)
+    const int* block, int vectors, const BridgeCudaCommInfo* info, cudaStream_t stream)
 {
     bridge_cuda::hop_faces_kernel<double, true><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
@@ -428,7 +428,7 @@ void bridge_cuda_hop_faces_halo_f64(
         static_cast<double>(geom->bc[2]), static_cast<double>(geom->bc[3]),
         geom->Ls, vectors, block[0], block[1], block[2], block[3],
         static_cast<double>(kappa), static_cast<double>(mass), static_cast<double>(b5), static_cast<double>(c5),
-        halo_of<double>(halo)
+        comm_info_of<double>(info)
     );
 }
 

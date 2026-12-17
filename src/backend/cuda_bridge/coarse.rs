@@ -1,7 +1,7 @@
 //! The coarse lattice of the multigrid of domain-wall fermions on the device: its fields, the
 //! prolongation P and the coarse operators (`multigrid/fold.cuh`).
 
-use super::halo::{Faces, Halos};
+use super::exchange::{CommExchange, Faces};
 use super::*;
 use crate::kernel::{Dirac, Gamma, GammaRepre, Number, Real, Unit};
 use crate::solver::preconditioner::multigrid::{
@@ -1260,11 +1260,11 @@ impl<T: DeviceReal> AggregateFaces<T> {
 /// inside its aggregate, and P† of each, written into the matrices as they are made
 /// (`coarse_columns_kernel`). Several components at a time, as the vectors of the fields. The
 /// domain-wall operator (C, the hops of b − c Y at 1/2), the Wilson (1, at κ) and the clover
-/// operator (T, at κ). On several processes (`halos`) the legs across a cut read the faces of P
+/// operator (T, at κ). On several processes (`exchange`) the legs across a cut read the faces of P
 /// of the unit vectors.
 pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
     basis: &DeviceBasis,
-    links3: (&DeviceGauge<T>, &Geometry, Option<&Halos<T>>),
+    links3: (&DeviceGauge<T>, &Geometry, Option<&CommExchange<T>>),
     coefficients: [f64; 4],
     site: &dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>),
 ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
@@ -1278,7 +1278,7 @@ type SiteOp<'a, T> = &'a dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>);
 /// a matrix within a site: P† F R P, R applied to each prolonged unit vector.
 pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
     basis: &DeviceBasis,
-    (gauge, geometry, halos): (&DeviceGauge<T>, &Geometry, Option<&Halos<T>>),
+    (gauge, geometry, exchange): (&DeviceGauge<T>, &Geometry, Option<&CommExchange<T>>),
     [kappa, mass, b, c]: [f64; 4],
     site: SiteOp<'_, T>,
     pre: Option<SiteOp<'_, T>>,
@@ -1348,10 +1348,10 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
         // the others into their faces. On several processes the legs across a cut read the
         // faces of phi.
         let links_ptr = gauge.links.ptr.cast_const();
-        match halos.map(|h| h.exchanged(geometry, links_ptr, &phi, [mass, b, c], 3)) {
+        match exchange.map(|h| h.exchanged(geometry, links_ptr, &phi, [mass, b, c], 3)) {
             // SAFETY: as below; the faces of the exchange are those of phi.
-            Some(halo) => unsafe {
-                T::hop_faces_halo(
+            Some(info) => unsafe {
+                T::hop_faces_comm(
                     faces.data.ptr,
                     inside.data.ptr,
                     phi.data.ptr,
@@ -1360,7 +1360,7 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
                     [kappa, mass, b, c],
                     basis.block.as_ptr(),
                     nv as i32,
-                    &halo,
+                    &info,
                 );
             },
             // SAFETY: phi and inside are fields on the whole lattice with `ls` spinors per site
@@ -1570,12 +1570,12 @@ impl CoarseGhosts {
     /// `per_site` reals of every local site (site after site), for the ghosts: what the
     /// neighboring processes have at the sites the ghosts stand for, ghost after ghost.
     pub(super) fn of_host(&self, local: &[f64], per_site: usize) -> Vec<f64> {
-        let neighbor = super::halo::neighbors(&self.lat);
-        let spec = crate::comm::HaloSpec {
+        let neighbor = super::exchange::neighbors(&self.lat);
+        let spec = crate::comm::ExchangeSpec {
             neighbor,
             len: self.count.map(|n| n * per_site),
         };
-        let mut ex = self.lat.comm.halo_f64(&spec);
+        let mut ex = self.lat.comm.comm_buffers_f64(&spec);
         for (f, sites) in self.send_host.iter().enumerate() {
             let buf = ex.send_buffer(f);
             for (i, &x) in sites.iter().enumerate() {

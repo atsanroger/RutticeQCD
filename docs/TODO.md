@@ -39,7 +39,7 @@ with confidence:
 - **Correct**: propagators, HMC (ΔH, reversibility) and the ILDG I/O checked against Bridge++,
   Grid and QUDA; the multigrid reliable for D and for D† (the dual cycle of "Known, not
   understood" solved).
-- **Multi-GPU**: the device backend over several GPUs (halo exchange of the fine operator, the
+- **Multi-GPU**: the device backend over several GPUs (face exchange of the fine operator, the
   coarse operators and the levels below), with the single-GPU results reproduced.
 - **Fast**: the multigrid clearly faster than mixed CGNE on one GPU, and on an A100 at least
   comparable with Grid's HDCG, or a documented reason why not.
@@ -136,7 +136,7 @@ on the device gives the CPU's trajectory (plaquette 0.627668186553636, Bridge++
 Next (§7.8): Wilson and clover on several GPUs, then their multigrid on the device.
 
 **Wilson and clover on several GPUs (2026-10-25)**: DESIGN §7.8 step 2. The operators are the
-hop kernel (`FourD`, `Clover`), with its interior and surface parts and `Halos`; the clover
+hop kernel (`FourD`, `Clover`), with its interior and surface parts and `CommExchange`; the clover
 blocks and force read extended links. Checked with `LocalComm` on 1×1×1×2, 2×1×1×2 and 2×2×2×2
 against one process: D, D†, γ5 D, the hops, T, T⁻¹ and the HMC derivatives bit for bit, ln det T
 to 1e-12, CGNE within 0.2% of the iterations; broken once on purpose (surface skipped). The
@@ -486,7 +486,7 @@ pass of its own.
 - `RUTTICE_CHECKSUM`: the checksums are taken inside the timed setup, by downloading the whole
   buffer and an FNV-1a over its bytes (about 0.9 GB/s); about 56 GB on 24³×48. Timings of runs
   with it are not those of the setup.
-- MPI halo exchanges as persistent requests (found 2026-10-26): `MpiExchange::start` posts a new
+- MPI face exchanges as persistent requests (found 2026-10-26): `MpiExchange::start` posts a new
   `MPI_Irecv` and `MPI_Isend` for every face of every exchange. Bridge++ 2.1.3 makes them once
   (`MPI_Send_init`, `MPI_Recv_init` in `Communicator/MPI/channel.cpp`) and starts them each
   time (`MPI_Start`), which saves setting up the requests. Not measured how much that is
@@ -497,7 +497,7 @@ pass of its own.
   (24 threads), about 50 applications of D, and HMC calls it at every force. 0.36 s of it is
   `gauge::field_strength`, which makes 26 shifted copies of the whole gauge field (the eight
   neighbors, then three more for each of the six planes: about 1 GB moved on 16⁴) and then
-  reads the leaves from them. Reading the neighbors through the stencil (with a halo of the
+  reads the leaves from them. Reading the neighbors through the stencil (with an extension of the
   links on several processes, as the device's extended field) would move a fraction of that.
   The blocks and their inverses after it are made by the threads of the pool since this date
   (by the difference of the two timings: 0.15 s to 0.04 s).
@@ -551,7 +551,7 @@ The multigrid, in this order:
 7. *`level_restrict`* (11% of the solve).
 8. *Launch parameters by measurement* (QUDA autotunes every kernel): nvcc gave the same kernel
    128 or 168 registers by architecture and by small changes.
-9. *Multi-GPU*, later: the CPU side has the communicator and the halo exchange; the device
+9. *Multi-GPU*, later: the CPU side has the communicator and the face exchange; the device
    kernels need an interior and a boundary part and their own streams (QUDA's pattern),
    splitting in t first.
 
@@ -868,7 +868,7 @@ kind of a clover RHMC trajectory and of a clover multigrid solve on the two back
 trajectory the solvers take other iterations and restarts on the two, so the fine work agrees
 up to whole applications of D†D and the vectors to 1e-3 (2026-10-26). Open: the
 Jacobi sweeps of |H|⁻¹ are an estimate (six); nothing compares the domain-wall counts or the
-setups across the backends; the halo exchanges are not counted (communication).
+setups across the backends; the face exchanges are not counted (communication).
 
 Planned (agreed 2026-10-25, after the work on the structure and the bugs): the report against
 Nsight Compute on 16⁴ or 24⁴, clover and domain-wall solves: the bandwidth the report implies
@@ -1097,7 +1097,7 @@ Next:
   4 s at the first round). The sites now go in parallel straight into the precision of the
   device. Checksums the same (`checksum_upload_*`); setup 214 → 204 s, the filter 49 → 41 s,
   the host peak 19.7 → 12.1 GB.
-- The halo exchange of several processes without NCCL (`Transport::Host`) copies the faces
+- The face exchange of several processes without NCCL (`Transport::Host`) copies the faces
   through pageable host buffers every hop; they are reused, but not pinned.
 - The stop of the bootstrap on S 000802 with 1 filter round: a gain of 3.9 against the
   threshold 4 left the solve at 86 iterations. With 2 filter rounds no stop of rerunA was that

@@ -1,6 +1,6 @@
 //! Several processes, each with its own device: the hops of the domain-wall operator with the
 //! faces of the local lattice exchanged around them (`cuda_bridge/include/fermion/hops.cuh`,
-//! `Halo`).
+//! `CommInfo`).
 //!
 //! For every direction cut between processes, a kernel packs each face of the input into a
 //! buffer of half spinors (12 reals a site and fiber: the leg's (1 ∓ γ_μ) w, with the link
@@ -16,21 +16,21 @@
 //!
 //! The faces travel from device to device by NCCL (feature `nccl`: NVLink or PCIe within a node,
 //! GPUDirect RDMA between nodes), on a stream of their own while the interior is computed on the
-//! default one, the host waiting for nothing; or through the host (`Comm::halo_f32`,
-//! `halo_f64`: MPI, or the threads of a `LocalComm`), copied off the device, exchanged while the
+//! default one, the host waiting for nothing; or through the host (`Comm::comm_buffers_f32`,
+//! `comm_buffers_f64`: MPI, or the threads of a `LocalComm`), copied off the device, exchanged while the
 //! interior runs, copied back. NCCL where it can be had on every process, the host otherwise
-//! (`RUTTICE_HALO=host` or `nccl` chooses, alike on every process). Several ranks of one
+//! (`RUTTICE_EXCHANGE=host` or `nccl` chooses, alike on every process). Several ranks of one
 //! process on one device (the threads of a `LocalComm` on one GPU) go through the host: they
 //! share the default stream, on which NCCL's exchange would never complete.
 
 use super::*;
-use crate::comm::{HaloExchange, HaloSpec, FACES};
+use crate::comm::{CommBuffers, ExchangeSpec, FACES};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// What the kernels take of an exchange (`BridgeCudaHalo`).
+/// What the kernels take of an exchange (`BridgeCudaCommInfo`).
 #[repr(C)]
-pub struct HaloArgs {
+pub struct CommInfo {
     recv: [*const c_void; FACES],
     bc: [f64; FACES],
     cut: [i32; ND],
@@ -47,7 +47,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
     /// `bridge_cuda_hop_part`.
     ///
     /// # Safety
-    /// As `DeviceReal::hop`; `halo` as `Halos::around` makes it.
+    /// As `DeviceReal::hop`; `info` as `CommExchange::around` makes it.
     #[allow(clippy::too_many_arguments)]
     unsafe fn hop_part(
         out: *mut Self,
@@ -61,13 +61,13 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         dagger: i32,
         target_parity: i32,
         vectors: i32,
-        halo: *const HaloArgs,
+        info: *const CommInfo,
         part: i32,
     );
     /// `bridge_cuda_mdwf_dslash_part`.
     ///
     /// # Safety
-    /// As `DeviceReal::mdwf_dslash`; `halo` as for `hop_part`.
+    /// As `DeviceReal::mdwf_dslash`; `info` as for `hop_part`.
     #[allow(clippy::too_many_arguments)]
     unsafe fn dslash_part(
         out: *mut Self,
@@ -76,7 +76,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         geometry: *const Geometry,
         params: *const MdwfKernelParams,
         vectors: i32,
-        halo: *const HaloArgs,
+        info: *const CommInfo,
         part: i32,
     );
     /// `bridge_cuda_hop_pack`.
@@ -96,15 +96,15 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         vectors: i32,
     );
     /// The buffers of an exchange through the host in this precision.
-    fn host_exchange(comm: &dyn crate::Comm, spec: &HaloSpec) -> Box<dyn HaloExchange<Self>>;
+    fn host_exchange(comm: &dyn crate::Comm, spec: &ExchangeSpec) -> Box<dyn CommBuffers<Self>>;
     /// `ncclDataType_t` of this precision.
     const NCCL_TYPE: i32;
-    /// `bridge_cuda_hop_faces_halo`.
+    /// `bridge_cuda_hop_faces_comm`.
     ///
     /// # Safety
-    /// As `DeviceReal::hop_faces`; `halo` as for `hop_part`.
+    /// As `DeviceReal::hop_faces`; `info` as for `hop_part`.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn hop_faces_halo(
+    unsafe fn hop_faces_comm(
         faces: *mut Self,
         inside: *mut Self,
         inp: *const Self,
@@ -113,7 +113,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
         fifth: [f64; 4],
         block: *const i32,
         vectors: i32,
-        halo: *const HaloArgs,
+        info: *const CommInfo,
     );
     /// `bridge_cuda_coarse_pass_ghost`.
     ///
@@ -162,7 +162,7 @@ pub trait SplitReal: Sized + Copy + Default + Send + 'static {
 }
 
 macro_rules! split_real {
-    ($t:ty: $part:ident, $dslash:ident, $pack:ident, $halo:ident, $nccl:expr,
+    ($t:ty: $part:ident, $dslash:ident, $pack:ident, $buffers:ident, $nccl:expr,
      $split:ident, $pass:ident, $gather:ident, $place:ident) => {
         extern "C" {
             fn $split(
@@ -177,7 +177,7 @@ macro_rules! split_real {
                 c5: f64,
                 block: *const i32,
                 vectors: i32,
-                halo: *const HaloArgs,
+                info: *const CommInfo,
                 stream: *mut c_void,
             );
             fn $pass(
@@ -234,7 +234,7 @@ macro_rules! split_real {
                 dagger: i32,
                 target_parity: i32,
                 vectors: i32,
-                halo: *const HaloArgs,
+                info: *const CommInfo,
                 part: i32,
                 stream: *mut c_void,
             );
@@ -245,7 +245,7 @@ macro_rules! split_real {
                 geometry: *const Geometry,
                 params: *const MdwfKernelParams,
                 vectors: i32,
-                halo: *const HaloArgs,
+                info: *const CommInfo,
                 part: i32,
                 stream: *mut c_void,
             );
@@ -267,7 +267,7 @@ macro_rules! split_real {
 
         impl SplitReal for $t {
             const NCCL_TYPE: i32 = $nccl;
-            unsafe fn hop_faces_halo(
+            unsafe fn hop_faces_comm(
                 faces: *mut $t,
                 inside: *mut $t,
                 inp: *const $t,
@@ -276,10 +276,10 @@ macro_rules! split_real {
                 [kappa, mass, b5, c5]: [f64; 4],
                 block: *const i32,
                 vectors: i32,
-                halo: *const HaloArgs,
+                info: *const CommInfo,
             ) {
                 $split(
-                    faces, inside, inp, gauge, geometry, kappa, mass, b5, c5, block, vectors, halo,
+                    faces, inside, inp, gauge, geometry, kappa, mass, b5, c5, block, vectors, info,
                     STREAM,
                 )
             }
@@ -336,7 +336,7 @@ macro_rules! split_real {
                 dagger: i32,
                 target_parity: i32,
                 vectors: i32,
-                halo: *const HaloArgs,
+                info: *const CommInfo,
                 part: i32,
             ) {
                 $part(
@@ -353,7 +353,7 @@ macro_rules! split_real {
                     dagger,
                     target_parity,
                     vectors,
-                    halo,
+                    info,
                     part,
                     STREAM,
                 )
@@ -365,11 +365,11 @@ macro_rules! split_real {
                 geometry: *const Geometry,
                 params: *const MdwfKernelParams,
                 vectors: i32,
-                halo: *const HaloArgs,
+                info: *const CommInfo,
                 part: i32,
             ) {
                 $dslash(
-                    out, inp, gauge, geometry, params, vectors, halo, part, STREAM,
+                    out, inp, gauge, geometry, params, vectors, info, part, STREAM,
                 )
             }
             unsafe fn hop_pack(
@@ -388,18 +388,21 @@ macro_rules! split_real {
                     STREAM,
                 )
             }
-            fn host_exchange(comm: &dyn crate::Comm, spec: &HaloSpec) -> Box<dyn HaloExchange<$t>> {
-                comm.$halo(spec)
+            fn host_exchange(
+                comm: &dyn crate::Comm,
+                spec: &ExchangeSpec,
+            ) -> Box<dyn CommBuffers<$t>> {
+                comm.$buffers(spec)
             }
         }
     };
 }
 
 split_real!(f32: bridge_cuda_hop_part_f32, bridge_cuda_mdwf_dslash_part_f32,
-    bridge_cuda_hop_pack_f32, halo_f32, 7, bridge_cuda_hop_faces_halo_f32,
+    bridge_cuda_hop_pack_f32, comm_buffers_f32, 7, bridge_cuda_hop_faces_comm_f32,
     bridge_cuda_coarse_pass_ghost_f32, bridge_cuda_coarse_gather_f32, bridge_cuda_coarse_place_f32);
 split_real!(f64: bridge_cuda_hop_part_f64, bridge_cuda_mdwf_dslash_part_f64,
-    bridge_cuda_hop_pack_f64, halo_f64, 8, bridge_cuda_hop_faces_halo_f64,
+    bridge_cuda_hop_pack_f64, comm_buffers_f64, 8, bridge_cuda_hop_faces_comm_f64,
     bridge_cuda_coarse_pass_ghost_f64, bridge_cuda_coarse_gather_f64, bridge_cuda_coarse_place_f64);
 
 /// NCCL between the devices of the processes.
@@ -605,7 +608,7 @@ mod nccl {
                 "NCCL: the communicator reports error {error} from an earlier exchange"
             );
             // SAFETY: the buffers are those of the faces, of the same length on both sides
-            // (`Halos::exchange`); the handles are this communicator's.
+            // (`CommExchange::exchange`); the handles are this communicator's.
             unsafe {
                 must(check(cudaEventRecord(self.packed, STREAM)));
                 must(check(cudaStreamWaitEvent(self.stream, self.packed, 0)));
@@ -659,18 +662,27 @@ mod nccl {
 /// How the faces travel.
 enum Transport<T> {
     /// Through the host, by `Comm`.
-    Host(Box<dyn HaloExchange<T>>),
+    Host(Box<dyn CommBuffers<T>>),
     /// From device to device.
     #[cfg(feature = "nccl")]
     Nccl(Rc<nccl::Nccl>),
 }
 
 /// The transport of the exchanges `spec` describes on the processes of `lat`: NCCL where every
-/// process can have it (feature `nccl`), the host otherwise; `RUTTICE_HALO=host` or `nccl`
+/// process can have it (feature `nccl`), the host otherwise; `RUTTICE_EXCHANGE=host` or `nccl`
 /// chooses. Every process calls it at the same point.
-fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &HaloSpec) -> Transport<T> {
+fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport<T> {
     let choices = ["", "host", "nccl"];
-    let choice = crate::env::choice("RUTTICE_HALO", &choices[1..]).map_or(0, |c| c + 1);
+    // RUTTICE_HALO is the old name: still read when the new one is unset, with a note.
+    let name = if std::env::var_os("RUTTICE_EXCHANGE").is_none()
+        && std::env::var_os("RUTTICE_HALO").is_some()
+    {
+        eprintln!("RUTTICE_HALO is now RUTTICE_EXCHANGE; the old name will be removed");
+        "RUTTICE_HALO"
+    } else {
+        "RUTTICE_EXCHANGE"
+    };
+    let choice = crate::env::choice(name, &choices[1..]).map_or(0, |c| c + 1);
     let wanted = choices[choice];
     // Every process must choose alike, or those that try NCCL wait in its collective calls
     // for those that do not.
@@ -680,7 +692,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &HaloSpec) -> Transport<T> 
     assert_eq!(
         votes[choice],
         lat.comm.size() as f64,
-        "RUTTICE_HALO differs between the processes (unset, host, nccl: {votes:?}); set it alike on all"
+        "RUTTICE_EXCHANGE differs between the processes (unset, host, nccl: {votes:?}); set it alike on all"
     );
     #[cfg(feature = "nccl")]
     {
@@ -688,7 +700,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &HaloSpec) -> Transport<T> 
             "host" => None,
             "nccl" => Some(
                 nccl::Nccl::of(lat.comm.as_ref())
-                    .expect("RUTTICE_HALO=nccl, but NCCL cannot be had on every process"),
+                    .expect("RUTTICE_EXCHANGE=nccl, but NCCL cannot be had on every process"),
             ),
             _ => nccl::Nccl::of(lat.comm.as_ref()),
         };
@@ -698,7 +710,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &HaloSpec) -> Transport<T> 
     }
     assert!(
         wanted != "nccl" || cfg!(feature = "nccl"),
-        "RUTTICE_HALO=nccl needs a program built with the feature nccl"
+        "RUTTICE_EXCHANGE=nccl needs a program built with the feature nccl"
     );
     Transport::Host(T::host_exchange(lat.comm.as_ref(), spec))
 }
@@ -762,7 +774,7 @@ fn travel<T: DeviceReal>(
 /// The ranks on the other side of the faces of the local lattice of `lat`.
 pub(super) fn neighbors(lat: &Lattice) -> [usize; FACES] {
     Stencil::nearest(lat, [Boundary::Periodic; ND])
-        .halo_spec(1)
+        .exchange_spec(1)
         .neighbor
 }
 
@@ -775,7 +787,7 @@ pub(super) fn exchange_now<T: DeviceReal>(
     recv: &[Option<DeviceBuffer<T>>],
 ) {
     let neighbor = neighbors(lat);
-    let spec = HaloSpec {
+    let spec = ExchangeSpec {
         neighbor,
         len: core::array::from_fn(|face| send[face].as_ref().map_or(0, |b| b.len)),
     };
@@ -804,7 +816,7 @@ impl<T: DeviceReal> Faces<T> {
         Self {
             send: buffers(),
             recv: buffers(),
-            transport: transport_for::<T>(lat, &HaloSpec { neighbor, len }),
+            transport: transport_for::<T>(lat, &ExchangeSpec { neighbor, len }),
             neighbor,
         }
     }
@@ -860,7 +872,7 @@ struct Exchange<T> {
 }
 
 /// How the lattice of an operator is cut between processes, and the buffers of its exchanges.
-pub(super) struct Halos<T> {
+pub(super) struct CommExchange<T> {
     lat: Arc<Lattice>,
     /// Directions cut between processes.
     cut: [bool; ND],
@@ -884,7 +896,7 @@ fn factor(b: Boundary) -> f64 {
     }
 }
 
-impl<T: DeviceReal> Halos<T> {
+impl<T: DeviceReal> CommExchange<T> {
     /// None on one process. The local extents are even and at least 2 in every direction (so a
     /// site has the parity of its global coordinates, and a face is a layer of its own).
     pub(super) fn of(lat: &Arc<Lattice>, boundary: [Boundary; ND]) -> Option<Rc<Self>> {
@@ -979,7 +991,7 @@ impl<T: DeviceReal> Halos<T> {
                 .map(|&n| (n > 0).then(|| must(DeviceBuffer::uninitialized(n))))
                 .collect()
         };
-        let spec = HaloSpec {
+        let spec = ExchangeSpec {
             neighbor: self.neighbor,
             len,
         };
@@ -1005,7 +1017,7 @@ impl<T: DeviceReal> Halos<T> {
         to: Option<Parity>,
         fifth: [f64; 3],
         dagger: bool,
-    ) -> HaloArgs {
+    ) -> CommInfo {
         let in_parity = parity_number(to.map(Parity::flip));
         for face in 0..FACES {
             if let Some(send) = &ex.send[face] {
@@ -1026,7 +1038,7 @@ impl<T: DeviceReal> Halos<T> {
                 }
             }
         }
-        let mut args = HaloArgs {
+        let mut args = CommInfo {
             recv: [std::ptr::null(); FACES],
             bc: self.bc,
             cut: self.cut.map(i32::from),
@@ -1041,7 +1053,7 @@ impl<T: DeviceReal> Halos<T> {
         args
     }
 
-    /// The hops `run(halo, part)` with the faces of `inp` exchanged around them: the faces packed
+    /// The hops `run(info, part)` with the faces of `inp` exchanged around them: the faces packed
     /// (the legs of the hops `H (b − c Y)` of `fifth`, `dagger`), sent while the interior is
     /// computed, then the surface. `to`: the parity of the output (`inp` on the other), or the
     /// whole lattice.
@@ -1054,7 +1066,7 @@ impl<T: DeviceReal> Halos<T> {
         to: Option<Parity>,
         fifth: [f64; 3],
         dagger: bool,
-        mut run: impl FnMut(&HaloArgs, i32),
+        mut run: impl FnMut(&CommInfo, i32),
     ) {
         let i = self.exchange(to, inp.vectors, inp.ls, 0);
         let mut exchanges = self.exchanges.borrow_mut();
@@ -1080,7 +1092,7 @@ impl<T: DeviceReal> Halos<T> {
         inp: &DeviceSpinor<T>,
         fifth: [f64; 3],
         which: usize,
-    ) -> HaloArgs {
+    ) -> CommInfo {
         let i = self.exchange(None, inp.vectors, inp.ls, which);
         let mut exchanges = self.exchanges.borrow_mut();
         let ex = &mut exchanges[i];

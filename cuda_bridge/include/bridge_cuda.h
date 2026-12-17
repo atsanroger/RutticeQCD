@@ -89,37 +89,37 @@ void bridge_cuda_sap_update_f32(float* d_e, float* d_r, const float* d_p, const 
 void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, const double* d_alpha,
                                 const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
 
-// Several processes (fermion/hops.cuh, Halo). The hops of bridge_cuda_hop and D of
+// Several processes (fermion/hops.cuh, CommInfo). The hops of bridge_cuda_hop and D of
 // bridge_cuda_mdwf_dslash_1pass on the interior of the output (part 1) or on its surface
-// (part 2, the legs from other processes from the buffers of `halo`); and the buffer of one
+// (part 2, the legs from other processes from the buffers of `info`); and the buffer of one
 // face out of the input field (on the whole lattice for in_parity < 0).
 void bridge_cuda_hop_part_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaHalo* halo, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
     cudaStream_t stream);
 void bridge_cuda_hop_part_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaHalo* halo, int part,
+    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int part,
     cudaStream_t stream);
 void bridge_cuda_mdwf_dslash_part_f32(
     float* d_out, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaHalo* halo, int part, cudaStream_t stream);
+    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream);
 void bridge_cuda_mdwf_dslash_part_f64(
     double* d_out, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
-    int vectors, const BridgeCudaHalo* halo, int part, cudaStream_t stream);
-// bridge_cuda_hop_faces with the legs across a cut from the buffers of `halo`.
-void bridge_cuda_hop_faces_halo_f32(
+    int vectors, const BridgeCudaCommInfo* info, int part, cudaStream_t stream);
+// bridge_cuda_hop_faces with the legs across a cut from the buffers of `info`.
+void bridge_cuda_hop_faces_comm_f32(
     float* d_faces, float* d_inside, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    const int* block, int vectors, const BridgeCudaHalo* halo, cudaStream_t stream);
-void bridge_cuda_hop_faces_halo_f64(
+    const int* block, int vectors, const BridgeCudaCommInfo* info, cudaStream_t stream);
+void bridge_cuda_hop_faces_comm_f64(
     double* d_faces, double* d_inside, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    const int* block, int vectors, const BridgeCudaHalo* halo, cudaStream_t stream);
+    const int* block, int vectors, const BridgeCudaCommInfo* info, cudaStream_t stream);
 // The dense matrix of the last level below the coarse lattice (multigrid/dense.cu), n x n
 // complex, row-major (re, im), double precision: its inverse by LU, or |H|^+ of its Hermitian
 // part H, eigenvalues below cutoff times the largest dropped. Queued on `stream`, which they

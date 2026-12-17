@@ -493,7 +493,7 @@ where
         geo: &BlockGeometry<W>,
         inp: &BlockField<T, SI, W>,
         pre: Pre,
-    ) -> Option<&'w mut dyn HaloExchange<T>> {
+    ) -> Option<&'w mut dyn CommBuffers<T>> {
         let stencil = &geo.stencil;
         if !stencil.has_buffers() {
             return None;
@@ -502,7 +502,7 @@ where
         let num_blocks = stencil.blocks().num_blocks();
         let spinors = block_spinors(inp);
         let exchange = work.exchange(geo.id, copies, &self.lat, || {
-            stencil.halo_spec(copies * HALF_SPINOR_REALS)
+            stencil.exchange_spec(copies * HALF_SPINOR_REALS)
         });
         for mu in 0..ND {
             for send in [Direction::Forward, Direction::Backward] {

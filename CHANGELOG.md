@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Names: American spelling throughout (neighbor, color, flavor, fiber, -ize), identifiers
+  included (`bridge_cuda_fold_orthonormalize`, `sap_keep_color`, `examples/clover_two_flavors.yaml`).
+  "Halo" is gone: what a kernel reads of an exchange is `CommInfo` (`BridgeCudaCommInfo`), the
+  send and receive buffers of the faces are `CommBuffers` with their `ExchangeSpec`, the device's
+  exchange of an operator is `CommExchange` (`backend::cuda_bridge::exchange`), and the links
+  extended by the neighbors' layers come from `extended_by(depth)`. The environment variable
+  `RUTTICE_HALO` is now `RUTTICE_EXCHANGE`; the old name is still read, with a note.
 - Device: the kernels over independent links or sites (the gauge, stout and clover kernels,
   `hop_force`, `level_dense`, `coarse_adjoint`, the dense helpers, `fifth_gemm_columns`) walk
   their elements by `GridStride` with a grid capped at 2^18 threads, as the BLAS kernels do. The
@@ -276,7 +283,7 @@
   (Wilson and clover at most 0.4 of it, domain-wall 2); a run of the domain-wall multigrid on
   two processes with the NCCL receives in the wrong order ended at 8e-2 against 1e-22 and
   exited 0 before, and now fails. Wilson, clover and domain-wall, CPU and device.
-- The NCCL halo (feature `nccl`): `RUTTICE_HALO` must be the same on every process, and only
+- The NCCL face exchange (feature `nccl`): `RUTTICE_EXCHANGE` must be the same on every process, and only
   `host`, `nccl` or unset (a process with `host` skipped the collective calls the others waited
   in, and a misspelt value was taken for unset); the communicator's stream and events are
   destroyed with it; the ranks of a `LocalComm` on one GPU go through the host instead of
@@ -289,10 +296,10 @@
   own (Open MPI 5.0 on 4 processes: 1, 1e16, −1e16, 1 summed to 0, in rank order to 1), so a
   run on MPI was not the run the `LocalComm` tests check, and the MPI standard does not even
   require every process to get the same bits. `ruttice-mpi-check` checks it, and also the
-  gather and a single-precision halo.
-- `LocalComm`'s halo exchanges refuse their buffers between `start` and `wait`, as the MPI
+  gather and a single-precision face exchange.
+- `LocalComm`'s face exchanges refuse their buffers between `start` and `wait`, as the MPI
   ones do, and `wait` without `start` does nothing: a test on `LocalComm` finds an access that
-  would race under MPI. The contract is written on `HaloExchange`.
+  would race under MPI. The contract is written on `CommBuffers`.
 - A NaN or infinity from the operator or the preconditioner is a `Breakdown` in every solver,
   found at the first residual that has it. Before, a NaN residual counted as neither converged
   nor active: CG and reliable CG applied the operator to the end of their iterations (6000 in
@@ -339,7 +346,7 @@
   without its setup; domain-wall fermions are counted differently by design (the 0.9.0 bullet
   on the fifth dimension), and the Wilson operator, domain-wall trajectories and the setups of
   the multigrids are not compared.
-- 0.9.0 called the work report complete. Open: the halo exchanges are not counted, and the
+- 0.9.0 called the work report complete. Open: the face exchanges are not counted, and the
   Jacobi sweeps of |H|⁻¹ are counted as six, an estimate (TODO 22).
 - 0.9.0: the momenta, the proton and the three-point functions are for Wilson and clover
   fermions; a domain-wall file with them is refused when it is read.
@@ -517,13 +524,13 @@ pseudospectra on the device. Parameter files are unchanged; `Main.grid_size` now
 `backend : cuda_bridge` for domain-wall fermions. New feature `nccl`.
 
 - Several GPUs for domain-wall fermions (`ruttice-mpi` with `cuda-bridge`, one GPU a process):
-  the hops pack the faces of the local lattice into half spinors (`fermion/hops.cuh`, `Halo`),
+  the hops pack the faces of the local lattice into half spinors (`fermion/hops.cuh`, `CommInfo`),
   which travel while the interior is computed, the surface summed in the order of one process,
   so the operators give one process's result bit for bit; the reductions of the fields on the
   device are summed over the processes. Stout smearing, its chain rule, the gauge force and
-  action and the fermion force read an extended field of links (`gauge/stout.cuh`, a halo of one
+  action and the fermion force read an extended field of links (`gauge/stout.cuh`, extended by one
   or two layers, corners included, as `gauge::paths::Extended`). The faces travel by NCCL
-  (feature `nccl`) or through the host (`backend::cuda_bridge::halo`), NCCL where every process
+  (feature `nccl`) or through the host (`backend::cuda_bridge::exchange`), NCCL where every process
   can have it. Propagator solves without the multigrid, eigensolvers, pseudospectra and HMC
   without the multigrid on several processes; checked against one process with `LocalComm`
   (up to 16 ranks on one GPU) and with two MPI processes (CG, mixed CG, eigenvalues, the HMC of

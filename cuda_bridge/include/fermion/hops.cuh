@@ -280,7 +280,7 @@ __device__ __forceinline__ void hop_leg(
 // process bit for bit.
 // -------------------------------------------------------------------------
 template <typename Float>
-struct Halo {
+struct CommInfo {
     const Float* recv[8];
     Float bc[8];
     int cut[4];
@@ -317,12 +317,12 @@ __host__ __device__ __forceinline__ size_t in_face(int vec, int is, int Ls, int 
 
 // Whether a leg of the site xc comes from another process.
 template <typename Float>
-__device__ __forceinline__ bool on_surface(const Halo<Float>& halo, const int xc[4], const int dims[4])
+__device__ __forceinline__ bool on_surface(const CommInfo<Float>& info, const int xc[4], const int dims[4])
 {
     bool on = false;
     #pragma unroll
     for (int mu = 0; mu < 4; ++mu) {
-        on |= halo.cut[mu] && (xc[mu] == 0 || xc[mu] + 1 == dims[mu]);
+        on |= info.cut[mu] && (xc[mu] == 0 || xc[mu] + 1 == dims[mu]);
     }
     return on;
 }
@@ -333,7 +333,7 @@ __device__ __forceinline__ bool on_surface(const Halo<Float>& halo, const int xc
 // are kept as load_link says.
 //
 // With `Split` (several processes), the legs across a cut direction come from the buffers of
-// `halo` (fiber `vec`, `is`), and every leg is taken one after the other, in the order of one
+// `info` (fiber `vec`, `is`), and every leg is taken one after the other, in the order of one
 // process: forward then backward, mu = 0 to 3, the same sums into acc.
 template <typename Float, bool Split = false>
 __device__ __forceinline__ void hops(
@@ -345,7 +345,7 @@ __device__ __forceinline__ void hops(
     bool half, Float sign, Float kappa,
     Float mass, Float b5, Float c5,
     int legs = 0xFF,
-    const Halo<Float>* halo = nullptr, int vec = 0)
+    const CommInfo<Float>* info = nullptr, int vec = 0)
 {
     const int nx = dims[0], ny = dims[1], nz = dims[2], nt = dims[3];
     const int site = coords_to_site(xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
@@ -356,8 +356,8 @@ __device__ __forceinline__ void hops(
             int b[4] = {xc[0], xc[1], xc[2], xc[3]};
             const bool wrap_f = (xc[mu] + 1 == dims[mu]);
             const bool wrap_b = (xc[mu] == 0);
-            const bool remote_f = halo->cut[mu] && wrap_f;
-            const bool remote_b = halo->cut[mu] && wrap_b;
+            const bool remote_f = info->cut[mu] && wrap_f;
+            const bool remote_b = info->cut[mu] && wrap_b;
             f[mu] = wrap_f ? 0 : xc[mu] + 1;
             b[mu] = wrap_b ? dims[mu] - 1 : xc[mu] - 1;
             const int site_b = coords_to_site(b[0], b[1], b[2], b[3], nx, ny, nz, nt);
@@ -369,8 +369,8 @@ __device__ __forceinline__ void hops(
                 Float u_r[Nc][Nc], u_i[Nc][Nc];
                 load_link<Float>(u_r, u_i, d_gauge, mu, site, link_rows);
                 if (remote_f) {
-                    const Float* buf = halo->recv[mu];
-                    const Float coef = -kappa * halo->bc[mu];
+                    const Float* buf = info->recv[mu];
+                    const Float coef = -kappa * info->bc[mu];
                     #pragma unroll
                     for (int a = 0; a < 2; ++a) {
                         Float h_r[Nc], h_i[Nc], t_r[Nc], t_i[Nc];
@@ -391,8 +391,8 @@ __device__ __forceinline__ void hops(
             }
             if (legs & (16 << mu)) {
                 if (remote_b) {
-                    const Float* buf = halo->recv[4 + mu];
-                    const Float coef = -kappa * halo->bc[4 + mu];
+                    const Float* buf = info->recv[4 + mu];
+                    const Float coef = -kappa * info->bc[4 + mu];
                     #pragma unroll
                     for (int a = 0; a < 2; ++a) {
                         Float t_r[Nc], t_i[Nc];
@@ -561,9 +561,9 @@ struct BlockCut {
 // spare, and where the vector of a thread begins costs a launch with one vector a sixth of
 // its time: it is launched without.
 // -------------------------------------------------------------------------
-// With several processes (`P`, see Halo): the interior, the sites of the output none of whose
+// With several processes (`P`, see CommInfo): the interior, the sites of the output none of whose
 // legs comes from another process (the others are left as they are), or the surface, the
-// sites halo.surface lists.
+// sites info.surface lists.
 // `Clover` (Ls = 1): out = T d_from + H in, T the blocks d_clover of the site: the sum starts
 // from T d_from and the legs are added to it, in every part the same order, so the clover
 // operator D = T + H is one pass on any number of processes.
@@ -587,7 +587,7 @@ __global__ void hop_kernel(
     int target_parity,
     Float sign, Float kappa,
     Float mass, Float b5, Float c5,
-    Halo<Float> halo,
+    CommInfo<Float> info,
     const Float* __restrict__ d_clover,
     BlockCut cut)
 {
@@ -601,8 +601,8 @@ __global__ void hop_kernel(
     const int sites = (half ? nx / 2 : nx) * ny * nz * nt;
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
     const int fiber = blockIdx.y * blockDim.y + threadIdx.y;
-    if (thread >= (P == Surface ? halo.surface_sites : sites) || fiber >= Ls * vectors) return;
-    const int site = (P == Surface) ? halo.surface[thread] : thread;
+    if (thread >= (P == Surface ? info.surface_sites : sites) || fiber >= Ls * vectors) return;
+    const int site = (P == Surface) ? info.surface[thread] : thread;
     const int is = Many ? fiber % Ls : fiber;
     const size_t first = Many ? (fiber / Ls) * vector_reals(sites, Ls) : 0;
     d_out += first;
@@ -617,7 +617,7 @@ __global__ void hop_kernel(
     } else {
         site_to_coords(site, xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
     }
-    if (P == Interior && on_surface(halo, xc, dims)) return;
+    if (P == Interior && on_surface(info, xc, dims)) return;
 
     int legs = 0xFF;
     if constexpr (Cut) {
@@ -648,7 +648,7 @@ __global__ void hop_kernel(
     }
     if constexpr (P == Surface) {
         hops<Float, true>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, half, sign, kappa,
-                          mass, b5, c5, legs, &halo, Many ? fiber / Ls : 0);
+                          mass, b5, c5, legs, &info, Many ? fiber / Ls : 0);
     } else {
         hops<Float>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, half, sign, kappa, mass, b5, c5, legs);
     }
@@ -678,7 +678,7 @@ __global__ void hop_kernel(
 }
 
 // -------------------------------------------------------------------------
-// The buffer of face `face` (see Halo) out of the field d_in on the whole lattice (in_parity
+// The buffer of face `face` (see CommInfo) out of the field d_in on the whole lattice (in_parity
 // < 0) or on the sites of parity in_parity: for every site of the face and every fiber, the
 // half spinor the neighbor on the other side takes for its leg, w = (b - c Y) psi of d_in at
 // the site: (1 - sign gamma_mu) w for a face backward (the neighbor's forward leg), and
@@ -800,7 +800,7 @@ __host__ __device__ __forceinline__ size_t aggregate_faces_offset(int leg, const
 // mask known at compile time (the switch). In registers, in single precision, the sum spilled
 // 448 bytes a thread at 128 registers, and one block of 256 an SM was latency bound (57 ms for
 // two vectors on 24^3x48); with the leg known only at run time hops spilled 384 bytes.
-// With `Split` (several processes), a leg across a cut comes from the buffers of `halo`; a
+// With `Split` (several processes), a leg across a cut comes from the buffers of `info`; a
 // block never spans two processes, so such a leg always crosses.
 // -------------------------------------------------------------------------
 // The block of threads of hop_faces_kernel: a warp of sites and 4 fibers, 128 threads; in
@@ -822,7 +822,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
     int bx, int by, int bz, int bt,
     Float kappa,
     Float mass, Float b5, Float c5,
-    Halo<Float> halo = {})
+    CommInfo<Float> info = {})
 {
     const int sites = nx * ny * nz * nt;
     const int site  = blockIdx.x * blockDim.x + threadIdx.x;
@@ -862,7 +862,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
         auto leg_of = [&](auto known) {
             hops<Float, Split>(acc, d_in + first, d_gauge, link_rows, xc, is, Ls, dims, bc, false,
                                static_cast<Float>(1.0), kappa, mass, b5, c5, 1 << decltype(known)::value,
-                               &halo, vec);
+                               &info, vec);
         };
         switch (leg) {
             case 0: leg_of(std::integral_constant<int, 0>{}); break;

@@ -42,7 +42,7 @@ impl Parts {
 /// of its own waits for the exchange, then the surface with what arrived. `pass(received, part)`
 /// computes one part of the output, all of it for `None`.
 pub(super) fn overlapped<'a, T: Storage>(
-    exchange: Option<&'a mut dyn HaloExchange<T>>,
+    exchange: Option<&'a mut dyn CommBuffers<T>>,
     parts: Option<&Parts>,
     mut pass: impl FnMut(&[&[T]; FACES], Option<&SiteRuns>),
 ) {
@@ -556,9 +556,9 @@ pub(super) fn leg_kind(dir: Direction) -> (Sign, LinkUse) {
 }
 
 /// Wait for an exchange that was started and return what arrived, by face.
-pub(super) fn finish_exchange<T>(exchange: &mut dyn HaloExchange<T>) -> [&[T]; FACES] {
+pub(super) fn finish_exchange<T>(exchange: &mut dyn CommBuffers<T>) -> [&[T]; FACES] {
     exchange.wait();
-    let exchange: &dyn HaloExchange<T> = exchange;
+    let exchange: &dyn CommBuffers<T> = exchange;
     core::array::from_fn(|face| exchange.recv_buffer(face))
 }
 

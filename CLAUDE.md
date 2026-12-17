@@ -133,7 +133,7 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
   `a * b + c` kernel by kernel, so otherwise two kernels round the same sum differently.
 
 **Several processes**
-- A kernel that reads neighbors handles a cut lattice: fermion hops through `Halo` and the
+- A kernel that reads neighbors handles a cut lattice: fermion hops through `CommInfo` and the
   interior/surface parts; gauge paths through an extended field; coarse operators through ghost
   sites in the neighbor table. A kernel that reads only its own site needs nothing.
 

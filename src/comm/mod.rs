@@ -19,7 +19,7 @@ pub fn opposite_face(face: usize) -> usize {
 /// What one exchange moves: for every face, the rank on the other side and the number of
 /// reals sent (and received) there. A length of zero means the face is not exchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HaloSpec {
+pub struct ExchangeSpec {
     pub neighbor: [usize; FACES],
     pub len: [usize; FACES],
 }
@@ -31,7 +31,7 @@ pub struct HaloSpec {
 /// the accessors and a second `start` panic. `wait` without `start` does nothing. A message
 /// is matched by its face, so when two exchanges with the same neighbor are under way at
 /// once, every process must start them in the same order.
-pub trait HaloExchange<T>: Send {
+pub trait CommBuffers<T>: Send {
     fn send_buffer(&mut self, face: usize) -> &mut [T];
     fn start(&mut self);
     fn wait(&mut self);
@@ -48,16 +48,16 @@ pub trait Comm: Send + Sync {
     /// others get nothing. The processes may pass different lengths, none at all too. The
     /// values arrive with their bits unchanged.
     fn gather(&self, x: &[f64]) -> Vec<Vec<f64>>;
-    /// Buffers for a halo exchange of single-precision data.
-    fn halo_f32(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f32>>;
-    /// Buffers for a halo exchange of double-precision data.
-    fn halo_f64(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f64>>;
+    /// Buffers for a face exchange of single-precision data.
+    fn comm_buffers_f32(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>>;
+    /// Buffers for a face exchange of double-precision data.
+    fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>>;
 }
 
 /// Buffers that are never transferred: every face has length zero.
 struct NoExchange;
 
-impl<T> HaloExchange<T> for NoExchange {
+impl<T> CommBuffers<T> for NoExchange {
     fn send_buffer(&mut self, _face: usize) -> &mut [T] {
         &mut []
     }
@@ -72,7 +72,7 @@ impl<T> HaloExchange<T> for NoExchange {
 /// ever exchanged.
 pub struct SingleComm;
 
-fn no_exchange(spec: &HaloSpec) -> NoExchange {
+fn no_exchange(spec: &ExchangeSpec) -> NoExchange {
     assert!(
         spec.len.iter().all(|l| *l == 0),
         "a single process has no faces to exchange"
@@ -91,10 +91,10 @@ impl Comm for SingleComm {
     fn gather(&self, x: &[f64]) -> Vec<Vec<f64>> {
         vec![x.to_vec()]
     }
-    fn halo_f32(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f32>> {
+    fn comm_buffers_f32(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>> {
         Box::new(no_exchange(spec))
     }
-    fn halo_f64(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f64>> {
+    fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>> {
         Box::new(no_exchange(spec))
     }
 }
@@ -152,13 +152,13 @@ struct Shared {
 
 /// Several ranks inside one process, one thread each. Behaves like a distributed run as
 /// far as the code above `Comm` can tell: every rank has its own lattice and fields, and
-/// data crosses only through halo exchanges and global sums.
+/// data crosses only through face exchanges and global sums.
 pub struct LocalComm {
     rank: usize,
     shared: Arc<Shared>,
 }
 
-/// Tag of the messages `LocalComm::sum` sends; halo exchanges use the face number.
+/// Tag of the messages `LocalComm::sum` sends; face exchanges use the face number.
 const SUM_TAG: u32 = u32::MAX;
 /// Tag of the messages `LocalComm::gather` sends.
 const GATHER_TAG: u32 = u32::MAX - 1;
@@ -263,11 +263,11 @@ impl Comm for LocalComm {
             .collect()
     }
 
-    fn halo_f32(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f32>> {
+    fn comm_buffers_f32(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>> {
         Box::new(LocalExchange::new(self, spec, |s| &s.f32))
     }
 
-    fn halo_f64(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f64>> {
+    fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>> {
         Box::new(LocalExchange::new(self, spec, |s| &s.f64))
     }
 }
@@ -285,7 +285,7 @@ struct LocalExchange<T> {
 }
 
 impl<T: Copy + Default> LocalExchange<T> {
-    fn new(comm: &LocalComm, spec: &HaloSpec, mailbox: fn(&Shared) -> &Mailbox<T>) -> Self {
+    fn new(comm: &LocalComm, spec: &ExchangeSpec, mailbox: fn(&Shared) -> &Mailbox<T>) -> Self {
         Self {
             rank: comm.rank,
             shared: comm.shared.clone(),
@@ -298,7 +298,7 @@ impl<T: Copy + Default> LocalExchange<T> {
     }
 }
 
-impl<T: Copy + Default + Send> HaloExchange<T> for LocalExchange<T> {
+impl<T: Copy + Default + Send> CommBuffers<T> for LocalExchange<T> {
     fn send_buffer(&mut self, face: usize) -> &mut [T] {
         assert!(!self.under_way, "the exchange is under way");
         &mut self.send[face]
@@ -381,14 +381,14 @@ mod tests {
     }
 
     /// An exchange with itself across the t faces of one rank.
-    fn exchange_with_itself(lat: &Lattice) -> Box<dyn HaloExchange<f64>> {
-        let mut spec = HaloSpec {
+    fn exchange_with_itself(lat: &Lattice) -> Box<dyn CommBuffers<f64>> {
+        let mut spec = ExchangeSpec {
             neighbor: [0; FACES],
             len: [0; FACES],
         };
         spec.len[3] = 2;
         spec.len[ND + 3] = 2;
-        lat.comm.halo_f64(&spec)
+        lat.comm.comm_buffers_f64(&spec)
     }
 
     #[test]
@@ -421,7 +421,7 @@ mod tests {
         // Two ranks along t: each rank's forward and backward neighbor is the other one.
         let got = LocalComm::run([2, 2, 2, 4], [1, 1, 1, 2], |lat| {
             let me = lat.comm.rank();
-            let mut spec = HaloSpec {
+            let mut spec = ExchangeSpec {
                 neighbor: [me; FACES],
                 len: [0; FACES],
             };
@@ -429,7 +429,7 @@ mod tests {
                 spec.neighbor[face] = 1 - me;
                 spec.len[face] = 2;
             }
-            let mut ex = lat.comm.halo_f64(&spec);
+            let mut ex = lat.comm.comm_buffers_f64(&spec);
             for round in 0..2 {
                 ex.send_buffer(3).fill((10 * me + round) as f64);
                 ex.send_buffer(ND + 3).fill((10 * me + round) as f64 + 0.5);

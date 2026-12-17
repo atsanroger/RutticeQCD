@@ -14,7 +14,7 @@ Each layer knows only the traits of the one below it.
 |---|---|---|---|
 | site arithmetic | `src/kernel` | complex numbers, color matrices, spinors, gamma matrices, SIMD lanes | `Number`, `Real`, `GammaRepre`, `Lane` |
 | fields | `src/field` | `Field<T, Kind, Sites, Layout>`; vectors and linear maps | `Vector`, `LinearFn`, `LinearOp`, `Subspace`, `Storage` |
-| lattice and processes | `src/lattice`, `src/comm` | geometry, neighbors, even-odd numbering; global sums and halo exchanges | `Comm`, `HaloExchange` |
+| lattice and processes | `src/lattice`, `src/comm` | geometry, neighbors, even-odd numbering; global sums and face exchanges | `Comm`, `CommBuffers` |
 | operators | `src/fermion` | Wilson, clover, Möbius domain-wall; their even-odd blocks | `FermionOp`, `EvenOdd`, `HopTerms`, `SplitParity`, `SingleOperator` |
 | solvers | `src/solver` | CG, BiCGStab, GCR, FGMRES, MINRES, multishift, mixed precision | `Solver` |
 | preconditioners | `src/solver/preconditioner` | Chebyshev, the multigrids (Wilson, domain-wall), the levels below the coarse lattice | `CoarseOperator`, `Transfer`, `Corrects`, `MdwfBackend`, `Cycles` |
@@ -94,7 +94,7 @@ traits, and a backend supplies only the parts that touch its memory. The table i
 | `coarse.rs` | P (`DeviceBasis`), coarse fields, the coarse operator (`DeviceCoarseOp`) and its ghosts |
 | `levels.rs` | the levels below the coarse lattice |
 | `correction.rs`, `multigrid.rs`, `mdwf_backend.rs` | the coarse correction, the setup, `OnDevice` |
-| `halo.rs` | several processes: face exchanges (NCCL or through the host), `SplitReal` |
+| `exchange.rs` | several processes: face exchanges (NCCL or through the host), `SplitReal` |
 | `hmc_mixed.rs`, `hmc_multigrid.rs` | mixed precision and the multigrid of HMC on the device |
 | `sap.rs`, `wilson_multigrid.rs` | SAP's block operations, the Wilson and clover multigrid (`WilsonOnDevice`) |
 
@@ -111,11 +111,11 @@ next transfer or reduction.
 `Lattice` holds the local extents, the process grid and a `Comm`: `SingleComm` (one process),
 `LocalComm` (threads as processes, for tests) or `MpiComm` (feature `mpi`).
 
-- CPU: the hops overlap their halo exchange with the interior (`fermion::wilson::sweep`); gauge
+- CPU: the hops overlap their face exchange with the interior (`fermion::wilson::sweep`); gauge
   paths read an extended field (`gauge::paths::Extended`).
 - Device: the same structure, with the faces as half spinors, interior and surface kernels, an
   extended field of links for the gauge field, and ghost sites for the coarse lattice
-  (`halo.rs`, `coarse.rs`, [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf)).
+  (`exchange.rs`, `coarse.rs`, [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf)).
 
 ## A propagator run
 

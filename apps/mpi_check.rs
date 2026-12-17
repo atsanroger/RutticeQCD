@@ -5,7 +5,7 @@
 //!
 //! where the arguments are the process grid.
 
-use ruttice::comm::{HaloSpec, FACES};
+use ruttice::comm::{ExchangeSpec, FACES};
 use ruttice::fermion::{solve_even_odd, Bound, FermionOp, Variant, Wilson, WilsonParams};
 use ruttice::gauge::random_gauge;
 use ruttice::solver::{solve_cgne, Cg, Stop};
@@ -182,10 +182,10 @@ fn main() -> ExitCode {
                 }));
         report("gather", gathered, format!("{size} processes to rank 0"));
 
-        // A single-precision halo around a ring of the ranks, through the t faces.
+        // A single-precision face exchange around a ring of the ranks, through the t faces.
         if size > 1 {
             let me = lat.comm.rank();
-            let mut spec = HaloSpec {
+            let mut spec = ExchangeSpec {
                 neighbor: [me; FACES],
                 len: [0; FACES],
             };
@@ -193,7 +193,7 @@ fn main() -> ExitCode {
             spec.neighbor[ND + 3] = (me + size - 1) % size;
             spec.len[3] = 3;
             spec.len[ND + 3] = 3;
-            let mut ex = lat.comm.halo_f32(&spec);
+            let mut ex = lat.comm.comm_buffers_f32(&spec);
             ex.send_buffer(3).fill(me as f32);
             ex.send_buffer(ND + 3).fill(me as f32 + 0.5);
             ex.start();
@@ -205,7 +205,7 @@ fn main() -> ExitCode {
             let mut wrong = [f64::from(u8::from(!ok))];
             lat.comm.sum(&mut wrong);
             report(
-                "halo f32",
+                "comm buffers f32",
                 wrong[0] == 0.0,
                 format!("{} ranks with a wrong face", wrong[0]),
             );

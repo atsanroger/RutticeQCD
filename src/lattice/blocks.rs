@@ -3,7 +3,7 @@
 use super::even_odd::{EvenOddIndex, Parity};
 use super::stencil::{Boundary, Direction, Stencil};
 use super::{Lattice, ND};
-use crate::comm::{HaloSpec, FACES};
+use crate::comm::{ExchangeSpec, FACES};
 
 /// The division of a lattice into blocks of `lanes` sites.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -318,8 +318,8 @@ impl<const W: usize> BlockStencil<W> {
     }
 
     /// The exchange that carries `reals_per_site` reals for every site of every face.
-    pub(crate) fn halo_spec(&self, reals_per_site: usize) -> HaloSpec {
-        HaloSpec {
+    pub(crate) fn exchange_spec(&self, reals_per_site: usize) -> ExchangeSpec {
+        ExchangeSpec {
             neighbor: self.neighbor_rank,
             len: core::array::from_fn(|face| reals_per_site * self.send[face].len()),
         }
@@ -488,7 +488,7 @@ mod tests {
         ) {
             assert_eq!(st.num_blocks() * W, sites.num_sites());
             assert_eq!(st.has_buffers(), sites.has_buffers());
-            assert_eq!(st.halo_spec(12), sites.halo_spec(12));
+            assert_eq!(st.exchange_spec(12), sites.exchange_spec(12));
             for leg in 0..Stencil::LEGS {
                 let (mu, dir) = (
                     leg % ND,

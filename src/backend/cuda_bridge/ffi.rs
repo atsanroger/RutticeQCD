@@ -142,7 +142,7 @@ extern "C" {
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 pub trait DeviceReal:
     super::blas::DeviceBlas
-    + super::halo::SplitReal
+    + super::exchange::SplitReal
     + super::sap::SapReal
     + Copy
     + Default

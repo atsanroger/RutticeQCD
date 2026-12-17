@@ -3,7 +3,7 @@
 //! `gauge/links.cuh` follow `gauge/smearing.rs` and `hmc/`). A product of two 3 × 3 complex
 //! matrices is 198 flops, a sum or a real multiple 18 (`meter`); a path of n links is n − 1
 //! products. The bytes are a model: every field an operation reads or writes, once (72 reals a
-//! site). The halos of several processes are communication and are not counted, as those of the
+//! site). the face exchanges of several processes are communication and are not counted, as those of the
 //! fermion fields.
 
 use crate::meter::{MATRIX_PRODUCT as P, MATRIX_REALS, MATRIX_SUM as S};

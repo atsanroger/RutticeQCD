@@ -14,7 +14,7 @@
 // fields of matrices (real c of direction mu at site x at ((x / W) 72 + 18 mu + c) W + x % W).
 //
 // On several processes (`Split`), eta and gamma5 zeta at x + mu across a cut come from the
-// buffers of h_eta and h_g5zeta (hops.cuh, Halo): the half spinors of the forward legs.
+// buffers of h_eta and h_g5zeta (hops.cuh, CommInfo): the half spinors of the forward legs.
 
 namespace bridge_cuda {
 
@@ -27,7 +27,7 @@ __global__ void hop_force_kernel(
     int nx, int ny, int nz, int nt,
     double bcx, double bcy, double bcz, double bct,
     int Ls, double coef,
-    Halo<double> h_eta = {}, Halo<double> h_g5zeta = {})
+    CommInfo<double> h_eta = {}, CommInfo<double> h_g5zeta = {})
 {
     const int sites = nx * ny * nz * nt;
     for (const size_t index : GridStride(sites)) {

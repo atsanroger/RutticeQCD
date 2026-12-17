@@ -14,7 +14,7 @@
 // same with 2 reals). Sites are numbered x + nx (y + ny (z + nz t)), the lattice periodic.
 //
 // On several processes the fields a kernel reads at the neighbors of a site are extended: the
-// local lattice with a halo `depth[mu]` sites deep on both sides of every direction cut between
+// local lattice extended by `depth[mu]` sites on both sides of every direction cut between
 // processes, corners included (gauge/paths.rs's Extended on the device; links.cuh fills it).
 // dims are the extents of the extended lattice, which shift walks periodically as before (a path
 // from a local site never leaves it); local the extents of the local lattice, whose sites the

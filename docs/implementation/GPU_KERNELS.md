@@ -44,7 +44,7 @@ threads a block: a thread may use 255 registers and a block has 65536.
    computes.
 4. **The Rust binding**: an `extern "C"` declaration, then a method of a trait over the
    precisions — `DeviceReal` (`ffi.rs`, the `device_real!` macro) for the core kernels, or a trait
-   of its own module (`SplitReal` in `halo.rs`, `LevelReal` in `levels.rs`) for a family. Generic
+   of its own module (`SplitReal` in `exchange.rs`, `LevelReal` in `levels.rs`) for a family. Generic
    code calls `T::kernel(...)` for `T: DeviceReal`.
 5. **The safe wrapper**: a method of the type it belongs to (`CudaMdwf`, `DeviceCoarseOp`, ...),
    which checks the shapes with `assert!`, and calls the kernel in an `unsafe` block with a
@@ -57,7 +57,7 @@ New `.cu` files go into `BRIDGE_CUDA_SOURCES` in `cuda_bridge/CMakeLists.txt`.
 - Allocate with `DeviceBuffer` (`mod.rs`): it takes memory from a stream-ordered pool and frees it
   in stream order. A `cudaMalloc` and a synchronizing `cudaFree` per temporary field cost about
   0.65 ms each; the pool about 17 µs.
-- Launch on `STREAM` (the default stream) unless the kernel is part of an overlap (the halo code
+- Launch on `STREAM` (the default stream) unless the kernel is part of an overlap (the exchange code
   has its own stream for NCCL, joined by events).
 - Do not synchronize in a wrapper. Kernels are asynchronous; what needs their result on the host
   waits (a reduction, a transfer). `finish()` exists for the places that must wait.
@@ -91,7 +91,7 @@ Runs repeat bit for bit; keep it so.
 A kernel that reads neighbors must handle a cut lattice (see
 [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf)):
 
-- fermion hops: template on `Part` (whole, interior, surface) and read remote legs from a `Halo`
+- fermion hops: template on `Part` (whole, interior, surface) and read remote legs from a `CommInfo`
   (`hops<Float, Split>`);
 - gauge paths: read an extended field (`StoutGeometry` with local extents and depths);
 - coarse operators: neighbors through a table that may point at ghost sites.

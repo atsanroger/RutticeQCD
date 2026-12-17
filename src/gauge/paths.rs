@@ -1,4 +1,4 @@
-//! Products of links along paths, site by site: the links of this process with a halo of `depth`
+//! Products of links along paths, site by site: the links of this process extended by `depth`
 //! sites on every side, corners included (an extended field), and walks along paths that multiply
 //! the links they meet.
 
@@ -14,7 +14,7 @@ const LINK: usize = 18;
 const SITE: usize = ND * LINK;
 
 /// The links of a gauge field (or any field of one color matrix per site and direction) on
-/// this process and a halo `depth` sites deep around it.
+/// this process extended by `depth` sites around it.
 pub struct Extended {
     depth: usize,
     ext: [usize; ND],
@@ -30,7 +30,7 @@ impl Extended {
         let local = lat.local;
         assert!(
             local.iter().all(|l| *l >= depth),
-            "a local extent {local:?} smaller than the halo depth {depth}"
+            "a local extent {local:?} smaller than the depth of the extension {depth}"
         );
         let ext: [usize; ND] = core::array::from_fn(|mu| local[mu] + 2 * depth);
         let mut stride = [1; ND];
@@ -111,7 +111,7 @@ impl Extended {
         out
     }
 
-    /// The halo in direction μ, both sides.
+    /// The extension in direction μ, both sides.
     fn fill(&mut self, u: &Field<f64, Gauge>, mu: usize) {
         let lat = u.lattice();
         let (d, l) = (self.depth, lat.local[mu]);
@@ -128,7 +128,7 @@ impl Extended {
                 .chain(high.par_iter().zip(first.par_iter()))
                 .for_each(|(&to, &from)| {
                     let ptr = &ptr;
-                    // SAFETY: the sites written have coordinate μ in the halo (below d or from
+                    // SAFETY: the sites written have coordinate μ in the extension (below d or from
                     // l + d on) and those read have it inside (d..l + d, as l ≥ d was checked
                     // in `new`): no site is both, and every site written is written once.
                     unsafe {
@@ -146,7 +146,7 @@ impl Extended {
             Stencil::leg(mu, Direction::Backward),
         );
         let st = Stencil::nearest(lat, [crate::Boundary::Periodic; ND]);
-        let mut spec = st.halo_spec(SITE);
+        let mut spec = st.exchange_spec(SITE);
         for f in 0..spec.len.len() {
             spec.len[f] = if f == fwd || f == bwd {
                 first.len() * SITE
@@ -155,15 +155,15 @@ impl Extended {
             };
         }
         debug_assert_eq!(opposite_face(fwd), bwd);
-        let mut ex = lat.comm.halo_f64(&spec);
+        let mut ex = lat.comm.comm_buffers_f64(&spec);
         let data = &self.data;
         let gather = |buf: &mut [f64], from: &[usize]| {
             buf.par_chunks_mut(SITE)
                 .zip(from.par_iter())
                 .for_each(|(b, &e)| b.copy_from_slice(&data[e * SITE..(e + 1) * SITE]));
         };
-        // The first layers go to the neighbor behind (its high halo), the last ones to the
-        // neighbor ahead (its low halo).
+        // The first layers go to the neighbor behind (its high extension), the last ones to the
+        // neighbor ahead (its low extension).
         gather(ex.send_buffer(bwd), &first);
         gather(ex.send_buffer(fwd), &last);
         ex.start();
@@ -174,7 +174,7 @@ impl Extended {
             let buf = ex.recv_buffer(face);
             buf.par_chunks(SITE).zip(to.par_iter()).for_each(|(b, &e)| {
                 let ptr = &ptr;
-                // SAFETY: `to` lists different sites of the halo, each inside `data`, and the
+                // SAFETY: `to` lists different sites of the extension, each inside `data`, and the
                 // receive buffer is not part of `data`.
                 unsafe {
                     std::ptr::copy_nonoverlapping(b.as_ptr(), ptr.0.add(e * SITE), SITE);
@@ -245,10 +245,10 @@ mod tests {
     use crate::gauge::{link, random_gauge};
     use crate::{assemble, local_part, Lattice, LocalComm};
 
-    /// Every link of the halo is the link of the neighboring site, on one process and on
+    /// Every link of the extension is the link of the neighboring site, on one process and on
     /// several, corners included.
     #[test]
-    fn the_halo_holds_the_neighbors() {
+    fn the_extension_holds_the_neighbors() {
         let global = [4, 6, 4, 4];
         let whole = random_gauge(&Lattice::single_node(global), 3);
         let check = |u: &Field<f64, Gauge>, whole: &Field<f64, Gauge>| {

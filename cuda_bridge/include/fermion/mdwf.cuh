@@ -38,12 +38,12 @@ __global__ void mdwf_dslash_1pass_kernel(
     Float bcx, Float bcy, Float bcz, Float bct,
     int Ls, int vectors,
     Float M5, Float mass, Float b5, Float c5,
-    Halo<Float> halo = {})
+    CommInfo<Float> info = {})
 {
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
     const int fiber = blockIdx.y * blockDim.y + threadIdx.y;
-    if (thread >= (P == Surface ? halo.surface_sites : nx * ny * nz * nt) || fiber >= Ls * vectors) return;
-    const int site = (P == Surface) ? halo.surface[thread] : thread;
+    if (thread >= (P == Surface ? info.surface_sites : nx * ny * nz * nt) || fiber >= Ls * vectors) return;
+    const int site = (P == Surface) ? info.surface[thread] : thread;
     const int is = Many ? fiber % Ls : fiber;
     const size_t first = Many ? (fiber / Ls) * vector_reals(nx * ny * nz * nt, Ls) : 0;
     d_out += first;
@@ -53,7 +53,7 @@ __global__ void mdwf_dslash_1pass_kernel(
     const Float bc[4] = {bcx, bcy, bcz, bct};
     int xc[4];
     site_to_coords(site, xc[0], xc[1], xc[2], xc[3], nx, ny, nz, nt);
-    if (P == Interior && on_surface(halo, xc, dims)) return;
+    if (P == Interior && on_surface(info, xc, dims)) return;
     const Float d_plus  = static_cast<Float>(1.0) + b5 * (static_cast<Float>(4.0) - M5);
     const Float d_minus = static_cast<Float>(1.0) - c5 * (static_cast<Float>(4.0) - M5);
 
@@ -62,7 +62,7 @@ __global__ void mdwf_dslash_1pass_kernel(
     if constexpr (P == Surface) {
         hops<Float, true>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, false,
                           static_cast<Float>(1.0), static_cast<Float>(0.5), mass, b5, c5, 0xFF,
-                          &halo, Many ? fiber / Ls : 0);
+                          &info, Many ? fiber / Ls : 0);
     } else {
         hops<Float>(acc, d_in, d_gauge, link_rows, xc, is, Ls, dims, bc, false, static_cast<Float>(1.0),
                     static_cast<Float>(0.5), mass, b5, c5);

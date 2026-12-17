@@ -331,18 +331,18 @@ U_\nu(x)\,U_\mu(x+\hat\nu)\,U_\nu(x+\hat\mu)\dg + U_\nu(x-\hat\nu)\dg\,U_\mu(x-\
 The last link sits at $x-\hat\nu+\hat\mu$, a diagonal neighbor. A rectangle reaches
 $x+2\hat\mu+\hat\nu$.
 
-We copy the links into an extended lattice with a halo of depth $d$ ($d=1$ staples, $d=2$
+We copy the links into an extended lattice extended by depth $d$ ($d=1$ staples, $d=2$
 rectangles):
 \begin{equation}
 -d \le c_\mu < L_\mu + d\quad\text{in every cut direction.}
 \end{equation}
-The halo is filled one direction after the other. With two cut directions, $x$ then $y$:
+The extension is filled one direction after the other. With two cut directions, $x$ then $y$:
 \begin{align*}
 &\text{after }x:\quad \text{filled}=\{-d\le c_x<L_x+d,\ 0\le c_y<L_y\},\\
 &\text{send in }y\text{ the layers }0\le c_y<d\text{ and }L_y-d\le c_y<L_y,\ \text{for all }-d\le c_x<L_x+d,\\
 &\text{after }y:\quad \text{filled}=\{-d\le c_x<L_x+d,\ -d\le c_y<L_y+d\}.
 \end{align*}
-The corners $(c_x<0,\ c_y<0)$ came with the $y$ layers, which already carried the $x$ halo; no
+The corners $(c_x<0,\ c_y<0)$ came with the $y$ layers, which already carried the $x$ extension; no
 diagonal message is needed. This is the CPU's \code{gauge::paths::Extended} on the device.
 
 The kernels compute only the local sites and read the extended field; every path from a local site
@@ -460,7 +460,7 @@ CGNE (domain-wall; clover Schur) & iterations within 0.2\%, $10^{-11}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-Every bit-for-bit test was also broken on purpose (wrong boundary factor, halo too shallow, ghosts
+Every bit-for-bit test was also broken on purpose (wrong boundary factor, extension too shallow, ghosts
 on the wrong face, wrong ghost colors, ghost links of the wrong direction, the surface of the
 Wilson and clover operators skipped) and then failed.
 

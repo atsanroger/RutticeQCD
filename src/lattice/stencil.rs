@@ -1,4 +1,4 @@
-use crate::comm::{opposite_face, HaloSpec, FACES};
+use crate::comm::{opposite_face, ExchangeSpec, FACES};
 use crate::field::storage::Storage;
 use crate::field::{Aos, Cpu, Field, Kind, Sites};
 use crate::lattice::even_odd::{EvenOddIndex, Parity};
@@ -213,8 +213,8 @@ impl Stencil {
 
     /// The exchange that carries `reals_per_site` reals for every site of every face. A
     /// face receives as many sites as the opposite face sends.
-    pub(crate) fn halo_spec(&self, reals_per_site: usize) -> HaloSpec {
-        HaloSpec {
+    pub(crate) fn exchange_spec(&self, reals_per_site: usize) -> ExchangeSpec {
+        ExchangeSpec {
             neighbor: self.neighbor_rank,
             len: core::array::from_fn(|face| {
                 debug_assert_eq!(
@@ -251,11 +251,11 @@ pub fn shift<T, K, S>(
         Direction::Forward => Direction::Backward,
         Direction::Backward => Direction::Forward,
     };
-    let mut spec = st.halo_spec(site_len);
+    let mut spec = st.exchange_spec(site_len);
     for f in (0..FACES).filter(|f| *f != face && *f != back) {
         spec.len[f] = 0;
     }
-    let mut exchange = T::halo(inp.lattice().comm.as_ref(), &spec);
+    let mut exchange = T::comm_buffers(inp.lattice().comm.as_ref(), &spec);
     for o in 0..inp.outer() {
         let send = exchange.send_buffer(back);
         for (v, site) in send

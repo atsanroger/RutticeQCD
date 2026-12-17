@@ -1,7 +1,7 @@
 //! Checks: a lattice split over several processes gives the same results as one process.
 //!
 //! The processes here are threads of the test (`LocalComm`); each has its own lattice,
-//! fields and operator, and data crosses only through halo exchanges and global sums. No
+//! fields and operator, and data crosses only through face exchanges and global sums. No
 //! MPI library is involved, so these tests say nothing about an MPI backend.
 
 mod common;

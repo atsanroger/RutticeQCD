@@ -3350,7 +3350,7 @@ fn hmc_parts(
 }
 
 /// HMC's operations on the links on several processes, each with its device: the fields are
-/// those of one process bit for bit (the halos of the extended links carry the neighbors,
+/// those of one process bit for bit (the extensions of the links carry the neighbors,
 /// corners included), the sums the same up to their order.
 #[test]
 fn test_comm_hmc_on_several_processes_is_hmc_on_one() {

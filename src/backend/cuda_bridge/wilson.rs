@@ -1,6 +1,6 @@
 //! The Wilson and the clover operator on the device.
 
-use super::halo::Halos;
+use super::exchange::CommExchange;
 use super::*;
 use crate::fermion::{CloverParams, Dagger, EvenOdd, FermionOp, Variant, WilsonParams};
 use crate::hmc::{EvenOddForceOp, EvenOddHalves, ForceOp, Mseries};
@@ -73,7 +73,7 @@ pub(super) fn drawn(lat: &Arc<Lattice>, ls: usize, rng: &mut Mseries) -> DeviceS
 /// (`fermion/force.cuh` with one spinor a site): `ForceOp::derivative` of the CPU's operators.
 /// On several processes the forward legs of η and γ5 ζ across a cut come from their faces.
 fn hop_derivative(
-    (gauge, geometry, halos): (&DeviceGauge<f64>, &Geometry, Option<&Halos<f64>>),
+    (gauge, geometry, exchange): (&DeviceGauge<f64>, &Geometry, Option<&CommExchange<f64>>),
     kappa: f64,
     zeta: &DeviceSpinor<f64>,
     eta: &DeviceSpinor<f64>,
@@ -81,12 +81,12 @@ fn hop_derivative(
     assert!(zeta.same_shape(eta) && eta.vectors == 1 && eta.ls == 1 && eta.parity.is_none());
     crate::hmc::count::hop_force(eta.sites(), 1);
     // One formula on both backends: γ5 here counts nothing of its own.
-    crate::meter::uncounted(|| hop_derivative_kernel((gauge, geometry, halos), kappa, zeta, eta))
+    crate::meter::uncounted(|| hop_derivative_kernel((gauge, geometry, exchange), kappa, zeta, eta))
 }
 
 /// `hop_derivative` without its count.
 fn hop_derivative_kernel(
-    (gauge, geometry, halos): (&DeviceGauge<f64>, &Geometry, Option<&Halos<f64>>),
+    (gauge, geometry, exchange): (&DeviceGauge<f64>, &Geometry, Option<&CommExchange<f64>>),
     kappa: f64,
     zeta: &DeviceSpinor<f64>,
     eta: &DeviceSpinor<f64>,
@@ -97,7 +97,7 @@ fn hop_derivative_kernel(
     let m = must(DeviceLinks::zeros(&gauge.lat));
     let links = gauge.links.ptr.cast_const();
     let plain = [0.0, 1.0, 0.0];
-    let faces = halos.map(|h| {
+    let faces = exchange.map(|h| {
         (
             h.exchanged(geometry, links, eta, plain, 1),
             h.exchanged(geometry, links, &g5zeta, plain, 2),
@@ -199,7 +199,7 @@ pub struct CudaWilson<T = f64> {
     geometry: Geometry,
     gauge: DeviceGauge<T>,
     /// How the lattice is cut between processes; none on one.
-    halos: Option<Rc<Halos<T>>>,
+    exchange: Option<Rc<CommExchange<T>>>,
 }
 
 impl<T: DeviceReal> CudaWilson<T> {
@@ -208,7 +208,7 @@ impl<T: DeviceReal> CudaWilson<T> {
             params,
             geometry: geometry(lat, params.boundary, 1),
             gauge: DeviceGauge::new(lat)?,
-            halos: Halos::of(lat, params.boundary),
+            exchange: CommExchange::of(lat, params.boundary),
         })
     }
 
@@ -225,7 +225,7 @@ impl<T: DeviceReal> CudaWilson<T> {
     ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
         super::coarse::coarse_blocks(
             basis,
-            (&self.gauge, &self.geometry, self.halos.as_deref()),
+            (&self.gauge, &self.geometry, self.exchange.as_deref()),
             [self.params.kappa, 0.0, 1.0, 0.0],
             &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| out.copy_from(inp),
         )
@@ -258,7 +258,7 @@ impl<T: DeviceReal> CudaWilson<T> {
     fn apply(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, dagger: bool) {
         assert!(inp.is(out, 1, None) && out.same_shape(inp));
         hops(
-            (&self.gauge, &self.geometry, self.halos.as_deref()),
+            (&self.gauge, &self.geometry, self.exchange.as_deref()),
             out,
             inp,
             Some(inp),
@@ -320,7 +320,7 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaWilson<T> {
         dagger: Dagger,
     ) {
         hops(
-            (&self.gauge, &self.geometry, self.halos.as_deref()),
+            (&self.gauge, &self.geometry, self.exchange.as_deref()),
             out,
             inp,
             None,
@@ -363,7 +363,7 @@ pub struct CudaClover<T = f64> {
     gauge: DeviceGauge<T>,
     term: DeviceBuffer<T>,
     inverse: DeviceBuffer<T>,
-    halos: Option<Rc<Halos<T>>>,
+    exchange: Option<Rc<CommExchange<T>>>,
     /// ln |det| of every chiral block, block w of site x at `w vol + x`: for the even-odd action.
     ln_det: DeviceBuffer<f64>,
 }
@@ -378,7 +378,7 @@ impl<T: DeviceReal> CudaClover<T> {
             gauge: DeviceGauge::new(lat)?,
             term: DeviceBuffer::zeros(blocks)?,
             inverse: DeviceBuffer::zeros(blocks)?,
-            halos: Halos::of(lat, params.boundary),
+            exchange: CommExchange::of(lat, params.boundary),
             ln_det: DeviceBuffer::zeros(2 * sites)?,
         })
     }
@@ -397,7 +397,7 @@ impl<T: DeviceReal> CudaClover<T> {
     ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
         super::coarse::coarse_blocks(
             basis,
-            (&self.gauge, &self.geometry, self.halos.as_deref()),
+            (&self.gauge, &self.geometry, self.exchange.as_deref()),
             [self.params.kappa, 0.0, 1.0, 0.0],
             &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| self.site(out, inp, false),
         )
@@ -438,7 +438,7 @@ impl<T: DeviceReal> CudaClover<T> {
         let t_inv = must(DeviceBuffer::<f64>::zeros(reals));
         let ln_det = must(DeviceBuffer::<f64>::zeros(2 * sites));
         let singular = must(DeviceBuffer::<f64>::zeros(1));
-        let n = u.with_halo(1);
+        let n = u.extended_by(1);
         // SAFETY: the blocks of T and of T⁻¹ of every site, two numbers a site, one number, and
         // the links extended one site deep, as `n.dims` says.
         unsafe {
@@ -475,7 +475,7 @@ impl<T: DeviceReal> CudaClover<T> {
     fn apply(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, dagger: bool) {
         assert!(inp.is(out, 1, None) && out.same_shape(inp));
         hops(
-            (&self.gauge, &self.geometry, self.halos.as_deref()),
+            (&self.gauge, &self.geometry, self.exchange.as_deref()),
             out,
             inp,
             Some(inp),
@@ -525,7 +525,7 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaClover<T> {
         dagger: Dagger,
     ) {
         hops(
-            (&self.gauge, &self.geometry, self.halos.as_deref()),
+            (&self.gauge, &self.geometry, self.exchange.as_deref()),
             out,
             inp,
             None,
@@ -650,7 +650,7 @@ impl CudaClover<f64> {
         }
         let m = must(DeviceLinks::zeros(lat));
         crate::hmc::count::clover_leaves(sites);
-        let (nv, nlo, nhi) = (v.with_halo(1), b_lo.with_halo(1), b_hi.with_halo(1));
+        let (nv, nlo, nhi) = (v.extended_by(1), b_lo.extended_by(1), b_hi.extended_by(1));
         // SAFETY: the matrices of `lat`, and the links and the two insertions extended one site
         // deep alike (`nv.dims`).
         unsafe {
@@ -760,7 +760,7 @@ impl ForceOp for CudaWilson<f64> {
         self.set_gauge_on_device(u)
     }
     fn derivative(&self, zeta: &DeviceSpinor<f64>, eta: &DeviceSpinor<f64>) -> DeviceLinks {
-        let op = (&self.gauge, &self.geometry, self.halos.as_deref());
+        let op = (&self.gauge, &self.geometry, self.exchange.as_deref());
         hop_derivative(op, self.params.kappa, zeta, eta)
     }
     fn clover_derivative(
@@ -812,7 +812,7 @@ impl ForceOp for CudaClover<f64> {
         self.set_gauge_on_device(u)
     }
     fn derivative(&self, zeta: &DeviceSpinor<f64>, eta: &DeviceSpinor<f64>) -> DeviceLinks {
-        let op = (&self.gauge, &self.geometry, self.halos.as_deref());
+        let op = (&self.gauge, &self.geometry, self.exchange.as_deref());
         hop_derivative(op, self.params.kappa, zeta, eta)
     }
     fn clover_derivative(

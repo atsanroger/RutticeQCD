@@ -106,7 +106,7 @@ impl fmt::Display for CliError {
 impl std::error::Error for CliError {}
 
 /// Refuses a solution whose residual |D x − b|²/|b|² (`worst` over the right-hand sides) is far
-/// above the tolerance of a solve that reported convergence: then the solver was misled (a halo
+/// above the tolerance of a solve that reported convergence: then the solver was misled (a face exchange
 /// exchange or an operator is broken), and the run must not go on as if it had a propagator.
 /// A sound solve ends within a few times the tolerance (it stops on the residual of the system
 /// it solved, which differs from D's by a preconditioner); below 1e-20, about where double

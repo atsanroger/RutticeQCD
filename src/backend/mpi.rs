@@ -1,7 +1,7 @@
 //! `Comm` on top of an MPI library. Built with the feature `mpi`, which needs an MPI
 //! installation and libclang.
 
-use crate::comm::{opposite_face, Comm, HaloExchange, HaloSpec, FACES};
+use crate::comm::{opposite_face, Comm, CommBuffers, ExchangeSpec, FACES};
 use ::mpi::ffi;
 use ::mpi::topology::Communicator;
 use ::mpi::traits::AsRaw;
@@ -194,12 +194,12 @@ impl Comm for MpiComm {
             .collect()
     }
 
-    fn halo_f32(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f32>> {
+    fn comm_buffers_f32(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>> {
         // SAFETY: reading a constant handle of the MPI library.
         Box::new(MpiExchange::new(self, spec, unsafe { ffi::RSMPI_FLOAT }))
     }
 
-    fn halo_f64(&self, spec: &HaloSpec) -> Box<dyn HaloExchange<f64>> {
+    fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>> {
         // SAFETY: reading a constant handle of the MPI library.
         Box::new(MpiExchange::new(self, spec, unsafe { ffi::RSMPI_DOUBLE }))
     }
@@ -224,7 +224,7 @@ unsafe impl<T: Send> Send for MpiExchange<T> {}
 
 impl<T: Copy + Default> MpiExchange<T> {
     /// `datatype` must be the MPI datatype of `T`.
-    fn new(comm: &MpiComm, spec: &HaloSpec, datatype: ffi::MPI_Datatype) -> Self {
+    fn new(comm: &MpiComm, spec: &ExchangeSpec, datatype: ffi::MPI_Datatype) -> Self {
         Self {
             world: comm.world.clone(),
             datatype,
@@ -256,7 +256,7 @@ impl<T: Copy + Default> MpiExchange<T> {
     }
 }
 
-impl<T: Copy + Default + Send> HaloExchange<T> for MpiExchange<T> {
+impl<T: Copy + Default + Send> CommBuffers<T> for MpiExchange<T> {
     fn send_buffer(&mut self, face: usize) -> &mut [T] {
         assert!(self.requests.is_empty(), "the exchange is under way");
         &mut self.send[face]

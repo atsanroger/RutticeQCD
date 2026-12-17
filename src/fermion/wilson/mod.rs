@@ -14,8 +14,8 @@ use crate::kernel::{
 };
 use crate::{
     for_site_runs, for_sites, for_sites_as, for_sites_then, stream_fence, streams, Aos, Aosoa,
-    BlockStencil, Boundary, Direction, Edge, EvenOddIndex, Field, Gauge, Half, HaloExchange,
-    HaloSpec, Lattice, Layout, Lexical, Parity, SiteRuns, Sites, Source, Spinor, Stencil, Storage,
+    BlockStencil, Boundary, CommBuffers, Direction, Edge, EvenOddIndex, ExchangeSpec, Field, Gauge,
+    Half, Lattice, Layout, Lexical, Parity, SiteRuns, Sites, Source, Spinor, Stencil, Storage,
     Vector, FACES, ND, NOT_RECEIVED,
 };
 use rayon::prelude::*;
@@ -29,10 +29,10 @@ pub struct WilsonParams {
     pub boundary: [Boundary; ND],
 }
 
-/// Scratch space for operators of Wilson type: the buffers of the halo exchanges, one set
+/// Scratch space for operators of Wilson type: the buffers of the face exchanges, one set
 /// per geometry and number of spinors per site, created on first use.
 pub struct WilsonWork<T: Storage> {
-    exchanges: Vec<(usize, usize, Box<dyn HaloExchange<T>>)>,
+    exchanges: Vec<(usize, usize, Box<dyn CommBuffers<T>>)>,
 }
 
 impl<T: Storage> WilsonWork<T> {
@@ -49,14 +49,14 @@ impl<T: Storage> WilsonWork<T> {
         id: usize,
         copies: usize,
         lat: &Lattice,
-        spec: impl FnOnce() -> HaloSpec,
-    ) -> &mut dyn HaloExchange<T> {
+        spec: impl FnOnce() -> ExchangeSpec,
+    ) -> &mut dyn CommBuffers<T> {
         let found = self
             .exchanges
             .iter()
             .position(|(i, c, _)| *i == id && *c == copies);
         let at = found.unwrap_or_else(|| {
-            let exchange = T::halo(lat.comm.as_ref(), &spec());
+            let exchange = T::comm_buffers(lat.comm.as_ref(), &spec());
             self.exchanges.push((id, copies, exchange));
             self.exchanges.len() - 1
         });

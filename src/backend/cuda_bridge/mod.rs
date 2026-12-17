@@ -1,6 +1,6 @@
 //! The CUDA kernels of `cuda_bridge/` (extracted from Bridge++): fields on the device and the
 //! operators on them. The Dirac representation, single or double precision (`DeviceReal`). One
-//! process, or for the domain-wall operator several, each with its own device (`halo`).
+//! process, or for the domain-wall operator several, each with its own device (`info`).
 //!
 //! A device field is the AoSoA layout of the kernels, 32 sites to a block: component `c` of
 //! site `x` is at `((x / 32) * n + c) * 32 + x % 32` for `n` components per site, the number of
@@ -19,10 +19,10 @@ mod blas;
 mod coarse;
 mod columns;
 pub(crate) mod correction;
+mod exchange;
 mod ffi;
 mod field;
 mod gauge;
-mod halo;
 pub mod hmc_mixed;
 pub mod hmc_multigrid;
 mod levels;
@@ -36,12 +36,12 @@ mod wilson_multigrid;
 
 pub use coarse::{DeviceBasis, DeviceCoarse, DeviceCoarseOp};
 pub use correction::{DeviceCorrection, DeviceParts};
+pub use exchange::SplitReal;
 pub use ffi::DeviceReal;
 pub use ffi::{Geometry, MdwfKernelParams};
 pub(crate) use field::Stashed;
 pub use field::{DeviceParities, DeviceSpinor};
 pub use gauge::DeviceLinks;
-pub use halo::SplitReal;
 pub use levels::LevelReal;
 pub use levels::{AdjointPass, DeviceAbsMultilevel, DeviceMultilevel};
 pub use mdwf::CudaMdwf;
@@ -510,7 +510,7 @@ fn padded(sites: usize) -> usize {
 
 /// The geometry the kernels take for fields of `ls` spinors per site on the local lattice of
 /// `lat` (on several processes the boundaries of the directions cut between them are those of
-/// `halo::Halos`).
+/// `exchange::CommExchange`).
 fn geometry(lat: &Lattice, boundary: [Boundary; ND], ls: usize) -> Geometry {
     let sites = lat.num_sites();
     let bc = boundary.map(|b| match b {
@@ -666,11 +666,15 @@ impl FifthInHops {
 /// whole lattice (`to` none), or `out` on the sites of parity `to` and `inp` on the others.
 /// With `from`, a field on the sites of `out`, `out = from −` that; with the clover blocks
 /// `clover` as well, `out = T from + H inp` (the clover operator; one spinor a site). Every
-/// vector of the fields. On several processes (`halos`) the faces of `inp` travel while the
-/// interior is computed, then the surface (`Halos::around`), with the result of one process.
+/// vector of the fields. On several processes (`exchange`) the faces of `inp` travel while the
+/// interior is computed, then the surface (`CommExchange::around`), with the result of one process.
 #[allow(clippy::too_many_arguments)]
 fn hops<T: DeviceReal>(
-    (gauge, geometry, halos): (&DeviceGauge<T>, &Geometry, Option<&halo::Halos<T>>),
+    (gauge, geometry, exchange): (
+        &DeviceGauge<T>,
+        &Geometry,
+        Option<&exchange::CommExchange<T>>,
+    ),
     out: &mut DeviceSpinor<T>,
     inp: &DeviceSpinor<T>,
     from: Option<&DeviceSpinor<T>>,
@@ -702,7 +706,7 @@ fn hops<T: DeviceReal>(
     };
     let clover = clover.map_or(std::ptr::null(), |c| c.ptr.cast_const());
     let gauge = gauge.links.ptr.cast_const();
-    let Some(halos) = halos else {
+    let Some(exchange) = exchange else {
         // SAFETY: the spinor buffers hold the sites of the lattice or of one parity, as the
         // kernel is told; the links are those of the whole lattice, the clover blocks those
         // of every site; `out` is not `inp`; null `from` and `clover` are not read.
@@ -726,8 +730,8 @@ fn hops<T: DeviceReal>(
         return;
     };
     let fifth = [fifth.mass, fifth.b, fifth.c];
-    halos.around(geometry, gauge, inp, to, fifth, dagger, |halo, part| {
-        // SAFETY: as above; the buffers of `halo` are those of this output.
+    exchange.around(geometry, gauge, inp, to, fifth, dagger, |info, part| {
+        // SAFETY: as above; the buffers of `info` are those of this output.
         unsafe {
             T::hop_part(
                 out.data.ptr,
@@ -741,7 +745,7 @@ fn hops<T: DeviceReal>(
                 i32::from(dagger),
                 parity_number(to),
                 inp.vectors as i32,
-                halo,
+                info,
                 part,
             );
         }

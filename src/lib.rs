@@ -18,7 +18,7 @@ mod env;
 mod field;
 mod lattice;
 
-pub use comm::{opposite_face, Comm, HaloExchange, HaloSpec, LocalComm, SingleComm, FACES};
+pub use comm::{opposite_face, Comm, CommBuffers, ExchangeSpec, LocalComm, SingleComm, FACES};
 pub use field::blas::{dot, fill, norm_sqr};
 pub use field::linear::{
     fit, Adjoint, HermitianPart, LinearFn, LinearOp, Normal, Product, Subspace,

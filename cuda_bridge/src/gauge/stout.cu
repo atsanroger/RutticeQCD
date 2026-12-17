@@ -7,7 +7,7 @@
 namespace {
     constexpr int BLOCK_SIZE = 128;
 
-    // dims: the local extents, then the depths of the halo (stout.cuh).
+    // dims: the local extents, then the depths of the extension (stout.cuh).
     bridge_cuda::StoutGeometry geometry(const int* dims, const double* rho)
     {
         bridge_cuda::StoutGeometry g;

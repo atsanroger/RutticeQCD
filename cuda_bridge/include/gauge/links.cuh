@@ -184,7 +184,7 @@ __global__ void links_extend_kernel(double* __restrict__ ext, const double* __re
 }
 
 // The layers first .. first + depth[mu] - 1 of direction mu of the extended field, all of their
-// extent in the other directions (the halos filled so far with them), to the buffer (`pack`) or
+// extent in the other directions (the extensions filled so far with them), to the buffer (`pack`) or
 // from it. In the buffer site after site, numbered lexically over the layers, 72 reals each,
 // real fastest across a warp of sites: (c / 72 ...) as link_at with the layer's sites.
 __global__ void links_layers_kernel(double* __restrict__ buf, double* __restrict__ ext, int mu, int first, int pack, StoutGeometry g)

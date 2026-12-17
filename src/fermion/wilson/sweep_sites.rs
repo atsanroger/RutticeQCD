@@ -231,13 +231,13 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         inp: &Field<T, Spinor, SI>,
         pre: Pre,
         only: Option<(usize, Direction)>,
-    ) -> Option<&'w mut dyn HaloExchange<T>> {
+    ) -> Option<&'w mut dyn CommBuffers<T>> {
         if !geo.stencil.has_buffers() {
             return None;
         }
         let copies = inp.copies();
         let exchange = work.exchange(geo.id, copies, &self.lat, || {
-            geo.stencil.halo_spec(copies * HALF_SPINOR_REALS)
+            geo.stencil.exchange_spec(copies * HALF_SPINOR_REALS)
         });
         for mu in 0..ND {
             for send in [Direction::Forward, Direction::Backward] {

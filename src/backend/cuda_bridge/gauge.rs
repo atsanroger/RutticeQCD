@@ -86,8 +86,8 @@ extern "C" {
 }
 
 /// A field of matrices as the kernels of `gauge/stout.cuh` read it at the neighbors of a site:
-/// on one process the field itself; on several the extended field, the local lattice with a halo
-/// `depth` sites deep on both sides of every direction cut between processes, corners included
+/// on one process the field itself; on several the extended field, the local lattice extended
+/// by `depth` sites on both sides of every direction cut between processes, corners included
 /// (`gauge::paths::Extended` of the CPU). `dims` is what the kernels take: the local extents and
 /// the depths.
 pub(super) struct Neighborhood<'a> {
@@ -158,7 +158,7 @@ impl DeviceLinks {
         &self.lat
     }
 
-    /// The local extents and the depth of the halo of an extended field: `depth` in the
+    /// The local extents and the depth of an extended field: `depth` in the
     /// directions cut between processes, 0 in the others (and everywhere on one process).
     fn dims_with(&self, depth: usize) -> [i32; 8] {
         core::array::from_fn(|k| {
@@ -172,12 +172,12 @@ impl DeviceLinks {
         })
     }
 
-    /// The field with a halo `depth` sites deep, for the kernels that walk paths from a site (a
-    /// staple: 1; a rectangle: 2). The halo is filled one direction after the other, the layers
-    /// sent in a direction including the halos of the directions before it, so the corners are
+    /// The field extended by `depth` sites, for the kernels that walk paths from a site (a
+    /// staple: 1; a rectangle: 2). The extension is filled one direction after the other, the layers
+    /// sent in a direction including the extensions of the directions before it, so the corners are
     /// filled too: the first `depth` layers of the interior go to the neighbor behind, the last
     /// to the one ahead.
-    pub(super) fn with_halo(&self, depth: usize) -> Neighborhood<'_> {
+    pub(super) fn extended_by(&self, depth: usize) -> Neighborhood<'_> {
         let dims = self.dims_with(depth);
         if self.lat.comm.size() == 1 {
             return Neighborhood {
@@ -190,7 +190,7 @@ impl DeviceLinks {
         let d: [usize; ND] = core::array::from_fn(|mu| dims[ND + mu] as usize);
         assert!(
             (0..ND).all(|mu| local[mu] >= d[mu]),
-            "a local extent {local:?} smaller than the halo depth {depth}"
+            "a local extent {local:?} smaller than the depth of the extension {depth}"
         );
         let ext: [usize; ND] = core::array::from_fn(|mu| local[mu] + 2 * d[mu]);
         let mut extended = must(DeviceBuffer::<f64>::zeros(
@@ -237,9 +237,9 @@ impl DeviceLinks {
             let got = |f: usize| recv[f].as_ref().expect("a buffer of the direction");
             layers_of(sent(backward), d[mu], true, &mut extended);
             layers_of(sent(forward), ext[mu] - 2 * d[mu], true, &mut extended);
-            super::halo::exchange_now(&self.lat, &send, &recv);
-            // What arrives from ahead is the neighbor's first layers, the halo above; from
-            // behind its last, the halo below.
+            super::exchange::exchange_now(&self.lat, &send, &recv);
+            // What arrives from ahead is the neighbor's first layers, the extension above; from
+            // behind its last, the extension below.
             layers_of(got(forward), ext[mu] - d[mu], false, &mut extended);
             layers_of(got(backward), 0, false, &mut extended);
         }
@@ -256,7 +256,7 @@ impl Stout {
     pub(crate) fn apply_on_device(&self, u: &DeviceLinks) -> Result<DeviceLinks, CudaError> {
         let v = DeviceLinks::zeros(&u.lat)?;
         crate::gauge::count::stout_step(u.lat.num_sites(), &self.rho);
-        let (n, rho) = (u.with_halo(1), flat(&self.rho));
+        let (n, rho) = (u.extended_by(1), flat(&self.rho));
         // SAFETY: the links of this lattice, `n` extended as its dims say.
         unsafe {
             bridge_cuda_stout_step(v.data.ptr, n.ptr(), n.dims.as_ptr(), rho.as_ptr(), STREAM);
@@ -272,7 +272,7 @@ impl Stout {
     ) -> Result<DeviceLinks, CudaError> {
         let (sigma, itheta) = (DeviceLinks::zeros(&u.lat)?, DeviceLinks::zeros(&u.lat)?);
         crate::gauge::count::stout_chain(u.lat.num_sites(), &self.rho);
-        let (n, rho) = (u.with_halo(1), flat(&self.rho));
+        let (n, rho) = (u.extended_by(1), flat(&self.rho));
         // SAFETY: four fields of the links of this lattice, `n` extended as its dims say.
         unsafe {
             bridge_cuda_stout_chain_local(
@@ -285,8 +285,8 @@ impl Stout {
                 STREAM,
             );
         }
-        // i Theta at the neighbors, with the same halo.
-        let t = itheta.with_halo(1);
+        // i Theta at the neighbors, with the same extension.
+        let t = itheta.extended_by(1);
         // SAFETY: as above.
         unsafe {
             bridge_cuda_stout_chain_staples(
@@ -438,7 +438,7 @@ impl crate::hmc::LinkField for DeviceLinks {
             must(DeviceBuffer::<f64>::zeros(sites)),
             must(DeviceBuffer::<f64>::zeros(sites)),
         );
-        let n = self.with_halo(1);
+        let n = self.extended_by(1);
         crate::gauge::count::plaquettes(sites);
         // SAFETY: the links of this lattice, extended as `n` says, and a real for each site,
         // twice.
@@ -480,7 +480,7 @@ impl crate::hmc::LinkField for DeviceLinks {
         );
         let with_rect = i32::from(c_rect != 0.0);
         crate::gauge::count::gauge_action(sites, c_rect != 0.0);
-        let n = self.with_halo(if c_rect != 0.0 { 2 } else { 1 });
+        let n = self.extended_by(if c_rect != 0.0 { 2 } else { 1 });
         // SAFETY: the links of this lattice, extended as `n` says, and a real for each site,
         // twice.
         unsafe {
@@ -505,7 +505,7 @@ impl crate::hmc::LinkField for DeviceLinks {
     fn gauge_force(&self, beta: f64, c_plaq: f64, c_rect: f64) -> Self {
         let f = must(Self::zeros(&self.lat));
         crate::gauge::count::gauge_force(self.lat.num_sites(), c_plaq != 0.0, c_rect != 0.0);
-        let n = self.with_halo(if c_rect != 0.0 { 2 } else { 1 });
+        let n = self.extended_by(if c_rect != 0.0 { 2 } else { 1 });
         // SAFETY: the links (extended as `n` says) and the force of this lattice.
         unsafe {
             bridge_cuda_gauge_force(

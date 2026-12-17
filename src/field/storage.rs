@@ -1,4 +1,4 @@
-use crate::comm::{Comm, HaloExchange, HaloSpec};
+use crate::comm::{Comm, CommBuffers, ExchangeSpec};
 use crate::kernel::Real;
 
 /// What a field stores. Kernels compute in `Compute`; only load/store touch the stored type,
@@ -8,7 +8,7 @@ pub trait Storage: Copy + Default + Send + Sync + 'static {
     fn load(self) -> Self::Compute;
     fn store(x: Self::Compute) -> Self;
     /// Buffers for exchanging faces of fields stored as this type.
-    fn halo(comm: &dyn Comm, spec: &HaloSpec) -> Box<dyn HaloExchange<Self>>;
+    fn comm_buffers(comm: &dyn Comm, spec: &ExchangeSpec) -> Box<dyn CommBuffers<Self>>;
     /// `dst.copy_from_slice(src)` with stores that bypass the cache where the processor has
     /// them, an ordinary copy otherwise.
     ///
@@ -67,8 +67,8 @@ impl Storage for f32 {
     fn store(x: f32) -> f32 {
         x
     }
-    fn halo(comm: &dyn Comm, spec: &HaloSpec) -> Box<dyn HaloExchange<f32>> {
-        comm.halo_f32(spec)
+    fn comm_buffers(comm: &dyn Comm, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>> {
+        comm.comm_buffers_f32(spec)
     }
     #[cfg(target_arch = "x86_64")]
     stream_x86_64!(4, _mm_loadu_ps, _mm_stream_ps);
@@ -84,8 +84,8 @@ impl Storage for f64 {
     fn store(x: f64) -> f64 {
         x
     }
-    fn halo(comm: &dyn Comm, spec: &HaloSpec) -> Box<dyn HaloExchange<f64>> {
-        comm.halo_f64(spec)
+    fn comm_buffers(comm: &dyn Comm, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>> {
+        comm.comm_buffers_f64(spec)
     }
     #[cfg(target_arch = "x86_64")]
     stream_x86_64!(2, _mm_loadu_pd, _mm_stream_pd);
@@ -192,7 +192,7 @@ impl Storage for F16 {
     fn store(x: f32) -> Self {
         Self::from_f32(x)
     }
-    fn halo(_: &dyn Comm, _: &HaloSpec) -> Box<dyn HaloExchange<Self>> {
+    fn comm_buffers(_: &dyn Comm, _: &ExchangeSpec) -> Box<dyn CommBuffers<Self>> {
         unimplemented!("fields in half precision are not exchanged between processes")
     }
 }

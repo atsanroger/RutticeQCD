@@ -168,7 +168,7 @@ cores), `RUTTICE_POOL_SPIN` (turns a thread of `pool` spins before it sleeps, 10
 `RUTTICE_MIN_SITES_PER_TASK` (sites a task takes at least, above zero) and
 `RUTTICE_STREAM_MIN_BYTES` (outputs from this size on are written past the cache, 32 MiB).
 Every `RUTTICE_*` variable is checked when read: a value it cannot take (`RUTTICE_PIN=yes`,
-`RUTTICE_POOL_SPIN=4k`, `RUTTICE_HALO=gpu`, a `RUTTICE_DEVICE` the process does not see) stops
+`RUTTICE_POOL_SPIN=4k`, `RUTTICE_EXCHANGE=gpu`, a `RUTTICE_DEVICE` the process does not see) stops
 the run with a message naming the variable and what it takes. An empty value is unset.
 
 ### GPU
@@ -264,7 +264,7 @@ solvers take, which may differ by a few), where both do the same arithmetic; but
 - bytes where the storage differs: two rows of a link on the device and three on the CPU, P
   folded in spin on the device.
 
-Not counted: the exchange of halos between processes (communication), the copies of fields to and
+Not counted: the face exchanges between processes (communication), the copies of fields to and
 from the device, and the storing of the links of an operator. The Jacobi method of |H|⁻¹ (the
 domain-wall multigrid) is counted at six sweeps, an estimate.
 With `RUTTICE_CHECKSUM=1` in the environment a run on the device prints checksums of what its
@@ -293,9 +293,9 @@ pseudospectra, stout smearing, and HMC with the Standard and Ratio actions witho
 (an aggregate within the local lattice of a process; the coarse lattice exchanges its faces into
 ghost sites). The hops exchange the faces of
 the local lattice while the interior is computed; the gauge field's paths (staples, rectangles,
-the chain rule) read a halo of one or two layers, corners included. The faces go from GPU to GPU
+the chain rule) read an extension of one or two layers, corners included. The faces go from GPU to GPU
 by NCCL with the feature `nccl` (`NCCL_HOME` to build), through the host otherwise, and through
-the host as well when NCCL cannot be had on every process; `RUTTICE_HALO=host` or `nccl`
+the host as well when NCCL cannot be had on every process; `RUTTICE_EXCHANGE=host` or `nccl`
 chooses, the same on every process. The operators give what one process gives bit for bit, the solvers the same up to the
 order of the sums over the processes. The levels below the coarse lattice run there too, a
 super-block within a process (the last level is gathered and solved whole on every GPU), and so

@@ -10,7 +10,7 @@
 //! on the tensor cores). So `(C Q)⁻¹` is one pass, and so is `(C Q)†⁻¹ (B Q)†` after the
 //! adjoint hops.
 
-use super::halo::Halos;
+use super::exchange::CommExchange;
 use super::wilson::{gamma5, scratch};
 use super::*;
 use crate::fermion::{
@@ -231,7 +231,7 @@ pub struct CudaMdwf<T = f64> {
     /// The matrix products in TF32 (`set_tf32`); single precision only.
     tf32: bool,
     /// The exchanges of the hops on several processes; none on one.
-    halos: Option<Rc<Halos<T>>>,
+    exchange: Option<Rc<CommExchange<T>>>,
 }
 
 impl CudaMdwf<f32> {
@@ -274,7 +274,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             alpha: 1.0,
             matrices: Matrices::new(&params, 1.0)?,
             tf32: false,
-            halos: Halos::of(lat, params.boundary),
+            exchange: CommExchange::of(lat, params.boundary),
         })
     }
 
@@ -294,7 +294,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             alpha: 1.0,
             matrices: Matrices::new(&params, 1.0)?,
             tf32: false,
-            halos: Halos::of(&other.gauge.lat, params.boundary),
+            exchange: CommExchange::of(&other.gauge.lat, params.boundary),
         })
     }
 
@@ -325,7 +325,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             alpha: 1.0,
             matrices: Matrices::new(&params, 1.0)?,
             tf32: false,
-            halos: Halos::of(&other.gauge.lat, params.boundary),
+            exchange: CommExchange::of(&other.gauge.lat, params.boundary),
         })
     }
 
@@ -435,7 +435,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             c,
         };
         hops(
-            (&*self.gauge, &self.geometry, self.halos.as_deref()),
+            (&*self.gauge, &self.geometry, self.exchange.as_deref()),
             out,
             inp,
             from,
@@ -477,7 +477,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         // the links are those of the whole lattice; `out` is not `inp`; the matrix is the
         // padded one of this `ls`; a null `from` is not read. Not on several processes, whose
         // hops are those of `hops`.
-        let done = self.halos.is_none()
+        let done = self.exchange.is_none()
             && unsafe {
                 T::hop_gemm(
                     out.data.ptr,
@@ -661,7 +661,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             QUARK_MASS.with(|m| m.set(mass));
             return super::coarse::coarse_blocks(
                 basis,
-                (&*self.gauge, &self.geometry, self.halos.as_deref()),
+                (&*self.gauge, &self.geometry, self.exchange.as_deref()),
                 [0.5, mass, 1.0, 0.0],
                 &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| {
                     self.gemm(out, inp, &site, None)
@@ -694,7 +694,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         });
         super::coarse::coarse_blocks_pre(
             basis,
-            (&*self.gauge, &self.geometry, self.halos.as_deref()),
+            (&*self.gauge, &self.geometry, self.exchange.as_deref()),
             [0.5, mass, b, c],
             &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| {
                 self.gemm(out, inp, &self.matrices.diag[0], None)
@@ -733,7 +733,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             10.0,
             hop_link_reals(&self.geometry),
         );
-        let Some(halos) = &self.halos else {
+        let Some(exchange) = &self.exchange else {
             // SAFETY: as in `CudaWilson::apply`, the spinor buffers holding `ls` spinors per site.
             unsafe {
                 T::mdwf_dslash(
@@ -748,15 +748,15 @@ impl<T: DeviceReal> CudaMdwf<T> {
             return;
         };
         let fifth = [self.params.mass, self.params.b, self.params.c];
-        halos.around(
+        exchange.around(
             &self.geometry,
             gauge,
             inp,
             None,
             fifth,
             false,
-            |halo, part| {
-                // SAFETY: as above; the buffers of `halo` are those of this output.
+            |info, part| {
+                // SAFETY: as above; the buffers of `info` are those of this output.
                 unsafe {
                     T::dslash_part(
                         out.data.ptr,
@@ -765,7 +765,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                         &self.geometry,
                         &params,
                         inp.vectors as i32,
-                        halo,
+                        info,
                         part,
                     );
                 }
@@ -1119,8 +1119,8 @@ extern "C" {
         bc: *const i32,
         ls: i32,
         coef: f64,
-        h_eta: *const super::halo::HaloArgs,
-        h_g5zeta: *const super::halo::HaloArgs,
+        h_eta: *const super::exchange::CommInfo,
+        h_g5zeta: *const super::exchange::CommInfo,
         stream: *mut c_void,
     );
 }
@@ -1175,7 +1175,7 @@ impl CudaMdwf<f64> {
         // On several processes the forward legs of w and γ5 ζ across a cut: their faces, the
         // hops of b = 1, c = 0 (the fields are taken as they are).
         let gauge = self.gauge.links.ptr.cast_const();
-        let faces = self.halos.as_ref().map(|h| {
+        let faces = self.exchange.as_ref().map(|h| {
             let plain = [0.0, 1.0, 0.0];
             (
                 h.exchanged(&self.geometry, gauge, &w, plain, 1),
