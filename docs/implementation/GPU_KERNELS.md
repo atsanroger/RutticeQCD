@@ -23,14 +23,15 @@ addresses are consecutive: one memory transaction. So:
 Most kernels are limited by memory, not arithmetic. A kernel that reads in another order loses
 most of the bandwidth.
 
-## 2. Threads: (site, fiber)
+## 2. Threads: (site, spinor of the site)
 
 The fermion kernels launch a 2D grid (`site_grid`, `site_block` in `fermion/hops.cuh`):
 
 - `threadIdx.x`: the site;
-- `threadIdx.y`: the fiber — one fifth coordinate s of one vector.
+- `threadIdx.y`: the spinor of the site, `vector * Ls + s` (a site holds Ls × vectors spinors of
+  24 reals, one for each fifth coordinate s of each vector).
 
-The fibers of a site read the same links, which come from the cache after the first. At most 256
+The spinors of a site read the same links, which come from the cache after the first. At most 256
 threads a block: a thread may use 255 registers and a block has 65536.
 
 ## 3. Where the code goes

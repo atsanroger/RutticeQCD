@@ -3,7 +3,7 @@
 //! `CommInfo`).
 //!
 //! For every direction cut between processes, a kernel packs each face of the input into a
-//! buffer of half spinors (12 reals a site and fiber: the leg's (1 ∓ γ_μ) w, with the link
+//! buffer of half spinors (12 reals per spinor of a site: the leg's (1 ∓ γ_μ) w, with the link
 //! already applied for a backward leg, so no process needs the links of another). The faces
 //! travel while the interior of the output is computed (the sites none of whose legs comes from
 //! another process); the surface is computed after, every leg of a site in the order of one

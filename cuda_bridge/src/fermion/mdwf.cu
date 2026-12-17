@@ -135,9 +135,9 @@ namespace {
     {
         using namespace bridge_cuda;
         const int sites = face_sites(face % 4, geom->dims, in_parity >= 0);
-        const int fibers = geom->Ls * vectors;
+        const int site_spinors = geom->Ls * vectors;
         const dim3 block(32, 8);
-        const dim3 grid((sites + block.x - 1) / block.x, (fibers + block.y - 1) / block.y);
+        const dim3 grid((sites + block.x - 1) / block.x, (site_spinors + block.y - 1) / block.y);
         hop_pack_kernel<Float><<<grid, block, 0, stream>>>(
             d_send, d_in, d_gauge, geom->link_rows,
             geom->dims[0], geom->dims[1], geom->dims[2], geom->dims[3],
@@ -391,12 +391,12 @@ void bridge_cuda_fifth_gemm_f64(
 }
 
 namespace {
-    // The threads of hop_faces_kernel (fermion/hops.cuh): FacesSites sites and FacesFibers
-    // fibers a block.
-    dim3 faces_block() { return dim3(bridge_cuda::FacesSites, bridge_cuda::FacesFibers); }
+    // The threads of hop_faces_kernel (fermion/hops.cuh): FacesSites sites and FacesSiteSpinors
+    // spinors of each per block.
+    dim3 faces_block() { return dim3(bridge_cuda::FacesSites, bridge_cuda::FacesSiteSpinors); }
     dim3 faces_grid(int sites, int Ls, int vectors) {
         return dim3((sites + bridge_cuda::FacesSites - 1) / bridge_cuda::FacesSites,
-                    (Ls * vectors + bridge_cuda::FacesFibers - 1) / bridge_cuda::FacesFibers);
+                    (Ls * vectors + bridge_cuda::FacesSiteSpinors - 1) / bridge_cuda::FacesSiteSpinors);
     }
 }
 

@@ -21,7 +21,7 @@ namespace bridge_cuda {
 // -------------------------------------------------------------------------
 // out = T in, with the blocks of T (or of its inverse) in d_clover: on the whole lattice
 // (parity < 0), or in and out on the sites of `parity`. The blocks are those of every site of
-// the lattice. Every vector of the fields; the fibers of a site (hops.cuh) are its vectors,
+// the lattice. Every vector of the fields; the spinors of a site (hops.cuh) are its vectors,
 // which read the same block.
 // -------------------------------------------------------------------------
 template <typename Float>

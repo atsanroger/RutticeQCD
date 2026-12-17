@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Names: the "fiber" of the fermion kernels is now the spinor of a site (`site_spinor` =
+  vector × Ls + s; `MaxSiteSpinorsInBlock`, `FacesSiteSpinors`), and `lanes` in `site_block` is
+  `sites_in_block`; comments and notes say "the spinors of a site".
 - Names: American spelling throughout (neighbor, color, flavor, fiber, -ize), identifiers
   included (`bridge_cuda_fold_orthonormalize`, `sap_keep_color`, `examples/clover_two_flavors.yaml`).
   "Halo" is gone: what a kernel reads of an exchange is `CommInfo` (`BridgeCudaCommInfo`), the

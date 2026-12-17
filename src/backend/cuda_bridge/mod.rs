@@ -599,14 +599,21 @@ impl<T: DeviceReal> DeviceGauge<T> {
 /// Bridge++'s count for the eight legs of the hops of one spinor.
 const HOP_FLOPS: f64 = 1320.0;
 
-/// Counts work on the fine lattice (`meter`): `sites` sites with `fibers` spinors each (the
-/// fifth dimension times the vectors), `flops` and `spinors` read or written for every fiber,
-/// and `site_reals` read once a site (links, clover blocks), shared by its fibers. As QUDA counts
-/// its kernels: every value a site reads from memory, the caches left out.
-fn count_fine<T>(sites: usize, fibers: usize, flops: f64, spinors: f64, site_reals: f64) {
-    let n = (sites * fibers) as f64;
+/// Counts work on the fine lattice (`meter`): `sites` sites with `site_spinors` spinors each (the
+/// fifth dimension times the vectors), `flops` and `spinors_moved` spinors read or written for
+/// every one of them, and `site_reals` read once per site (links, clover blocks), shared by its
+/// spinors. As QUDA counts its kernels: every value a site reads from memory, the caches left
+/// out.
+fn count_fine<T>(
+    sites: usize,
+    site_spinors: usize,
+    flops: f64,
+    spinors_moved: f64,
+    site_reals: f64,
+) {
+    let n = (sites * site_spinors) as f64;
     let size = std::mem::size_of::<T>();
-    let bytes = (n * spinors * 24.0 + sites as f64 * site_reals) * size as f64;
+    let bytes = (n * spinors_moved * 24.0 + sites as f64 * site_reals) * size as f64;
     crate::meter::add(crate::meter::Work::Fine, size, n * flops, bytes);
 }
 
@@ -629,10 +636,9 @@ fn count_hops<T: DeviceReal>(
     } else {
         (HOP_FLOPS, 9.0)
     };
-    let fibers = inp.ls * inp.vectors;
     count_fine::<T>(
         inp.sites(),
-        fibers,
+        inp.ls * inp.vectors,
         flops + extra_flops,
         spinors,
         hop_link_reals(geometry) + extra_site_reals,

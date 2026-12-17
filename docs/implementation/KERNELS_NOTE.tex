@@ -121,9 +121,10 @@ t_a &= U\,h_a\quad(a=0,1), \\
 \end{align}
 Two $SU(3)$ products per leg instead of four.
 
-\textbf{Threads.} There is one thread for each (site, fiber); a fiber is one $s$ of one vector. The
+\textbf{Threads.} A site holds $L_s\times n_v$ spinors of 24 reals ($n_v$ vectors), one for each $s$ of each
+vector, numbered $v L_s+s$. There is one thread for each (site, spinor of the site). The
 threads of a block are 2D: \code{threadIdx.x} the site (consecutive sites: coalesced by
-Eq.~\eqref{eq:aosoa}), \code{threadIdx.y} the fiber. All fibers of a site read the same eight
+Eq.~\eqref{eq:aosoa}), \code{threadIdx.y} the spinor of the site. All spinors of a site read the same eight
 links, which then come from the cache after the first. At most 256 threads per block: a thread may
 use 255 registers and a block has 65536.
 
@@ -241,7 +242,7 @@ least for 32 doubles. This is the XOR seen in the code; the face buffers of seve
 
 \subsection{The Wilson operator}
 
-$D\psi = \psi + H\psi$: \code{hop\_kernel} with \code{FourD} (Sec.~2.3). The fibers of a site are
+$D\psi = \psi + H\psi$: \code{hop\_kernel} with \code{FourD} (Sec.~2.3). The spinors of a site are
 its vectors, which share the links.
 
 \subsection{\code{clover\_term\_kernel}: $T\psi$}
@@ -575,7 +576,7 @@ sites. A launch for each leg read and wrote \code{inside} eight times and wrote 
 each zero on $3/4$ of its sites.
 
 The sum lasts across the legs, and that sets the thread layout. A block is a warp of sites
-times 4 fibers (128 threads). Each thread keeps the 24 reals of its sum in shared memory, at a
+times 4 spinors of each site (128 threads). Each thread keeps the 24 reals of its sum in shared memory, at a
 stride of the block, so a warp reads 32 consecutive words. Each leg calls \code{hops} with its
 mask known at compile time, through a \code{switch} on the leg. In single precision the kernel
 then runs four blocks an SM at 128 registers without spilling. Three other layouts failed on

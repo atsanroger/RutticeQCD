@@ -88,14 +88,14 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 - Fields are blocks of 32 sites, the same component of the 32 sites consecutive
   (`base/aosoa.cuh`). Give consecutive threads consecutive sites (`threadIdx.x`) so a warp reads
   one transaction; loop over a site's components inside the thread.
-- Fermion kernels use a 2D grid: `threadIdx.x` the site, `threadIdx.y` the fiber (one s of one
-  vector); the fibers of a site share its links. At most 256 threads a block.
+- Fermion kernels use a 2D grid: `threadIdx.x` the site, `threadIdx.y` the spinor of the site
+  (`vector * Ls + s`; a site holds Ls × vectors spinors); the spinors of a site share its links. At most 256 threads a block.
 - A field on one parity numbers sites by x/2; several vectors follow one another, each padded to
   whole blocks (`vector_reals`).
 - A kernel over n independent elements (BLAS, casts, per-site operations of one thread a site)
   uses the grid-stride loop `for (size_t i : GridStride(n))` (`base/aosoa.cuh`) with a capped grid
   (`get_grid_size`): it covers any n, and consecutive threads take consecutive indices. Do not
-  hand-write the loop. Kernels with a 2D (site, fiber) grid or a block per site keep one thread
+  hand-write the loop. Kernels with a 2D (site, spinor of the site) grid or a block per site keep one thread
   per element and return early past the end.
 
 **Writing a kernel**
