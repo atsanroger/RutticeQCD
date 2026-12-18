@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- CUDA hops: how a field numbers its sites is a template parameter, `SiteIndex` (`Lexical`, or
+  `EvenOdd` for a field of the even or the odd sites numbered x/2, as Bridge++'s `Index_lex` and
+  `Index_eo`), of `hops()`, `hop_kernel` and `hop_gemm_kernel`; the launchers pick the instance
+  from `out_sites`, whose interface is unchanged. `HopLattice::out_sites` is `out_even_odd`
+  (EvenSites or OddSites). `coords_to_field_site` gives the even-odd site as the lexical one
+  halved (dims[0] is even), which keeps `hop_gemm_kernel<double>` within its 168 registers.
+  `HopCoefficients::sign` is `bool dagger`; `hop_neighbor`, `spin_project` and
+  `spin_reconstruct_add` take `plus_gamma`, the projector (1 + gamma_mu) or (1 - gamma_mu): a
+  forward neighbor term has `plus_gamma = dagger`, a backward one `!dagger`. Names in the
+  fifth-dimension kernels: `dynamic_shmem` (the extern shared array, was `shared_bytes`,
+  `fold_shared`, `chol_shared`, `abs_shared`), `sites_in_block` and `site_in_block` (were `lanes`,
+  `lane`), `m_row_stride`, `m_shared_row_stride`, `m_rows` (were `k4`, `k16`, `k32`, `rows8`),
+  `floats_before_vector` (was `first`), `has_site` (was `site_in_lattice`); the mma operands are
+  `m_fragment`, `x_fragment` and `sum` (out = M X), the accumulator read and written by the
+  instruction (`"+d"`).
+
 - CUDA: the hops take their lattice and coefficients as two structs, `HopLattice` (extents,
   boundary conditions, Ls, the sites of the output) and `HopCoefficients` (sign, kappa, mass, b5,
   c5), made by the launchers (`hop_lattice` from the geometry); `hops()`, `hop_kernel`,

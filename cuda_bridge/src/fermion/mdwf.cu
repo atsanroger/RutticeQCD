@@ -38,13 +38,23 @@ namespace {
     // The hops (hop_kernel) on the bulk (BulkSites) or the boundary (BoundarySites) of the output.
     // The instance of hop_kernel for part P of the output: one vector or several; the clover
     // operator, another four-dimensional one (Ls 1, b 1, c 0), or a five-dimensional one.
-    template <typename Float, int ComputedSites>
+    template <typename Float, int ComputedSites, bridge_cuda::SiteIndex Index>
     auto hop_instance(int vectors, bool clover, bool four_d)
     {
         using namespace bridge_cuda;
-        if (clover) return (vectors == 1) ? hop_kernel<Float, false, ComputedSites, true, true> : hop_kernel<Float, true, ComputedSites, true, true>;
-        if (four_d) return (vectors == 1) ? hop_kernel<Float, false, ComputedSites, false, true> : hop_kernel<Float, true, ComputedSites, false, true>;
-        return (vectors == 1) ? hop_kernel<Float, false, ComputedSites> : hop_kernel<Float, true, ComputedSites>;
+        if (clover) return (vectors == 1) ? hop_kernel<Float, false, ComputedSites, true, true, false, Index> : hop_kernel<Float, true, ComputedSites, true, true, false, Index>;
+        if (four_d) return (vectors == 1) ? hop_kernel<Float, false, ComputedSites, false, true, false, Index> : hop_kernel<Float, true, ComputedSites, false, true, false, Index>;
+        return (vectors == 1) ? hop_kernel<Float, false, ComputedSites, false, false, false, Index> : hop_kernel<Float, true, ComputedSites, false, false, false, Index>;
+    }
+
+    // hop_instance for the sites computed and the numbering of the fields.
+    template <typename Float, bridge_cuda::SiteIndex Index>
+    auto hop_instance(int computed_sites, int vectors, bool clover, bool four_d)
+    {
+        using namespace bridge_cuda;
+        return (computed_sites == BoundarySites) ? hop_instance<Float, BoundarySites, Index>(vectors, clover, four_d)
+            : (computed_sites == BulkSites) ? hop_instance<Float, BulkSites, Index>(vectors, clover, four_d)
+            : hop_instance<Float, AllSites, Index>(vectors, clover, four_d);
     }
 
     // The hops (hop_kernel) on the whole output (AllSites, h null), its bulk (BulkSites) or its
@@ -62,13 +72,14 @@ namespace {
         if (threads == 0) return;
         const bool clover = d_clover != nullptr;
         const bool four_d = geom->Ls == 1 && b5 == 1.0 && c5 == 0.0;
-        auto kernel = (computed_sites == BoundarySites) ? hop_instance<Float, BoundarySites>(vectors, clover, four_d)
-            : (computed_sites == BulkSites) ? hop_instance<Float, BulkSites>(vectors, clover, four_d)
-            : hop_instance<Float, AllSites>(vectors, clover, four_d);
+        // out_sites WholeLattice: fields of all sites; EvenSites or OddSites: fields of half of them.
+        auto kernel = (out_sites == WholeLattice)
+            ? hop_instance<Float, SiteIndex::Lexical>(computed_sites, vectors, clover, four_d)
+            : hop_instance<Float, SiteIndex::EvenOdd>(computed_sites, vectors, clover, four_d);
         kernel<<<site_grid(threads, geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
             d_out, d_in, d_gauge, geom->link_rows, d_from,
-            hop_lattice<Float>(geom, out_sites),
-            HopCoefficients<Float>{static_cast<Float>(dagger ? -1 : 1), static_cast<Float>(kappa),
+            hop_lattice<Float>(geom, (out_sites == WholeLattice) ? EvenSites : out_sites),
+            HopCoefficients<Float>{dagger != 0, static_cast<Float>(kappa),
                                    static_cast<Float>(mass), static_cast<Float>(b5), static_cast<Float>(c5)},
             vectors,
             (h != nullptr) ? comm_info_of<Float>(h) : CommInfo<Float>{}, d_clover, SAPBlockCut{});
@@ -91,8 +102,8 @@ namespace {
             : ((vectors == 1) ? hop_kernel<Float, false, AllSites, false, true, true> : hop_kernel<Float, true, AllSites, false, true, true>);
         kernel<<<site_grid(volume(geom), 1, vectors), site_block(1, vectors), 0, stream>>>(
             d_out, d_in, d_gauge, geom->link_rows, d_from,
-            hop_lattice<Float>(geom, WholeLattice),
-            HopCoefficients<Float>{static_cast<Float>(dagger ? -1 : 1), static_cast<Float>(kappa),
+            hop_lattice<Float>(geom),
+            HopCoefficients<Float>{dagger != 0, static_cast<Float>(kappa),
                                    static_cast<Float>(0), static_cast<Float>(1), static_cast<Float>(0)},
             vectors,
             CommInfo<Float>{}, d_clover, blocks);
@@ -113,9 +124,9 @@ namespace {
             : ((vectors == 1) ? mdwf_dslash_1pass_kernel<Float, false, BulkSites> : mdwf_dslash_1pass_kernel<Float, true, BulkSites>);
         kernel<<<site_grid(threads, geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
             d_out, d_in, d_gauge, geom->link_rows,
-            hop_lattice<Float>(geom, WholeLattice),
+            hop_lattice<Float>(geom),
             // kappa 1/2, the hop coefficient of the domain-wall operator.
-            HopCoefficients<Float>{static_cast<Float>(1), static_cast<Float>(0.5), static_cast<Float>(params->mass),
+            HopCoefficients<Float>{false, static_cast<Float>(0.5), static_cast<Float>(params->mass),
                                    static_cast<Float>(params->b5), static_cast<Float>(params->c5)},
             vectors, static_cast<Float>(params->M5),
             comm_info_of<Float>(h));
@@ -139,6 +150,25 @@ namespace {
             geom->Ls, vectors, in_sites, face,
             static_cast<Float>(dagger ? -1 : 1),
             static_cast<Float>(mass), static_cast<Float>(b5), static_cast<Float>(c5));
+    }
+
+    // hop_gemm_kernel for EightRowTiles nt (1 to 8, checked by the caller) and the numbering
+    // of the fields.
+    template <typename Float, bridge_cuda::SiteIndex Index, typename... Args>
+    void hop_gemm_launch(int nt, dim3 grid, dim3 block, size_t shared, cudaStream_t stream, Args... args)
+    {
+        using namespace bridge_cuda;
+        switch (nt) {
+            case 1: hop_gemm_kernel<Float, 1, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 2: hop_gemm_kernel<Float, 2, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 3: hop_gemm_kernel<Float, 3, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 4: hop_gemm_kernel<Float, 4, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 5: hop_gemm_kernel<Float, 5, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 6: hop_gemm_kernel<Float, 6, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 7: hop_gemm_kernel<Float, 7, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 8: hop_gemm_kernel<Float, 8, Index><<<grid, block, shared, stream>>>(args...); break;
+            default: break;
+        }
     }
 }
 
@@ -220,9 +250,9 @@ void bridge_cuda_mdwf_dslash_1pass_f32(
     auto kernel = (vectors == 1) ? bridge_cuda::mdwf_dslash_1pass_kernel<float, false> : bridge_cuda::mdwf_dslash_1pass_kernel<float, true>;
     kernel<<<site_grid(volume(geom), geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
         d_out, d_in, d_gauge, geom->link_rows,
-        bridge_cuda::hop_lattice<float>(geom, bridge_cuda::WholeLattice),
+        bridge_cuda::hop_lattice<float>(geom),
         // kappa 1/2, the hop coefficient of the domain-wall operator.
-        bridge_cuda::HopCoefficients<float>{1, static_cast<float>(0.5), static_cast<float>(params->mass),
+        bridge_cuda::HopCoefficients<float>{false, static_cast<float>(0.5), static_cast<float>(params->mass),
                                           static_cast<float>(params->b5), static_cast<float>(params->c5)},
         vectors, static_cast<float>(params->M5),
         bridge_cuda::CommInfo<float>{}
@@ -276,9 +306,9 @@ void bridge_cuda_mdwf_dslash_1pass_f64(
     auto kernel = (vectors == 1) ? bridge_cuda::mdwf_dslash_1pass_kernel<double, false> : bridge_cuda::mdwf_dslash_1pass_kernel<double, true>;
     kernel<<<site_grid(volume(geom), geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
         d_out, d_in, d_gauge, geom->link_rows,
-        bridge_cuda::hop_lattice<double>(geom, bridge_cuda::WholeLattice),
+        bridge_cuda::hop_lattice<double>(geom),
         // kappa 1/2, the hop coefficient of the domain-wall operator.
-        bridge_cuda::HopCoefficients<double>{1, static_cast<double>(0.5), static_cast<double>(params->mass),
+        bridge_cuda::HopCoefficients<double>{false, static_cast<double>(0.5), static_cast<double>(params->mass),
                                           static_cast<double>(params->b5), static_cast<double>(params->c5)},
         vectors, static_cast<double>(params->M5),
         bridge_cuda::CommInfo<double>{}
@@ -330,9 +360,9 @@ void bridge_cuda_fifth_gemm_f32(
 {
     int blocks = (sites + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize;
     int grid = get_grid_size(blocks * bridge_cuda::FifthColumns);
-    // The padded matrix: 8 EightRowTiles rows of K4 reals.
-    int nt = (2 * Ls + 7) / 8, k4 = (2 * Ls + 3) / 4 * 4;
-    size_t shared = static_cast<size_t>(8 * nt * k4) * sizeof(float);
+    // The padded matrix: 8 EightRowTiles rows of m_row_stride reals.
+    int nt = (2 * Ls + 7) / 8, m_row_stride = (2 * Ls + 3) / 4 * 4;
+    size_t shared = static_cast<size_t>(8 * nt * m_row_stride) * sizeof(float);
     switch (nt) {
         case 1: bridge_cuda::fifth_gemm_columns_kernel<float, 1><<<grid, BLOCK_SIZE, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 2: bridge_cuda::fifth_gemm_columns_kernel<float, 2><<<grid, BLOCK_SIZE, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
@@ -361,9 +391,9 @@ void bridge_cuda_fifth_gemm_f64(
     int blocks = (sites + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize;
     // A warp for every strip of 8 columns of every block, 8 warps to a block of threads.
     int grid = (blocks * bridge_cuda::FifthStrips + 7) / 8;
-    // The copy of the matrix in the shared memory: 8 EightRowTiles rows of K16 reals.
-    int nt = (2 * Ls + 7) / 8, k16 = (2 * Ls + 15) / 16 * 16;
-    size_t shared = static_cast<size_t>(8 * nt * k16) * sizeof(double);
+    // The copy of the matrix in the shared memory: 8 EightRowTiles rows of m_shared_row_stride reals.
+    int nt = (2 * Ls + 7) / 8, m_shared_row_stride = (2 * Ls + 15) / 16 * 16;
+    size_t shared = static_cast<size_t>(8 * nt * m_shared_row_stride) * sizeof(double);
     switch (nt) {
         case 1: bridge_cuda::fifth_gemm_mma_kernel<1><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 2: bridge_cuda::fifth_gemm_mma_kernel<2><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
@@ -402,8 +432,8 @@ void bridge_cuda_hop_faces_comm_f32(
 {
     bridge_cuda::hop_faces_kernel<float, true><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
-        bridge_cuda::hop_lattice<float>(geom, bridge_cuda::WholeLattice),
-        bridge_cuda::HopCoefficients<float>{1, static_cast<float>(kappa), static_cast<float>(mass),
+        bridge_cuda::hop_lattice<float>(geom),
+        bridge_cuda::HopCoefficients<float>{false, static_cast<float>(kappa), static_cast<float>(mass),
                                           static_cast<float>(b5), static_cast<float>(c5)},
         vectors, bridge_cuda::AggregateBlock{{block[0], block[1], block[2], block[3]}},
         comm_info_of<float>(info)
@@ -417,8 +447,8 @@ void bridge_cuda_hop_faces_comm_f64(
 {
     bridge_cuda::hop_faces_kernel<double, true><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
-        bridge_cuda::hop_lattice<double>(geom, bridge_cuda::WholeLattice),
-        bridge_cuda::HopCoefficients<double>{1, static_cast<double>(kappa), static_cast<double>(mass),
+        bridge_cuda::hop_lattice<double>(geom),
+        bridge_cuda::HopCoefficients<double>{false, static_cast<double>(kappa), static_cast<double>(mass),
                                           static_cast<double>(b5), static_cast<double>(c5)},
         vectors, bridge_cuda::AggregateBlock{{block[0], block[1], block[2], block[3]}},
         comm_info_of<double>(info)
@@ -432,8 +462,8 @@ void bridge_cuda_hop_faces_f32(
 {
     bridge_cuda::hop_faces_kernel<float><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
-        bridge_cuda::hop_lattice<float>(geom, bridge_cuda::WholeLattice),
-        bridge_cuda::HopCoefficients<float>{1, static_cast<float>(kappa), static_cast<float>(mass),
+        bridge_cuda::hop_lattice<float>(geom),
+        bridge_cuda::HopCoefficients<float>{false, static_cast<float>(kappa), static_cast<float>(mass),
                                           static_cast<float>(b5), static_cast<float>(c5)},
         vectors, bridge_cuda::AggregateBlock{{block[0], block[1], block[2], block[3]}}
     );
@@ -446,8 +476,8 @@ void bridge_cuda_hop_faces_f64(
 {
     bridge_cuda::hop_faces_kernel<double><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
-        bridge_cuda::hop_lattice<double>(geom, bridge_cuda::WholeLattice),
-        bridge_cuda::HopCoefficients<double>{1, static_cast<double>(kappa), static_cast<double>(mass),
+        bridge_cuda::hop_lattice<double>(geom),
+        bridge_cuda::HopCoefficients<double>{false, static_cast<double>(kappa), static_cast<double>(mass),
                                           static_cast<double>(b5), static_cast<double>(c5)},
         vectors, bridge_cuda::AggregateBlock{{block[0], block[1], block[2], block[3]}}
     );
@@ -478,8 +508,8 @@ void bridge_cuda_fifth_gemm_tf32_f32(
     int blocks = (sites + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize;
     // A warp for every strip of 8 columns of every block, 8 warps to a block of threads.
     int grid = (blocks * bridge_cuda::FifthStrips + 7) / 8;
-    int nt = (2 * Ls + 15) / 16, k32 = (2 * Ls + 31) / 32 * 32;
-    size_t shared = static_cast<size_t>(16 * nt * k32) * sizeof(float);
+    int nt = (2 * Ls + 15) / 16, m_shared_row_stride = (2 * Ls + 31) / 32 * 32;
+    size_t shared = static_cast<size_t>(16 * nt * m_shared_row_stride) * sizeof(float);
     switch (nt) {
         case 1: bridge_cuda::fifth_gemm_tf32_kernel<1><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 2: bridge_cuda::fifth_gemm_tf32_kernel<2><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
@@ -499,29 +529,23 @@ int bridge_cuda_hop_gemm_f32(
     // The sites of a block of threads: as many as its threads and its shared memory hold,
     // with whole warps where the tensor cores are used.
     const size_t matrix = static_cast<size_t>(8 * nt * ((2 * Ls + 3) / 4 * 4)) * sizeof(float);
-    int lanes = bridge_cuda::WarpSize;
-    for (; lanes >= 4; lanes /= 2) {
-        const size_t tile = static_cast<size_t>(2 * Ls) * 12 * lanes * sizeof(float);
-        if (lanes * Ls <= MAX_THREADS && tile + matrix <= MAX_SHARED && (!false || (lanes * Ls) % 32 == 0)) break;
+    int sites_in_block = bridge_cuda::WarpSize;
+    for (; sites_in_block >= 4; sites_in_block /= 2) {
+        const size_t tile = static_cast<size_t>(2 * Ls) * 12 * sites_in_block * sizeof(float);
+        if (sites_in_block * Ls <= MAX_THREADS && tile + matrix <= MAX_SHARED && (!false || (sites_in_block * Ls) % 32 == 0)) break;
     }
-    if (lanes < 4 || nt > 8) return 0;
-    const size_t shared = static_cast<size_t>(2 * Ls) * 12 * lanes * sizeof(float) + matrix;
-    dim3 block(lanes, Ls);
-    dim3 grid((sites + lanes - 1) / lanes, vectors);
-    const auto lattice = bridge_cuda::hop_lattice<float>(geom, out_sites);
+    if (sites_in_block < 4 || nt > 8) return 0;
+    const size_t shared = static_cast<size_t>(2 * Ls) * 12 * sites_in_block * sizeof(float) + matrix;
+    dim3 block(sites_in_block, Ls);
+    dim3 grid((sites + sites_in_block - 1) / sites_in_block, vectors);
+    const auto lattice = bridge_cuda::hop_lattice<float>(geom, (out_sites == bridge_cuda::WholeLattice) ? bridge_cuda::EvenSites : out_sites);
     // kappa 1/2, the hop coefficient of the domain-wall operator; the rest is in the matrix.
-    const bridge_cuda::HopCoefficients<float> coefficients{static_cast<float>(dagger ? -1 : 1), static_cast<float>(0.5),
+    const bridge_cuda::HopCoefficients<float> coefficients{dagger != 0, static_cast<float>(0.5),
                                                        static_cast<float>(mass), static_cast<float>(b5), static_cast<float>(c5)};
-    switch (nt) {
-        case 1: bridge_cuda::hop_gemm_kernel<float, 1><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 2: bridge_cuda::hop_gemm_kernel<float, 2><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 3: bridge_cuda::hop_gemm_kernel<float, 3><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 4: bridge_cuda::hop_gemm_kernel<float, 4><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 5: bridge_cuda::hop_gemm_kernel<float, 5><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 6: bridge_cuda::hop_gemm_kernel<float, 6><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 7: bridge_cuda::hop_gemm_kernel<float, 7><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 8: bridge_cuda::hop_gemm_kernel<float, 8><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        default: return 0;
+    if (out_sites == bridge_cuda::WholeLattice) {
+        hop_gemm_launch<float, bridge_cuda::SiteIndex::Lexical>(nt, grid, block, shared, stream, d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients);
+    } else {
+        hop_gemm_launch<float, bridge_cuda::SiteIndex::EvenOdd>(nt, grid, block, shared, stream, d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients);
     }
     return 1;
 }
@@ -536,29 +560,23 @@ int bridge_cuda_hop_gemm_f64(
     // The sites of a block of threads: as many as its threads and its shared memory hold,
     // with whole warps where the tensor cores are used.
     const size_t matrix = static_cast<size_t>(8 * nt * ((2 * Ls + 15) / 16 * 16)) * sizeof(double);
-    int lanes = bridge_cuda::WarpSize;
-    for (; lanes >= 4; lanes /= 2) {
-        const size_t tile = static_cast<size_t>(2 * Ls) * 12 * lanes * sizeof(double);
-        if (lanes * Ls <= bridge_cuda::HopGemmThreadsDouble && tile + matrix <= MAX_SHARED && (!true || (lanes * Ls) % 32 == 0)) break;
+    int sites_in_block = bridge_cuda::WarpSize;
+    for (; sites_in_block >= 4; sites_in_block /= 2) {
+        const size_t tile = static_cast<size_t>(2 * Ls) * 12 * sites_in_block * sizeof(double);
+        if (sites_in_block * Ls <= bridge_cuda::HopGemmThreadsDouble && tile + matrix <= MAX_SHARED && (!true || (sites_in_block * Ls) % 32 == 0)) break;
     }
-    if (lanes < 4 || nt > 8) return 0;
-    const size_t shared = static_cast<size_t>(2 * Ls) * 12 * lanes * sizeof(double) + matrix;
-    dim3 block(lanes, Ls);
-    dim3 grid((sites + lanes - 1) / lanes, vectors);
-    const auto lattice = bridge_cuda::hop_lattice<double>(geom, out_sites);
+    if (sites_in_block < 4 || nt > 8) return 0;
+    const size_t shared = static_cast<size_t>(2 * Ls) * 12 * sites_in_block * sizeof(double) + matrix;
+    dim3 block(sites_in_block, Ls);
+    dim3 grid((sites + sites_in_block - 1) / sites_in_block, vectors);
+    const auto lattice = bridge_cuda::hop_lattice<double>(geom, (out_sites == bridge_cuda::WholeLattice) ? bridge_cuda::EvenSites : out_sites);
     // kappa 1/2, the hop coefficient of the domain-wall operator; the rest is in the matrix.
-    const bridge_cuda::HopCoefficients<double> coefficients{static_cast<double>(dagger ? -1 : 1), static_cast<double>(0.5),
+    const bridge_cuda::HopCoefficients<double> coefficients{dagger != 0, static_cast<double>(0.5),
                                                        static_cast<double>(mass), static_cast<double>(b5), static_cast<double>(c5)};
-    switch (nt) {
-        case 1: bridge_cuda::hop_gemm_kernel<double, 1><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 2: bridge_cuda::hop_gemm_kernel<double, 2><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 3: bridge_cuda::hop_gemm_kernel<double, 3><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 4: bridge_cuda::hop_gemm_kernel<double, 4><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 5: bridge_cuda::hop_gemm_kernel<double, 5><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 6: bridge_cuda::hop_gemm_kernel<double, 6><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 7: bridge_cuda::hop_gemm_kernel<double, 7><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        case 8: bridge_cuda::hop_gemm_kernel<double, 8><<<grid, block, shared, stream>>>(d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients); break;
-        default: return 0;
+    if (out_sites == bridge_cuda::WholeLattice) {
+        hop_gemm_launch<double, bridge_cuda::SiteIndex::Lexical>(nt, grid, block, shared, stream, d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients);
+    } else {
+        hop_gemm_launch<double, bridge_cuda::SiteIndex::EvenOdd>(nt, grid, block, shared, stream, d_out, d_in, d_gauge, geom->link_rows, d_from, d_m, lattice, coefficients);
     }
     return 1;
 }

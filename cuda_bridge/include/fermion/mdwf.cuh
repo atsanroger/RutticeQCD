@@ -47,9 +47,9 @@ __global__ void mdwf_dslash_1pass_kernel(
     if (thread >= (ComputedSites == BoundarySites ? info.boundary_sites : sites) || site_spinor >= Ls * vectors) return;
     const int site = (ComputedSites == BoundarySites) ? info.boundary[thread] : thread;
     const int s_slice = MultiRHS ? site_spinor % Ls : site_spinor;
-    const size_t first = MultiRHS ? (site_spinor / Ls) * floats_per_vector(sites, Ls) : 0;
-    d_out += first;
-    d_in += first;
+    const size_t floats_before_vector = MultiRHS ? (site_spinor / Ls) * floats_per_vector(sites, Ls) : 0;
+    d_out += floats_before_vector;
+    d_in += floats_before_vector;
 
     int xc[NDim];
     site_to_coords(site, xc, dims);
@@ -57,10 +57,9 @@ __global__ void mdwf_dslash_1pass_kernel(
     const Float d_plus  = static_cast<Float>(1.0) + b5 * (static_cast<Float>(4.0) - M5);
     const Float d_minus = static_cast<Float>(1.0) - c5 * (static_cast<Float>(4.0) - M5);
 
-    // The whole lattice, sign +1, kappa 1/2, set here as constants: the compiler then drops their
-    // branches in hops (from the launcher they would be known only at run time).
-    lattice.out_sites = WholeLattice;
-    coefficients.sign = static_cast<Float>(1.0);
+    // H (not H^dag) and kappa 1/2 set here as constants: the compiler then drops their branches in
+    // hops (from the launcher they would be known only at run time).
+    coefficients.dagger = false;
     coefficients.kappa = static_cast<Float>(0.5);
     Float site_out[NSpin][NColor][NComplex];
     a_plus_y_Y<Float>(site_out, d_in, s_slice, Ls, site, mass, d_plus, d_minus, false);

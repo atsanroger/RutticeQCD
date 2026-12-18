@@ -268,7 +268,9 @@ __global__ void fold_restrict_tiled_kernel(
     int n_coarse, int block_volume, int n, int vectors, int per_site, int chunk_rows,
     FoldGeometry g)
 {
-    extern __shared__ __align__(16) unsigned char fold_shared[];
+    // The block's shared memory sized at launch. Bytes, because every extern shared array of a
+    // file is one array whatever its type, and the templates use it as float or double.
+    extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     const int dim = 2 * n, Ls = g.Ls, kept = 12 * Ls;
     // Without Chunked the chunk is all dim rows, known to the compiler as such.
     const int chunk = Chunked ? chunk_rows : dim;
@@ -288,11 +290,11 @@ __global__ void fold_restrict_tiled_kernel(
     const size_t fine_reals = floats_per_vector(sites, Ls);
     const Float* fine = d_fine + first * fine_reals;
 
-    Stored* p_sh = reinterpret_cast<Stored*>(fold_shared);
+    Stored* p_sh = reinterpret_cast<Stored*>(dynamic_shmem);
     const size_t p_bytes = fold_restrict_p_bytes<Float, Stored>(groups, chunk, kept);
-    Float* f_sh = reinterpret_cast<Float*>(fold_shared + p_bytes);
+    Float* f_sh = reinterpret_cast<Float*>(dynamic_shmem + p_bytes);
     const size_t f_bytes = fold_align(static_cast<size_t>(groups) * per_site * 2 * kept * sizeof(Float));
-    int* active_x = reinterpret_cast<int*>(fold_shared + p_bytes + f_bytes);
+    int* active_x = reinterpret_cast<int*>(dynamic_shmem + p_bytes + f_bytes);
     int* active_at = active_x + block_volume;
     __shared__ int n_active;
 
@@ -389,7 +391,7 @@ __global__ void fold_restrict_tiled_kernel(
     }
 
     // The groups added in order, through the space of P.
-    Float* part = reinterpret_cast<Float*>(fold_shared);
+    Float* part = reinterpret_cast<Float*>(dynamic_shmem);
     if (slot < groups && r < rows_here) {
         #pragma unroll
         for (int v = 0; v < FoldVectors; ++v) {
@@ -509,8 +511,8 @@ __global__ void fold_prolong_tiled_kernel(
     int n_coarse, int n,
     FoldGeometry g)
 {
-    extern __shared__ __align__(16) unsigned char fold_shared[];
-    Float* tile = reinterpret_cast<Float*>(fold_shared);
+    extern __shared__ __align__(16) unsigned char dynamic_shmem[];
+    Float* tile = reinterpret_cast<Float*>(dynamic_shmem);
     const int dim = 2 * n, Ls = g.Ls, kept = 12 * Ls;
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
@@ -758,9 +760,9 @@ __global__ void fold_orthonormalize_cholesky_kernel(
     int first_site, int block_volume, int n, int kept,
     double scale)
 {
-    extern __shared__ __align__(16) unsigned char chol_shared[];
+    extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     constexpr int tile = FoldCholeskyTile, tile_row = FoldCholeskyTileRow;
-    double* g = reinterpret_cast<double*>(chol_shared);         // n x n complex
+    double* g = reinterpret_cast<double*>(dynamic_shmem);         // n x n complex
     double* r_inv = g + 2 * n * n;                                // n x n complex
     double* t = r_inv + 2 * n * n;                                // n rows of tile_row doubles
     int* flag = reinterpret_cast<int*>(t + n * tile_row);
@@ -984,8 +986,8 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
     int even_odd, Float sign, int gamma5,
     const Float* __restrict__ d_ghost = nullptr, int n_ghost = 0)
 {
-    extern __shared__ __align__(16) unsigned char shared_bytes[];
-    Float* sum = reinterpret_cast<Float*>(shared_bytes);
+    extern __shared__ __align__(16) unsigned char dynamic_shmem[];
+    Float* sum = reinterpret_cast<Float*>(dynamic_shmem);
     // Site s (0: X, 1 + dir: the neighbor of hop dir): re at fields[2 s dim + col], im dim further.
     Float* fields = sum + 2 * dim;
     const int X = blockIdx.x;
@@ -1120,9 +1122,9 @@ __global__ void __launch_bounds__(256) coarse_adjoint_pass_kernel(
     const unsigned* __restrict__ d_from,
     int n_coarse, int dim)
 {
-    extern __shared__ __align__(16) unsigned char shared_bytes[];
+    extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     // Site s (0: X, 1 + dir: the site hop dir comes from): re at fields[2 s dim + k], im dim further.
-    Float* fields = reinterpret_cast<Float*>(shared_bytes);
+    Float* fields = reinterpret_cast<Float*>(dynamic_shmem);
     Float* part = fields + 18 * dim;
     const int X = blockIdx.x;
     const int lane = threadIdx.x % WarpSize, warp = threadIdx.x / WarpSize, warps = blockDim.x / WarpSize;
@@ -1551,11 +1553,11 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
     double* __restrict__ d_scratch,
     int dim, int gamma5, double cutoff)
 {
-    extern __shared__ __align__(16) unsigned char abs_shared[];
+    extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     const int tid = threadIdx.x, T = OneRow ? dim : blockDim.x, n = dim, ld = abs_inverse_stride(n);
     const int m = n + (n & 1), pairs = m / 2;
     const size_t site = blockIdx.x;
-    double* h = reinterpret_cast<double*>(abs_shared);
+    double* h = reinterpret_cast<double*>(dynamic_shmem);
     double* v_shared = h + static_cast<size_t>(n) * ld;
     double* pair_d = h + static_cast<size_t>(VShared ? 2 : 1) * n * ld;  // re, im
     double* pair_c = pair_d + 2 * pairs;

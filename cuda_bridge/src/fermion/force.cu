@@ -28,7 +28,6 @@ void bridge_cuda_hop_force(
         lattice.bc[mu] = bc[mu];
     }
     lattice.Ls = Ls;
-    lattice.out_sites = bridge_cuda::WholeLattice;
     constexpr int threads = 64;
     // hop_force_kernel walks the sites by GridStride: the grid is capped at 2^18 threads, the
     // cap of the other GridStride launches (1024 blocks of 256).

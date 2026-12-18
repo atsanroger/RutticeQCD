@@ -60,6 +60,11 @@ __host__ __device__ __forceinline__ int coords_to_site(const int xc[NDim], const
 // Which sites a field holds, or a kernel writes: (x + y + z + t) % 2 = 0 or 1, or all of them.
 enum EvenOdd { EvenSites = 0, OddSites = 1, WholeLattice = -1 };
 
+// How a field numbers its sites, as Bridge++'s Index_lex and Index_eo: all sites in lexical
+// order, or the even or the odd sites alone, numbered x/2. A template parameter of the hop
+// kernels, so that the other case leaves no branch in the code.
+enum class SiteIndex { Lexical, EvenOdd };
+
 // The coordinates of site `site` of a field on the even (even_odd 0) or the odd (1) sites of a lattice of extent dims.
 __host__ __device__ __forceinline__ void half_site_to_coords(
     int site, int even_odd, int xc[NDim], const int dims[NDim])
@@ -72,11 +77,12 @@ __host__ __device__ __forceinline__ void half_site_to_coords(
 }
 
 // Where the site at coordinates xc is in a field: coords_to_site, or on a field of the even or the odd sites
-// the inverse of half_site_to_coords.
+// the inverse of half_site_to_coords, x/2 + (dims[0]/2) rest. dims[0] is even, so that is the
+// lexical number halved, which needs no register for dims[0]/2 beside dims[0].
 __host__ __device__ __forceinline__ int coords_to_field_site(const int xc[NDim], const int dims[NDim], bool half_lattice)
 {
-    const int rest = xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]);
-    return half_lattice ? xc[0] / 2 + (dims[0] / 2) * rest : xc[0] + dims[0] * rest;
+    const int lexical = xc[0] + dims[0] * (xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]));
+    return half_lattice ? lexical / 2 : lexical;
 }
 
 // -------------------------------------------------------------------------

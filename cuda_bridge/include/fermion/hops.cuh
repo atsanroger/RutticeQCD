@@ -157,17 +157,20 @@ __device__ __forceinline__ void load_link(
     }
 }
 
-// site_out += coef U (1 - sign gamma_mu) spinor, or with U^dag (`adjoint`), sign = +-1, in three
-// steps as Bridge++'s set_sp2, U, set_sp4; a process that sends a face does the first,
-// the one that receives the last. gamma_mu as in gamma.cuh.
+// site_out += coef U (1 + gamma_mu) spinor if plus_gamma, U (1 - gamma_mu) spinor if not, or with
+// U^dag (`adjoint`), in three steps as Bridge++'s set_sp2, U, set_sp4; a process that sends a
+// face does the first, the one that receives the last. gamma_mu as in gamma.cuh.
 
-// The two independent rows half_0, half_1 of (1 - sign gamma_mu) spinor.
+// The two independent rows half_0, half_1 of (1 + gamma_mu) spinor if plus_gamma, of
+// (1 - gamma_mu) spinor if not.
 template <typename Float>
 __device__ __forceinline__ void spin_project(
     Float half_re[2][NColor], Float half_im[2][NColor],
     const Float spinor[NSpin][NColor][NComplex],
-    int mu, Float sign)
+    int mu, bool plus_gamma)
 {
+    // The rows below are those of (1 - sign gamma_mu); sign times a value is exact.
+    const Float sign = plus_gamma ? static_cast<Float>(-1.0) : static_cast<Float>(1.0);
     #pragma unroll
     for (int c = 0; c < NColor; ++c) {
         switch (mu) {
@@ -200,14 +203,16 @@ __device__ __forceinline__ void spin_project(
     }
 }
 
-// site_out += coef times the two rows of (1 - sign gamma_mu) spinor that linked = U half_{half_row}
-// (or U^dag) gives. Fused in a fixed order (su3.cuh, mul_rn); sign times a value is exact.
+// site_out += coef times the two rows of (1 + gamma_mu) spinor (plus_gamma) or (1 - gamma_mu)
+// spinor that linked = U half_{half_row} (or U^dag) gives. Fused in a fixed order (su3.cuh, mul_rn).
 template <typename Float>
 __device__ __forceinline__ void spin_reconstruct_add(
     Float site_out[NSpin][NColor][NComplex],
     const Float t_r[NColor], const Float t_i[NColor],
-    int mu, int half_row, Float sign, Float coef)
+    int mu, int half_row, bool plus_gamma, Float coef)
 {
+    // The rows below are those of (1 - sign gamma_mu); sign times a value is exact.
+    const Float sign = plus_gamma ? static_cast<Float>(-1.0) : static_cast<Float>(1.0);
     if (mu == 3) {  // gamma_4 diagonal, the rows 2, 3 (sign +1) or 0, 1
         const int row = (sign > static_cast<Float>(0.0)) ? half_row + 2 : half_row;
         #pragma unroll
@@ -254,10 +259,10 @@ __device__ __forceinline__ void hop_neighbor(
     Float site_out[NSpin][NColor][NComplex],
     const Float spinor[NSpin][NColor][NComplex],
     const Float u_r[NColor][NColor], const Float u_i[NColor][NColor],
-    bool adjoint, int mu, Float sign, Float coef)
+    bool adjoint, int mu, bool plus_gamma, Float coef)
 {
     Float half_re[2][NColor], half_im[2][NColor];
-    spin_project<Float>(half_re, half_im, spinor, mu, sign);
+    spin_project<Float>(half_re, half_im, spinor, mu, plus_gamma);
     #pragma unroll
     for (int half_row = 0; half_row < 2; ++half_row) {
         Float t_r[NColor], t_i[NColor];
@@ -266,7 +271,7 @@ __device__ __forceinline__ void hop_neighbor(
         } else {
             su3_mult_vec(t_r, t_i, u_r, u_i, half_re[half_row], half_im[half_row]);
         }
-        spin_reconstruct_add<Float>(site_out, t_r, t_i, mu, half_row, sign, coef);
+        spin_reconstruct_add<Float>(site_out, t_r, t_i, mu, half_row, plus_gamma, coef);
     }
 }
 
@@ -327,28 +332,28 @@ __device__ __forceinline__ bool on_boundary(const CommInfo<Float>& info, const i
 }
 
 // The local lattice of a hop: its extents, the boundary condition of each direction (the
-// factor of a neighbor term across the edge), Ls, and the sites the output is on (EvenOdd;
-// the input is then on the others).
+// factor of a neighbor term across the edge), Ls, and on fields of SiteIndex::EvenOdd the sites
+// the output is on (EvenSites or OddSites; the input is then on the others).
 template <typename Float>
 struct HopLattice {
     int dims[NDim];
     Float bc[NDim];
     int Ls;
-    int out_sites;
+    int out_even_odd;
 };
 
 // The coefficients of a hop: site_out += -kappa sum over the neighbor terms of
-// U (1 - sign gamma_mu) (b5 - c5 Y) psi, Y with `mass` across the walls; sign -1 gives H^dag.
+// U (1 -+ gamma_mu) (b5 - c5 Y) psi, Y with `mass` across the walls; `dagger` gives H^dag.
 template <typename Float>
 struct HopCoefficients {
-    Float sign;
+    bool dagger;
     Float kappa;
     Float mass, b5, c5;
 };
 
 // The HopLattice of the geometry a launcher is given.
 template <typename Float>
-inline HopLattice<Float> hop_lattice(const BridgeCudaGeometry* geom, int out_sites)
+inline HopLattice<Float> hop_lattice(const BridgeCudaGeometry* geom, int out_even_odd = EvenSites)
 {
     HopLattice<Float> lattice{};
     for (int mu = 0; mu < NDim; ++mu) {
@@ -356,19 +361,19 @@ inline HopLattice<Float> hop_lattice(const BridgeCudaGeometry* geom, int out_sit
         lattice.bc[mu] = static_cast<Float>(geom->bc[mu]);
     }
     lattice.Ls = geom->Ls;
-    lattice.out_sites = out_sites;
+    lattice.out_even_odd = out_even_odd;
     return lattice;
 }
 
 // site_out += H spinor at the site of coordinates xc and fifth coordinate `s_slice`, with
-// spinor = (b - c Y) psi of d_in; `sign` -1 gives H^dag. With `half_lattice`, d_in holds the sites of the
-// other kind (even or odd) than xc. For a four-dimensional field: Ls = 1, b = 1, c = 0. The links
+// spinor = (b - c Y) psi of d_in; `dagger` gives H^dag. With SiteIndex::EvenOdd, d_in holds the sites
+// of the other kind (even or odd) than xc. For a four-dimensional field: Ls = 1, b = 1, c = 0. The links
 // are kept as load_link says.
 //
 // With `Comm` (distributed memory system), the neighbor terms across a cut direction come from the buffers of
 // `info` (the spinor `vector`, `s_slice` of the site), and every neighbor term is taken one after the other, in the order of one
 // process: forward then backward, mu = 0 to 3, the same sums into site_out.
-template <typename Float, bool Comm = false>
+template <typename Float, bool Comm = false, SiteIndex Index = SiteIndex::Lexical>
 __device__ __forceinline__ void hops(
     Float site_out[NSpin][NColor][NComplex],
     const Float* __restrict__ d_in,
@@ -382,8 +387,11 @@ __device__ __forceinline__ void hops(
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     const Float bc[NDim] = {lattice.bc[0], lattice.bc[1], lattice.bc[2], lattice.bc[3]};
     const int Ls = lattice.Ls;
-    const bool half_lattice = (lattice.out_sites != WholeLattice);
-    const Float sign = coefficients.sign, kappa = coefficients.kappa;
+    constexpr bool half_lattice = (Index == SiteIndex::EvenOdd);
+    // H: the forward neighbor term with (1 - gamma_mu), the backward one with (1 + gamma_mu);
+    // H^dag the other way round. So a forward term has plus_gamma = dagger, a backward !dagger.
+    const bool dagger = coefficients.dagger;
+    const Float kappa = coefficients.kappa;
     const Float mass = coefficients.mass, b5 = coefficients.b5, c5 = coefficients.c5;
     const int site = coords_to_site(xc, dims);
     if constexpr (Comm) {
@@ -417,13 +425,13 @@ __device__ __forceinline__ void hops(
                             half_im[c] = buf[face_buffer_index(vector, s_slice, Ls, half_row, c, 1, face_site, face_sites)];
                         }
                         su3_mult_vec(t_r, t_i, u_r, u_i, half_re, half_im);
-                        spin_reconstruct_add<Float>(site_out, t_r, t_i, mu, half_row, sign, coef);
+                        spin_reconstruct_add<Float>(site_out, t_r, t_i, mu, half_row, dagger, coef);
                     }
                 } else {
                     Float spinor[NSpin][NColor][NComplex];
                     a_plus_y_Y<Float>(spinor, d_in, s_slice, Ls, field_site_forward, mass, b5, -c5, false);
                     const Float bc_forward = at_forward_edge ? bc[mu] : static_cast<Float>(1.0);
-                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, false, mu, sign, -kappa * bc_forward);
+                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, false, mu, dagger, -kappa * bc_forward);
                 }
             }
             if (neighbors & (1 << (NDim + mu))) {
@@ -440,7 +448,7 @@ __device__ __forceinline__ void hops(
                             t_r[c] = buf[face_buffer_index(vector, s_slice, Ls, half_row, c, 0, face_site, face_sites)];
                             t_i[c] = buf[face_buffer_index(vector, s_slice, Ls, half_row, c, 1, face_site, face_sites)];
                         }
-                        spin_reconstruct_add<Float>(site_out, t_r, t_i, mu, half_row, -sign, coef);
+                        spin_reconstruct_add<Float>(site_out, t_r, t_i, mu, half_row, !dagger, coef);
                     }
                 } else {
                     Float spinor[NSpin][NColor][NComplex];
@@ -448,7 +456,7 @@ __device__ __forceinline__ void hops(
                     Float u_r[NColor][NColor], u_i[NColor][NColor];
                     load_link<Float>(u_r, u_i, d_gauge, mu, site_backward, link_rows);
                     const Float bc_backward = at_backward_edge ? bc[mu] : static_cast<Float>(1.0);
-                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, true, mu, -sign, -kappa * bc_backward);
+                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, true, mu, !dagger, -kappa * bc_backward);
                 }
             }
         }
@@ -477,14 +485,14 @@ __device__ __forceinline__ void hops(
                     a_plus_y_Y<Float>(spinor, d_in, s_slice, Ls, field_site_forward, mass, b5, -c5, false);
                     Float u_r[NColor][NColor], u_i[NColor][NColor];
                     load_link<Float>(u_r, u_i, d_gauge, mu, site, link_rows);
-                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, false, mu, sign, -kappa * bc_forward);
+                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, false, mu, dagger, -kappa * bc_forward);
                 }
                 if (neighbors & (1 << (NDim + mu))) {
                     Float spinor[NSpin][NColor][NComplex];
                     a_plus_y_Y<Float>(spinor, d_in, s_slice, Ls, field_site_backward, mass, b5, -c5, false);
                     Float u_r[NColor][NColor], u_i[NColor][NColor];
                     load_link<Float>(u_r, u_i, d_gauge, mu, site_backward, link_rows);
-                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, true, mu, -sign, -kappa * bc_backward);
+                    hop_neighbor<Float>(site_out, spinor, u_r, u_i, true, mu, !dagger, -kappa * bc_backward);
                 }
             } else {
                 Float spinor_forward[NSpin][NColor][NComplex], spinor_backward[NSpin][NColor][NComplex];
@@ -494,8 +502,8 @@ __device__ __forceinline__ void hops(
                 load_link<Float>(u_forward_r, u_forward_i, d_gauge, mu, site, link_rows);
                 load_link<Float>(u_backward_r, u_backward_i, d_gauge, mu, site_backward, link_rows);
                 // `neighbors`: bit mu for the forward hop in direction mu, bit NDim + mu for the backward one.
-                if (neighbors & (1 << mu)) hop_neighbor<Float>(site_out, spinor_forward, u_forward_r, u_forward_i, false, mu, sign, -kappa * bc_forward);
-                if (neighbors & (1 << (NDim + mu))) hop_neighbor<Float>(site_out, spinor_backward, u_backward_r, u_backward_i, true, mu, -sign, -kappa * bc_backward);
+                if (neighbors & (1 << mu)) hop_neighbor<Float>(site_out, spinor_forward, u_forward_r, u_forward_i, false, mu, dagger, -kappa * bc_forward);
+                if (neighbors & (1 << (NDim + mu))) hop_neighbor<Float>(site_out, spinor_backward, u_backward_r, u_backward_i, true, mu, !dagger, -kappa * bc_backward);
             }
         }
     }
@@ -596,8 +604,8 @@ struct AggregateBlock {
 };
 
 // -------------------------------------------------------------------------
-// out = H (b - c Y) in, or with H^dag (`sign` -1): on the whole lattice (out_sites < 0),
-// or out on the even or the odd sites (out_sites) and in on the others.
+// out = H (b - c Y) in, or H^dag (`dagger`): on the whole lattice (`Index` Lexical), or
+// (EvenOdd) out on the even or the odd sites (lattice.out_even_odd) and in on the others.
 // With d_from not null, out = d_from - that (a field on the sites of out; it may be out).
 // The spinors of a site: every s of every vector.
 // `MultiRHS`: whether the fields may hold more than one vector. These kernels have no register to
@@ -618,7 +626,7 @@ struct AggregateBlock {
 // eight neighbor terms as a constant: with the neighbor terms known only at run time the Wilson operator in single
 // precision took 40% longer.
 template <typename Float, bool MultiRHS, int ComputedSites = AllSites, bool Clover = false, bool FourD = false,
-          bool SAPBlock = false>
+          bool SAPBlock = false, SiteIndex Index = SiteIndex::Lexical>
 __global__ void hop_kernel(
     Float* d_out,
     const Float* __restrict__ d_in,
@@ -635,24 +643,24 @@ __global__ void hop_kernel(
         coefficients.b5 = 1;
         coefficients.c5 = 0;
     }
-    const int Ls = lattice.Ls, out_sites = lattice.out_sites;
+    const int Ls = lattice.Ls;
     // A copy in registers: a pointer into lattice would put it in local memory.
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
-    const bool half_lattice = (out_sites != WholeLattice);
+    constexpr bool half_lattice = (Index == SiteIndex::EvenOdd);
     const int sites = (half_lattice ? dims[0] / 2 : dims[0]) * dims[1] * dims[2] * dims[3];
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
     const int site_spinor = blockIdx.y * blockDim.y + threadIdx.y;
     if (thread >= (ComputedSites == BoundarySites ? info.boundary_sites : sites) || site_spinor >= Ls * vectors) return;
     const int site = (ComputedSites == BoundarySites) ? info.boundary[thread] : thread;
     const int s_slice = MultiRHS ? site_spinor % Ls : site_spinor;
-    const size_t first = MultiRHS ? (site_spinor / Ls) * floats_per_vector(sites, Ls) : 0;
-    d_out += first;
-    d_in += first;
-    if (d_from != nullptr) d_from += first;
+    const size_t floats_before_vector = MultiRHS ? (site_spinor / Ls) * floats_per_vector(sites, Ls) : 0;
+    d_out += floats_before_vector;
+    d_in += floats_before_vector;
+    if (d_from != nullptr) d_from += floats_before_vector;
 
     int xc[NDim];
-    if (half_lattice) {
-        half_site_to_coords(site, out_sites, xc, dims);
+    if constexpr (half_lattice) {
+        half_site_to_coords(site, lattice.out_even_odd, xc, dims);
     } else {
         site_to_coords(site, xc, dims);
     }
@@ -686,10 +694,10 @@ __global__ void hop_kernel(
         clover_site<Float>(site_out, d_from, d_clover, site, full);
     }
     if constexpr (ComputedSites == BoundarySites) {
-        hops<Float, true>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients, neighbors, &info,
-                          MultiRHS ? site_spinor / Ls : 0);
+        hops<Float, true, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients, neighbors,
+                                 &info, MultiRHS ? site_spinor / Ls : 0);
     } else {
-        hops<Float>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients, neighbors);
+        hops<Float, false, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients, neighbors);
     }
     // d_from may be d_out: all of it is read before anything is written, so the loads need not
     // wait for the stores one by one.
@@ -765,7 +773,9 @@ __global__ void hop_pack_kernel(
     Float spinor[NSpin][NColor][NComplex];
     a_plus_y_Y<Float>(spinor, d_in, s_slice, Ls, in, mass, b5, -c5, false);
     Float half_re[2][NColor], half_im[2][NColor];
-    spin_project<Float>(half_re, half_im, spinor, mu, forward ? -sign : sign);
+    // A face backward carries (1 - sign gamma_mu) w, a face forward (1 + sign gamma_mu) w.
+    const bool plus_gamma = forward ? sign > static_cast<Float>(0.0) : sign < static_cast<Float>(0.0);
+    spin_project<Float>(half_re, half_im, spinor, mu, plus_gamma);
     Float u_r[NColor][NColor], u_i[NColor][NColor];
     if (forward) load_link<Float>(u_r, u_i, d_gauge, mu, site, link_rows);
     #pragma unroll
@@ -857,10 +867,9 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
     const int site_spinor = blockIdx.y * blockDim.y + threadIdx.y;
     if (site >= sites || site_spinor >= Ls * vectors) return;
     const int s_slice = site_spinor % Ls, vector = site_spinor / Ls;
-    // The whole lattice and sign +1 as constants: the compiler then drops their branches in hops.
-    lattice.out_sites = WholeLattice;
-    coefficients.sign = static_cast<Float>(1.0);
-    const size_t first = vector * floats_per_vector(sites, Ls);
+    // H, not H^dag, as a constant: the compiler then drops the branches of the dagger in hops.
+    coefficients.dagger = false;
+    const size_t floats_before_vector = vector * floats_per_vector(sites, Ls);
 
     int xc[NDim];
     site_to_coords(site, xc, dims);
@@ -876,7 +885,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
         for (int c = 0; c < NColor; ++c) {
             #pragma unroll
             for (int ri = 0; ri < NComplex; ++ri) {
-                sum(s, c, ri) = d_inside[first + aosoa_5d_spinor_idx(c, s, ri, s_slice, Ls, site)];
+                sum(s, c, ri) = d_inside[floats_before_vector + aosoa_5d_spinor_idx(c, s, ri, s_slice, Ls, site)];
             }
         }
     }
@@ -888,7 +897,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
         // hops of one neighbor term known at compile time: with the neighbor term known only at run time it keeps
         // the code of all eight and spills.
         auto neighbor_of = [&](auto known) {
-            hops<Float, Comm>(site_out, d_in + first, d_gauge, link_rows, xc, s_slice, lattice, coefficients,
+            hops<Float, Comm>(site_out, d_in + floats_before_vector, d_gauge, link_rows, xc, s_slice, lattice, coefficients,
                               1 << decltype(known)::value, &info, vector);
         };
         switch (neighbor) {
@@ -934,7 +943,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
         for (int c = 0; c < NColor; ++c) {
             #pragma unroll
             for (int ri = 0; ri < NComplex; ++ri) {
-                d_inside[first + aosoa_5d_spinor_idx(c, s, ri, s_slice, Ls, site)] = sum(s, c, ri);
+                d_inside[floats_before_vector + aosoa_5d_spinor_idx(c, s, ri, s_slice, Ls, site)] = sum(s, c, ri);
             }
         }
     }

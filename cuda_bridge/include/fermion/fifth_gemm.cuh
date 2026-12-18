@@ -25,7 +25,7 @@
 // Products of such operators are multiplied on the host, and applied in one pass.
 //
 // M is given with its rows padded to a multiple of 8 and its columns to a multiple of 4 with
-// zeros, row after row: 8 EightRowTiles rows of K4 = 4 ceil(2 Ls / 4) reals.
+// zeros, row after row: 8 EightRowTiles rows of m_row_stride = 4 ceil(2 Ls / 4) reals.
 
 namespace bridge_cuda {
 
@@ -37,7 +37,8 @@ constexpr int FifthStrips = FifthColumns / 8;
 //
 //   D (8 x 8) += A (8 x 4) B (4 x 8),    mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64,
 //
-// in which thread t of a warp holds A[t/4][t%4], B[t%4][t/4] and D[t/4][2 (t%4) + i], i = 0, 1.
+// with A a tile of M and B one of the input X (out = M X), in which thread t of a warp holds
+// A[t/4][t%4] (m_fragment), B[t%4][t/4] (x_fragment) and D[t/4][2 (t%4) + i], i = 0, 1 (sum).
 // A warp has a strip of 8 columns of one block: for every 4 rows of the input it reads its
 // 4 x 8 reals once (B), and with the 8 x 4 tiles of M (A) adds to the EightRowTiles tiles of 8 rows of
 // the result, which stay in its registers until they are written.
@@ -48,10 +49,11 @@ constexpr int FifthStrips = FifthColumns / 8;
 // bytes are the 32 banks), eight threads to a bank. So real (row, k) is kept at column
 // k ^ (4 (row % 4)) of its row: the four columns of a tile are then four different groups of
 // four in rows that differ in row % 4, and two threads share a bank, the least there can be
-// when 32 threads read 8 bytes each. The rows of the copy have K16 = 16 ceil(2 Ls / 16) reals.
+// when 32 threads read 8 bytes each. The rows of the copy have
+// m_shared_row_stride = 16 ceil(2 Ls / 16) reals.
 //
 // out = M in, or from - M in if d_from is not null. out is neither in nor from (__restrict__).
-// Shared memory: 8 EightRowTiles * K16 doubles.
+// Shared memory: 8 EightRowTiles * m_shared_row_stride doubles.
 // -------------------------------------------------------------------------
 template <int EightRowTiles>
 __global__ void fifth_gemm_mma_kernel(
@@ -64,57 +66,57 @@ __global__ void fifth_gemm_mma_kernel(
 {
     extern __shared__ double m_shared[];
     const int rows = 2 * Ls;
-    const int k4 = (rows + 3) / 4 * 4;
-    const int k16 = (rows + 15) / 16 * 16;
-    for (int i = threadIdx.x; i < 8 * EightRowTiles * k4; i += blockDim.x) {
-        const int row = i / k4, k = i % k4;
-        m_shared[row * k16 + (k ^ (4 * (row % 4)))] = d_m[i];
+    // Reals in a row of M: 2 Ls padded to the 4 columns an mma takes.
+    const int m_row_stride = (rows + 3) / 4 * 4;
+    // Reals in a row of the copy of M in shared memory: padded to 16, so that the swizzle
+    // k ^ (4 (row % 4)), which adds up to 12 to k, stays in the row.
+    const int m_shared_row_stride = (rows + 15) / 16 * 16;
+    for (int i = threadIdx.x; i < 8 * EightRowTiles * m_row_stride; i += blockDim.x) {
+        const int row = i / m_row_stride, k = i % m_row_stride;
+        m_shared[row * m_shared_row_stride + (k ^ (4 * (row % 4)))] = d_m[i];
     }
     __syncthreads();
 
     const int warp = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
     const int lane = threadIdx.x % 32;
-    // A whole warp leaves, or none of it: every thread of a warp takes part in an mma.
+    // A whole warp leaves, or none of row_tile: every thread of a warp takes part in an mma.
     if (warp >= blocks * FifthStrips) return;
     const size_t base = static_cast<size_t>(warp / FifthStrips) * rows * FifthColumns;
-    const int n0 = (warp % FifthStrips) * 8;
+    const int first_column = (warp % FifthStrips) * 8;
 
-    double d[EightRowTiles][2];
+    double sum[EightRowTiles][2];
     #pragma unroll
-    for (int it = 0; it < EightRowTiles; ++it) { d[it][0] = 0.0; d[it][1] = 0.0; }
+    for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) { sum[row_tile][0] = 0.0; sum[row_tile][1] = 0.0; }
 
-    for (int kk = 0; kk < k4; kk += 4) {
-        const int j = kk + lane % 4;
+    for (int k_step = 0; k_step < m_row_stride; k_step += 4) {
+        const int k = k_step + lane % 4;
         // The rows past the last one are zero; no thread branches before the mma.
-        const int j_in = (j < rows) ? j : rows - 1;
-        const double read = d_in[base + static_cast<size_t>(j_in) * FifthColumns + n0 + lane / 4];
-        const double fb = (j < rows) ? read : 0.0;
+        const int k_in = (k < rows) ? k : rows - 1;
+        const double read = d_in[base + static_cast<size_t>(k_in) * FifthColumns + first_column + lane / 4];
+        const double x_fragment = (k < rows) ? read : 0.0;
         #pragma unroll
-        for (int it = 0; it < EightRowTiles; ++it) {
-            const int row = it * 8 + lane / 4;
-            const double fa = m_shared[row * k16 + (j ^ (4 * (row % 4)))];
-            const double c0 = d[it][0], c1 = d[it][1];
-            double d0, d1;
+        for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) {
+            const int row = row_tile * 8 + lane / 4;
+            const double m_fragment = m_shared[row * m_shared_row_stride + (k ^ (4 * (row % 4)))];
+            // D = A B + C with C and D both the partial sum: "+d", read and written.
             asm volatile(
-                "mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64 {%0, %1}, {%2}, {%3}, {%4, %5};"
-                : "=d"(d0), "=d"(d1)
-                : "d"(fa), "d"(fb), "d"(c0), "d"(c1));
-            d[it][0] = d0;
-            d[it][1] = d1;
+                "mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64 {%0, %1}, {%2}, {%3}, {%0, %1};"
+                : "+d"(sum[row_tile][0]), "+d"(sum[row_tile][1])
+                : "d"(m_fragment), "d"(x_fragment));
         }
     }
 
     #pragma unroll
-    for (int it = 0; it < EightRowTiles; ++it) {
-        const int row = it * 8 + lane / 4;
+    for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) {
+        const int row = row_tile * 8 + lane / 4;
         if (row < rows) {
-            const size_t k = base + static_cast<size_t>(row) * FifthColumns + n0 + (lane % 4) * 2;
+            const size_t out_index = base + static_cast<size_t>(row) * FifthColumns + first_column + (lane % 4) * 2;
             if (d_from != nullptr) {
-                d_out[k] = d_from[k] - d[it][0];
-                d_out[k + 1] = d_from[k + 1] - d[it][1];
+                d_out[out_index] = d_from[out_index] - sum[row_tile][0];
+                d_out[out_index + 1] = d_from[out_index + 1] - sum[row_tile][1];
             } else {
-                d_out[k] = d[it][0];
-                d_out[k + 1] = d[it][1];
+                d_out[out_index] = sum[row_tile][0];
+                d_out[out_index + 1] = sum[row_tile][1];
             }
         }
     }
@@ -154,13 +156,15 @@ __global__ void fifth_gemm_tf32_kernel(
 {
     extern __shared__ unsigned m_tf32[];
     const int rows = 2 * Ls;
-    // M as it is given: rows8 rows of k4 reals.
-    const int rows8 = (rows + 7) / 8 * 8, k4 = (rows + 3) / 4 * 4;
-    const int k32 = (rows + 31) / 32 * 32;
-    for (int i = threadIdx.x; i < 16 * SixteenRowTiles * rows8; i += blockDim.x) {
-        const int row = i / rows8, k = i % rows8;
-        const float m = (row < rows8 && k < k4) ? d_m[row * k4 + k] : 0.0f;
-        m_tf32[row * k32 + (k ^ (4 * (row % 8)))] = to_tf32(m);
+    // M as it is given: m_rows rows (2 Ls padded to 8) of m_row_stride reals (padded to 4).
+    const int m_rows = (rows + 7) / 8 * 8, m_row_stride = (rows + 3) / 4 * 4;
+    // Reals in a row of the copy in shared memory: padded to 32, so that the swizzle
+    // k ^ (4 (row % 8)), which adds up to 28 to k, stays in the row.
+    const int m_shared_row_stride = (rows + 31) / 32 * 32;
+    for (int i = threadIdx.x; i < 16 * SixteenRowTiles * m_rows; i += blockDim.x) {
+        const int row = i / m_rows, k = i % m_rows;
+        const float m = (row < m_rows && k < m_row_stride) ? d_m[row * m_row_stride + k] : 0.0f;
+        m_tf32[row * m_shared_row_stride + (k ^ (4 * (row % 8)))] = to_tf32(m);
     }
     __syncthreads();
 
@@ -178,7 +182,7 @@ __global__ void fifth_gemm_tf32_kernel(
         for (int q = 0; q < 4; ++q) d[it][q] = 0.0f;
     }
 
-    for (int kk = 0; kk < rows8; kk += 8) {
+    for (int kk = 0; kk < m_rows; kk += 8) {
         unsigned b[2];
         #pragma unroll
         for (int h = 0; h < 2; ++h) {
@@ -190,7 +194,7 @@ __global__ void fifth_gemm_tf32_kernel(
         }
         #pragma unroll
         for (int it = 0; it < SixteenRowTiles; ++it) {
-            const int upper = (it * 16 + g) * k32, lower = upper + 8 * k32;
+            const int upper = (it * 16 + g) * m_shared_row_stride, lower = upper + 8 * m_shared_row_stride;
             const int j0 = (kk + i) ^ (4 * g), j1 = (kk + i + 4) ^ (4 * g);
             const unsigned a0 = m_tf32[upper + j0], a1 = m_tf32[lower + j0];
             const unsigned a2 = m_tf32[upper + j1], a3 = m_tf32[lower + j1];
@@ -227,7 +231,7 @@ __global__ void fifth_gemm_tf32_kernel(
 // stay in its registers until they are written. M is in the shared memory of the block of
 // threads; its threads read the same real of it at the same time, which is one access.
 // out is neither in nor from.
-// Shared memory: 8 EightRowTiles * K4 reals.
+// Shared memory: 8 EightRowTiles * m_row_stride reals.
 // -------------------------------------------------------------------------
 template <typename Float, int EightRowTiles>
 __global__ void fifth_gemm_columns_kernel(
@@ -238,11 +242,14 @@ __global__ void fifth_gemm_columns_kernel(
     int blocks,
     int Ls)
 {
-    extern __shared__ unsigned char shared_bytes[];
-    Float* m_shared = reinterpret_cast<Float*>(shared_bytes);
+    // The block's shared memory sized at launch. Bytes, because every extern shared array of a
+    // file is one array whatever its type, and the templates use it as float or double.
+    extern __shared__ unsigned char dynamic_shmem[];
+    Float* m_shared = reinterpret_cast<Float*>(dynamic_shmem);
     const int rows = 2 * Ls;
-    const int k4 = (rows + 3) / 4 * 4;
-    for (int i = threadIdx.x; i < 8 * EightRowTiles * k4; i += blockDim.x) m_shared[i] = d_m[i];
+    // Reals in a row of M: 2 Ls padded to 4.
+    const int m_row_stride = (rows + 3) / 4 * 4;
+    for (int i = threadIdx.x; i < 8 * EightRowTiles * m_row_stride; i += blockDim.x) m_shared[i] = d_m[i];
     __syncthreads();
 
     const size_t columns = static_cast<size_t>(blocks) * FifthColumns;
@@ -254,7 +261,7 @@ __global__ void fifth_gemm_columns_kernel(
         for (int j = 0; j < rows; ++j) {
             const Float x = d_in[base + static_cast<size_t>(j) * FifthColumns];
             #pragma unroll
-            for (int r = 0; r < 8 * EightRowTiles; ++r) acc[r] += m_shared[r * k4 + j] * x;
+            for (int r = 0; r < 8 * EightRowTiles; ++r) acc[r] += m_shared[r * m_row_stride + j] * x;
         }
         #pragma unroll
         for (int r = 0; r < 8 * EightRowTiles; ++r) {
@@ -266,42 +273,27 @@ __global__ void fifth_gemm_columns_kernel(
     }
 }
 
-// -------------------------------------------------------------------------
-// The hops and the product in one pass: out = M H (b - c Y) in, or from - that, with
-// H^dag for `sign` -1; out on the even or the odd sites (out_sites) and in on the others, or
-// both on the whole lattice (out_sites < 0).
+// Fused hop + fifth-dimension GEMM: out = M H (b - c Y) in, or from - that (H^dag for sign = -1).
+// Index == Lexical acts on the whole lattice; EvenOdd writes lattice.out_even_odd and reads the other.
 //
-// A block of threads has `lanes` = blockDim.x sites and their Ls spinors, a thread for each
-// (site, s) as in hop_kernel. The threads sum their hops in their registers and put the
-// result into the shared memory of the block, as the 2 Ls rows of 12 lanes reals that the
-// product takes; nothing of it passes through the memory of the device. Then
+// Execution & constraints:
+// - Grid: blockIdx.y indexes field vectors. Block: (sites_in_block, Ls), one thread per (site, s).
+// - Constraints: sites_in_block % 4 == 0; (sites_in_block * Ls) % 32 == 0 in FP64 (whole warps).
+// - Hops accumulate in registers and stage to shared memory as (2*Ls) x (12*sites_in_block) reals.
+// - GEMM: FP64 warps process 8-column strips via Tensor Cores (as in fifth_gemm_mma_kernel);
+//   FP32 threads sum their own s-slice rows directly.
 //
-// - in double precision the warps of the block take the strips of 8 columns of these rows in
-//   turn and multiply as fifth_gemm_mma_kernel does, on the tensor cores;
-// - in single precision every thread sums the two rows of its s over the rows of its site.
+// Shared memory:
+// - Size: tile [2*Ls * 12*sites_in_block] + M [8*EightRowTiles * (m_shared_row_stride in FP64 | m_row_stride in FP32)].
+// - Tile swizzle: column ^ (8 * (row & 1)) lowers FP64 MMA 4x8 bank conflicts from 4-way to 2-way
+//   (minimum for 8-byte accesses), and keeps warp writes at the same 2-way minimum (one row parity per warp).
 //
-// The rows in the shared memory: real (row, column) is at column ^ (8 (row & 1)) of its row
-// (12 lanes reals, a multiple of 16). A warp reads 4 rows of 8 columns for an mma, and the
-// rows one under the other would fall on the same banks, four threads to a bank; with odd
-// rows moved by 8 it is two, the least for 8 bytes each. The same holds for the threads that
-// write: a warp of them writes only even or only odd rows.
-//
-// The vectors of the fields: blockIdx.y.
-//
-// lanes: a multiple of 4, and lanes * Ls a multiple of 32 in double precision (whole warps).
-// Shared memory: 2 Ls * 12 lanes reals, then the matrix as the kernel of the precision keeps
-// it (8 EightRowTiles * K16 doubles, or 8 EightRowTiles * K4 floats).
-//
-// Registers: in single precision at most 128, two blocks of 256 threads on an SM. Left alone,
-// nvcc gives the kernel 168 for sm_80 (one block, 8 warps of the GPU's 64) and 128 or 168 for
-// sm_86 depending on small changes; at 128 it spills nothing (ptxas -v). In double precision at
-// most 168 with blocks of at most HopGemmThreadsDouble threads (128 for Ls 8: three blocks, 12
-// warps, where 254 registers left 8); no spill with the neighbor terms one after the other (`hops`). 128
-// would spill 4 KB.
-// -------------------------------------------------------------------------
+// Register bounds (__launch_bounds__):
+// - FP32: <= 128 regs (2 x 256-thread blocks/SM, 0 spill; unguided nvcc often picks 168 on sm_80/86).
+// - FP64: <= 168 regs with block <= HopGemmThreadsDouble (0 spill via sequential hops; 128 spills ~4 KB).
 constexpr int HopGemmThreadsDouble = 192;
 
-template <typename Float, int EightRowTiles>
+template <typename Float, int EightRowTiles, SiteIndex Index>
 __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDouble, 2) hop_gemm_kernel(
     Float* d_out,
     const Float* __restrict__ d_in,
@@ -310,56 +302,60 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     const Float* __restrict__ d_m,
     HopLattice<Float> lattice, HopCoefficients<Float> coefficients)
 {
-    const int Ls = lattice.Ls, out_sites = lattice.out_sites;
+    const int Ls = lattice.Ls;
     // A copy in registers: a pointer into lattice would put it in local memory.
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
-    extern __shared__ unsigned char shared_bytes[];
-    Float* tile = reinterpret_cast<Float*>(shared_bytes);
-    const int lanes = blockDim.x;
-    const int rows = 2 * Ls, width = NSpinorHalf * lanes;
-    const int k4 = (rows + 3) / 4 * 4;
-    const int k16 = (rows + 15) / 16 * 16;
+    extern __shared__ unsigned char dynamic_shmem[];
+    Float* tile = reinterpret_cast<Float*>(dynamic_shmem);
+    const int sites_in_block = blockDim.x;
+    const int rows = 2 * Ls, width = NSpinorHalf * sites_in_block;
+    // Reals in a row of M: 2 Ls padded to the 4 columns an mma takes.
+    const int m_row_stride = (rows + 3) / 4 * 4;
+    // Reals in a row of the copy of M in shared memory: padded to 16, so that the swizzle
+    // k ^ (4 (row % 4)), which adds up to 12 to k, stays in the row.
+    const int m_shared_row_stride = (rows + 15) / 16 * 16;
     Float* m_shared = tile + rows * width;
-    const int tid = threadIdx.y * lanes + threadIdx.x;
-    for (int i = tid; i < 8 * EightRowTiles * k4; i += lanes * Ls) {
+    const int tid = threadIdx.y * sites_in_block + threadIdx.x;
+    for (int i = tid; i < 8 * EightRowTiles * m_row_stride; i += sites_in_block * Ls) {
         if constexpr (sizeof(Float) == 8) {
             // The layout of fifth_gemm_mma_kernel, for the tensor cores.
-            const int row = i / k4, k = i % k4;
-            m_shared[row * k16 + (k ^ (4 * (row % 4)))] = d_m[i];
+            const int row = i / m_row_stride, k = i % m_row_stride;
+            m_shared[row * m_shared_row_stride + (k ^ (4 * (row % 4)))] = d_m[i];
         } else {
             m_shared[i] = d_m[i];
         }
     }
 
-    const int lane = threadIdx.x, s_slice = threadIdx.y;
-    const bool half_lattice = (out_sites != WholeLattice);
+    const int site_in_block = threadIdx.x;
+    const int s_slice = threadIdx.y;
+    constexpr bool half_lattice = (Index == SiteIndex::EvenOdd);
     const int sites = (half_lattice ? dims[0] / 2 : dims[0]) * dims[1] * dims[2] * dims[3];
-    const int site = blockIdx.x * lanes + lane;
+    const int site = blockIdx.x * sites_in_block + site_in_block;
     // A thread past the last site still takes part: no thread leaves before the barrier, and
     // none of a warp before its mma. It only writes nothing.
-    const bool site_in_lattice = (site < sites);
-    const size_t first = (gridDim.y == 1) ? 0 : blockIdx.y * floats_per_vector(sites, Ls);
-    d_out += first;
-    d_in += first;
-    if (d_from != nullptr) d_from += first;
+    const bool has_site = (site < sites);
+    const size_t floats_before_vector = (gridDim.y == 1) ? 0 : blockIdx.y * floats_per_vector(sites, Ls);
+    d_out += floats_before_vector;
+    d_in += floats_before_vector;
+    if (d_from != nullptr) d_from += floats_before_vector;
 
     {
         Float site_out[NSpin][NColor][NComplex] = {0};
-        if (site_in_lattice) {
+        if (has_site) {
             int xc[NDim];
-            if (half_lattice) {
-                half_site_to_coords(site, out_sites, xc, dims);
+            if constexpr (half_lattice) {
+                half_site_to_coords(site, lattice.out_even_odd, xc, dims);
             } else {
                 site_to_coords(site, xc, dims);
             }
             // kappa 1/2 as a constant, so that the compiler multiplies by it at compile time.
             coefficients.kappa = static_cast<Float>(0.5);
-            hops<Float>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients);
+            hops<Float, false, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients);
         }
         // The upper two spin components are row 2 s, the lower two row 2 s + 1.
         #pragma unroll
         for (int k = 0; k < NSpinor; ++k) {
-            const int row = 2 * s_slice + k / NSpinorHalf, column = (k % NSpinorHalf) * lanes + lane;
+            const int row = 2 * s_slice + k / NSpinorHalf, column = (k % NSpinorHalf) * sites_in_block + site_in_block;
             tile[row * width + (column ^ (8 * (row & 1)))] = (&site_out[0][0][0])[k];
         }
     }
@@ -367,45 +363,44 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
 
     // Where real `column` of row `row` of the block goes in the fields.
     auto in_field = [&](int row, int column) {
-        const int float_in_spinor = column / lanes + NSpinorHalf * (row % 2);
-        return aosoa_5d_idx(float_in_spinor, row / 2, Ls, blockIdx.x * lanes + column % lanes);
+        const int float_in_spinor = column / sites_in_block + NSpinorHalf * (row % 2);
+        return aosoa_5d_idx(float_in_spinor, row / 2, Ls, blockIdx.x * sites_in_block + column % sites_in_block);
     };
 
     if constexpr (sizeof(Float) == 8) {
-        const int warp = tid / 32, t = tid % 32, warps = lanes * Ls / 32;
+        const int warp = tid / 32;
+        const int lane = tid % 32;
+        const int warps = sites_in_block * Ls / 32;
         for (int strip = warp; strip < width / 8; strip += warps) {
-            const int n0 = strip * 8;
-            double d[EightRowTiles][2];
+            const int first_column = strip * 8;
+            double sum[EightRowTiles][2];
             #pragma unroll
-            for (int it = 0; it < EightRowTiles; ++it) { d[it][0] = 0.0; d[it][1] = 0.0; }
-            for (int kk = 0; kk < k4; kk += 4) {
-                const int j = kk + t % 4;
-                const int j_in = (j < rows) ? j : rows - 1;
-                const double read = tile[j_in * width + ((n0 + t / 4) ^ (8 * (j_in & 1)))];
-                const double fb = (j < rows) ? read : 0.0;
+            for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) { sum[row_tile][0] = 0.0; sum[row_tile][1] = 0.0; }
+            for (int k_step = 0; k_step < m_row_stride; k_step += 4) {
+                const int k = k_step + lane % 4;
+                const int k_in = (k < rows) ? k : rows - 1;
+                const double read = tile[k_in * width + ((first_column + lane / 4) ^ (8 * (k_in & 1)))];
+                const double x_fragment = (k < rows) ? read : 0.0;
                 #pragma unroll
-                for (int it = 0; it < EightRowTiles; ++it) {
-                    const int row = it * 8 + t / 4;
-                    const double fa = m_shared[row * k16 + (j ^ (4 * (row % 4)))];
-                    const double c0 = d[it][0], c1 = d[it][1];
-                    double d0, d1;
+                for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) {
+                    const int row = row_tile * 8 + lane / 4;
+                    const double m_fragment = m_shared[row * m_shared_row_stride + (k ^ (4 * (row % 4)))];
+                    // D = A B + C with C and D both the partial sum: "+d", read and written.
                     asm volatile(
-                        "mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64 {%0, %1}, {%2}, {%3}, {%4, %5};"
-                        : "=d"(d0), "=d"(d1)
-                        : "d"(fa), "d"(fb), "d"(c0), "d"(c1));
-                    d[it][0] = d0;
-                    d[it][1] = d1;
+                        "mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64 {%0, %1}, {%2}, {%3}, {%0, %1};"
+                        : "+d"(sum[row_tile][0]), "+d"(sum[row_tile][1])
+                        : "d"(m_fragment), "d"(x_fragment));
                 }
             }
             #pragma unroll
-            for (int it = 0; it < EightRowTiles; ++it) {
-                const int row = it * 8 + t / 4;
+            for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) {
+                const int row = row_tile * 8 + lane / 4;
                 #pragma unroll
                 for (int i = 0; i < 2; ++i) {
-                    const int column = n0 + (t % 4) * 2 + i;
-                    if (row < rows && blockIdx.x * lanes + column % lanes < sites) {
-                        const int k = in_field(row, column);
-                        d_out[k] = (d_from != nullptr) ? d_from[k] - d[it][i] : d[it][i];
+                    const int column = first_column + (lane % 4) * 2 + i;
+                    if (row < rows && blockIdx.x * sites_in_block + column % sites_in_block < sites) {
+                        const int field_index = in_field(row, column);
+                        d_out[field_index] = (d_from != nullptr) ? d_from[field_index] - sum[row_tile][i] : sum[row_tile][i];
                     }
                 }
             }
@@ -414,31 +409,32 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         // What the result is subtracted from, read before the product so that its latency
         // passes while the product is summed rather than after it.
         Float from_upper[NSpinorHalf], from_lower[NSpinorHalf];
-        if (d_from != nullptr && site_in_lattice) {
+        if (d_from != nullptr && has_site) {
             #pragma unroll
-            for (int c = 0; c < NSpinorHalf; ++c) {
-                from_upper[c] = d_from[in_field(2 * s_slice, c * lanes + lane)];
-                from_lower[c] = d_from[in_field(2 * s_slice + 1, c * lanes + lane)];
+            for (int comp = 0; comp < NSpinorHalf; ++comp) {
+                from_upper[comp] = d_from[in_field(2 * s_slice, comp * sites_in_block + site_in_block)];
+                from_lower[comp] = d_from[in_field(2 * s_slice + 1, comp * sites_in_block + site_in_block)];
             }
         }
         Float upper[NSpinorHalf], lower[NSpinorHalf];
         #pragma unroll
-        for (int c = 0; c < NSpinorHalf; ++c) { upper[c] = 0; lower[c] = 0; }
-        for (int j = 0; j < rows; ++j) {
-            const Float m_upper = m_shared[(2 * s_slice) * k4 + j], m_lower = m_shared[(2 * s_slice + 1) * k4 + j];
+        for (int comp = 0; comp < NSpinorHalf; ++comp) { upper[comp] = 0; lower[comp] = 0; }
+        for (int k = 0; k < rows; ++k) {
+            const Float m_upper = m_shared[(2 * s_slice) * m_row_stride + k], m_lower = m_shared[(2 * s_slice + 1) * m_row_stride + k];
             #pragma unroll
-            for (int c = 0; c < NSpinorHalf; ++c) {
-                const Float x = tile[j * width + ((c * lanes + lane) ^ (8 * (j & 1)))];
-                upper[c] += m_upper * x;
-                lower[c] += m_lower * x;
+            for (int comp = 0; comp < NSpinorHalf; ++comp) {
+                const Float x = tile[k * width + ((comp * sites_in_block + site_in_block) ^ (8 * (k & 1)))];
+                upper[comp] += m_upper * x;
+                lower[comp] += m_lower * x;
             }
         }
-        if (site_in_lattice) {
+        if (has_site) {
             #pragma unroll
-            for (int c = 0; c < NSpinorHalf; ++c) {
-                const int ku = in_field(2 * s_slice, c * lanes + lane), kl = in_field(2 * s_slice + 1, c * lanes + lane);
-                d_out[ku] = (d_from != nullptr) ? from_upper[c] - upper[c] : upper[c];
-                d_out[kl] = (d_from != nullptr) ? from_lower[c] - lower[c] : lower[c];
+            for (int comp = 0; comp < NSpinorHalf; ++comp) {
+                const int upper_index = in_field(2 * s_slice, comp * sites_in_block + site_in_block);
+                const int lower_index = in_field(2 * s_slice + 1, comp * sites_in_block + site_in_block);
+                d_out[upper_index] = (d_from != nullptr) ? from_upper[comp] - upper[comp] : upper[comp];
+                d_out[lower_index] = (d_from != nullptr) ? from_lower[comp] - lower[comp] : lower[comp];
             }
         }
     }

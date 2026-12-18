@@ -31,9 +31,7 @@ __global__ void hop_force_kernel(
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     const int Ls = lattice.Ls, sites = dims[0] * dims[1] * dims[2] * dims[3];
     // The forward hop alone, with coefficient +1: kappa -1, b 1, c 0.
-    const HopCoefficients<double> forward{1.0, -1.0, 0.0, 1.0, 0.0};
-    // The whole lattice as a constant: the compiler then drops the even/odd branches in hops.
-    lattice.out_sites = WholeLattice;
+    const HopCoefficients<double> forward{false, -1.0, 0.0, 1.0, 0.0};
     for (const size_t index : GridStride(sites)) {
         const int site = static_cast<int>(index);
         int xc[NDim];
