@@ -152,22 +152,34 @@ namespace {
             static_cast<Float>(mass), static_cast<Float>(b5), static_cast<Float>(c5));
     }
 
-    // hop_gemm_kernel for EightRowTiles nt (1 to 8, checked by the caller) and the numbering
-    // of the fields.
-    template <typename Float, bridge_cuda::SiteIndex Index, typename... Args>
-    void hop_gemm_launch(int nt, dim3 grid, dim3 block, size_t shared, cudaStream_t stream, Args... args)
+    // hop_gemm_kernel for EightRowTiles nt (1 to 8, checked by the caller), the numbering of
+    // the fields, and SitesInBlock (block.x if it is fixed at compile time, 0 if not).
+    template <typename Float, bridge_cuda::SiteIndex Index, int SitesInBlock, typename... Args>
+    void hop_gemm_launch_sites(int nt, dim3 grid, dim3 block, size_t shared, cudaStream_t stream, Args... args)
     {
         using namespace bridge_cuda;
         switch (nt) {
-            case 1: hop_gemm_kernel<Float, 1, Index><<<grid, block, shared, stream>>>(args...); break;
-            case 2: hop_gemm_kernel<Float, 2, Index><<<grid, block, shared, stream>>>(args...); break;
-            case 3: hop_gemm_kernel<Float, 3, Index><<<grid, block, shared, stream>>>(args...); break;
-            case 4: hop_gemm_kernel<Float, 4, Index><<<grid, block, shared, stream>>>(args...); break;
-            case 5: hop_gemm_kernel<Float, 5, Index><<<grid, block, shared, stream>>>(args...); break;
-            case 6: hop_gemm_kernel<Float, 6, Index><<<grid, block, shared, stream>>>(args...); break;
-            case 7: hop_gemm_kernel<Float, 7, Index><<<grid, block, shared, stream>>>(args...); break;
-            case 8: hop_gemm_kernel<Float, 8, Index><<<grid, block, shared, stream>>>(args...); break;
+            case 1: hop_gemm_kernel<Float, 1, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
+            case 2: hop_gemm_kernel<Float, 2, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
+            case 3: hop_gemm_kernel<Float, 3, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
+            case 4: hop_gemm_kernel<Float, 4, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
+            case 5: hop_gemm_kernel<Float, 5, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
+            case 6: hop_gemm_kernel<Float, 6, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
+            case 7: hop_gemm_kernel<Float, 7, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
+            case 8: hop_gemm_kernel<Float, 8, Index, SitesInBlock><<<grid, block, shared, stream>>>(args...); break;
             default: break;
+        }
+    }
+
+    // In single precision the common block of 32 sites (Ls <= 8) has its own instance, so that
+    // the indices of the tile and of the fields are computed at compile time.
+    template <typename Float, bridge_cuda::SiteIndex Index, typename... Args>
+    void hop_gemm_launch(int nt, dim3 grid, dim3 block, size_t shared, cudaStream_t stream, Args... args)
+    {
+        if (sizeof(Float) == 4 && block.x == bridge_cuda::WarpSize) {
+            hop_gemm_launch_sites<Float, Index, bridge_cuda::WarpSize>(nt, grid, block, shared, stream, args...);
+        } else {
+            hop_gemm_launch_sites<Float, Index, 0>(nt, grid, block, shared, stream, args...);
         }
     }
 }

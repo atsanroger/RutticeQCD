@@ -293,7 +293,7 @@ __global__ void fifth_gemm_columns_kernel(
 // - FP64: <= 168 regs with block <= HopGemmThreadsDouble (0 spill via sequential hops; 128 spills ~4 KB).
 constexpr int HopGemmThreadsDouble = 192;
 
-template <typename Float, int EightRowTiles, SiteIndex Index>
+template <typename Float, int EightRowTiles, SiteIndex Index, int SitesInBlock = 0>
 __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDouble, 2) hop_gemm_kernel(
     Float* d_out,
     const Float* __restrict__ d_in,
@@ -307,7 +307,9 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     extern __shared__ unsigned char dynamic_shmem[];
     Float* tile = reinterpret_cast<Float*>(dynamic_shmem);
-    const int sites_in_block = blockDim.x;
+    // blockDim.x, as a constant when the launcher knows it (SitesInBlock), which turns the
+    // index arithmetic of the tile and of the fields into immediates.
+    const int sites_in_block = (SitesInBlock > 0) ? SitesInBlock : static_cast<int>(blockDim.x);
     const int rows = 2 * Ls, width = NSpinorHalf * sites_in_block;
     // Reals in a row of M: 2 Ls padded to the 4 columns an mma takes.
     const int m_row_stride = (rows + 3) / 4 * 4;
@@ -424,9 +426,16 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         for (int comp = 0; comp < NSpinorHalf; ++comp) { upper[comp] = 0; lower[comp] = 0; }
         for (int k = 0; k < rows; ++k) {
             const Float m_upper = m_shared[(2 * s_slice) * m_row_stride + k], m_lower = m_shared[(2 * s_slice + 1) * m_row_stride + k];
+            // With sites_in_block a multiple of 16 the swizzle flips bit 3 of site_in_block only:
+            // (comp * sites_in_block + site_in_block) ^ 8 = comp * sites_in_block + (site_in_block ^ 8).
+            // A fixed SitesInBlock then makes comp * sites_in_block an immediate offset of the load.
+            constexpr bool split_swizzle = (SitesInBlock > 0 && SitesInBlock % 16 == 0);
+            const int x_row = split_swizzle ? k * width + (site_in_block ^ (8 * (k & 1))) : k * width;
             #pragma unroll
             for (int comp = 0; comp < NSpinorHalf; ++comp) {
-                const Float x = tile[k * width + ((comp * sites_in_block + site_in_block) ^ (8 * (k & 1)))];
+                const Float x = split_swizzle
+                    ? tile[x_row + comp * sites_in_block]
+                    : tile[x_row + ((comp * sites_in_block + site_in_block) ^ (8 * (k & 1)))];
                 upper[comp] += m_upper * x;
                 lower[comp] += m_lower * x;
             }

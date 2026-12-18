@@ -240,6 +240,23 @@ so even and odd rows use the two halves of the banks; rows $j$ and $j+2$ share, 
 least for 32 doubles. This is the XOR seen in the code; the face buffers of several GPUs need none
 (they are in global memory).
 
+\textbf{Single precision.} A thread sums the two rows $2s$, $2s+1$ of its own $s$ over the $2L_s$
+rows of the tile, reading column $k\,n_b+i$ of each row for $k=0,\dots,11$, with $i$ the site of
+the thread and $n_b$ the sites of the block. When $n_b$ is a multiple of 16, the low four bits of
+$k\,n_b+i$ are those of $i$, so
+\begin{equation}
+(k\,n_b+i)\oplus8 = k\,n_b + (i\oplus8).
+\end{equation}
+The swizzle is then applied once per row, and with $n_b=32$ fixed at compile time (the template
+parameter \code{SitesInBlock}, chosen by the launcher for $L_s\le8$) the twelve offsets $k\,n_b$
+are constants of the load instructions. The kernel reads the same values as before and takes
+3.60~ms against 3.80~ms on $24^3\times48$, $L_s=8$.
+
+The fifth term $(b-cY)\psi$ at a neighbor reads $\psi_{s\pm1}$, which the threads of $s\pm1$ read
+too. Sharing them through the tile, one read per spinor and two barriers per neighbor term, took
+3.86~ms against 3.80~ms: the repeated reads mostly hit L1, and the barriers cost as much as they
+save. The kernel keeps the three reads.
+
 \subsection{Small kernels}
 
 \begin{align}

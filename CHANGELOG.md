@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- CUDA `hop_gemm_kernel` in single precision: an instance with the block of 32 sites fixed at
+  compile time (`SitesInBlock`, chosen by the launcher), and the swizzle of the tile applied
+  once per row (exact when the sites of the block are a multiple of 16); 3.60 ms per call
+  instead of 3.80 ms on 24^3x48, Ls 8, the same checksums bit for bit. Setup 195 s, MG solve
+  8.3 s, mixed CGNE 103.1 s. Sharing the spinors of the fifth term through shared memory was
+  tried and gave nothing (KERNELS_NOTE).
+
 - CUDA hops: the gamma_4 case of `spin_project` and `spin_reconstruct_add` uses fixed row
   numbers (a choice between two values, two branches); the row computed from `dagger` put
   `site_out` and the neighbor spinor in local memory (288 bytes of stack per thread in single
