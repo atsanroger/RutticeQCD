@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- CUDA hops: the gamma_4 case of `spin_project` and `spin_reconstruct_add` uses fixed row
+  numbers (a choice between two values, two branches); the row computed from `dagger` put
+  `site_out` and the neighbor spinor in local memory (288 bytes of stack per thread in single
+  precision, 576 in double, no spill reported). `hop_gemm_kernel<float>` takes 3.8 ms per call
+  instead of 7.7 ms (24^3x48, Ls 8); the multigrid setup 199 s instead of 264 s, its solve 8.4 s
+  instead of 12.2 s, mixed CGNE 106.7 s instead of 183.0 s, with the same checksums bit for bit.
+  KERNELS_NOTE explains it.
+
 - CUDA hops: how a field numbers its sites is a template parameter, `SiteIndex` (`Lexical`, or
   `EvenOdd` for a field of the even or the odd sites numbered x/2, as Bridge++'s `Index_lex` and
   `Index_eo`), of `hops()`, `hop_kernel` and `hop_gemm_kernel`; the launchers pick the instance

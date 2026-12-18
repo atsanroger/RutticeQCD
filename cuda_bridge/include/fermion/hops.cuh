@@ -192,13 +192,13 @@ __device__ __forceinline__ void spin_project(
             half_re[1][c] = spinor[1][c][0] + sign * spinor[3][c][1];
             half_im[1][c] = spinor[1][c][1] - sign * spinor[3][c][0];
             break;
-        default: {  // gamma_4 diagonal, half = 2 spinor_2, 2 spinor_3 (sign +1) or 2 spinor_0, 2 spinor_1
-            const int row = (sign > static_cast<Float>(0.0)) ? 2 : 0;
-            half_re[0][c] = static_cast<Float>(2.0) * spinor[row][c][0];
-            half_im[0][c] = static_cast<Float>(2.0) * spinor[row][c][1];
-            half_re[1][c] = static_cast<Float>(2.0) * spinor[row + 1][c][0];
-            half_im[1][c] = static_cast<Float>(2.0) * spinor[row + 1][c][1];
-        }
+        default:  // gamma_4 diagonal, half = 2 spinor_0, 2 spinor_1 (plus_gamma) or 2 spinor_2, 2 spinor_3
+            // A choice between registers: an index computed from plus_gamma would put spinor
+            // in local memory.
+            half_re[0][c] = static_cast<Float>(2.0) * (plus_gamma ? spinor[0][c][0] : spinor[2][c][0]);
+            half_im[0][c] = static_cast<Float>(2.0) * (plus_gamma ? spinor[0][c][1] : spinor[2][c][1]);
+            half_re[1][c] = static_cast<Float>(2.0) * (plus_gamma ? spinor[1][c][0] : spinor[3][c][0]);
+            half_im[1][c] = static_cast<Float>(2.0) * (plus_gamma ? spinor[1][c][1] : spinor[3][c][1]);
         }
     }
 }
@@ -213,12 +213,18 @@ __device__ __forceinline__ void spin_reconstruct_add(
 {
     // The rows below are those of (1 - sign gamma_mu); sign times a value is exact.
     const Float sign = plus_gamma ? static_cast<Float>(-1.0) : static_cast<Float>(1.0);
-    if (mu == 3) {  // gamma_4 diagonal, the rows 2, 3 (sign +1) or 0, 1
-        const int row = (sign > static_cast<Float>(0.0)) ? half_row + 2 : half_row;
+    if (mu == 3) {  // gamma_4 diagonal, the rows 0, 1 (plus_gamma) or 2, 3
+        // Two branches with constant rows: a row computed from plus_gamma would put site_out
+        // in local memory.
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
-            site_out[row][c][0] = fma(coef, t_r[c], site_out[row][c][0]);
-            site_out[row][c][1] = fma(coef, t_i[c], site_out[row][c][1]);
+            if (plus_gamma) {
+                site_out[half_row][c][0] = fma(coef, t_r[c], site_out[half_row][c][0]);
+                site_out[half_row][c][1] = fma(coef, t_i[c], site_out[half_row][c][1]);
+            } else {
+                site_out[half_row + 2][c][0] = fma(coef, t_r[c], site_out[half_row + 2][c][0]);
+                site_out[half_row + 2][c][1] = fma(coef, t_i[c], site_out[half_row + 2][c][1]);
+            }
         }
         return;
     }

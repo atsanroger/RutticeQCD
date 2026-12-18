@@ -119,7 +119,19 @@ t_a &= U\,h_a\quad(a=0,1), \\
 \text{out}_0 &\mathrel{+}= -\kappa\,t_0, & \text{out}_1 &\mathrel{+}= -\kappa\,t_1,\\
 \text{out}_3 &\mathrel{+}= -\kappa\,(-is_\pm)\,t_0, & \text{out}_2 &\mathrel{+}= -\kappa\,(-is_\pm)\,t_1 .
 \end{align}
-Two $SU(3)$ products per neighbor term instead of four.
+Two $SU(3)$ products per neighbor term instead of four. In the code the projector is named by
+\code{plus\_gamma}, true for $(1+\gamma_\mu)$. A forward neighbor term has
+\code{plus\_gamma} $=$ \code{dagger} and a backward one its negation.
+
+\textbf{The rows of $\gamma_4$.} For $\mu=3$ the matrix $\gamma_4$ is diagonal, so $1\pm\gamma_4$ keeps
+either the rows 0, 1 or the rows 2, 3 of the spinor. \code{spin\_project} chooses between the two
+values of fixed rows, and \code{spin\_reconstruct\_add} has one branch for each pair of rows.
+Registers have no addresses, so an array stays in registers only if every index is known at
+compile time. A row number computed from \code{dagger}, a kernel argument, would put
+\code{site\_out} and the neighbor spinor in local memory. In \code{hop\_gemm\_kernel} on
+$24^3\times48$, $L_s=8$, that cost 288 bytes of stack per thread in single precision and doubled
+the time of a call, 7.7~ms against 3.8~ms. \code{ptxas} reports such an array as stack frame
+with no spill, so a register check reads the stack column as well as the spill columns.
 
 \textbf{Threads.} A site holds $L_s\times n_v$ spinors of 24 reals ($n_v$ vectors), one for each $s$ of each
 vector, numbered $v L_s+s$. There is one thread for each (site, spinor of the site). The

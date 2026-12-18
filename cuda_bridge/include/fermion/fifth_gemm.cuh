@@ -375,7 +375,10 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
             const int first_column = strip * 8;
             double sum[EightRowTiles][2];
             #pragma unroll
-            for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) { sum[row_tile][0] = 0.0; sum[row_tile][1] = 0.0; }
+            for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) { 
+                sum[row_tile][0] = 0.0; 
+                sum[row_tile][1] = 0.0; 
+            }
             for (int k_step = 0; k_step < m_row_stride; k_step += 4) {
                 const int k = k_step + lane % 4;
                 const int k_in = (k < rows) ? k : rows - 1;
