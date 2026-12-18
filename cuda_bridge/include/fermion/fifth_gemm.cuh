@@ -268,8 +268,8 @@ __global__ void fifth_gemm_columns_kernel(
 
 // -------------------------------------------------------------------------
 // The hops and the product in one pass: out = M H (b - c Y) in, or from - that, with
-// H^dag for `sign` -1; out on the sites of parity target_parity and in on the others, or
-// both on the whole lattice (target_parity < 0).
+// H^dag for `sign` -1; out on the even or the odd sites (out_sites) and in on the others, or
+// both on the whole lattice (out_sites < 0).
 //
 // A block of threads has `lanes` = blockDim.x sites and their Ls spinors, a thread for each
 // (site, s) as in hop_kernel. The threads sum their hops in their registers and put the
@@ -284,7 +284,7 @@ __global__ void fifth_gemm_columns_kernel(
 // (12 lanes reals, a multiple of 16). A warp reads 4 rows of 8 columns for an mma, and the
 // rows one under the other would fall on the same banks, four threads to a bank; with odd
 // rows moved by 8 it is two, the least for 8 bytes each. The same holds for the threads that
-// write: a warp of them writes rows of one parity.
+// write: a warp of them writes only even or only odd rows.
 //
 // The vectors of the fields: blockIdx.y.
 //
@@ -308,13 +308,11 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     const Float* __restrict__ d_gauge, int link_rows,
     const Float* d_from,
     const Float* __restrict__ d_m,
-    int nx, int ny, int nz, int nt,
-    Float bcx, Float bcy, Float bcz, Float bct,
-    int Ls,
-    int target_parity,
-    Float sign,
-    Float mass, Float b5, Float c5)
+    HopLattice<Float> lattice, HopCoefficients<Float> coefficients)
 {
+    const int Ls = lattice.Ls, out_sites = lattice.out_sites;
+    // A copy in registers: a pointer into lattice would put it in local memory.
+    const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     extern __shared__ unsigned char shared_bytes[];
     Float* tile = reinterpret_cast<Float*>(shared_bytes);
     const int lanes = blockDim.x;
@@ -334,11 +332,12 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     }
 
     const int lane = threadIdx.x, s_slice = threadIdx.y;
-    const bool one_parity = (target_parity >= 0);
-    const int sites = (one_parity ? nx / 2 : nx) * ny * nz * nt;
-    const int at = blockIdx.x * lanes + lane;
-    // No thread leaves before the barrier, and none of a warp before its mma.
-    const bool live = (at < sites);
+    const bool half_lattice = (out_sites != WholeLattice);
+    const int sites = (half_lattice ? dims[0] / 2 : dims[0]) * dims[1] * dims[2] * dims[3];
+    const int site = blockIdx.x * lanes + lane;
+    // A thread past the last site still takes part: no thread leaves before the barrier, and
+    // none of a warp before its mma. It only writes nothing.
+    const bool site_in_lattice = (site < sites);
     const size_t first = (gridDim.y == 1) ? 0 : blockIdx.y * floats_per_vector(sites, Ls);
     d_out += first;
     d_in += first;
@@ -346,18 +345,16 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
 
     {
         Float site_out[NSpin][NColor][NComplex] = {0};
-        if (live) {
-            const int dims[NDim] = {nx, ny, nz, nt};
-            const Float bc[NDim] = {bcx, bcy, bcz, bct};
+        if (site_in_lattice) {
             int xc[NDim];
-            if (one_parity) {
-                half_site_to_coords(at, target_parity, xc, dims);
+            if (half_lattice) {
+                half_site_to_coords(site, out_sites, xc, dims);
             } else {
-                site_to_coords(at, xc, dims);
+                site_to_coords(site, xc, dims);
             }
-            // kappa 1/2, the hop coefficient of the domain-wall operator; the rest is in M.
-            hops<Float>(site_out, d_in, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, one_parity, sign,
-                        static_cast<Float>(0.5), mass, b5, c5);
+            // kappa 1/2 as a constant, so that the compiler multiplies by it at compile time.
+            coefficients.kappa = static_cast<Float>(0.5);
+            hops<Float>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients);
         }
         // The upper two spin components are row 2 s, the lower two row 2 s + 1.
         #pragma unroll
@@ -417,7 +414,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         // What the result is subtracted from, read before the product so that its latency
         // passes while the product is summed rather than after it.
         Float from_upper[NSpinorHalf], from_lower[NSpinorHalf];
-        if (d_from != nullptr && live) {
+        if (d_from != nullptr && site_in_lattice) {
             #pragma unroll
             for (int c = 0; c < NSpinorHalf; ++c) {
                 from_upper[c] = d_from[in_field(2 * s_slice, c * lanes + lane)];
@@ -436,7 +433,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
                 lower[c] += m_lower * x;
             }
         }
-        if (live) {
+        if (site_in_lattice) {
             #pragma unroll
             for (int c = 0; c < NSpinorHalf; ++c) {
                 const int ku = in_field(2 * s_slice, c * lanes + lane), kl = in_field(2 * s_slice + 1, c * lanes + lane);

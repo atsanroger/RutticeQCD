@@ -20,7 +20,7 @@ namespace bridge_cuda {
 
 // -------------------------------------------------------------------------
 // out = T in, with the blocks of T (or of its inverse) in d_clover: on the whole lattice
-// (parity < 0), or in and out on the sites of `parity`. The blocks are those of every site of
+// (even_odd < 0), or in and out on the even (0) or the odd (1) sites. The blocks are those of every site of
 // the lattice. Every vector of the fields; the spinors of a site (hops.cuh) are its vectors,
 // which read the same block.
 // -------------------------------------------------------------------------
@@ -30,20 +30,20 @@ __global__ void clover_term_kernel(
     const Float* __restrict__ d_in,
     const Float* __restrict__ d_clover,
     int nx, int ny, int nz, int nt,
-    int parity,
+    int even_odd,
     int vectors)
 {
-    const int sites = ((parity >= 0) ? nx / 2 : nx) * ny * nz * nt;
+    const int sites = ((even_odd != WholeLattice) ? nx / 2 : nx) * ny * nz * nt;
     const int at = blockIdx.x * blockDim.x + threadIdx.x;
     const int v = blockIdx.y * blockDim.y + threadIdx.y;
     if (at >= sites || v >= vectors) return;
     const Float* __restrict__ in = d_in + v * floats_per_vector(sites, 1);
     Float* __restrict__ out = d_out + v * floats_per_vector(sites, 1);
     int site = at;
-    if (parity >= 0) {
+    if (even_odd != WholeLattice) {
         int xc[NDim];
         const int dims[NDim] = {nx, ny, nz, nt};
-        half_site_to_coords(at, parity, xc, dims);
+        half_site_to_coords(at, even_odd, xc, dims);
         site = coords_to_site(xc, dims);
     }
     Float site_out[NSpin][NColor][NComplex];

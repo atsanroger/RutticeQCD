@@ -88,14 +88,14 @@ namespace {
     // dims: the extents of the fine lattice; fold: col[NSpin] and sign[NSpin] of gamma_5, then whether P
     // is in half precision.
     inline bridge_cuda::FoldGeometry geometry(
-        const int* dims, int Ls, int parity, const int* gamma, int neighbor = -1, const int* block = nullptr)
+        const int* dims, int Ls, int even_odd, const int* gamma, int neighbor = -1, const int* block = nullptr)
     {
         bridge_cuda::FoldGeometry g;
         g.neighbor = neighbor;
         for (int mu = 0; mu < 4; ++mu) g.block[mu] = (block != nullptr) ? block[mu] : 1;
         g.nx = dims[0]; g.ny = dims[1]; g.nz = dims[2]; g.nt = dims[3];
         g.Ls = Ls;
-        g.parity = parity;
+        g.even_odd = even_odd;
         for (int a = 0; a < 4; ++a) {
             g.col[a] = gamma[a];
             g.sign[a] = gamma[4 + a];
@@ -148,7 +148,7 @@ namespace {
     void coarse_pass_launch_as(Float* d_out, const Float* d_base, const Float* d_diag_of, const Float* d_hops_of,
                                const Float* d_diag, const Float* d_links, const Float* d_inverse,
                                const unsigned* d_neighbor_sites, const unsigned* d_odd,
-                               int n_coarse, int dim, int parity, int minus, int gamma5, int vectors,
+                               int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
                                const Float* d_ghost, int n_ghost, cudaStream_t stream)
     {
         const size_t shared = bridge_cuda::coarse_pass_shared<Float>(dim, Hops);
@@ -158,7 +158,7 @@ namespace {
         const int threads = bridge_cuda::WarpSize * bridge_cuda::coarse_pass_warps(dim);
         bridge_cuda::coarse_pass_kernel<Float, Hops><<<grid, threads, shared, stream>>>(
             d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse, d_neighbor_sites, d_odd,
-            n_coarse, dim, parity, minus ? -1 : 1, gamma5, d_ghost, n_ghost);
+            n_coarse, dim, even_odd, minus ? -1 : 1, gamma5, d_ghost, n_ghost);
     }
 
     // The exact adjoint of a coarse operator applied from its own blocks (coarse_adjoint_pass_kernel),
@@ -221,16 +221,16 @@ namespace {
     void coarse_pass_launch(Float* d_out, const Float* d_base, const Float* d_diag_of, const Float* d_hops_of,
                             const Float* d_diag, const Float* d_links, const Float* d_inverse,
                             const unsigned* d_neighbor_sites, const unsigned* d_odd,
-                            int n_coarse, int dim, int parity, int minus, int gamma5, int vectors,
+                            int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
                             cudaStream_t stream, const Float* d_ghost = nullptr, int n_ghost = 0)
     {
         if (d_hops_of != nullptr) {
             coarse_pass_launch_as<Float, true>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
-                                               d_neighbor_sites, d_odd, n_coarse, dim, parity, minus, gamma5, vectors,
+                                               d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors,
                                                d_ghost, n_ghost, stream);
         } else {
             coarse_pass_launch_as<Float, false>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
-                                                d_neighbor_sites, d_odd, n_coarse, dim, parity, minus, gamma5, vectors,
+                                                d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors,
                                                 d_ghost, n_ghost, stream);
         }
     }
@@ -241,7 +241,7 @@ namespace {
     void prolong_launch(Float* d_fine, const Float* d_coarse, const Stored* d_p, const unsigned* d_coarse_of,
                         int n_coarse, int n, int vectors, const bridge_cuda::FoldGeometry& g, cudaStream_t stream)
     {
-        const size_t sites = static_cast<size_t>(g.parity >= 0 ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
+        const size_t sites = static_cast<size_t>(g.even_odd != bridge_cuda::WholeLattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
         const int Ls = g.Ls;
         const size_t tile = static_cast<size_t>(24) * Ls * bridge_cuda::WarpSize * sizeof(Float);
         if (vectors == 1 && (6 * Ls) % bridge_cuda::FoldPerThread == 0 && tile <= 48 * 1024) {
@@ -261,10 +261,10 @@ extern "C" {
 
 void bridge_cuda_fold_restrict_f32(
     float* d_coarse, const float* d_fine, const void* d_p, const unsigned* d_sites,
-    int n_coarse, int block_volume, int n, const int* dims, int Ls, int parity, const int* fold,
+    int n_coarse, int block_volume, int n, const int* dims, int Ls, int even_odd, const int* fold,
     int neighbor, const int* block, int vectors, cudaStream_t stream)
 {
-    const auto g = geometry(dims, Ls, parity, fold, neighbor, block);
+    const auto g = geometry(dims, Ls, even_odd, fold, neighbor, block);
     if (fold[8]) {
         restrict_launch(d_coarse, d_fine, static_cast<const __half*>(d_p), d_sites, n_coarse, block_volume, n, vectors, g, stream);
     } else {
@@ -274,10 +274,10 @@ void bridge_cuda_fold_restrict_f32(
 
 void bridge_cuda_fold_prolong_f32(
     float* d_fine, const float* d_coarse, const void* d_p, const unsigned* d_coarse_of,
-    int n_coarse, int n, const int* dims, int Ls, int parity, const int* fold,
+    int n_coarse, int n, const int* dims, int Ls, int even_odd, const int* fold,
     int vectors, cudaStream_t stream)
 {
-    const auto g = geometry(dims, Ls, parity, fold);
+    const auto g = geometry(dims, Ls, even_odd, fold);
     if (fold[8]) {
         prolong_launch(d_fine, d_coarse, static_cast<const __half*>(d_p), d_coarse_of, n_coarse, n, vectors, g, stream);
     } else {
@@ -303,10 +303,10 @@ void bridge_cuda_fold_fill_f32(
 
 void bridge_cuda_fold_restrict_f64(
     double* d_coarse, const double* d_fine, const void* d_p, const unsigned* d_sites,
-    int n_coarse, int block_volume, int n, const int* dims, int Ls, int parity, const int* fold,
+    int n_coarse, int block_volume, int n, const int* dims, int Ls, int even_odd, const int* fold,
     int neighbor, const int* block, int vectors, cudaStream_t stream)
 {
-    const auto g = geometry(dims, Ls, parity, fold, neighbor, block);
+    const auto g = geometry(dims, Ls, even_odd, fold, neighbor, block);
     if (fold[8]) {
         restrict_launch(d_coarse, d_fine, static_cast<const __half*>(d_p), d_sites, n_coarse, block_volume, n, vectors, g, stream);
     } else {
@@ -316,10 +316,10 @@ void bridge_cuda_fold_restrict_f64(
 
 void bridge_cuda_fold_prolong_f64(
     double* d_fine, const double* d_coarse, const void* d_p, const unsigned* d_coarse_of,
-    int n_coarse, int n, const int* dims, int Ls, int parity, const int* fold,
+    int n_coarse, int n, const int* dims, int Ls, int even_odd, const int* fold,
     int vectors, cudaStream_t stream)
 {
-    const auto g = geometry(dims, Ls, parity, fold);
+    const auto g = geometry(dims, Ls, even_odd, fold);
     if (fold[8]) {
         prolong_launch(d_fine, d_coarse, static_cast<const __half*>(d_p), d_coarse_of, n_coarse, n, vectors, g, stream);
     } else {
@@ -380,21 +380,21 @@ void bridge_cuda_coarse_pass_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
     const float* d_diag, const float* d_links, const float* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
-    int n_coarse, int dim, int parity, int minus, int gamma5, int vectors, cudaStream_t stream)
+    int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors, cudaStream_t stream)
 {
     coarse_pass_launch<float>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
-                              d_neighbor_sites, d_odd, n_coarse, dim, parity, minus, gamma5, vectors, stream);
+                              d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream);
 }
 
 void bridge_cuda_coarse_pass_ghost_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
     const float* d_diag, const float* d_links, const float* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
-    int n_coarse, int dim, int parity, int minus, int gamma5, int vectors,
+    int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
     const float* d_ghost, int n_ghost, cudaStream_t stream)
 {
     coarse_pass_launch<float>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
-                              d_neighbor_sites, d_odd, n_coarse, dim, parity, minus, gamma5, vectors, stream,
+                              d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream,
                               d_ghost, n_ghost);
 }
 
@@ -424,21 +424,21 @@ void bridge_cuda_coarse_pass_f64(
     double* d_out, const double* d_base, const double* d_diag_of, const double* d_hops_of,
     const double* d_diag, const double* d_links, const double* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
-    int n_coarse, int dim, int parity, int minus, int gamma5, int vectors, cudaStream_t stream)
+    int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors, cudaStream_t stream)
 {
     coarse_pass_launch<double>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
-                               d_neighbor_sites, d_odd, n_coarse, dim, parity, minus, gamma5, vectors, stream);
+                               d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream);
 }
 
 void bridge_cuda_coarse_pass_ghost_f64(
     double* d_out, const double* d_base, const double* d_diag_of, const double* d_hops_of,
     const double* d_diag, const double* d_links, const double* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
-    int n_coarse, int dim, int parity, int minus, int gamma5, int vectors,
+    int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
     const double* d_ghost, int n_ghost, cudaStream_t stream)
 {
     coarse_pass_launch<double>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
-                              d_neighbor_sites, d_odd, n_coarse, dim, parity, minus, gamma5, vectors, stream,
+                              d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream,
                               d_ghost, n_ghost);
 }
 

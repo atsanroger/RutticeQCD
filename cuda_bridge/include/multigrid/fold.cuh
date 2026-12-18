@@ -31,15 +31,15 @@
 // A coarse field has complex number q = X dim + k of coarse site X at coarse_index(q) (real
 // part) and that + WarpSize (imaginary part) of its vector: blocks of WarpSize real parts and WarpSize imaginary
 // parts, as linalg/blas.cuh takes them; coarse_reals reals to a vector, the vectors one after
-// the other. The fine fields are those of fermion/hops.cuh, on the whole lattice (parity < 0)
-// or on the sites of one parity: then only those sites of an aggregate take part.
+// the other. The fine fields are those of fermion/hops.cuh, on the whole lattice (even_odd < 0)
+// or on the even or the odd sites: then only those sites of an aggregate take part.
 
 namespace bridge_cuda {
 
 struct FoldGeometry {
     int nx, ny, nz, nt;
     int Ls;
-    int parity;
+    int even_odd;
     int col[NSpin];
     int sign[NSpin];
     // neighbor >= 0: the field is the face of neighbor term `neighbor` of the aggregates of `block` sites, on the
@@ -75,12 +75,12 @@ __device__ __forceinline__ bool fold_face_site(const int (&xc)[NDim], const Fold
     return true;
 }
 
-// Sites of the fields a kernel below reads: the face lattice of g.neighbor, the sites of one parity
+// Sites of the fields a kernel below reads: the face lattice of g.neighbor, the even or the odd sites
 // or the whole lattice.
 __device__ __forceinline__ int fold_fine_sites(const FoldGeometry& g) {
     const int whole = g.nx * g.ny * g.nz * g.nt;
     if (g.neighbor >= 0) return whole / fold_pick(g.block, g.neighbor % 4);
-    return g.parity >= 0 ? whole / 2 : whole;
+    return g.even_odd != WholeLattice ? whole / 2 : whole;
 }
 
 // The complex number (re, im) of P at p, an even index: one 4-byte (half) or 8-byte (float) load.
@@ -156,7 +156,7 @@ __global__ void fold_restrict_kernel(
     if (t >= n_coarse * dim) return;
     const int X = t / dim, k = t % dim, c = k / n, i = k % n;
     const int Ls = g.Ls, kept = 12 * Ls;
-    const bool half = (g.parity >= 0);
+    const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = fold_fine_sites(g);
     const int first = blockIdx.y * FoldVectors;
     const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
@@ -173,12 +173,12 @@ __global__ void fold_restrict_kernel(
     for (int j = 0; j < block_volume; ++j) {
         const int x = d_sites[static_cast<size_t>(X) * block_volume + j];
         int at = x;
-        if (half || g.neighbor >= 0) {
+        if (half_lattice || g.neighbor >= 0) {
             int xc[NDim];
             const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
             site_to_coords(x, xc, dims);
-            if (half) {
-                if (((xc[0] + xc[1] + xc[2] + xc[3]) & 1) != g.parity) continue;
+            if (half_lattice) {
+                if (((xc[0] + xc[1] + xc[2] + xc[3]) & 1) != g.even_odd) continue;
                 at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
             }
             if (g.neighbor >= 0 && !fold_face_site(xc, g, at)) continue;
@@ -281,7 +281,7 @@ __global__ void fold_restrict_tiled_kernel(
     const int row = Chunked ? row0 + r : 2 * (r % n) + r / n;
     const int c = row % 2, i = row / 2, k = c * n + i, local = row - row0;
     const int X = blockIdx.x;
-    const bool half = (g.parity >= 0);
+    const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = fold_fine_sites(g);
     const int first = blockIdx.y * FoldVectors;
     const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
@@ -307,12 +307,12 @@ __global__ void fold_restrict_tiled_kernel(
                 x = d_sites[static_cast<size_t>(X) * block_volume + j];
                 at = x;
                 take = true;
-                if (half || g.neighbor >= 0) {
+                if (half_lattice || g.neighbor >= 0) {
                     int xc[NDim];
                     const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
                     site_to_coords(x, xc, dims);
-                    if (half) {
-                        take = ((xc[0] + xc[1] + xc[2] + xc[3]) & 1) == g.parity;
+                    if (half_lattice) {
+                        take = ((xc[0] + xc[1] + xc[2] + xc[3]) & 1) == g.even_odd;
                         at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
                     }
                     if (take && g.neighbor >= 0) take = fold_face_site(xc, g, at);
@@ -431,16 +431,16 @@ __global__ void fold_prolong_kernel(
 {
     const int dim = 2 * n;
     const int Ls = g.Ls, kept = 12 * Ls, entries = 6 * Ls;
-    const bool half = (g.parity >= 0);
-    const int sites = (half ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
+    const bool half_lattice = (g.even_odd != WholeLattice);
+    const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
     const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (t >= static_cast<size_t>(sites) * entries) return;
     const int at = t / entries, e = t % entries;
     int x = at;
-    if (half) {
+    if (half_lattice) {
         int xc[NDim];
         const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
-        half_site_to_coords(at, g.parity, xc, dims);
+        half_site_to_coords(at, g.even_odd, xc, dims);
         x = coords_to_site(xc, dims);
     }
     const int first_vector = blockIdx.y * FoldVectors;
@@ -512,8 +512,8 @@ __global__ void fold_prolong_tiled_kernel(
     extern __shared__ __align__(16) unsigned char fold_shared[];
     Float* tile = reinterpret_cast<Float*>(fold_shared);
     const int dim = 2 * n, Ls = g.Ls, kept = 12 * Ls;
-    const bool half = (g.parity >= 0);
-    const int sites = (half ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
+    const bool half_lattice = (g.even_odd != WholeLattice);
+    const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
     // The threads of a site next to each other, so that a warp reads P of a few sites, each as
     // one stretch (with a site to each lane of a warp it read 32 places 7.7 kB apart: slower
     // than fold_prolong_kernel).
@@ -533,10 +533,10 @@ __global__ void fold_prolong_tiled_kernel(
     }
     if (at < sites) {
         int x = at;
-        if (half) {
+        if (half_lattice) {
             int xc[NDim];
             const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
-            half_site_to_coords(at, g.parity, xc, dims);
+            half_site_to_coords(at, g.even_odd, xc, dims);
             x = coords_to_site(xc, dims);
         }
         const size_t first = static_cast<size_t>(d_coarse_of[x]) * dim;
@@ -735,11 +735,17 @@ constexpr unsigned FoldCholeskyFallback = 0xffffffffu;
 // The most vectors it takes (its shared memory), and the elements of a tile.
 constexpr int FoldCholeskyMost = 48;
 constexpr int FoldCholeskyTile = 32;
+// Doubles per row of the tile: its 32 complex numbers and one more. In the Gram matrix the
+// threads of a warp read element e of rows j, j + 1, ...; with rows of 64 doubles (512 bytes, a
+// multiple of the 128 bytes of the 32 banks) all would be on the same banks, 32 threads to a
+// bank. With 65, row j starts 2 j banks further: 16 places, two threads each, the least for
+// 8 bytes a thread.
+constexpr int FoldCholeskyTileRow = 2 * FoldCholeskyTile + 1;
 __host__ __device__ __forceinline__ size_t fold_cholesky_shared(int n)
 {
-    // G (then R in its upper triangle), R^-1 (n x n complex each), the tile (n x tile complex),
-    // and a flag.
-    return (static_cast<size_t>(2) * n * n + static_cast<size_t>(n) * FoldCholeskyTile) * 2 * sizeof(double) +
+    // G (then R in its upper triangle), R^-1 (n x n complex each), the tile (n rows of
+    // FoldCholeskyTileRow doubles), and a flag.
+    return (static_cast<size_t>(4) * n * n + static_cast<size_t>(n) * FoldCholeskyTileRow) * sizeof(double) +
            sizeof(double);
 }
 
@@ -753,11 +759,11 @@ __global__ void fold_orthonormalize_cholesky_kernel(
     double scale)
 {
     extern __shared__ __align__(16) unsigned char chol_shared[];
-    constexpr int tile = FoldCholeskyTile;
+    constexpr int tile = FoldCholeskyTile, tile_row = FoldCholeskyTileRow;
     double* g = reinterpret_cast<double*>(chol_shared);         // n x n complex
     double* r_inv = g + 2 * n * n;                                // n x n complex
-    double* t = r_inv + 2 * n * n;                                // n x tile complex
-    int* flag = reinterpret_cast<int*>(t + 2 * n * tile);
+    double* t = r_inv + 2 * n * n;                                // n rows of tile_row doubles
+    int* flag = reinterpret_cast<int*>(t + n * tile_row);
     const int tid = threadIdx.x, threads = blockDim.x;
     const int X = first_site + blockIdx.x / 2, c = blockIdx.x % 2;
     const int per_site = kept / 2;
@@ -772,8 +778,8 @@ __global__ void fold_orthonormalize_cholesky_kernel(
     auto load_tile = [&](int e0, int here) {
         for (int k = tid; k < n * tile; k += threads) {
             const int i = k / tile, e = k % tile;
-            t[2 * k] = (e < here) ? W(i, e0 + e)[0] : 0.0;
-            t[2 * k + 1] = (e < here) ? W(i, e0 + e)[1] : 0.0;
+            t[i * tile_row + 2 * e] = (e < here) ? W(i, e0 + e)[0] : 0.0;
+            t[i * tile_row + 2 * e + 1] = (e < here) ? W(i, e0 + e)[1] : 0.0;
         }
     };
     for (int k = tid; k < n * dim; k += threads) {
@@ -810,8 +816,8 @@ __global__ void fold_orthonormalize_cholesky_kernel(
                 const int j = i + rest;
                 double re = 0, im = 0;
                 for (int e = 0; e < here; ++e) {
-                    const double ar = t[2 * (i * tile + e)], ai = t[2 * (i * tile + e) + 1];
-                    const double br = t[2 * (j * tile + e)], bi = t[2 * (j * tile + e) + 1];
+                    const double ar = t[i * tile_row + 2 * e], ai = t[i * tile_row + 2 * e + 1];
+                    const double br = t[j * tile_row + 2 * e], bi = t[j * tile_row + 2 * e + 1];
                     re += ar * br + ai * bi;
                     im += ar * bi - ai * br;
                 }
@@ -880,7 +886,7 @@ __global__ void fold_orthonormalize_cholesky_kernel(
                 if (e >= here) continue;
                 double re = 0, im = 0;
                 for (int i = 0; i <= j; ++i) {
-                    const double xr = t[2 * (i * tile + e)], xi = t[2 * (i * tile + e) + 1];
+                    const double xr = t[i * tile_row + 2 * e], xi = t[i * tile_row + 2 * e + 1];
                     const double br = r_inv[2 * (i * n + j)], bi = r_inv[2 * (i * n + j) + 1];
                     re += xr * br - xi * bi;
                     im += xr * bi + xi * br;
@@ -906,8 +912,8 @@ __global__ void fold_orthonormalize_cholesky_kernel(
 //   d_diag[(X dim + row) dim + col],   d_links[((dir n_coarse + X) dim + row) dim + col],
 //
 // with d_neighbor_sites[dir n_coarse + X] the site the hop dir of X comes from. Everything that is
-// done with it is one pass over the coarse sites of one parity (the others are set to zero;
-// parity < 0: all of them),
+// done with it is one pass over the even or odd coarse sites (the others are set to zero;
+// even_odd < 0: all of them),
 //
 //   out(X) = [M(X)] ( base(X) + A(X) d(X) + sign sum_dir B_dir(X) h(X + dir) ),
 //
@@ -975,7 +981,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
     const unsigned* __restrict__ d_neighbor_sites,
     const unsigned* __restrict__ d_odd,
     int n_coarse, int dim,
-    int parity, Float sign, int gamma5,
+    int even_odd, Float sign, int gamma5,
     const Float* __restrict__ d_ghost = nullptr, int n_ghost = 0)
 {
     extern __shared__ __align__(16) unsigned char shared_bytes[];
@@ -988,7 +994,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
     const size_t matrix = static_cast<size_t>(dim) * dim;
     auto at_row = [&](int row) { return first + coarse_index(static_cast<size_t>(X) * dim + row); };
     // The whole block of threads leaves, or none of it.
-    if (parity >= 0 && static_cast<int>(d_odd[X]) != parity) {
+    if (even_odd != WholeLattice && static_cast<int>(d_odd[X]) != even_odd) {
         for (int row = threadIdx.x; row < dim; row += blockDim.x) {
             d_out[at_row(row)] = 0;
             d_out[at_row(row) + WarpSize] = 0;
@@ -1266,8 +1272,9 @@ __global__ void coarse_columns_kernel(Target* __restrict__ d_target, const Float
 // not depend on T.
 //
 // The inverses, by Gauss-Jordan elimination with a pivot in the column: the rows of
-// [A | 1] (d_scratch: 4 dim^2 reals a site), each row a thread's; in the steps along a row the
-// columns. d_fail[site]: 1 where a pivot is zero.
+// [A | 1] (d_scratch: 4 dim^2 reals per site), each row a thread's; in the steps along a row the
+// columns. [A | 1] is kept column after column, so the threads of a warp, which hold
+// consecutive rows, read consecutive addresses. d_fail[site]: 1 where a pivot is zero.
 // -------------------------------------------------------------------------
 template <bool OneRow>
 __global__ void blocks_inverse_kernel(
@@ -1286,10 +1293,10 @@ __global__ void blocks_inverse_kernel(
     const double* a = d_a + site * dim * dim * 2;
     for (int r = tid; r < dim; r += T) {
         for (int c = 0; c < dim; ++c) {
-            m[2 * (r * wide + c)] = a[2 * (r * dim + c)];
-            m[2 * (r * wide + c) + 1] = a[2 * (r * dim + c) + 1];
-            m[2 * (r * wide + dim + c)] = (r == c) ? 1.0 : 0.0;
-            m[2 * (r * wide + dim + c) + 1] = 0.0;
+            m[2 * (c * dim + r)] = a[2 * (r * dim + c)];
+            m[2 * (c * dim + r) + 1] = a[2 * (r * dim + c) + 1];
+            m[2 * ((dim + c) * dim + r)] = (r == c) ? 1.0 : 0.0;
+            m[2 * ((dim + c) * dim + r) + 1] = 0.0;
         }
     }
     if (tid == 0) d_fail[site] = 0;
@@ -1297,7 +1304,7 @@ __global__ void blocks_inverse_kernel(
 
     for (int k = 0; k < dim; ++k) {
         for (int r = tid; r < dim; r += T) {
-            const double re = m[2 * (r * wide + k)], im = m[2 * (r * wide + k) + 1];
+            const double re = m[2 * (k * dim + r)], im = m[2 * (k * dim + r) + 1];
             size[r] = (r >= k) ? re * re + im * im : -1.0;
         }
         __syncthreads();
@@ -1319,16 +1326,16 @@ __global__ void blocks_inverse_kernel(
             for (int c = tid; c < wide; c += T) {
                 #pragma unroll
                 for (int ri = 0; ri < 2; ++ri) {
-                    const double t = m[2 * (k * wide + c) + ri];
-                    m[2 * (k * wide + c) + ri] = m[2 * (p * wide + c) + ri];
-                    m[2 * (p * wide + c) + ri] = t;
+                    const double t = m[2 * (c * dim + k) + ri];
+                    m[2 * (c * dim + k) + ri] = m[2 * (c * dim + p) + ri];
+                    m[2 * (c * dim + p) + ri] = t;
                 }
             }
         }
         __syncthreads();
         if (tid == 0) {
-            pivot_value[0] = m[2 * (k * wide + k)];
-            pivot_value[1] = m[2 * (k * wide + k) + 1];
+            pivot_value[0] = m[2 * (k * dim + k)];
+            pivot_value[1] = m[2 * (k * dim + k) + 1];
         }
         __syncthreads();
         // Row k over the pivot.
@@ -1336,20 +1343,20 @@ __global__ void blocks_inverse_kernel(
             const double pr = pivot_value[0], pi = pivot_value[1];
             const double inverse = 1.0 / (pr * pr + pi * pi);
             for (int c = tid; c < wide; c += T) {
-                const double x = m[2 * (k * wide + c)], y = m[2 * (k * wide + c) + 1];
-                m[2 * (k * wide + c)] = (x * pr + y * pi) * inverse;
-                m[2 * (k * wide + c) + 1] = (y * pr - x * pi) * inverse;
+                const double x = m[2 * (c * dim + k)], y = m[2 * (c * dim + k) + 1];
+                m[2 * (c * dim + k)] = (x * pr + y * pi) * inverse;
+                m[2 * (c * dim + k) + 1] = (y * pr - x * pi) * inverse;
             }
         }
         __syncthreads();
         // The other rows: column k away (row k is only read here).
         for (int r = tid; r < dim; r += T) {
             if (r == k) continue;
-            const double fr = m[2 * (r * wide + k)], fi = m[2 * (r * wide + k) + 1];
+            const double fr = m[2 * (k * dim + r)], fi = m[2 * (k * dim + r) + 1];
             for (int c = 0; c < wide; ++c) {
-                const double x = m[2 * (k * wide + c)], y = m[2 * (k * wide + c) + 1];
-                m[2 * (r * wide + c)] -= fr * x - fi * y;
-                m[2 * (r * wide + c) + 1] -= fr * y + fi * x;
+                const double x = m[2 * (c * dim + k)], y = m[2 * (c * dim + k) + 1];
+                m[2 * (c * dim + r)] -= fr * x - fi * y;
+                m[2 * (c * dim + r) + 1] -= fr * y + fi * x;
             }
         }
         __syncthreads();
@@ -1358,8 +1365,8 @@ __global__ void blocks_inverse_kernel(
     double* out = d_out + site * dim * dim * 2;
     for (int r = tid; r < dim; r += T) {
         for (int c = 0; c < dim; ++c) {
-            out[2 * (r * dim + c)] = m[2 * (r * wide + dim + c)];
-            out[2 * (r * dim + c) + 1] = m[2 * (r * wide + dim + c) + 1];
+            out[2 * (r * dim + c)] = m[2 * ((dim + c) * dim + r)];
+            out[2 * (r * dim + c) + 1] = m[2 * ((dim + c) * dim + r) + 1];
         }
     }
 }

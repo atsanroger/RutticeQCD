@@ -9,7 +9,7 @@
 
 // The parts of the Schwarz alternating procedure (multigrid/sap.rs) that touch the fields, for
 // four-dimensional fields of several vectors (fermion/hops.cuh's layout): the blocks are the
-// aggregates of the multigrid, colored by the parity of their block coordinates; the block
+// aggregates of the multigrid, colored by whether the sum of their block coordinates is even or odd; the block
 // operator is hop_kernel with a SAPBlockCut. A minimal-residual step on every block of one color
 // and every vector:
 //

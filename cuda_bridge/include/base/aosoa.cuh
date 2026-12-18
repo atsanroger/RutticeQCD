@@ -57,23 +57,26 @@ __host__ __device__ __forceinline__ int coords_to_site(const int xc[NDim], const
     return xc[0] + dims[0] * (xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]));
 }
 
-// The coordinates of site `site` of the field of parity `parity` on a lattice of extent dims.
+// Which sites a field holds, or a kernel writes: (x + y + z + t) % 2 = 0 or 1, or all of them.
+enum EvenOdd { EvenSites = 0, OddSites = 1, WholeLattice = -1 };
+
+// The coordinates of site `site` of a field on the even (even_odd 0) or the odd (1) sites of a lattice of extent dims.
 __host__ __device__ __forceinline__ void half_site_to_coords(
-    int site, int parity, int xc[NDim], const int dims[NDim])
+    int site, int even_odd, int xc[NDim], const int dims[NDim])
 {
     int rem = site / (dims[0] / 2);
     xc[1] = rem % dims[1]; rem /= dims[1];
     xc[2] = rem % dims[2];
     xc[3] = rem / dims[2];
-    xc[0] = 2 * (site % (dims[0] / 2)) + ((parity + xc[1] + xc[2] + xc[3]) & 1);
+    xc[0] = 2 * (site % (dims[0] / 2)) + ((even_odd + xc[1] + xc[2] + xc[3]) & 1);
 }
 
-// Where the site at coordinates xc is in a field: coords_to_site, or on a field of one parity
+// Where the site at coordinates xc is in a field: coords_to_site, or on a field of the even or the odd sites
 // the inverse of half_site_to_coords.
-__host__ __device__ __forceinline__ int coords_to_field_site(const int xc[NDim], const int dims[NDim], bool one_parity)
+__host__ __device__ __forceinline__ int coords_to_field_site(const int xc[NDim], const int dims[NDim], bool half_lattice)
 {
     const int rest = xc[1] + dims[1] * (xc[2] + dims[2] * xc[3]);
-    return one_parity ? xc[0] / 2 + (dims[0] / 2) * rest : xc[0] + dims[0] * rest;
+    return half_lattice ? xc[0] / 2 + (dims[0] / 2) * rest : xc[0] + dims[0] * rest;
 }
 
 // -------------------------------------------------------------------------

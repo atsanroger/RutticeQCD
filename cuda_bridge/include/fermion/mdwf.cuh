@@ -34,38 +34,41 @@ __global__ void mdwf_dslash_1pass_kernel(
     Float* __restrict__ d_out,
     const Float* __restrict__ d_in,
     const Float* __restrict__ d_gauge, int link_rows,
-    int nx, int ny, int nz, int nt,
-    Float bcx, Float bcy, Float bcz, Float bct,
-    int Ls, int vectors,
-    Float M5, Float mass, Float b5, Float c5,
+    HopLattice<Float> lattice, HopCoefficients<Float> coefficients, int vectors,
+    Float M5,
     CommInfo<Float> info = {})
 {
+    // A copy in registers: a pointer into lattice would put it in local memory.
+    const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
+    const int Ls = lattice.Ls, sites = dims[0] * dims[1] * dims[2] * dims[3];
+    const Float mass = coefficients.mass, b5 = coefficients.b5, c5 = coefficients.c5;
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
     const int site_spinor = blockIdx.y * blockDim.y + threadIdx.y;
-    if (thread >= (ComputedSites == BoundarySites ? info.boundary_sites : nx * ny * nz * nt) || site_spinor >= Ls * vectors) return;
+    if (thread >= (ComputedSites == BoundarySites ? info.boundary_sites : sites) || site_spinor >= Ls * vectors) return;
     const int site = (ComputedSites == BoundarySites) ? info.boundary[thread] : thread;
     const int s_slice = MultiRHS ? site_spinor % Ls : site_spinor;
-    const size_t first = MultiRHS ? (site_spinor / Ls) * floats_per_vector(nx * ny * nz * nt, Ls) : 0;
+    const size_t first = MultiRHS ? (site_spinor / Ls) * floats_per_vector(sites, Ls) : 0;
     d_out += first;
     d_in += first;
 
-    const int dims[NDim] = {nx, ny, nz, nt};
-    const Float bc[NDim] = {bcx, bcy, bcz, bct};
     int xc[NDim];
     site_to_coords(site, xc, dims);
     if (ComputedSites == BulkSites && on_boundary(info, xc, dims)) return;
     const Float d_plus  = static_cast<Float>(1.0) + b5 * (static_cast<Float>(4.0) - M5);
     const Float d_minus = static_cast<Float>(1.0) - c5 * (static_cast<Float>(4.0) - M5);
 
+    // The whole lattice, sign +1, kappa 1/2, set here as constants: the compiler then drops their
+    // branches in hops (from the launcher they would be known only at run time).
+    lattice.out_sites = WholeLattice;
+    coefficients.sign = static_cast<Float>(1.0);
+    coefficients.kappa = static_cast<Float>(0.5);
     Float site_out[NSpin][NColor][NComplex];
     a_plus_y_Y<Float>(site_out, d_in, s_slice, Ls, site, mass, d_plus, d_minus, false);
     if constexpr (ComputedSites == BoundarySites) {
-        hops<Float, true>(site_out, d_in, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false,
-                          static_cast<Float>(1.0), static_cast<Float>(0.5), mass, b5, c5, 0xFF,
-                          &info, MultiRHS ? site_spinor / Ls : 0);
+        hops<Float, true>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients, 0xFF, &info,
+                          MultiRHS ? site_spinor / Ls : 0);
     } else {
-        hops<Float>(site_out, d_in, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false, static_cast<Float>(1.0),
-                    static_cast<Float>(0.5), mass, b5, c5);
+        hops<Float>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients);
     }
     #pragma unroll
     for (int s = 0; s < NSpin; ++s) {

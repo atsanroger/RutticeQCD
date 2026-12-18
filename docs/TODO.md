@@ -473,7 +473,7 @@ pass of its own.
 
 - `DeviceBasis::pv_eo_coarse_vectors` computes s and t̂ again that `pv_eo` has just made; they
   could be restricted there. Estimated 2026-11-13 from the nsys profile of the 24³×48 setup (T_ms_S
-  m 0.001): every kernel that makes s and t̂ (`mdwf_dslash_1pass`, `hop_kernel`, `parity_copy`,
+  m 0.001): every kernel that makes s and t̂ (`mdwf_dslash_1pass`, `hop_kernel`, `even_odd_copy`,
   `fold_fill`) sums to about 2.3 s over the whole setup, both calls together (the second about
   half), and the second call restricts 32 pairs of vectors per cycle with levels, about 0.3 s
   (10 ms per launch, three cycles): about 2 s of 204 s, 1%. Not worth it for the time (rule 2 of item 18: below 5% end to end).
@@ -1310,8 +1310,6 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   mask of neighbor terms. SAP masks the terms that leave a block at run time, so on 4⁴ blocks
   about a quarter of the loads go unused (estimate). Loading under the test may also lose the
   overlap of the four loads; measure the SAP time both ways before changing it.
-- **`hops()` takes 18 arguments.** The ones fixed for a launch (dims, bc, one parity or not, Ls,
-  kappa, mass, b5, c5) could travel as one struct; six callers and four kernels change with it.
 - **The kernels index a vector with an int** (`aosoa.cuh`), so one vector holds at most 2^31
   reals: 8.9e7 five-dimensional sites, e.g. less than 48³×96 at Ls 12 on the whole lattice.
   `DeviceSpinor::new` refuses a larger field. Indexing with `size_t` lifts it at the cost of

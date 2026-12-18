@@ -125,12 +125,12 @@ void bridge_cuda_clover_insertion(
 }
 
 void bridge_cuda_clover_log_det_insertion(
-    double* d_b_lo, double* d_b_hi, const double* d_t_inv, double coef, int parity, const int* dims,
+    double* d_b_lo, double* d_b_hi, const double* d_t_inv, double coef, int even_odd, const int* dims,
     cudaStream_t stream)
 {
     const auto g = geometry(dims, ONE);
     bridge_cuda::clover_log_det_insertion_kernel<<<get_grid_size(static_cast<size_t>(g.vol)), BLOCK_SIZE, 0, stream>>>(
-        d_b_lo, d_b_hi, d_t_inv, coef, parity, g);
+        d_b_lo, d_b_hi, d_t_inv, coef, even_odd, g);
 }
 
 void bridge_cuda_clover_leaves(

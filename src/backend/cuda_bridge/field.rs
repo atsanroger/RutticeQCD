@@ -631,7 +631,7 @@ impl DeviceParities {
         // SAFETY: the fields hold the sites of one parity and of the whole lattice with the same
         // `ls` and as many vectors; the kernel writes one of them and reads the other.
         unsafe {
-            T::parity_copy(
+            T::even_odd_copy(
                 half.data.ptr,
                 full.data.ptr,
                 &geometry,

@@ -66,7 +66,7 @@ for periodic, antiperiodic and Dirichlet boundaries:
   Neff's alpha. `bridge_cuda_fifth_gemm` is a matrix product in the fifth dimension, in double
   precision on the tensor cores (hand-written `mma` PTX).
 - `bridge_cuda_hop` with Ls = 1 and `bridge_cuda_clover_term` on one parity: the even-odd blocks
-  of the Wilson and clover operators. `bridge_cuda_parity_copy`.
+  of the Wilson and clover operators. `bridge_cuda_even_odd_copy`.
 - `bridge_cuda_gamma5`; `bridge_cuda_blas_*`: axpy, scal, complex axpy and aypx, norm and
   inner product, and the rotation of a set of vectors (`bridge_cuda_blas_rotate_*`), for any
   number of vectors in one call; the Gram matrix of two sets (`bridge_cuda_blas_gram_*`, 37 × 6

@@ -13,17 +13,17 @@ extern "C" {
 // =========================================================================
 
 // out = T in: d_clover holds the blocks of T, or of its inverse (fermion/clover.cuh); on the
-// whole lattice (parity < 0) or on the sites of one parity.
+// whole lattice (even_odd < 0) or on the even or the odd sites.
 void bridge_cuda_clover_term_f32(
     float* d_out, const float* d_in, const float* d_clover,
-    const BridgeCudaGeometry* geom, int parity, int vectors, cudaStream_t stream
+    const BridgeCudaGeometry* geom, int even_odd, int vectors, cudaStream_t stream
 );
 
 // out = T in: d_clover holds the blocks of T, or of its inverse (fermion/clover.cuh); on the
-// whole lattice (parity < 0) or on the sites of one parity.
+// whole lattice (even_odd < 0) or on the even or the odd sites.
 void bridge_cuda_clover_term_f64(
     double* d_out, const double* d_in, const double* d_clover,
-    const BridgeCudaGeometry* geom, int parity, int vectors, cudaStream_t stream
+    const BridgeCudaGeometry* geom, int even_odd, int vectors, cudaStream_t stream
 );
 
 // =========================================================================
@@ -45,7 +45,7 @@ void bridge_cuda_mdwf_dslash_1pass_f64(
 // The parts of the MDWF operator (fermion/mdwf.cuh): the plain operator, Dirac representation.
 
 // out = H (b - c Y) in, or with H^dag (fermion/hops.cuh): on the whole lattice
-// (target_parity < 0), or out on the sites of parity target_parity and in on the others. The
+// (out_sites < 0), or out on the even or the odd sites (out_sites) and in on the others. The
 // hop between the parities of the Wilson and clover operators (Ls = 1, b = 1, c = 0) and of
 // the domain-wall operator (kappa = 1/2, its b and c). With d_from not null, d_from - that;
 // with d_clover not null as well (Ls = 1), T d_from + H in, T the clover blocks of d_clover:
@@ -53,7 +53,7 @@ void bridge_cuda_mdwf_dslash_1pass_f64(
 void bridge_cuda_hop_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, cudaStream_t stream
+    int dagger, int out_sites, int vectors, cudaStream_t stream
 );
 
 // The four-dimensional operator on the blocks of one color (fermion/hops.cuh, SAPBlockCut; cut:
@@ -92,16 +92,16 @@ void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, con
 // Several processes (fermion/hops.cuh, CommInfo). The hops of bridge_cuda_hop and D of
 // bridge_cuda_mdwf_dslash_1pass on the bulk of the output (BulkSites) or on its boundary
 // (BoundarySites, the neighbor terms from other processes from the buffers of `info`); and the buffer of one
-// face out of the input field (on the whole lattice for in_parity < 0).
+// face out of the input field (on the whole lattice for in_sites < 0).
 void bridge_cuda_hop_part_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
+    int dagger, int out_sites, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream);
 void bridge_cuda_hop_part_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
+    int dagger, int out_sites, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream);
 void bridge_cuda_mdwf_dslash_part_f32(
     float* d_out, const float* d_in, const float* d_gauge,
@@ -169,7 +169,7 @@ void bridge_cuda_fifth_gemm_tf32_f32(
 int bridge_cuda_hop_gemm_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, cudaStream_t stream
+    int dagger, int out_sites, int vectors, cudaStream_t stream
 );
 
 // The hops and the product in one pass (fermion/fifth_gemm.cuh, hop_gemm_kernel):
@@ -179,7 +179,7 @@ int bridge_cuda_hop_gemm_f32(
 int bridge_cuda_hop_gemm_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
-    int dagger, int target_parity, int vectors, cudaStream_t stream
+    int dagger, int out_sites, int vectors, cudaStream_t stream
 );
 
 // =========================================================================

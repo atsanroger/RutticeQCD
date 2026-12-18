@@ -160,7 +160,7 @@ pub trait DeviceReal:
         inp: *const Self,
         clover: *const Self,
         geometry: *const Geometry,
-        parity: i32,
+        even_odd: i32,
         vectors: i32,
     );
     unsafe fn mdwf_dslash(
@@ -183,7 +183,7 @@ pub trait DeviceReal:
         b5: f64,
         c5: f64,
         dagger: i32,
-        target_parity: i32,
+        out_sites: i32,
         vectors: i32,
     );
     unsafe fn mdwf_fifth(
@@ -211,7 +211,7 @@ pub trait DeviceReal:
         b5: f64,
         c5: f64,
         dagger: i32,
-        target_parity: i32,
+        out_sites: i32,
         vectors: i32,
     ) -> bool;
     unsafe fn fifth_gemm(
@@ -223,11 +223,11 @@ pub trait DeviceReal:
         ls: i32,
     );
     unsafe fn gamma5(out: *mut Self, inp: *const Self, sites: i32, ls: i32, reflect: i32);
-    unsafe fn parity_copy(
+    unsafe fn even_odd_copy(
         half: *mut Self,
         full: *mut Self,
         geometry: *const Geometry,
-        parity: i32,
+        even_odd: i32,
         to_half: i32,
         vectors: i32,
     );
@@ -251,7 +251,7 @@ pub trait DeviceReal:
         n: i32,
         dims: *const i32,
         ls: i32,
-        parity: i32,
+        even_odd: i32,
         gamma: *const i32,
         neighbor: i32,
         block: *const i32,
@@ -266,7 +266,7 @@ pub trait DeviceReal:
         n: i32,
         dims: *const i32,
         ls: i32,
-        parity: i32,
+        even_odd: i32,
         gamma: *const i32,
         vectors: i32,
     );
@@ -282,7 +282,7 @@ pub trait DeviceReal:
         odd: *const u32,
         n_coarse: i32,
         dim: i32,
-        parity: i32,
+        even_odd: i32,
         minus: i32,
         gamma5: i32,
         vectors: i32,
@@ -323,7 +323,7 @@ pub trait DeviceReal:
 /// `DeviceReal` for one type, on the functions of that precision.
 macro_rules! device_real {
     ($t:ty: $clover_term:ident, $mdwf:ident, $hop:ident,
-     $fifth:ident, $gemm:ident, $hop_gemm:ident, $gamma5:ident, $parity_copy:ident, $scal:ident,
+     $fifth:ident, $gemm:ident, $hop_gemm:ident, $gamma5:ident, $even_odd_copy:ident, $scal:ident,
      $caxpy:ident, $caypx:ident, $walls:ident, $restrict:ident, $prolong:ident, $pass:ident,
      $coarse_gamma5:ident, $hop_faces:ident, $fill:ident, $rotate:ident) => {
         extern "C" {
@@ -332,7 +332,7 @@ macro_rules! device_real {
                 inp: *const $t,
                 clover: *const $t,
                 geometry: *const Geometry,
-                parity: i32,
+                even_odd: i32,
                 vectors: i32,
                 stream: *mut c_void,
             );
@@ -357,7 +357,7 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                target_parity: i32,
+                out_sites: i32,
                 vectors: i32,
                 stream: *mut c_void,
             );
@@ -386,7 +386,7 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                target_parity: i32,
+                out_sites: i32,
                 vectors: i32,
                 stream: *mut c_void,
             ) -> i32;
@@ -407,11 +407,11 @@ macro_rules! device_real {
                 reflect: i32,
                 stream: *mut c_void,
             );
-            fn $parity_copy(
+            fn $even_odd_copy(
                 half: *mut $t,
                 full: *mut $t,
                 geometry: *const Geometry,
-                parity: i32,
+                even_odd: i32,
                 to_half: i32,
                 vectors: i32,
                 stream: *mut c_void,
@@ -437,7 +437,7 @@ macro_rules! device_real {
                 n: i32,
                 dims: *const i32,
                 ls: i32,
-                parity: i32,
+                even_odd: i32,
                 gamma: *const i32,
                 neighbor: i32,
                 block: *const i32,
@@ -453,7 +453,7 @@ macro_rules! device_real {
                 n: i32,
                 dims: *const i32,
                 ls: i32,
-                parity: i32,
+                even_odd: i32,
                 gamma: *const i32,
                 vectors: i32,
                 stream: *mut c_void,
@@ -470,7 +470,7 @@ macro_rules! device_real {
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
-                parity: i32,
+                even_odd: i32,
                 minus: i32,
                 gamma5: i32,
                 vectors: i32,
@@ -540,10 +540,10 @@ macro_rules! device_real {
                 inp: *const Self,
                 clover: *const Self,
                 geometry: *const Geometry,
-                parity: i32,
+                even_odd: i32,
                 vectors: i32,
             ) {
-                $clover_term(out, inp, clover, geometry, parity, vectors, STREAM)
+                $clover_term(out, inp, clover, geometry, even_odd, vectors, STREAM)
             }
             unsafe fn mdwf_dslash(
                 out: *mut Self,
@@ -567,24 +567,12 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                target_parity: i32,
+                out_sites: i32,
                 vectors: i32,
             ) {
                 $hop(
-                    out,
-                    inp,
-                    gauge,
-                    from,
-                    clover,
-                    geometry,
-                    kappa,
-                    mass,
-                    b5,
-                    c5,
-                    dagger,
-                    target_parity,
-                    vectors,
-                    STREAM,
+                    out, inp, gauge, from, clover, geometry, kappa, mass, b5, c5, dagger,
+                    out_sites, vectors, STREAM,
                 )
             }
             unsafe fn mdwf_fifth(
@@ -613,23 +601,12 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                target_parity: i32,
+                out_sites: i32,
                 vectors: i32,
             ) -> bool {
                 $hop_gemm(
-                    out,
-                    inp,
-                    gauge,
-                    from,
-                    matrix,
-                    geometry,
-                    mass,
-                    b5,
-                    c5,
-                    dagger,
-                    target_parity,
-                    vectors,
-                    STREAM,
+                    out, inp, gauge, from, matrix, geometry, mass, b5, c5, dagger, out_sites,
+                    vectors, STREAM,
                 ) != 0
             }
             unsafe fn fifth_gemm(
@@ -645,15 +622,15 @@ macro_rules! device_real {
             unsafe fn gamma5(out: *mut Self, inp: *const Self, sites: i32, ls: i32, reflect: i32) {
                 $gamma5(out, inp, sites, ls, reflect, STREAM)
             }
-            unsafe fn parity_copy(
+            unsafe fn even_odd_copy(
                 half: *mut Self,
                 full: *mut Self,
                 geometry: *const Geometry,
-                parity: i32,
+                even_odd: i32,
                 to_half: i32,
                 vectors: i32,
             ) {
-                $parity_copy(half, full, geometry, parity, to_half, vectors, STREAM)
+                $even_odd_copy(half, full, geometry, even_odd, to_half, vectors, STREAM)
             }
             unsafe fn walls(
                 out: *mut Self,
@@ -677,7 +654,7 @@ macro_rules! device_real {
                 n: i32,
                 dims: *const i32,
                 ls: i32,
-                parity: i32,
+                even_odd: i32,
                 gamma: *const i32,
                 neighbor: i32,
                 block: *const i32,
@@ -693,7 +670,7 @@ macro_rules! device_real {
                     n,
                     dims,
                     ls,
-                    parity,
+                    even_odd,
                     gamma,
                     neighbor,
                     block,
@@ -710,12 +687,12 @@ macro_rules! device_real {
                 n: i32,
                 dims: *const i32,
                 ls: i32,
-                parity: i32,
+                even_odd: i32,
                 gamma: *const i32,
                 vectors: i32,
             ) {
                 $prolong(
-                    fine, coarse, p, coarse_of, n_coarse, n, dims, ls, parity, gamma, vectors,
+                    fine, coarse, p, coarse_of, n_coarse, n, dims, ls, even_odd, gamma, vectors,
                     STREAM,
                 )
             }
@@ -731,7 +708,7 @@ macro_rules! device_real {
                 odd: *const u32,
                 n_coarse: i32,
                 dim: i32,
-                parity: i32,
+                even_odd: i32,
                 minus: i32,
                 gamma5: i32,
                 vectors: i32,
@@ -748,7 +725,7 @@ macro_rules! device_real {
                     odd,
                     n_coarse,
                     dim,
-                    parity,
+                    even_odd,
                     minus,
                     gamma5,
                     vectors,
@@ -806,14 +783,14 @@ macro_rules! device_real {
 
 device_real!(f32: bridge_cuda_clover_term_f32, bridge_cuda_mdwf_dslash_1pass_f32, bridge_cuda_hop_f32,
     bridge_cuda_mdwf_fifth_f32, bridge_cuda_fifth_gemm_f32, bridge_cuda_hop_gemm_f32, bridge_cuda_gamma5_f32,
-    bridge_cuda_parity_copy_f32, bridge_cuda_blas_scal_f32, bridge_cuda_blas_caxpy_f32,
+    bridge_cuda_even_odd_copy_f32, bridge_cuda_blas_scal_f32, bridge_cuda_blas_caxpy_f32,
     bridge_cuda_blas_caypx_f32,
     bridge_cuda_walls_f32, bridge_cuda_fold_restrict_f32, bridge_cuda_fold_prolong_f32,
     bridge_cuda_coarse_pass_f32, bridge_cuda_coarse_gamma5_f32, bridge_cuda_hop_faces_f32,
     bridge_cuda_fold_fill_f32, bridge_cuda_blas_rotate_f32);
 device_real!(f64: bridge_cuda_clover_term_f64, bridge_cuda_mdwf_dslash_1pass_f64, bridge_cuda_hop_f64,
     bridge_cuda_mdwf_fifth_f64, bridge_cuda_fifth_gemm_f64, bridge_cuda_hop_gemm_f64, bridge_cuda_gamma5_f64,
-    bridge_cuda_parity_copy_f64, bridge_cuda_blas_scal_f64, bridge_cuda_blas_caxpy_f64,
+    bridge_cuda_even_odd_copy_f64, bridge_cuda_blas_scal_f64, bridge_cuda_blas_caxpy_f64,
     bridge_cuda_blas_caypx_f64,
     bridge_cuda_walls_f64, bridge_cuda_fold_restrict_f64, bridge_cuda_fold_prolong_f64,
     bridge_cuda_coarse_pass_f64, bridge_cuda_coarse_gamma5_f64, bridge_cuda_hop_faces_f64,

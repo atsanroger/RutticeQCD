@@ -24,16 +24,18 @@ __global__ void hop_force_kernel(
     const double* __restrict__ d_zeta, const double* __restrict__ d_eta,
     const double* __restrict__ d_g5zeta, const double* __restrict__ d_g5eta,
     const double* __restrict__ d_gauge, int link_rows,
-    int nx, int ny, int nz, int nt,
-    double bcx, double bcy, double bcz, double bct,
-    int Ls, double coef,
+    HopLattice<double> lattice, double coef,
     CommInfo<double> h_eta = {}, CommInfo<double> h_g5zeta = {})
 {
-    const int sites = nx * ny * nz * nt;
+    // A copy in registers: a pointer into lattice would put it in local memory.
+    const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
+    const int Ls = lattice.Ls, sites = dims[0] * dims[1] * dims[2] * dims[3];
+    // The forward hop alone, with coefficient +1: kappa -1, b 1, c 0.
+    const HopCoefficients<double> forward{1.0, -1.0, 0.0, 1.0, 0.0};
+    // The whole lattice as a constant: the compiler then drops the even/odd branches in hops.
+    lattice.out_sites = WholeLattice;
     for (const size_t index : GridStride(sites)) {
         const int site = static_cast<int>(index);
-        const int dims[NDim] = {nx, ny, nz, nt};
-        const double bc[NDim] = {bcx, bcy, bcz, bct};
         int xc[NDim];
         site_to_coords(site, xc, dims);
         auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int s_slice) {
@@ -50,8 +52,8 @@ __global__ void hop_force_kernel(
                 // The forward hop of eta and of gamma5 zeta: U (1 - gamma_mu) w(x + mu), with the
                 // boundary sign (kappa = -1 makes the coefficient of hops +1).
                 double h1[NSpin][NColor][NComplex] = {{{0}}}, h2[NSpin][NColor][NComplex] = {{{0}}};
-                hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_eta);
-                hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_slice, Ls, dims, bc, false, 1.0, -1.0, 0.0, 1.0, 0.0, 1 << mu, &h_g5zeta);
+                hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_slice, lattice, forward, 1 << mu, &h_eta);
+                hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_slice, lattice, forward, 1 << mu, &h_g5zeta);
                 double z[NSpin][NColor][NComplex], e[NSpin][NColor][NComplex];
                 load(z, d_zeta, s_slice);
                 load(e, d_g5eta, s_slice);

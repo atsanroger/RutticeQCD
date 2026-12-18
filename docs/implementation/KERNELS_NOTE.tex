@@ -234,7 +234,7 @@ least for 32 doubles. This is the XOR seen in the code; the face buffers of seve
 \code{gamma5}:&\quad \text{out}_s = \gamma_5\,\text{in}_s,\ \text{or with reflection}\ \text{out}_s = \gamma_5\,\text{in}_{L_s-1-s}\ (\Gamma_5=\gamma_5R),\\
 \code{walls} (\to4d):&\quad q = P_-\psi_{s_-} + P_+\psi_{s_+},\qquad (s_-,s_+)=(0,L_s-1)\ \text{for the propagator},\\
 \code{walls} (\gets4d):&\quad \psi_{s_-} = P_-\eta,\ \psi_{s_+}=P_+\eta,\\
-\code{parity\_copy}:&\quad \text{half}[n_{\text{half}}] \leftrightarrow \text{whole}[n].
+\code{even\_odd\_copy}:&\quad \text{half}[n_{\text{half}}] \leftrightarrow \text{whole}[n].
 \end{align}
 
 %======================================================================
@@ -544,6 +544,14 @@ condition number, so where a pivot is below $10^{-12}$ of its diagonal the kerne
 site and \code{fold\_orthonormalize\_kernel} redoes it by modified Gram–Schmidt. The folded P holds
 half of every inner product, so the result is scaled by $1/\sqrt2$.
 
+The Gram matrix $G$ is computed from tiles of 32 columns of $W$ in shared memory, one row of the
+tile for each vector $i$. The threads of a warp compute $G_{ij}$ for consecutive $j$, so at one
+step they read element $e$ of rows $j, j+1, \dots, j+31$. Shared memory has 32 banks of 4 bytes.
+A row of 32 complex doubles is 64 doubles, 512 bytes, a multiple of the 128 bytes of the banks;
+element $e$ of every row would then be in the same bank. The rows hold 65 doubles instead. Row
+$j$ starts at word $130\,j$, in bank $2j \bmod 32$, so the 32 threads fall on 16 bank pairs, two
+threads each, the least for 8-byte reads.
+
 %======================================================================
 \section{The multigrid: the coarse operator}
 
@@ -667,6 +675,12 @@ thread $t$ holds the rows $t, t+T, t+2T,\dots$:
 &\quad \text{row}_r \leftarrow \text{row}_r - a_{rk}\,\text{row}_k\quad(r\ne k).
 \end{align}
 A zero pivot sets a failure flag (a singular block).
+
+The scratch $[A\,|\,1]$ is a $\text{dim}\times2\,\text{dim}$ complex matrix in global memory, kept
+column after column: element $(r,c)$ is at complex offset $c\,\text{dim}+r$. The threads of a warp
+hold consecutive rows $r$, so at each step of the elimination they read consecutive addresses of
+one column, one transaction for the warp. Kept row after row, the 32 reads would be
+$2\,\text{dim}$ complex numbers apart, 32 transactions.
 
 \subsection{\code{blocks\_abs\_inverse\_gamma5\_kernel}: $|H|^{-1}$ by Jacobi}
 

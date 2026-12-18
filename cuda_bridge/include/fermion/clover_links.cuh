@@ -297,13 +297,13 @@ __global__ void clover_insertion_kernel(
     }
 }
 
-// The insertion of the derivative of -2 ln |det T| on the sites of `parity` (x + y + z + t of the
-// local coordinates; the caller turns the global parity into it): the pairs (T^-1 e_k, e_k) of
+// The insertion of the derivative of -2 ln |det T| on the sites with (x + y + z + t) % 2 = `even_odd` (in the
+// local coordinates; the caller turns the global one into it): the pairs (T^-1 e_k, e_k) of
 // the twelve unit vectors, A_ij = sum_s G_(s,col s) conj((T^-1)_(s j, col_s i)). t_inv are the
 // blocks of T^-1 of the local lattice; g the local lattice (depths 0).
 __global__ void clover_log_det_insertion_kernel(
     double* __restrict__ b_lo, double* __restrict__ b_hi,
-    const double* __restrict__ t_inv, double coef, int parity, StoutGeometry g)
+    const double* __restrict__ t_inv, double coef, int even_odd, StoutGeometry g)
 {
     for (const size_t index : GridStride(g.vol)) {
         const int here = static_cast<int>(index);
@@ -314,7 +314,7 @@ __global__ void clover_log_det_insertion_kernel(
             r /= g.local[mu];
             sum += c[mu];
         }
-        if (sum % 2 != parity) continue;
+        if (sum % 2 != even_odd) continue;
         for (int plane = 0; plane < NFieldStrength; ++plane) {
             int mu, nu;
             plane_of(plane, mu, nu);

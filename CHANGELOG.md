@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- CUDA: the hops take their lattice and coefficients as two structs, `HopLattice` (extents,
+  boundary conditions, Ls, the sites of the output) and `HopCoefficients` (sign, kappa, mass, b5,
+  c5), made by the launchers (`hop_lattice` from the geometry); `hops()`, `hop_kernel`,
+  `hop_gemm_kernel`, `hop_faces_kernel` (with `AggregateBlock`), `mdwf_dslash_1pass_kernel` and
+  `hop_force_kernel` no longer take nx, ny, nz, nt, bcx, ... one by one. "Parity" is gone from the
+  CUDA code: the sites of a field or of an output are `EvenOdd` (`EvenSites`, `OddSites`,
+  `WholeLattice`, `aosoa.cuh`), `target_parity` is `out_sites`, `one_parity` is `half_lattice`,
+  the copy between a half and a whole field `even_odd_copy` (was `parity_copy`). In
+  `hop_gemm_kernel`, `live` is `site_in_lattice`. `hops()` branches with `if constexpr ... else`
+  in place of `continue` and `return`. The kernels copy the arrays of the structs into local
+  arrays, and those with a fixed sign, kappa or set of sites (`mdwf_dslash_1pass_kernel`,
+  `hop_faces_kernel`, `hop_gemm_kernel`, `hop_force_kernel`) set them as constants before
+  `hops()`: a pointer into a parameter, or a value known only at run time, put spinors in local
+  memory (hop_faces_kernel<float> 6 times slower). Registers, stack and spills are those of
+  before for every kernel but `hop_kernel`, whose registers moved by up to 18, with no spill.
+- CUDA setup kernels: `blocks_inverse_kernel` keeps its scratch [A | 1] column after column, so
+  the threads of a warp read consecutive addresses (3.0 s to 0.8 s in the 24³×48, Ls = 8 setup);
+  the tile of `fold_orthonormalize_cholesky_kernel` has rows of 65 doubles, against bank
+  conflicts in the Gram matrix (6.0 s to 3.3 s). The setup takes 254 s against 259 s under nsys.
+- `cuda_bridge/tools/ptxas_table.py`: registers, stack and spills of every kernel with the flags
+  of the release build, and the kernels that differ from a table made before.
 - Names: the sites a hop launch computes are `AllSites`, `BulkSites` and `BoundarySites`
   (`enum Sites`, was `Part` with `Whole`, `Interior`, `Surface`), as Bridge++'s bulk and
   boundary; `CommInfo` lists `boundary` sites, `on_boundary` tests a site, and the CPU sweep's
