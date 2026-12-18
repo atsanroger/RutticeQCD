@@ -2924,7 +2924,7 @@ fn test_run_domain_wall_multigrid_runs_on_the_device() {
 /// Γ5 D (`FermionOp`) on the whole lattice; the even-odd Pauli-Villars operator Ã in both forms
 /// on the even part of `psi`, and its adjoint; and |psi|², summed over the processes. The fields
 /// come back on the host, the even ones put into a whole field.
-fn mdwf_results(
+fn mdwf_results<T: DeviceReal>(
     lat: &Arc<Lattice>,
     u: &Field<f64, Gauge>,
     psi: &Psi,
@@ -2932,10 +2932,10 @@ fn mdwf_results(
     alpha: f64,
 ) -> (Vec<Psi>, f64) {
     use ruttice::fermion::SplitParity;
-    let mut d = CudaMdwf::<f64>::new(lat, params).unwrap();
+    let mut d = CudaMdwf::<T>::new(lat, params).unwrap();
     d.set_gauge(u).unwrap();
     d.set_alpha(alpha);
-    let mut pv = CudaMdwf::<f64>::new(
+    let mut pv = CudaMdwf::<T>::new(
         lat,
         MdwfParams {
             mass: 1.0,
@@ -2945,7 +2945,7 @@ fn mdwf_results(
     .unwrap();
     pv.set_gauge(u).unwrap();
     pv.set_alpha(alpha);
-    let x = DeviceSpinor::from_host(psi).unwrap();
+    let x = DeviceSpinor::<T>::from_host(psi).unwrap();
     let mut out = Vec::new();
     for variant in [Variant::D, Variant::Dagger, Variant::Gamma5D] {
         let mut y = x.zeros_like();
@@ -2975,9 +2975,16 @@ fn mdwf_results(
 /// On several processes, each with its device (here threads of a `LocalComm` on one device),
 /// the domain-wall operator gives what it gives on one, bit for bit: the faces carry the half
 /// spinors of the neighbor terms and the boundary kernel sums every neighbor term of a site in the order of one process.
-/// Cut along t, along x and t, and along every direction (local extents 2 in x, y, z).
+/// Cut along t, along x and t, and along every direction (local extents 2 in x, y, z). In both
+/// precisions: the even-odd operators go through hop_gemm_kernel, whose single precision has
+/// its own code.
 #[test]
 fn test_comm_mdwf_on_several_processes_is_mdwf_on_one() {
+    comm_mdwf_on_several_processes_is_mdwf_on_one::<f64>();
+    comm_mdwf_on_several_processes_is_mdwf_on_one::<f32>();
+}
+
+fn comm_mdwf_on_several_processes_is_mdwf_on_one<T: DeviceReal>() {
     let global = [4, 4, 4, 8];
     let whole = Lattice::single_node(global);
     let u = random_gauge(&whole, 411);
@@ -2991,12 +2998,12 @@ fn test_comm_mdwf_on_several_processes_is_mdwf_on_one() {
             boundary,
         };
         let psi = random_fifth(&whole, params.ls, 412);
-        let (one, norm) = mdwf_results(&whole, &u, &psi, params, alpha);
+        let (one, norm) = mdwf_results::<T>(&whole, &u, &psi, params, alpha);
         for grid in [[1, 1, 1, 2], [2, 1, 1, 2], [2, 2, 2, 2]] {
             let parts = ruttice::LocalComm::run(global, grid, |lat| {
                 let u = ruttice::local_part(&u, &lat);
                 let psi = ruttice::local_part(&psi, &lat);
-                let (fields, n) = mdwf_results(&lat, &u, &psi, params, alpha);
+                let (fields, n) = mdwf_results::<T>(&lat, &u, &psi, params, alpha);
                 (
                     fields
                         .iter()

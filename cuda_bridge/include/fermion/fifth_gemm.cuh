@@ -276,6 +276,11 @@ __global__ void fifth_gemm_columns_kernel(
 // Fused hop + fifth-dimension GEMM: out = M H (b - c Y) in, or from - that (H^dag for sign = -1).
 // Index == Lexical acts on the whole lattice; EvenOdd writes lattice.out_even_odd and reads the other.
 //
+// Several processes (`ComputedSites`, as hop_kernel): BulkSites writes the sites none of whose
+// neighbor terms comes from another process, BoundarySites the sites info.boundary lists, which
+// take the terms across a cut from the buffers of `info`. The product by M is that of the site, so
+// each part gives what the whole launch gives at its sites.
+//
 // Execution & constraints:
 // - Grid: blockIdx.y indexes field vectors. Block: (sites_in_block, Ls), one thread per (site, s).
 // - Constraints: sites_in_block % 4 == 0; (sites_in_block * Ls) % 32 == 0 in FP64 (whole warps).
@@ -284,7 +289,8 @@ __global__ void fifth_gemm_columns_kernel(
 //   FP32 threads sum their own s-slice rows directly.
 //
 // Shared memory:
-// - Size: tile [2*Ls * 12*sites_in_block] + M [8*EightRowTiles * (m_shared_row_stride in FP64 | m_row_stride in FP32)].
+// - Size: tile [2*Ls * 12*sites_in_block] + M [8*EightRowTiles * (m_shared_row_stride in FP64 | m_row_stride in FP32)],
+//   then in FP64 with a part of the sites the site of each column [sites_in_block int] (hop_gemm_shared).
 // - Tile swizzle: column ^ (8 * (row & 1)) lowers FP64 MMA 4x8 bank conflicts from 4-way to 2-way
 //   (minimum for 8-byte accesses), and keeps warp writes at the same 2-way minimum (one row parity per warp).
 //
@@ -293,14 +299,27 @@ __global__ void fifth_gemm_columns_kernel(
 // - FP64: <= 168 regs with block <= HopGemmThreadsDouble (0 spill via sequential hops; 128 spills ~4 KB).
 constexpr int HopGemmThreadsDouble = 192;
 
-template <typename Float, int EightRowTiles, SiteIndex Index, int SitesInBlock = 0>
+// The shared memory of hop_gemm_kernel.
+template <typename Float>
+__host__ __device__ __forceinline__ size_t hop_gemm_shared(int Ls, int sites_in_block, int ComputedSites)
+{
+    const int rows = 2 * Ls, eight_row_tiles = (rows + 7) / 8;
+    const int m_stride = (sizeof(Float) == 8) ? (rows + 15) / 16 * 16 : (rows + 3) / 4 * 4;
+    const size_t tile = static_cast<size_t>(rows) * NSpinorHalf * sites_in_block * sizeof(Float);
+    const size_t m = static_cast<size_t>(8 * eight_row_tiles * m_stride) * sizeof(Float);
+    const bool site_list = (sizeof(Float) == 8 && ComputedSites != AllSites);
+    return tile + m + (site_list ? sites_in_block * sizeof(int) : 0);
+}
+
+template <typename Float, int EightRowTiles, SiteIndex Index, int SitesInBlock = 0, int ComputedSites = AllSites>
 __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDouble, 2) hop_gemm_kernel(
     Float* d_out,
     const Float* __restrict__ d_in,
     const Float* __restrict__ d_gauge, int link_rows,
     const Float* d_from,
     const Float* __restrict__ d_m,
-    HopLattice<Float> lattice, HopCoefficients<Float> coefficients)
+    HopLattice<Float> lattice, HopCoefficients<Float> coefficients,
+    CommInfo<Float> info)
 {
     const int Ls = lattice.Ls;
     // A copy in registers: a pointer into lattice would put it in local memory.
@@ -332,10 +351,13 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     const int s_slice = threadIdx.y;
     constexpr bool half_lattice = (Index == SiteIndex::EvenOdd);
     const int sites = (half_lattice ? dims[0] / 2 : dims[0]) * dims[1] * dims[2] * dims[3];
-    const int site = blockIdx.x * sites_in_block + site_in_block;
-    // A thread past the last site still takes part: no thread leaves before the barrier, and
-    // none of a warp before its mma. It only writes nothing.
-    const bool has_site = (site < sites);
+    // The site's place among the sites of the launch: all sites, or the boundary list.
+    const int position = blockIdx.x * sites_in_block + site_in_block;
+    const int computed = (ComputedSites == BoundarySites) ? info.boundary_sites : sites;
+    // A thread past the last site, or on the boundary in the bulk part, still takes part: no
+    // thread leaves before the barrier, and none of a warp before its mma. It only writes nothing.
+    bool has_site = (position < computed);
+    const int site = (ComputedSites == BoundarySites && has_site) ? info.boundary[position] : position;
     const size_t floats_before_vector = (gridDim.y == 1) ? 0 : blockIdx.y * floats_per_vector(sites, Ls);
     d_out += floats_before_vector;
     d_in += floats_before_vector;
@@ -350,9 +372,15 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
             } else {
                 site_to_coords(site, xc, dims);
             }
+            if constexpr (ComputedSites == BulkSites) has_site = !on_boundary(info, xc, dims);
             // kappa 1/2 as a constant, so that the compiler multiplies by it at compile time.
             coefficients.kappa = static_cast<Float>(0.5);
-            hops<Float, false, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients);
+            if constexpr (ComputedSites == BoundarySites) {
+                hops<Float, true, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients,
+                                         0xFF, &info, blockIdx.y);
+            } else if (has_site) {
+                hops<Float, false, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients);
+            }
         }
         // The upper two spin components are row 2 s, the lower two row 2 s + 1.
         #pragma unroll
@@ -361,12 +389,18 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
             tile[row * width + (column ^ (8 * (row & 1)))] = (&site_out[0][0][0])[k];
         }
     }
+    // With a part of the sites in double precision, the site of each column of the tile, -1 for
+    // none: the warps of the product write the columns of other threads.
+    int* column_site = reinterpret_cast<int*>(m_shared + 8 * EightRowTiles * m_shared_row_stride);
+    if constexpr (sizeof(Float) == 8 && ComputedSites != AllSites) {
+        if (s_slice == 0) column_site[site_in_block] = has_site ? site : -1;
+    }
     __syncthreads();
 
-    // Where real `column` of row `row` of the block goes in the fields.
-    auto in_field = [&](int row, int column) {
-        const int float_in_spinor = column / sites_in_block + NSpinorHalf * (row % 2);
-        return aosoa_5d_idx(float_in_spinor, row / 2, Ls, blockIdx.x * sites_in_block + column % sites_in_block);
+    // Where real `comp` of the upper (row even) or lower (row odd) half of row `row` of site `at`
+    // goes in the fields.
+    auto in_field = [&](int row, int comp, int at) {
+        return aosoa_5d_idx(comp + NSpinorHalf * (row % 2), row / 2, Ls, at);
     };
 
     if constexpr (sizeof(Float) == 8) {
@@ -403,8 +437,11 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
                 #pragma unroll
                 for (int i = 0; i < 2; ++i) {
                     const int column = first_column + (lane % 4) * 2 + i;
-                    if (row < rows && blockIdx.x * sites_in_block + column % sites_in_block < sites) {
-                        const int field_index = in_field(row, column);
+                    int at = blockIdx.x * sites_in_block + column % sites_in_block;
+                    if constexpr (ComputedSites != AllSites) at = column_site[column % sites_in_block];
+                    const bool written = (ComputedSites != AllSites) ? (at >= 0) : (at < sites);
+                    if (row < rows && written) {
+                        const int field_index = in_field(row, column / sites_in_block, at);
                         d_out[field_index] = (d_from != nullptr) ? d_from[field_index] - sum[row_tile][i] : sum[row_tile][i];
                     }
                 }
@@ -417,8 +454,8 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         if (d_from != nullptr && has_site) {
             #pragma unroll
             for (int comp = 0; comp < NSpinorHalf; ++comp) {
-                from_upper[comp] = d_from[in_field(2 * s_slice, comp * sites_in_block + site_in_block)];
-                from_lower[comp] = d_from[in_field(2 * s_slice + 1, comp * sites_in_block + site_in_block)];
+                from_upper[comp] = d_from[in_field(2 * s_slice, comp, site)];
+                from_lower[comp] = d_from[in_field(2 * s_slice + 1, comp, site)];
             }
         }
         Float upper[NSpinorHalf], lower[NSpinorHalf];
@@ -443,8 +480,8 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         if (has_site) {
             #pragma unroll
             for (int comp = 0; comp < NSpinorHalf; ++comp) {
-                const int upper_index = in_field(2 * s_slice, comp * sites_in_block + site_in_block);
-                const int lower_index = in_field(2 * s_slice + 1, comp * sites_in_block + site_in_block);
+                const int upper_index = in_field(2 * s_slice, comp, site);
+                const int lower_index = in_field(2 * s_slice + 1, comp, site);
                 d_out[upper_index] = (d_from != nullptr) ? from_upper[comp] - upper[comp] : upper[comp];
                 d_out[lower_index] = (d_from != nullptr) ? from_lower[comp] - lower[comp] : lower[comp];
             }

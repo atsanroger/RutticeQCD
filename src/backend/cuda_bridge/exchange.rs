@@ -64,6 +64,29 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         info: *const CommInfo,
         computed_sites: i32,
     );
+    /// `bridge_cuda_hop_gemm_part`: the hops and the product by `matrix` in one pass on a part
+    /// of the sites of the output.
+    ///
+    /// # Safety
+    /// As `DeviceReal::hop_gemm`, which this shape must fit (`hop_gemm_fits`); `info` as for
+    /// `hop_part`.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn hop_gemm_part(
+        out: *mut Self,
+        inp: *const Self,
+        gauge: *const Self,
+        from: *const Self,
+        matrix: *const Self,
+        geometry: *const Geometry,
+        fifth: [f64; 3],
+        dagger: i32,
+        out_sites: i32,
+        vectors: i32,
+        info: *const CommInfo,
+        computed_sites: i32,
+    );
+    /// Whether the spinors of a block of `hop_gemm_part` fit its shared memory for this Ls.
+    fn hop_gemm_fits(ls: usize) -> bool;
     /// `bridge_cuda_mdwf_dslash_part`.
     ///
     /// # Safety
@@ -162,7 +185,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
 }
 
 macro_rules! comm_real {
-    ($t:ty: $computed_sites:ident, $dslash:ident, $pack:ident, $buffers:ident, $nccl:expr,
+    ($t:ty: $computed_sites:ident, $gemm_part:ident, $gemm_fits:ident, $dslash:ident, $pack:ident, $buffers:ident, $nccl:expr,
      $split:ident, $pass:ident, $gather:ident, $place:ident) => {
         extern "C" {
             fn $split(
@@ -238,6 +261,24 @@ macro_rules! comm_real {
                 computed_sites: i32,
                 stream: *mut c_void,
             );
+            fn $gemm_part(
+                out: *mut $t,
+                inp: *const $t,
+                gauge: *const $t,
+                from: *const $t,
+                matrix: *const $t,
+                geometry: *const Geometry,
+                mass: f64,
+                b5: f64,
+                c5: f64,
+                dagger: i32,
+                out_sites: i32,
+                vectors: i32,
+                info: *const CommInfo,
+                computed_sites: i32,
+                stream: *mut c_void,
+            ) -> i32;
+            fn $gemm_fits(ls: i32) -> i32;
             fn $dslash(
                 out: *mut $t,
                 inp: *const $t,
@@ -374,6 +415,43 @@ macro_rules! comm_real {
                     STREAM,
                 )
             }
+            unsafe fn hop_gemm_part(
+                out: *mut $t,
+                inp: *const $t,
+                gauge: *const $t,
+                from: *const $t,
+                matrix: *const $t,
+                geometry: *const Geometry,
+                [mass, b5, c5]: [f64; 3],
+                dagger: i32,
+                out_sites: i32,
+                vectors: i32,
+                info: *const CommInfo,
+                computed_sites: i32,
+            ) {
+                let done = $gemm_part(
+                    out,
+                    inp,
+                    gauge,
+                    from,
+                    matrix,
+                    geometry,
+                    mass,
+                    b5,
+                    c5,
+                    dagger,
+                    out_sites,
+                    vectors,
+                    info,
+                    computed_sites,
+                    STREAM,
+                );
+                assert!(done != 0, "hop_gemm_part on a shape hop_gemm_fits refuses");
+            }
+            fn hop_gemm_fits(ls: usize) -> bool {
+                // SAFETY: a pure function of Ls, which reads no memory.
+                unsafe { $gemm_fits(ls as i32) != 0 }
+            }
             unsafe fn dslash_part(
                 out: *mut $t,
                 inp: *const $t,
@@ -422,10 +500,12 @@ macro_rules! comm_real {
     };
 }
 
-comm_real!(f32: bridge_cuda_hop_part_f32, bridge_cuda_mdwf_dslash_part_f32,
+comm_real!(f32: bridge_cuda_hop_part_f32, bridge_cuda_hop_gemm_part_f32, bridge_cuda_hop_gemm_fits_f32,
+    bridge_cuda_mdwf_dslash_part_f32,
     bridge_cuda_hop_pack_f32, comm_buffers_f32, 7, bridge_cuda_hop_faces_comm_f32,
     bridge_cuda_coarse_pass_ghost_f32, bridge_cuda_coarse_gather_f32, bridge_cuda_coarse_place_f32);
-comm_real!(f64: bridge_cuda_hop_part_f64, bridge_cuda_mdwf_dslash_part_f64,
+comm_real!(f64: bridge_cuda_hop_part_f64, bridge_cuda_hop_gemm_part_f64, bridge_cuda_hop_gemm_fits_f64,
+    bridge_cuda_mdwf_dslash_part_f64,
     bridge_cuda_hop_pack_f64, comm_buffers_f64, 8, bridge_cuda_hop_faces_comm_f64,
     bridge_cuda_coarse_pass_ghost_f64, bridge_cuda_coarse_gather_f64, bridge_cuda_coarse_place_f64);
 

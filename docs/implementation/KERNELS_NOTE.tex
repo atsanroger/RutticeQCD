@@ -257,6 +257,17 @@ too. Sharing them through the tile, one read per spinor and two barriers per nei
 3.86~ms against 3.80~ms: the repeated reads mostly hit L1, and the barriers cost as much as they
 save. The kernel keeps the three reads.
 
+\textbf{Several processes.} The product by $M$ mixes the $2L_s$ rows of one site and never two
+sites, so the kernel splits into a bulk part and a boundary part as \code{hop\_kernel} does
+(Sec.~2 of the multi-GPU note; template parameter \code{ComputedSites}). In the bulk part a
+thread whose site has a remote neighbor term computes no hops and writes nothing; it still takes
+part in the barrier and the \code{mma}. The boundary part takes its sites from the list of the
+exchange and the remote neighbor terms from the received buffers. Each site gets the sum of one
+process and the same product, so the result is that of one process bit for bit. In double
+precision a warp of the product writes the columns of other threads, so the site of each column
+($-1$ for none) is kept in shared memory, $n_b$ integers after $M$. The alternative, the hops and
+the product as two kernels, writes the hops to global memory and reads them back.
+
 \subsection{Small kernels}
 
 \begin{align}

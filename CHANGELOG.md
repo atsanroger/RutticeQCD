@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- CUDA `hop_gemm_kernel` on several processes: a template parameter `ComputedSites` (bulk or
+  boundary, as `hop_kernel`) and the entry points `bridge_cuda_hop_gemm_part_f32/_f64` and
+  `bridge_cuda_hop_gemm_fits_f32/_f64`. `hops_then` (the even-odd domain-wall operators) on
+  several processes runs the hops and the product by the matrix in one pass around the exchange
+  of the faces (`CommExchange::around`) instead of the hops into a scratch field and the product
+  after it. The result is that of one process bit for bit; the test of several processes against
+  one runs in single precision as well. The single-process instances compile to the same
+  registers as before, with no spill in any instance.
+
 - CUDA `hop_gemm_kernel` in single precision: an instance with the block of 32 sites fixed at
   compile time (`SitesInBlock`, chosen by the launcher), and the swizzle of the tile applied
   once per row (exact when the sites of the block are a multiple of 16); 3.60 ms per call
