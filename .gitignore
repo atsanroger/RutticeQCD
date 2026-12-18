@@ -19,7 +19,12 @@
 !/tests/
 # Inside those: the output of runs started there (`output.file` in a parameter file), logs,
 # editor files.
-*.out
-*.log
 *.swp
 __pycache__/
+
+# LaTeX build files
+*.aux
+*.fdb_latexmk
+*.fls
+*.toc
+*.synctex.gz
