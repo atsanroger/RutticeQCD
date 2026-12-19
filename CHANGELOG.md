@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- CUDA `fifth_gemm_tf32_kernel` and `fifth_gemm_columns_kernel`: the names of
+  `fifth_gemm_mma_kernel` (`first_column`, `first_k`, `group`, `in_group`, `m_fragment`,
+  `x_fragment`, `sum`, `out_index`), and the TF32 mma accumulates into `sum` directly. The
+  machine code is the same apart from one equivalent mask in the TF32 kernel.
+
 - CUDA `hop_gemm_kernel` on several processes: a template parameter `ComputedSites` (bulk or
   boundary, as `hop_kernel`) and the entry points `bridge_cuda_hop_gemm_part_f32/_f64` and
   `bridge_cuda_hop_gemm_fits_f32/_f64`. `hops_then` (the even-odd domain-wall operators) on

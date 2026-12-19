@@ -79,7 +79,7 @@ __global__ void fifth_gemm_mma_kernel(
 
     const int warp = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
     const int lane = threadIdx.x % 32;
-    // A whole warp leaves, or none of row_tile: every thread of a warp takes part in an mma.
+    // A whole warp leaves, or none of it: every thread of a warp takes part in an mma.
     if (warp >= blocks * FifthStrips) return;
     const size_t base = static_cast<size_t>(warp / FifthStrips) * rows * FifthColumns;
     const int first_column = (warp % FifthStrips) * 8;
@@ -130,14 +130,15 @@ __global__ void fifth_gemm_mma_kernel(
 //
 //   D (16 x 8) += A (16 x 8) B (8 x 8),    mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32,
 //
-// in which thread t = 4 g + i of a warp holds A[g][i], A[g+8][i], A[g][i+4], A[g+8][i+4],
-// B[i][g], B[i+4][g], and D[g][2i], D[g][2i+1], D[g+8][2i], D[g+8][2i+1]. A warp has a strip
-// of 8 columns of one block, as in fifth_gemm_mma_kernel.
+// in which thread t of a warp, with g = t / 4 (group) and i = t % 4 (in_group), holds
+// A[g][i], A[g+8][i], A[g][i+4], A[g+8][i+4] (m_fragment), B[i][g], B[i+4][g] (x_fragment),
+// and D[g][2i], D[g][2i+1], D[g+8][2i], D[g+8][2i+1] (sum). A warp has a strip of 8 columns
+// of one block, as in fifth_gemm_mma_kernel.
 //
-// M is in the shared memory, rounded already, 16 SixteenRowTiles rows of K32 = 32 ceil(2 Ls / 32) reals,
-// real (row, k) at column k ^ (4 (row % 8)): the 32 threads of a warp read 8 rows of 4
-// columns at once, which then are the 32 banks.
-// Shared memory: 16 SixteenRowTiles * K32 reals.
+// M is in the shared memory, rounded already, 16 SixteenRowTiles rows of
+// m_shared_row_stride = 32 ceil(2 Ls / 32) reals, real (row, k) at column k ^ (4 (row % 8)):
+// the 32 threads of a warp read 8 rows of 4 columns at once, which then are the 32 banks.
+// Shared memory: 16 SixteenRowTiles * m_shared_row_stride reals.
 // -------------------------------------------------------------------------
 __device__ __forceinline__ unsigned to_tf32(float x) {
     unsigned rounded;
@@ -169,57 +170,54 @@ __global__ void fifth_gemm_tf32_kernel(
     __syncthreads();
 
     const int warp = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
-    const int g = (threadIdx.x % 32) / 4, i = threadIdx.x % 4;
+    const int lane = threadIdx.x % 32;
+    const int group = lane / 4, in_group = lane % 4;
     // A whole warp leaves, or none of it.
     if (warp >= blocks * FifthStrips) return;
     const size_t base = static_cast<size_t>(warp / FifthStrips) * rows * FifthColumns;
-    const int n0 = (warp % FifthStrips) * 8;
+    const int first_column = (warp % FifthStrips) * 8;
 
-    float d[SixteenRowTiles][4];
+    float sum[SixteenRowTiles][4];
     #pragma unroll
-    for (int it = 0; it < SixteenRowTiles; ++it) {
+    for (int row_tile = 0; row_tile < SixteenRowTiles; ++row_tile) {
         #pragma unroll
-        for (int q = 0; q < 4; ++q) d[it][q] = 0.0f;
+        for (int element = 0; element < 4; ++element) sum[row_tile][element] = 0.0f;
     }
 
-    for (int kk = 0; kk < m_rows; kk += 8) {
-        unsigned b[2];
+    for (int first_k = 0; first_k < m_rows; first_k += 8) {
+        unsigned x_fragment[2];
         #pragma unroll
-        for (int h = 0; h < 2; ++h) {
+        for (int half = 0; half < 2; ++half) {
             // The rows past the last one are zero; no thread branches before the mma.
-            const int j = kk + i + 4 * h;
-            const int j_in = (j < rows) ? j : rows - 1;
-            const float read = d_in[base + static_cast<size_t>(j_in) * FifthColumns + n0 + g];
-            b[h] = to_tf32((j < rows) ? read : 0.0f);
+            const int k = first_k + in_group + 4 * half;
+            const int k_in = (k < rows) ? k : rows - 1;
+            const float read = d_in[base + static_cast<size_t>(k_in) * FifthColumns + first_column + group];
+            x_fragment[half] = to_tf32((k < rows) ? read : 0.0f);
         }
         #pragma unroll
-        for (int it = 0; it < SixteenRowTiles; ++it) {
-            const int upper = (it * 16 + g) * m_shared_row_stride, lower = upper + 8 * m_shared_row_stride;
-            const int j0 = (kk + i) ^ (4 * g), j1 = (kk + i + 4) ^ (4 * g);
-            const unsigned a0 = m_tf32[upper + j0], a1 = m_tf32[lower + j0];
-            const unsigned a2 = m_tf32[upper + j1], a3 = m_tf32[lower + j1];
-            float e0, e1, e2, e3;
+        for (int row_tile = 0; row_tile < SixteenRowTiles; ++row_tile) {
+            const int upper = (row_tile * 16 + group) * m_shared_row_stride, lower = upper + 8 * m_shared_row_stride;
+            const int k_left = (first_k + in_group) ^ (4 * group), k_right = (first_k + in_group + 4) ^ (4 * group);
+            const unsigned m_fragment[4] = {
+                m_tf32[upper + k_left], m_tf32[lower + k_left], m_tf32[upper + k_right], m_tf32[lower + k_right]};
             asm volatile(
                 "mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 "
-                "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%10, %11, %12, %13};"
-                : "=f"(e0), "=f"(e1), "=f"(e2), "=f"(e3)
-                : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b[0]), "r"(b[1]),
-                  "f"(d[it][0]), "f"(d[it][1]), "f"(d[it][2]), "f"(d[it][3]));
-            d[it][0] = e0;
-            d[it][1] = e1;
-            d[it][2] = e2;
-            d[it][3] = e3;
+                "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};"
+                : "+f"(sum[row_tile][0]), "+f"(sum[row_tile][1]), "+f"(sum[row_tile][2]), "+f"(sum[row_tile][3])
+                : "r"(m_fragment[0]), "r"(m_fragment[1]), "r"(m_fragment[2]), "r"(m_fragment[3]),
+                  "r"(x_fragment[0]), "r"(x_fragment[1]));
         }
     }
 
     #pragma unroll
-    for (int it = 0; it < SixteenRowTiles; ++it) {
+    for (int row_tile = 0; row_tile < SixteenRowTiles; ++row_tile) {
         #pragma unroll
-        for (int q = 0; q < 4; ++q) {
-            const int row = it * 16 + g + 8 * (q / 2);
+        for (int element = 0; element < 4; ++element) {
+            const int row = row_tile * 16 + group + 8 * (element / 2);
             if (row < rows) {
-                const size_t k = base + static_cast<size_t>(row) * FifthColumns + n0 + 2 * i + q % 2;
-                d_out[k] = (d_from != nullptr) ? d_from[k] - d[it][q] : d[it][q];
+                const size_t out_index =
+                    base + static_cast<size_t>(row) * FifthColumns + first_column + 2 * in_group + element % 2;
+                d_out[out_index] = (d_from != nullptr) ? d_from[out_index] - sum[row_tile][element] : sum[row_tile][element];
             }
         }
     }
@@ -255,19 +253,19 @@ __global__ void fifth_gemm_columns_kernel(
     const size_t columns = static_cast<size_t>(blocks) * FifthColumns;
     for (const size_t column : GridStride(columns)) {
         const size_t base = column / FifthColumns * rows * FifthColumns + column % FifthColumns;
-        Float acc[8 * EightRowTiles];
+        Float sum[8 * EightRowTiles];
         #pragma unroll
-        for (int r = 0; r < 8 * EightRowTiles; ++r) acc[r] = 0;
-        for (int j = 0; j < rows; ++j) {
-            const Float x = d_in[base + static_cast<size_t>(j) * FifthColumns];
+        for (int row = 0; row < 8 * EightRowTiles; ++row) sum[row] = 0;
+        for (int k = 0; k < rows; ++k) {
+            const Float x = d_in[base + static_cast<size_t>(k) * FifthColumns];
             #pragma unroll
-            for (int r = 0; r < 8 * EightRowTiles; ++r) acc[r] += m_shared[r * m_row_stride + j] * x;
+            for (int row = 0; row < 8 * EightRowTiles; ++row) sum[row] += m_shared[row * m_row_stride + k] * x;
         }
         #pragma unroll
-        for (int r = 0; r < 8 * EightRowTiles; ++r) {
-            if (r < rows) {
-                const size_t k = base + static_cast<size_t>(r) * FifthColumns;
-                d_out[k] = (d_from != nullptr) ? d_from[k] - acc[r] : acc[r];
+        for (int row = 0; row < 8 * EightRowTiles; ++row) {
+            if (row < rows) {
+                const size_t out_index = base + static_cast<size_t>(row) * FifthColumns;
+                d_out[out_index] = (d_from != nullptr) ? d_from[out_index] - sum[row] : sum[row];
             }
         }
     }
