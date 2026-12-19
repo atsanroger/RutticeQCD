@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- CUDA face exchange through the host (MPI without NCCL, `LocalComm`): the faces are copied off
+  the device and back with `cudaMemcpyAsync` on a stream of their own, into host buffers pinned
+  in place once (`cudaHostRegister`), instead of one blocking `cudaMemcpy` per face into
+  pageable memory. The bulk kernel is launched before the host waits for the copies off the
+  device, and the default stream, not the host, waits for the copies back. `CommBuffers`
+  buffers keep their addresses (`LocalExchange` copies what arrives into its buffer). Rank 0
+  says once which way the faces travel, also when NCCL could not be had. 16^4, Ls 8, on one
+  GPU shared by the processes: on 1, 2 and 4 processes the checksums of the build before, bit
+  for bit; MG setup
+  52 -> 43 s (2 processes) and 94 -> 67 s (4), MG solve 3.0 -> 2.3 s and 8.0 -> 5.3 s, mixed
+  CGNE 3.3 -> 2.6 s and 5.4 -> 4.1 s.
+
 - CUDA `fifth_gemm_tf32_kernel` and `fifth_gemm_columns_kernel`: the names of
   `fifth_gemm_mma_kernel` (`first_column`, `first_k`, `group`, `in_group`, `m_fragment`,
   `x_fragment`, `sum`, `out_index`), and the TF32 mma accumulates into `sum` directly. The

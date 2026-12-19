@@ -31,6 +31,9 @@ pub struct ExchangeSpec {
 /// the accessors and a second `start` panic. `wait` without `start` does nothing. A message
 /// is matched by its face, so when two exchanges with the same neighbor are under way at
 /// once, every process must start them in the same order.
+///
+/// Every buffer keeps its address and length for the life of the set, so a device backend can
+/// pin it in place once (`cudaHostRegister`) and copy to and from it at the speed of the bus.
 pub trait CommBuffers<T>: Send {
     fn send_buffer(&mut self, face: usize) -> &mut [T];
     fn start(&mut self);
@@ -345,7 +348,8 @@ impl<T: Copy + Default + Send> CommBuffers<T> for LocalExchange<T> {
                 self.recv[face].len(),
                 "neighbors disagree on a face"
             );
-            self.recv[face] = data;
+            // Into the buffer, which stays where it is (`CommBuffers`).
+            self.recv[face].copy_from_slice(&data);
         }
     }
 

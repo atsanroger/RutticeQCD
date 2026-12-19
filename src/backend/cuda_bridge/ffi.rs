@@ -53,17 +53,11 @@ extern "C" {
     pub(super) fn cudaGetDevice(device: *mut i32) -> i32;
     pub(super) fn cudaSetDevice(device: i32) -> i32;
     pub(super) fn cudaGetDeviceCount(count: *mut i32) -> i32;
-    #[cfg(feature = "nccl")]
     pub(super) fn cudaStreamCreateWithFlags(stream: *mut *mut c_void, flags: u32) -> i32;
-    #[cfg(feature = "nccl")]
     pub(super) fn cudaEventCreateWithFlags(event: *mut *mut c_void, flags: u32) -> i32;
-    #[cfg(feature = "nccl")]
     pub(super) fn cudaStreamDestroy(stream: *mut c_void) -> i32;
-    #[cfg(feature = "nccl")]
     pub(super) fn cudaEventDestroy(event: *mut c_void) -> i32;
-    #[cfg(feature = "nccl")]
     pub(super) fn cudaEventRecord(event: *mut c_void, stream: *mut c_void) -> i32;
-    #[cfg(feature = "nccl")]
     pub(super) fn cudaStreamWaitEvent(stream: *mut c_void, event: *mut c_void, flags: u32) -> i32;
     pub(super) fn cudaMemGetInfo(free: *mut usize, total: *mut usize) -> i32;
     pub(super) fn cudaGetErrorName(code: i32) -> *const std::ffi::c_char;
@@ -76,6 +70,17 @@ extern "C" {
     ) -> i32;
     pub(super) fn cudaMemPoolTrimTo(pool: *mut c_void, keep: usize) -> i32;
     pub(super) fn cudaMemcpy(dst: *mut c_void, src: *const c_void, bytes: usize, kind: i32) -> i32;
+    pub(super) fn cudaMemcpyAsync(
+        dst: *mut c_void,
+        src: *const c_void,
+        bytes: usize,
+        kind: i32,
+        stream: *mut c_void,
+    ) -> i32;
+    pub(super) fn cudaHostRegister(ptr: *mut c_void, bytes: usize, flags: u32) -> i32;
+    pub(super) fn cudaHostUnregister(ptr: *mut c_void) -> i32;
+    pub(super) fn cudaEventSynchronize(event: *mut c_void) -> i32;
+    pub(super) fn cudaStreamSynchronize(stream: *mut c_void) -> i32;
     pub(super) fn cudaMemset(ptr: *mut c_void, value: i32, bytes: usize) -> i32;
     pub(super) fn cudaDeviceSynchronize() -> i32;
     pub(super) fn cudaGetLastError() -> i32;

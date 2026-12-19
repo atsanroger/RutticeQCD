@@ -17,8 +17,9 @@
 //! The faces travel from device to device by NCCL (feature `nccl`: NVLink or PCIe within a node,
 //! GPUDirect RDMA between nodes), on a stream of their own while the bulk is computed on the
 //! default one, the host waiting for nothing; or through the host (`Comm::comm_buffers_f32`,
-//! `comm_buffers_f64`: MPI, or the threads of a `LocalComm`), copied off the device, exchanged while the
-//! bulk runs, copied back. NCCL where it can be had on every process, the host otherwise
+//! `comm_buffers_f64`: MPI, or the threads of a `LocalComm`), copied off the device into pinned
+//! buffers and back on a stream of their own while the bulk is computed, the host waiting once,
+//! for the copies off the device (`HostTransport`). NCCL where it can be had on every process, the host otherwise
 //! (`RUTTICE_EXCHANGE=host` or `nccl` chooses, alike on every process). Several ranks of one
 //! process on one device (the threads of a `LocalComm` on one GPU) go through the host: they
 //! share the default stream, on which NCCL's exchange would never complete.
@@ -766,16 +767,190 @@ mod nccl {
 /// How the faces travel.
 enum Transport<T> {
     /// Through the host, by `Comm`.
-    Host(Box<dyn CommBuffers<T>>),
+    Host(HostTransport<T>),
     /// From device to device.
     #[cfg(feature = "nccl")]
     Nccl(Rc<nccl::Nccl>),
 }
 
+/// The faces through the host: copied off the device on a stream of their own, exchanged by
+/// `Comm` (MPI, or the threads of a `LocalComm`), copied back on that stream.
+///
+/// The host waits once, for the copies off the device, and only after the caller has launched
+/// the bulk on the default stream; the copies back are waited for by the default stream, not
+/// by the host. The host buffers of a transport kept for many exchanges are pinned in place,
+/// so that the copies run at the speed of the bus; where the driver refuses (a buffer that
+/// shares a page with one pinned already) the copies are slower and still right.
+struct HostTransport<T> {
+    buffers: Box<dyn CommBuffers<T>>,
+    /// The stream of the copies, which does not wait for the default stream by itself
+    /// (cudaStreamNonBlocking).
+    stream: *mut c_void,
+    /// The faces packed (on the default stream), copied off the device, copied back (both on
+    /// `stream`).
+    packed: *mut c_void,
+    copied_off: *mut c_void,
+    copied_back: *mut c_void,
+    /// The host ranges pinned by `cudaHostRegister`, unpinned on drop.
+    pinned: Vec<*mut c_void>,
+}
+
+impl<T: DeviceReal> HostTransport<T> {
+    /// The copies of `buffers`, whose faces have `len` reals; `pin` for a transport kept for
+    /// many exchanges.
+    fn new(mut buffers: Box<dyn CommBuffers<T>>, len: &[usize; FACES], pin: bool) -> Self {
+        let (mut stream, mut packed, mut copied_off, mut copied_back) = (
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        // SAFETY: places for the handles; 1 is cudaStreamNonBlocking and 2
+        // cudaEventDisableTiming.
+        unsafe {
+            must(check(cudaStreamCreateWithFlags(&mut stream, 1)));
+            must(check(cudaEventCreateWithFlags(&mut packed, 2)));
+            must(check(cudaEventCreateWithFlags(&mut copied_off, 2)));
+            must(check(cudaEventCreateWithFlags(&mut copied_back, 2)));
+        }
+        let mut pinned = Vec::new();
+        if pin {
+            let size = std::mem::size_of::<T>();
+            let mut ranges: Vec<(*mut c_void, usize)> = Vec::new();
+            for face in 0..FACES {
+                if len[face] > 0 {
+                    ranges.push((
+                        buffers.send_buffer(face).as_mut_ptr().cast(),
+                        len[face] * size,
+                    ));
+                    // Pinning does not write the buffer.
+                    ranges.push((
+                        buffers.recv_buffer(face).as_ptr().cast_mut().cast(),
+                        len[face] * size,
+                    ));
+                }
+            }
+            for (ptr, bytes) in ranges {
+                // SAFETY: a host range of `bytes` bytes owned by `buffers`, which keeps it in
+                // place until it is dropped (`CommBuffers`), after `drop` below has unpinned it.
+                if unsafe { cudaHostRegister(ptr, bytes, 0) } == 0 {
+                    pinned.push(ptr);
+                } else {
+                    // SAFETY: no arguments; the refusal is not an error of the kernels.
+                    unsafe { cudaGetLastError() };
+                }
+            }
+        }
+        Self {
+            buffers,
+            stream,
+            packed,
+            copied_off,
+            copied_back,
+            pinned,
+        }
+    }
+
+    /// `send` to the neighbors and `recv` from them, `between` launched once the copies off the
+    /// device are under way.
+    fn travel(
+        &mut self,
+        send: &[Option<DeviceBuffer<T>>],
+        recv: &[Option<DeviceBuffer<T>>],
+        between: impl FnOnce(),
+    ) {
+        // SAFETY: the handles are this transport's; the stream of the copies starts after what
+        // the default stream has launched (the packing).
+        unsafe {
+            must(check(cudaEventRecord(self.packed, STREAM)));
+            must(check(cudaStreamWaitEvent(self.stream, self.packed, 0)));
+        }
+        for (face, buf) in send.iter().enumerate() {
+            if let Some(send) = buf {
+                let to = self.buffers.send_buffer(face);
+                assert_eq!(to.len(), send.len);
+                // SAFETY: both ranges hold `len` reals of T. The host buffer is not touched
+                // again before `copied_off` has been waited for below; the device buffer is
+                // packed again only by a later exchange, after that wait.
+                must(check(unsafe {
+                    cudaMemcpyAsync(
+                        to.as_mut_ptr().cast(),
+                        send.ptr.cast_const().cast(),
+                        send.bytes(),
+                        DEVICE_TO_HOST,
+                        self.stream,
+                    )
+                }));
+            }
+        }
+        // SAFETY: the handles are this transport's.
+        must(check(unsafe {
+            cudaEventRecord(self.copied_off, self.stream)
+        }));
+        between();
+        // SAFETY: as above. After the wait the copies off the device are complete, and so is
+        // everything before them on the stream, the copies back of the last exchange too: MPI
+        // may write the receive buffers from now on.
+        must(check(unsafe { cudaEventSynchronize(self.copied_off) }));
+        self.buffers.start();
+        self.buffers.wait();
+        for (face, buf) in recv.iter().enumerate() {
+            if let Some(recv) = buf {
+                let from = self.buffers.recv_buffer(face);
+                assert_eq!(from.len(), recv.len);
+                // SAFETY: as above, the other way. The host buffer is next written in the
+                // next exchange, after its wait for `copied_off`, which comes after this copy
+                // on the stream; the device buffer is read by what the default stream launches
+                // after its wait for `copied_back`.
+                must(check(unsafe {
+                    cudaMemcpyAsync(
+                        recv.ptr.cast(),
+                        from.as_ptr().cast(),
+                        recv.bytes(),
+                        HOST_TO_DEVICE,
+                        self.stream,
+                    )
+                }));
+            }
+        }
+        // SAFETY: the handles are this transport's.
+        unsafe {
+            must(check(cudaEventRecord(self.copied_back, self.stream)));
+            must(check(cudaStreamWaitEvent(STREAM, self.copied_back, 0)));
+        }
+    }
+}
+
+impl<T> Drop for HostTransport<T> {
+    fn drop(&mut self) {
+        // SAFETY: the handles are this transport's. The copies are complete before the ranges
+        // are unpinned, and the ranges are unpinned before `buffers` frees them.
+        unsafe {
+            cudaStreamSynchronize(self.stream);
+            for &ptr in &self.pinned {
+                cudaHostUnregister(ptr);
+            }
+            cudaStreamDestroy(self.stream);
+            cudaEventDestroy(self.packed);
+            cudaEventDestroy(self.copied_off);
+            cudaEventDestroy(self.copied_back);
+        }
+    }
+}
+
+/// Says on rank 0, once per process, how the faces travel.
+fn report_transport(lat: &Lattice, how: &str) {
+    static REPORTED: std::sync::Once = std::sync::Once::new();
+    if lat.comm.rank() == 0 {
+        REPORTED.call_once(|| eprintln!("the faces between processes travel {how}"));
+    }
+}
+
 /// The transport of the exchanges `spec` describes on the processes of `lat`: NCCL where every
 /// process can have it (feature `nccl`), the host otherwise; `RUTTICE_EXCHANGE=host` or `nccl`
-/// chooses. Every process calls it at the same point.
-fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport<T> {
+/// chooses. `kept` for a transport kept for many exchanges. Every process calls it at the
+/// same point.
+fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec, kept: bool) -> Transport<T> {
     let choices = ["", "host", "nccl"];
     // RUTTICE_HALO is the old name: still read when the new one is unset, with a note.
     let name = if std::env::var_os("RUTTICE_EXCHANGE").is_none()
@@ -809,6 +984,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport
             _ => nccl::Nccl::of(lat.comm.as_ref()),
         };
         if let Some(nccl) = nccl {
+            report_transport(lat, "by NCCL");
             return Transport::Nccl(nccl);
         }
     }
@@ -816,7 +992,21 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport
         wanted != "nccl" || cfg!(feature = "nccl"),
         "RUTTICE_EXCHANGE=nccl needs a program built with the feature nccl"
     );
-    Transport::Host(T::host_exchange(lat.comm.as_ref(), spec))
+    report_transport(
+        lat,
+        if wanted == "host" {
+            "through the host (RUTTICE_EXCHANGE=host)"
+        } else if cfg!(feature = "nccl") {
+            "through the host: NCCL could not be had on every process"
+        } else {
+            "through the host: the program is built without the feature nccl"
+        },
+    );
+    Transport::Host(HostTransport::new(
+        T::host_exchange(lat.comm.as_ref(), spec),
+        &spec.len,
+        kept,
+    ))
 }
 
 /// The faces `send` to the neighbors and `recv` from them, `between` launched while they
@@ -835,43 +1025,7 @@ fn travel<T: DeviceReal>(
             between();
             nccl.wait();
         }
-        Transport::Host(host) => {
-            for (face, buf) in send.iter().enumerate() {
-                if let Some(send) = buf {
-                    let to = host.send_buffer(face);
-                    assert_eq!(to.len(), send.len);
-                    // SAFETY: both ranges hold `len` reals of T; the copy waits for what was
-                    // launched before (the packing).
-                    must(check(unsafe {
-                        cudaMemcpy(
-                            to.as_mut_ptr().cast(),
-                            send.ptr.cast_const().cast(),
-                            send.bytes(),
-                            DEVICE_TO_HOST,
-                        )
-                    }));
-                }
-            }
-            host.start();
-            between();
-            host.wait();
-            for (face, buf) in recv.iter().enumerate() {
-                if let Some(recv) = buf {
-                    let from = host.recv_buffer(face);
-                    assert_eq!(from.len(), recv.len);
-                    // SAFETY: as above, the other way; in the order of the default stream,
-                    // after what `between` launched.
-                    must(check(unsafe {
-                        cudaMemcpy(
-                            recv.ptr.cast(),
-                            from.as_ptr().cast(),
-                            recv.bytes(),
-                            HOST_TO_DEVICE,
-                        )
-                    }));
-                }
-            }
-        }
+        Transport::Host(host) => host.travel(send, recv, between),
     }
 }
 
@@ -895,7 +1049,7 @@ pub(super) fn exchange_now<T: DeviceReal>(
         neighbor_ranks,
         len: core::array::from_fn(|face| send[face].as_ref().map_or(0, |b| b.len)),
     };
-    let mut transport = transport_for::<T>(lat, &spec);
+    let mut transport = transport_for::<T>(lat, &spec, false);
     travel(&mut transport, send, recv, &neighbor_ranks, || {});
 }
 
@@ -926,6 +1080,7 @@ impl<T: DeviceReal> Faces<T> {
                     neighbor_ranks,
                     len,
                 },
+                true,
             ),
             neighbor_ranks,
         }
@@ -1110,7 +1265,7 @@ impl<T: DeviceReal> CommExchange<T> {
             send: buffers(),
             recv: buffers(),
             boundary: must(DeviceSites::upload(&self.boundary(to))),
-            transport: transport_for(&self.lat, &spec),
+            transport: transport_for(&self.lat, &spec, true),
         });
         exchanges.len() - 1
     }

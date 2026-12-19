@@ -250,8 +250,13 @@ For one application of the hops:
 \textbf{NCCL}: step 2 runs on a stream of its own; an event after step 1 starts it, an event after
 it makes step 5 wait, so the host never blocks.
 
-\textbf{Through the host}: step 2 is copy to the host, MPI exchange, copy back; the bulk
-kernel runs while MPI exchanges.
+\textbf{Through the host}: step 2 is copy to the host, MPI exchange, copy back. The copies run
+on a stream of their own into host buffers pinned in place once (\texttt{cudaHostRegister}).
+Into pinned memory 4.3\,GB come off our GPU in 0.22\,s, into pageable memory written before in
+1.1\,s. An event after step 1 starts the copies to the host, and the bulk kernel is launched
+before the host waits for them. The host then waits once, runs the MPI
+exchange, and launches the copies back; an event after them makes step 5 wait. The bulk kernel
+can thus run during all three parts of step 2.
 
 \textbf{Choice}: NCCL if every process can make its communicator:
 \begin{equation}
