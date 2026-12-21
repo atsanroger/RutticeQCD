@@ -31,6 +31,70 @@ namespace {
             vectors, static_cast<Float>(params->M5),
             comm_info_of<Float>(h));
     }
+
+    // The C launchers of either precision, for dslash_alpha.
+    void dslash(const float* d_in, float* d_out, const float* d_gauge, const BridgeCudaGeometry* geom,
+                const BridgeCudaMdwfParams* params, int vectors, cudaStream_t stream) {
+        bridge_cuda_mdwf_dslash_f32(d_out, d_in, d_gauge, geom, params, vectors, stream);
+    }
+    void dslash(const double* d_in, double* d_out, const double* d_gauge, const BridgeCudaGeometry* geom,
+                const BridgeCudaMdwfParams* params, int vectors, cudaStream_t stream) {
+        bridge_cuda_mdwf_dslash_f64(d_out, d_in, d_gauge, geom, params, vectors, stream);
+    }
+    void fifth_gemm(float* d_out, const float* d_in, const float* d_m, int sites, int Ls, cudaStream_t stream) {
+        bridge_cuda_fifth_gemm_f32(d_out, d_in, nullptr, d_m, sites, Ls, stream);
+    }
+    void fifth_gemm(double* d_out, const double* d_in, const double* d_m, int sites, int Ls, cudaStream_t stream) {
+        bridge_cuda_fifth_gemm_f64(d_out, d_in, nullptr, d_m, sites, Ls, stream);
+    }
+    void hop_dagger(float* d_out, const float* d_in, const float* d_gauge, const BridgeCudaGeometry* geom,
+                    double mass, int vectors, cudaStream_t stream) {
+        bridge_cuda_hop_f32(d_out, d_in, d_gauge, nullptr, nullptr, geom, 0.5, mass, 1.0, 0.0, 1,
+                            BRIDGE_CUDA_WHOLE_LATTICE, vectors, stream);
+    }
+    void hop_dagger(double* d_out, const double* d_in, const double* d_gauge, const BridgeCudaGeometry* geom,
+                    double mass, int vectors, cudaStream_t stream) {
+        bridge_cuda_hop_f64(d_out, d_in, d_gauge, nullptr, nullptr, geom, 0.5, mass, 1.0, 0.0, 1,
+                            BRIDGE_CUDA_WHOLE_LATTICE, vectors, stream);
+    }
+    void fifth(float* d_out, const float* d_x, double a1, double y1, const float* d_z, double a2, double y2,
+               int sites, int Ls, double mass, cudaStream_t stream) {
+        bridge_cuda_mdwf_fifth_f32(d_out, d_x, a1, y1, d_z, a2, y2, sites, Ls, mass, 1, stream);
+    }
+    void fifth(double* d_out, const double* d_x, double a1, double y1, const double* d_z, double a2, double y2,
+               int sites, int Ls, double mass, cudaStream_t stream) {
+        bridge_cuda_mdwf_fifth_f64(d_out, d_x, a1, y1, d_z, a2, y2, sites, Ls, mass, 1, stream);
+    }
+
+    // D Q, or Q D^dag, as the Rust backend applies them (CudaMdwf::mult): the same launches in
+    // the same order, so the same bits.
+    template <typename Float>
+    void dslash_alpha(
+        Float* d_out, const Float* d_in, const Float* d_gauge,
+        const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
+        const Float* d_q, Float* d_scratch, int dagger, int vectors, cudaStream_t stream)
+    {
+        const int Ls = geom->Ls;
+        // The sites of all vectors, each padded to whole blocks, as the kernels within a site count them.
+        const int sites = vectors * ((volume(geom) + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize * bridge_cuda::WarpSize);
+        const size_t field = static_cast<size_t>(vectors) * bridge_cuda::floats_per_vector(volume(geom), Ls);
+        if (!dagger) {
+            if (d_q == nullptr) {
+                dslash(d_in, d_out, d_gauge, geom, params, vectors, stream);
+                return;
+            }
+            fifth_gemm(d_scratch, d_in, d_q, sites, Ls, stream);
+            dslash(d_scratch, d_out, d_gauge, geom, params, vectors, stream);
+            return;
+        }
+        // D^dag in = (d+ + d- Y^dag) in + (b - c Y^dag) H^dag in, into d_out when there is no Q.
+        Float* hopped = d_scratch;
+        Float* plain = (d_q != nullptr) ? d_scratch + field : d_out;
+        hop_dagger(hopped, d_in, d_gauge, geom, params->mass, vectors, stream);
+        const double height = 4.0 - params->M5, b = params->b5, c = params->c5;
+        fifth(plain, d_in, 1.0 + b * height, 1.0 - c * height, hopped, b, -c, sites, Ls, params->mass, stream);
+        if (d_q != nullptr) fifth_gemm(d_out, plain, d_q, sites, Ls, stream);
+    }
 }
 
 extern "C" {
@@ -121,6 +185,22 @@ void bridge_cuda_gamma5_f64(
     bridge_cuda::gamma5_kernel<double><<<bridge_cuda::grid_size_for(sites, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
         d_out, d_in, sites, Ls, reflect
     );
+}
+
+void bridge_cuda_mdwf_dslash_alpha_f32(
+    float* d_out, const float* d_in, const float* d_gauge,
+    const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
+    const float* d_q, float* d_scratch, int dagger, int vectors, cudaStream_t stream)
+{
+    dslash_alpha<float>(d_out, d_in, d_gauge, geom, params, d_q, d_scratch, dagger, vectors, stream);
+}
+
+void bridge_cuda_mdwf_dslash_alpha_f64(
+    double* d_out, const double* d_in, const double* d_gauge,
+    const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
+    const double* d_q, double* d_scratch, int dagger, int vectors, cudaStream_t stream)
+{
+    dslash_alpha<double>(d_out, d_in, d_gauge, geom, params, d_q, d_scratch, dagger, vectors, stream);
 }
 
 void bridge_cuda_mdwf_walls_f32(

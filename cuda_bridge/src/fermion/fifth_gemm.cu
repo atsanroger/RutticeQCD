@@ -2,11 +2,45 @@
 #include "fermion/launch.cuh"
 #include "bridge_cuda.h"
 #include <type_traits>
+#include <vector>
 
 namespace {
     constexpr int BLOCK_SIZE = 256;
 
     using bridge_cuda::volume;
+
+    // The matrix of fifth_gemm: 2 Ls rows padded to a multiple of 8, 2 Ls columns to a multiple
+    // of 4 (the tiles of fifth_gemm.cuh).
+    int fifth_matrix_rows(int Ls) { return (2 * Ls + 7) / 8 * 8; }
+    int fifth_matrix_columns(int Ls) { return (2 * Ls + 3) / 4 * 4; }
+
+    // h_m[r * columns + c] = entry(r, c) for r, c < 2 Ls, zero in the padding.
+    template <typename Float, typename Entry>
+    void fifth_matrix_of(Float* h_m, int Ls, Entry entry) {
+        const int rows = fifth_matrix_rows(Ls), columns = fifth_matrix_columns(Ls);
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < columns; ++c)
+                h_m[r * columns + c] = (r < 2 * Ls && c < 2 * Ls) ? static_cast<Float>(entry(r, c)) : Float(0);
+    }
+
+    // Entry (2 s + h, 2 s' + k) of A P+ + B P-: (A + B)/2 for h = k, (A - B)/2 otherwise.
+    inline auto chiral_entry(const double* h_plus, const double* h_minus, int Ls) {
+        return [=](int r, int c) {
+            const double p = h_plus[(r / 2) * Ls + c / 2], q = h_minus[(r / 2) * Ls + c / 2];
+            return 0.5 * ((r % 2 == c % 2) ? p + q : p - q);
+        };
+    }
+
+    // Neff's Q, A and B diagonal: A_ss = 1 at s = Ls - 1 and alpha elsewhere, B_ss = 1 at s = 0.
+    template <typename Float>
+    void neff_q(Float* h_m, int Ls, double alpha) {
+        std::vector<double> plus(Ls * Ls, 0.0), minus(Ls * Ls, 0.0);
+        for (int s = 0; s < Ls; ++s) {
+            plus[s * Ls + s] = (s == Ls - 1) ? 1.0 : alpha;
+            minus[s * Ls + s] = (s == 0) ? 1.0 : alpha;
+        }
+        fifth_matrix_of(h_m, Ls, chiral_entry(plus.data(), minus.data(), Ls));
+    }
 
     // The limits of a block of threads: its threads (hops.cuh) and its shared memory.
     constexpr int MAX_THREADS = bridge_cuda::MaxThreads;
@@ -226,6 +260,34 @@ int bridge_cuda_hop_gemm_comm_f64(
 {
     return hop_gemm<double>(d_out, d_in, d_gauge, d_from, d_m, geom, mass, b5, c5, dagger, out_even_odd, vectors,
                             info, computed_sites, stream);
+}
+
+int bridge_cuda_fifth_matrix_reals(int Ls) {
+    return fifth_matrix_rows(Ls) * fifth_matrix_columns(Ls);
+}
+
+void bridge_cuda_fifth_matrix_f32(float* h_m, const double* h_plus, const double* h_minus, int Ls) {
+    fifth_matrix_of(h_m, Ls, chiral_entry(h_plus, h_minus, Ls));
+}
+
+void bridge_cuda_fifth_matrix_f64(double* h_m, const double* h_plus, const double* h_minus, int Ls) {
+    fifth_matrix_of(h_m, Ls, chiral_entry(h_plus, h_minus, Ls));
+}
+
+void bridge_cuda_fifth_matrix_dense_f32(float* h_m, const double* h_dense, int Ls) {
+    fifth_matrix_of(h_m, Ls, [=](int r, int c) { return h_dense[r + 2 * Ls * c]; });
+}
+
+void bridge_cuda_fifth_matrix_dense_f64(double* h_m, const double* h_dense, int Ls) {
+    fifth_matrix_of(h_m, Ls, [=](int r, int c) { return h_dense[r + 2 * Ls * c]; });
+}
+
+void bridge_cuda_neff_q_f32(float* h_m, int Ls, double alpha) {
+    neff_q(h_m, Ls, alpha);
+}
+
+void bridge_cuda_neff_q_f64(double* h_m, int Ls, double alpha) {
+    neff_q(h_m, Ls, alpha);
 }
 
 } // extern "C"

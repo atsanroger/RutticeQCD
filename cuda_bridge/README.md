@@ -49,7 +49,7 @@ cuda_bridge/
 │   ├── gauge/                    # stout.cu, links.cu
 │   ├── multigrid/                # interpolation.cu, coarse_op.cu, block_linalg.cu, levels.cu, sap.cu, dense.cu
 │   └── linalg/blas.cu
-└── tests/test_mdwf_dslash.cu
+└── tests/test_mdwf_dslash.cu, test_mdwf_alpha.cu
 ```
 
 ---
@@ -106,7 +106,11 @@ for periodic, antiperiodic and Dirichlet boundaries:
 
 The operators are in the Dirac representation (gamma_4 diagonal). The domain-wall kernels
 compute the plain operator, Neff's alpha = 1, with b5 and c5 the same at every s; Neff's Q, or
-b and c that vary with s, are a matrix of `bridge_cuda_fifth_gemm` applied before them.
+b and c that vary with s, are a matrix of `bridge_cuda_fifth_gemm` applied before them. The
+host functions `bridge_cuda_neff_q` and `bridge_cuda_fifth_matrix` (from two Ls x Ls matrices
+of P+ and P-, or from the dense 2 Ls x 2 Ls matrix) pack such matrices, and
+`bridge_cuda_mdwf_dslash_alpha` applies D^(alpha) = D Q or its adjoint Q D^dag on one process;
+`tests/test_mdwf_alpha.cu` calls them.
 
 Each kernel is derived in `docs/implementation/KERNELS_NOTE.pdf` of RutticeQCD.
 

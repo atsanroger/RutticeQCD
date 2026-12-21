@@ -31,6 +31,13 @@ extern "C" {
         ls: i32,
         stream: *mut c_void,
     );
+    fn bridge_cuda_fifth_matrix_reals(ls: i32) -> i32;
+    fn bridge_cuda_fifth_matrix_f64(
+        h_m: *mut f64,
+        h_plus: *const f64,
+        h_minus: *const f64,
+        ls: i32,
+    );
 }
 
 thread_local! {
@@ -150,22 +157,23 @@ impl FifthMatrix {
         }
     }
 
-    /// The matrix the kernel takes (`fifth_gemm.cuh`), on the device: on the rows 2 s + h of a
-    /// block, h = 0 the upper and 1 the lower spin components. γ5 exchanges the two, so
-    /// P± = (1 ± γ5)/2 give (plus + minus)/2 between rows of the same h and (plus − minus)/2
-    /// between the others. Rows padded to a multiple of 8, columns to a multiple of 4.
+    /// The matrix the kernel takes (`fifth_gemm.cuh`), on the device, as
+    /// `bridge_cuda_fifth_matrix` packs it: on the rows 2 s + h of a block, h = 0 the upper and
+    /// 1 the lower spin components, (plus ± minus)/2 between rows of the same or the other h.
     fn on_device<T: DeviceReal>(&self) -> Result<DeviceBuffer<T>, CudaError> {
-        let ls = self.ls;
-        let (rows, columns) = ((2 * ls).div_ceil(8) * 8, (2 * ls).div_ceil(4) * 4);
-        let mut m = vec![0.0; rows * columns];
-        for i in 0..ls {
-            for j in 0..ls {
-                let (p, q) = (self.plus[i * ls + j], self.minus[i * ls + j]);
-                for (h, k) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                    m[(2 * i + h) * columns + 2 * j + k] = 0.5 * if h == k { p + q } else { p - q };
-                }
-            }
-        }
+        let ls = i32::try_from(self.ls).expect("Ls fits in an int");
+        // SAFETY: no pointers.
+        let reals = unsafe { bridge_cuda_fifth_matrix_reals(ls) } as usize;
+        let mut m = vec![0.0; reals];
+        // SAFETY: `m` holds the reals of the matrix, `plus` and `minus` Ls × Ls each.
+        unsafe {
+            bridge_cuda_fifth_matrix_f64(
+                m.as_mut_ptr(),
+                self.plus.as_ptr(),
+                self.minus.as_ptr(),
+                ls,
+            )
+        };
         DeviceBuffer::from_host(&m)
     }
 }

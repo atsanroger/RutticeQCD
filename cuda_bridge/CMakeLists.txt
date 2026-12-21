@@ -45,3 +45,5 @@ set_target_properties(bridge_cuda_static PROPERTIES
 
 add_executable(test_mdwf_dslash tests/test_mdwf_dslash.cu)
 target_link_libraries(test_mdwf_dslash PRIVATE bridge_cuda_static)
+add_executable(test_mdwf_alpha tests/test_mdwf_alpha.cu)
+target_link_libraries(test_mdwf_alpha PRIVATE bridge_cuda_static)

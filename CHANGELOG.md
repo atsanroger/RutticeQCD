@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- C interface for Neff's operator: `bridge_cuda_fifth_matrix_reals`, `bridge_cuda_fifth_matrix`
+  and `bridge_cuda_fifth_matrix_dense` pack the matrices of `bridge_cuda_fifth_gemm` on the host,
+  `bridge_cuda_neff_q` packs Q, and `bridge_cuda_mdwf_dslash_alpha` applies D^(alpha) = D Q or
+  Q D^dag on one process with the launches of the Rust backend; the Rust backend packs its
+  matrices through `bridge_cuda_fifth_matrix_f64`; `tests/test_mdwf_alpha.cu` checks the adjoint
+  and the vectors.
+
 - Exchanges between processes: the NCCL communicator and the kept transports are destroyed
   before `MPI_Finalize` (they lived in thread-local caches dropped after it); the host transport
   copies through pinned buffers of its own (`PinnedHost`) in place of `cudaHostRegister` on the

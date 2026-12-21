@@ -93,6 +93,21 @@ void bridge_cuda_mdwf_fifth_f64(
     double* d_out, const double* d_x, double a1, double y1, const double* d_z, double a2, double y2,
     int sites, int Ls, double mass, int dagger, cudaStream_t stream);
 
+// Neff's operator on the whole lattice, one process: out = D^(alpha) in = D Q in, or for dagger
+// out = D^(alpha)^dag in = Q D^dag in (Q is real, diagonal in s and commutes with gamma_5, so
+// Q^dag = Q). d_q is Q on the device (bridge_cuda_neff_q), or NULL for alpha = 1. d_scratch holds
+// fields of the shape of in, read and written: D Q takes one (none for d_q NULL), Q D^dag two
+// (one for d_q NULL). D^dag = C^dag + (b - c Y)^dag H^dag, with H^dag by bridge_cuda_hop (b = 1,
+// c = 0) and the rest by bridge_cuda_mdwf_fifth.
+void bridge_cuda_mdwf_dslash_alpha_f32(
+    float* d_out, const float* d_in, const float* d_gauge,
+    const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
+    const float* d_q, float* d_scratch, int dagger, int vectors, cudaStream_t stream);
+void bridge_cuda_mdwf_dslash_alpha_f64(
+    double* d_out, const double* d_in, const double* d_gauge,
+    const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
+    const double* d_q, double* d_scratch, int dagger, int vectors, cudaStream_t stream);
+
 // out = gamma_5 in, with `reflect` also s -> Ls - 1 - s (the Gamma_5 of domain-wall fermions).
 void bridge_cuda_gamma5_f32(float* d_out, const float* d_in, int sites, int Ls, int reflect, cudaStream_t stream);
 void bridge_cuda_gamma5_f64(double* d_out, const double* d_in, int sites, int Ls, int reflect, cudaStream_t stream);
@@ -124,6 +139,26 @@ void bridge_cuda_mdwf_walls_f64(
     double* d_out, const double* d_in, int sites, int Ls, int s_minus, int s_plus, int to_4d,
     int vectors, cudaStream_t stream
 );
+
+// The matrices bridge_cuda_fifth_gemm takes, made on the host. M = sum_ss' (A_ss' P+ + B_ss' P-)
+// acts on the 2 Ls rows 2 s + h of a site, h = 0 the upper spin components (0, 1) and h = 1 the
+// lower (2, 3); in the Dirac representation P+- = (1 +- gamma_5)/2 give (A + B)/2 between rows of
+// the same h and (A - B)/2 between the others. The rows are padded to a multiple of 8 and the
+// columns to a multiple of 4, with zeros: h_m holds bridge_cuda_fifth_matrix_reals(Ls) reals,
+// row after row, to be copied to the device by the caller. Entries are computed in double
+// precision and rounded once for _f32.
+int bridge_cuda_fifth_matrix_reals(int Ls);
+// From A (h_plus) and B (h_minus), Ls x Ls, row after row.
+void bridge_cuda_fifth_matrix_f32(float* h_m, const double* h_plus, const double* h_minus, int Ls);
+void bridge_cuda_fifth_matrix_f64(double* h_m, const double* h_plus, const double* h_minus, int Ls);
+// From the 2 Ls x 2 Ls matrix itself, column after column: entry (2 s + h, 2 s' + k) at
+// h_dense[(2 s + h) + 2 Ls (2 s' + k)].
+void bridge_cuda_fifth_matrix_dense_f32(float* h_m, const double* h_dense, int Ls);
+void bridge_cuda_fifth_matrix_dense_f64(double* h_m, const double* h_dense, int Ls);
+// Neff's Q (Ls at least 2): Q_0 = P- + alpha P+, Q_s = alpha for 0 < s < Ls - 1,
+// Q_(Ls-1) = P+ + alpha P-, diagonal in s. D^(alpha) = D Q.
+void bridge_cuda_neff_q_f32(float* h_m, int Ls, double alpha);
+void bridge_cuda_neff_q_f64(double* h_m, int Ls, double alpha);
 
 // bridge_cuda_fifth_gemm_f32 on the tensor cores, in TF32: M and the input rounded to ten bits
 // of mantissa. Ls at most 32.
