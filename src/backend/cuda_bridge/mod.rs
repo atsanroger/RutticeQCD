@@ -746,7 +746,7 @@ fn hops<T: DeviceReal>(
         |info, computed_sites| {
             // SAFETY: as above; the buffers of `info` are those of this output.
             unsafe {
-                T::hop_part(
+                T::hop_comm(
                     out.data.ptr,
                     inp.data.ptr,
                     gauge,

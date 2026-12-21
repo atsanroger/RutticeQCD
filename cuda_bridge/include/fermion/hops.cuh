@@ -535,7 +535,7 @@ struct SAPBlockCut {
     int shift;
 };
 
-// The extent of a multigrid aggregate in each direction (hop_faces_kernel).
+// The extent of a multigrid aggregate in each direction (hop_aggregate_faces_kernel).
 struct AggregateBlock {
     int extent[NDim];
 };
@@ -741,7 +741,7 @@ __global__ void hop_pack_kernel(
 // neighbor term comes from another aggregate, x_mu % block_mu = block_mu - 1 forward and 0 backward. Its
 // sites form a lattice with extent dims_mu / block_mu in direction mu, x_mu / block_mu the
 // coordinate there, numbered x fastest like the lattice: a field on it holds a neighbor term of the hops
-// only where the neighbor term is not zero (hop_faces_kernel, fold_restrict_kernel).
+// only where the neighbor term is not zero (hop_aggregate_faces_kernel, fold_restrict_kernel).
 // -------------------------------------------------------------------------
 __host__ __device__ __forceinline__ bool on_aggregate_face(const int xc[NDim], int neighbor, const int block[NDim])
 {
@@ -772,24 +772,24 @@ __host__ __device__ __forceinline__ int index_in_aggregate_face(const int xc[NDi
 // For the coarse operator: in one pass, where one launch a neighbor term read and
 // wrote `inside` 8 times and wrote 8 fields that were zero on 3/4 of the sites (block 4).
 // The spinors of a site as in hop_kernel. `sum` is added with add_rn so that it rounds as the
-// sums one launch a neighbor term made through memory did. The block is FacesSites x FacesSiteSpinors
+// sums one launch a neighbor term made through memory did. The block is AggregateFacesSites x AggregateFacesSiteSpinors
 // (launch with faces_block). `sum` lives in shared memory, 24 reals a thread at a stride of the
 // block (no bank conflicts), since it lasts across the neighbor terms, and each neighbor term calls hops with its
 // mask known at compile time (the switch), which keeps both from spilling (KERNELS_NOTE).
 // With `Comm` (several processes), a neighbor term across a cut comes from the buffers of `info`; a
 // block never spans two processes, so such a neighbor term always crosses.
 // -------------------------------------------------------------------------
-// The block of threads of hop_faces_kernel: a warp of sites and 4 spinors of each, 128 threads; in
+// The block of threads of hop_aggregate_faces_kernel: a warp of sites and 4 spinors of each, 128 threads; in
 // single precision four blocks an SM, 128 registers a thread, no spill.
-constexpr int FacesSites = WarpSize;
-constexpr int FacesSiteSpinors = 4;
-constexpr int FacesThreads = FacesSites * FacesSiteSpinors;
+constexpr int AggregateFacesSites = WarpSize;
+constexpr int AggregateFacesSiteSpinors = 4;
+constexpr int AggregateFacesThreads = AggregateFacesSites * AggregateFacesSiteSpinors;
 
 __device__ __forceinline__ float add_rn(float a, float b) { return __fadd_rn(a, b); }
 __device__ __forceinline__ double add_rn(double a, double b) { return __dadd_rn(a, b); }
 
 template <typename Float, bool Comm = false>
-__global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_faces_kernel(
+__global__ void __launch_bounds__(AggregateFacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_aggregate_faces_kernel(
     Float* __restrict__ d_faces,
     Float* __restrict__ d_inside,
     const Float* __restrict__ d_in,
@@ -813,8 +813,8 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
 
     int xc[NDim];
     site_to_coords(site, xc, dims);
-    __shared__ Float sum_shared[NSpin * NColor * NComplex * FacesThreads];
-    const int tid = threadIdx.y * FacesSites + threadIdx.x, stride = FacesThreads;
+    __shared__ Float sum_shared[NSpin * NColor * NComplex * AggregateFacesThreads];
+    const int tid = threadIdx.y * AggregateFacesSites + threadIdx.x, stride = AggregateFacesThreads;
 
     // Real r of this thread's sum.
     auto sum = [&](int s, int c, int ri) -> Float& {

@@ -258,7 +258,7 @@ impl<T: DeviceReal> DeviceCoarse<T> {
         // SAFETY: a zero field of `vectors` vectors of `sites` sites of `dim` components, and
         // components `first ..first + vectors` of a site.
         unsafe {
-            T::coarse_units(
+            T::coarse_unit_vectors(
                 units.data.ptr,
                 sites as i32,
                 dim as i32,
@@ -1204,7 +1204,7 @@ impl DeviceBasis {
 }
 
 /// The faces of the aggregates (`fermion/hops.cuh`, `index_in_aggregate_face`) of the 8 neighbor terms of the
-/// hops of `vectors` fields, one neighbor term after the other (`bridge_cuda_hop_faces`): the face of
+/// hops of `vectors` fields, one neighbor term after the other (`bridge_cuda_hop_aggregate_faces`): the face of
 /// neighbor term mu (forward; 4 + mu backward) has a quarter of the sites with blocks of 4 in mu.
 pub(super) struct AggregateFaces<T> {
     data: DeviceBuffer<T>,
@@ -1259,7 +1259,7 @@ impl<T: DeviceReal> AggregateFaces<T> {
 /// kernel takes them): for every component of a coarse site, P of the unit vectors of that
 /// component, the part within a site and each of the eight hops, sorted by whether the hop stays
 /// inside its aggregate, and P† of each, written into the matrices as they are made
-/// (`coarse_columns_kernel`). Several components at a time, as the vectors of the fields. The
+/// (`coarse_store_columns_kernel`). Several components at a time, as the vectors of the fields. The
 /// domain-wall operator (C, the hops of b − c Y at 1/2), the Wilson (1, at κ) and the clover
 /// operator (T, at κ). On several processes (`exchange`) the neighbor terms across a cut read the faces of P
 /// of the unit vectors.
@@ -1311,7 +1311,7 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
         // that precision; `v` is a coarse field of as many sites and components, whose
         // vectors are columns `first ..` of those (`first + vectors <= dim`).
         unsafe {
-            T::coarse_columns(
+            T::coarse_store_columns(
                 to,
                 i32::from(single),
                 v.data.ptr,
@@ -1352,7 +1352,7 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
         match exchange.map(|h| h.exchanged(geometry, links_ptr, &phi, [mass, b, c], 3)) {
             // SAFETY: as below; the faces of the exchange are those of phi.
             Some(info) => unsafe {
-                T::hop_faces_comm(
+                T::hop_aggregate_faces_comm(
                     faces.data.ptr,
                     inside.data.ptr,
                     phi.data.ptr,
@@ -1368,7 +1368,7 @@ pub(super) fn coarse_blocks_pre<T: DeviceReal, L: DeviceReal>(
             // and `nv` vectors, the faces those of as many fields of this lattice and these
             // blocks (`AggregateFaces::new`), the links those of the lattice; `block` is copied.
             None => unsafe {
-                T::hop_faces(
+                T::hop_aggregate_faces(
                     faces.data.ptr,
                     inside.data.ptr,
                     phi.data.ptr,

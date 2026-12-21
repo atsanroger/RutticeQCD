@@ -54,10 +54,10 @@ pub trait DeviceBlas: Sized {
     ) -> i32;
     /// The coarse unit vectors of the components `first ..`, `vectors` of them, into a zero
     /// coarse field (`multigrid/interpolation.cuh`).
-    unsafe fn coarse_units(v: *mut Self, n_coarse: i32, dim: i32, first: i32, vectors: i32);
+    unsafe fn coarse_unit_vectors(v: *mut Self, n_coarse: i32, dim: i32, first: i32, vectors: i32);
     /// Column `first + v` of every coarse site's matrix (`f32` with `target_single`, else `f64`)
     /// from vector `v` of the coarse field `c`.
-    unsafe fn coarse_columns(
+    unsafe fn coarse_store_columns(
         target: *mut c_void,
         target_single: i32,
         c: *const Self,
@@ -330,7 +330,7 @@ macro_rules! device_blas {
             ) -> i32 {
                 $dot_norms(s, x, re, im, norm_s, norm_x, n, vectors, STREAM)
             }
-            unsafe fn coarse_units(
+            unsafe fn coarse_unit_vectors(
                 v: *mut Self,
                 n_coarse: i32,
                 dim: i32,
@@ -339,7 +339,7 @@ macro_rules! device_blas {
             ) {
                 $units(v, n_coarse, dim, first, vectors, STREAM)
             }
-            unsafe fn coarse_columns(
+            unsafe fn coarse_store_columns(
                 target: *mut c_void,
                 target_single: i32,
                 c: *const Self,
@@ -446,10 +446,10 @@ device_blas!(f32: bridge_cuda_blas_norm2_f32, bridge_cuda_blas_dotc_f32,
     bridge_cuda_blas_dot_norms_f32, bridge_cuda_blas_gram_f32, bridge_cuda_blas_scale_axpy2_norm2_f32,
     bridge_cuda_blas_xpay_f32, bridge_cuda_blas_axpy2_f32,
     bridge_cuda_blas_axpy_aypx_f32, bridge_cuda_blas_chebyshev_step_f32, bridge_cuda_blas_combine_f32,
-    bridge_cuda_coarse_units_f32, bridge_cuda_coarse_columns_f32);
+    bridge_cuda_coarse_unit_vectors_f32, bridge_cuda_coarse_store_columns_f32);
 device_blas!(f64: bridge_cuda_blas_norm2_f64, bridge_cuda_blas_dotc_f64,
     bridge_cuda_blas_axpy_norm2_f64, bridge_cuda_blas_xpay_norm2_dot_f64,
     bridge_cuda_blas_dot_norms_f64, bridge_cuda_blas_gram_f64, bridge_cuda_blas_scale_axpy2_norm2_f64,
     bridge_cuda_blas_xpay_f64, bridge_cuda_blas_axpy2_f64,
     bridge_cuda_blas_axpy_aypx_f64, bridge_cuda_blas_chebyshev_step_f64, bridge_cuda_blas_combine_f64,
-    bridge_cuda_coarse_units_f64, bridge_cuda_coarse_columns_f64);
+    bridge_cuda_coarse_unit_vectors_f64, bridge_cuda_coarse_store_columns_f64);

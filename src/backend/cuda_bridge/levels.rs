@@ -23,10 +23,10 @@ pub trait LevelReal: DeviceReal {
         q: *const Self,
         members: *const u32,
         n_blocks: i32,
-        nq: i32,
+        level_dim: i32,
         block_volume: i32,
         n_parent: i32,
-        pd: i32,
+        parent_dim: i32,
         vectors: i32,
     );
     unsafe fn level_prolong(
@@ -35,10 +35,10 @@ pub trait LevelReal: DeviceReal {
         q: *const Self,
         owner: *const u32,
         n_blocks: i32,
-        nq: i32,
+        level_dim: i32,
         block_volume: i32,
         n_parent: i32,
-        pd: i32,
+        parent_dim: i32,
         add: i32,
         vectors: i32,
     );
@@ -50,9 +50,15 @@ pub trait LevelReal: DeviceReal {
         test_vectors: i32,
         block_volume: i32,
         n_parent: i32,
-        pd: i32,
+        parent_dim: i32,
     );
-    unsafe fn level_sources(e: *mut Self, color_of: *const u32, color: u32, sites: i32, nq: i32);
+    unsafe fn level_sources(
+        e: *mut Self,
+        graph_color_of: *const u32,
+        graph_color: u32,
+        sites: i32,
+        level_dim: i32,
+    );
     unsafe fn dense_apply(out: *mut Self, r: *const Self, m: *const Self, n: i32, vectors: i32);
     unsafe fn coarse_adjoint_assemble(
         out: *mut Self,
@@ -76,12 +82,12 @@ pub trait LevelReal: DeviceReal {
         diag: *mut f64,
         links: *mut f64,
         r: *const Self,
-        color_of: *const u32,
+        graph_color_of: *const u32,
         neighbors: *const u32,
-        color: u32,
+        graph_color: u32,
         used: u32,
         sites: i32,
-        nq: i32,
+        level_dim: i32,
     );
 }
 
@@ -115,7 +121,7 @@ extern "C" {
         neighbors: *const u32,
         used: u32,
         sites: i32,
-        nq: i32,
+        level_dim: i32,
         stream: *mut c_void,
     );
 }
@@ -158,10 +164,10 @@ macro_rules! level_real {
                 q: *const $t,
                 members: *const u32,
                 n_blocks: i32,
-                nq: i32,
+                level_dim: i32,
                 block_volume: i32,
                 n_parent: i32,
-                pd: i32,
+                parent_dim: i32,
                 vectors: i32,
                 stream: *mut c_void,
             );
@@ -171,10 +177,10 @@ macro_rules! level_real {
                 q: *const $t,
                 owner: *const u32,
                 n_blocks: i32,
-                nq: i32,
+                level_dim: i32,
                 block_volume: i32,
                 n_parent: i32,
-                pd: i32,
+                parent_dim: i32,
                 add: i32,
                 vectors: i32,
                 stream: *mut c_void,
@@ -187,27 +193,27 @@ macro_rules! level_real {
                 test_vectors: i32,
                 block_volume: i32,
                 n_parent: i32,
-                pd: i32,
+                parent_dim: i32,
                 stream: *mut c_void,
             );
             fn $sources(
                 e: *mut $t,
-                color_of: *const u32,
-                color: u32,
+                graph_color_of: *const u32,
+                graph_color: u32,
                 sites: i32,
-                nq: i32,
+                level_dim: i32,
                 stream: *mut c_void,
             );
             fn $probe(
                 diag: *mut f64,
                 links: *mut f64,
                 r: *const $t,
-                color_of: *const u32,
+                graph_color_of: *const u32,
                 neighbors: *const u32,
-                color: u32,
+                graph_color: u32,
                 used: u32,
                 sites: i32,
-                nq: i32,
+                level_dim: i32,
                 stream: *mut c_void,
             );
         }
@@ -220,10 +226,10 @@ macro_rules! level_real {
                 q: *const Self,
                 members: *const u32,
                 n_blocks: i32,
-                nq: i32,
+                level_dim: i32,
                 block_volume: i32,
                 n_parent: i32,
-                pd: i32,
+                parent_dim: i32,
                 vectors: i32,
             ) {
                 $restrict(
@@ -232,10 +238,10 @@ macro_rules! level_real {
                     q,
                     members,
                     n_blocks,
-                    nq,
+                    level_dim,
                     block_volume,
                     n_parent,
-                    pd,
+                    parent_dim,
                     vectors,
                     STREAM,
                 )
@@ -246,10 +252,10 @@ macro_rules! level_real {
                 q: *const Self,
                 owner: *const u32,
                 n_blocks: i32,
-                nq: i32,
+                level_dim: i32,
                 block_volume: i32,
                 n_parent: i32,
-                pd: i32,
+                parent_dim: i32,
                 add: i32,
                 vectors: i32,
             ) {
@@ -259,10 +265,10 @@ macro_rules! level_real {
                     q,
                     owner,
                     n_blocks,
-                    nq,
+                    level_dim,
                     block_volume,
                     n_parent,
-                    pd,
+                    parent_dim,
                     add,
                     vectors,
                     STREAM,
@@ -276,7 +282,7 @@ macro_rules! level_real {
                 test_vectors: i32,
                 block_volume: i32,
                 n_parent: i32,
-                pd: i32,
+                parent_dim: i32,
             ) {
                 $basis(
                     q,
@@ -286,7 +292,7 @@ macro_rules! level_real {
                     test_vectors,
                     block_volume,
                     n_parent,
-                    pd,
+                    parent_dim,
                     STREAM,
                 )
             }
@@ -323,26 +329,35 @@ macro_rules! level_real {
             }
             unsafe fn level_sources(
                 e: *mut Self,
-                color_of: *const u32,
-                color: u32,
+                graph_color_of: *const u32,
+                graph_color: u32,
                 sites: i32,
-                nq: i32,
+                level_dim: i32,
             ) {
-                $sources(e, color_of, color, sites, nq, STREAM)
+                $sources(e, graph_color_of, graph_color, sites, level_dim, STREAM)
             }
             unsafe fn level_probe(
                 diag: *mut f64,
                 links: *mut f64,
                 r: *const Self,
-                color_of: *const u32,
+                graph_color_of: *const u32,
                 neighbors: *const u32,
-                color: u32,
+                graph_color: u32,
                 used: u32,
                 sites: i32,
-                nq: i32,
+                level_dim: i32,
             ) {
                 $probe(
-                    diag, links, r, color_of, neighbors, color, used, sites, nq, STREAM,
+                    diag,
+                    links,
+                    r,
+                    graph_color_of,
+                    neighbors,
+                    graph_color,
+                    used,
+                    sites,
+                    level_dim,
+                    STREAM,
                 )
             }
         }
@@ -365,13 +380,13 @@ fn dense_of<T: LevelReal>(
     probed: &Probed,
     lat: &Lattice,
 ) -> Result<(DeviceBuffer<f64>, usize), CudaError> {
-    let nq = last.dim();
+    let level_dim = last.dim();
     let dense_from = |sites: usize,
                       diag: &DeviceBuffer<f64>,
                       links: &DeviceBuffer<f64>,
                       neighbors: &DeviceTable|
      -> Result<(DeviceBuffer<f64>, usize), CudaError> {
-        let n = sites * nq;
+        let n = sites * level_dim;
         let dense = DeviceBuffer::<f64>::zeros(2 * n * n)?;
         crate::solver::preconditioner::multigrid::count::copy(2 * n * n, 8);
         // SAFETY: an n × n matrix, and the blocks, links and table of `sites` sites.
@@ -383,7 +398,7 @@ fn dense_of<T: LevelReal>(
                 neighbors.ptr,
                 probed.used,
                 sites as i32,
-                nq as i32,
+                level_dim as i32,
                 STREAM,
             );
         }
@@ -399,7 +414,7 @@ fn dense_of<T: LevelReal>(
     }
     // Every matrix of a site to its place in the whole level, summed over the processes (the
     // others add zeros, so the sum is a copy).
-    let matrix = 2 * nq * nq;
+    let matrix = 2 * level_dim * level_dim;
     let total: usize = lat.global.iter().product();
     let (sites, global) = (lat.num_sites(), global_order(lat));
     let (diag, links) = (last.diag_f64().download()?, probed.links.download()?);
@@ -570,19 +585,19 @@ struct Level<T> {
     owner: DeviceTable,
     /// Super-blocks, their local vectors, and the sites of the level above in each.
     blocks: usize,
-    nq: usize,
+    level_dim: usize,
     block_volume: usize,
     /// Sites of the level above, and their complex numbers.
     parent_sites: usize,
-    pd: usize,
+    parent_dim: usize,
 }
 
 impl<T: LevelReal> Level<T> {
     /// The level of super-blocks of `super_block` sites in every direction of the lattice above
-    /// (`parent`, with `pd` components a site), and test vectors there.
+    /// (`parent`, with `parent_dim` components a site), and test vectors there.
     fn build(
         parent: &Arc<Lattice>,
-        pd: usize,
+        parent_dim: usize,
         super_block: usize,
         tests: &DeviceCoarse<T>,
     ) -> Result<Self, Box<dyn Error>> {
@@ -591,7 +606,7 @@ impl<T: LevelReal> Level<T> {
             "super-blocks of {super_block} do not divide the extent {:?} of a process",
             parent.local
         );
-        assert!((tests.sites, tests.dim) == (parent.num_sites(), pd));
+        assert!((tests.sites, tests.dim) == (parent.num_sites(), parent_dim));
         let lat = Lattice::new(
             parent.global.map(|e| e / super_block),
             parent.grid,
@@ -616,10 +631,14 @@ impl<T: LevelReal> Level<T> {
                 owner[x] = (s * block_volume + k) as u32;
             }
         }
-        let nq = 2 * tests.vectors;
+        let level_dim = 2 * tests.vectors;
         let members = DeviceTable::from_host(&members)?;
-        let q64 = DeviceBuffer::<f64>::zeros(2 * blocks * nq * block_volume * pd)?;
-        crate::solver::preconditioner::multigrid::count::level_basis(blocks, block_volume * pd, nq);
+        let q64 = DeviceBuffer::<f64>::zeros(2 * blocks * level_dim * block_volume * parent_dim)?;
+        crate::solver::preconditioner::multigrid::count::level_basis(
+            blocks,
+            block_volume * parent_dim,
+            level_dim,
+        );
         // SAFETY: the local vectors of every super-block, the test vectors on the sites above,
         // and a table of the sites of every super-block.
         unsafe {
@@ -631,7 +650,7 @@ impl<T: LevelReal> Level<T> {
                 tests.vectors as i32,
                 block_volume as i32,
                 parent.num_sites() as i32,
-                pd as i32,
+                parent_dim as i32,
             );
         }
         let mut q = DeviceBuffer::<T>::uninitialized(q64.len)?;
@@ -642,21 +661,21 @@ impl<T: LevelReal> Level<T> {
             members,
             owner: DeviceTable::from_host(&owner)?,
             blocks,
-            nq,
+            level_dim,
             block_volume,
             parent_sites: parent.num_sites(),
-            pd,
+            parent_dim,
         })
     }
 
-    /// Counts Q† v or Q y (`meter`): every complex number of the level above times the `nq`
+    /// Counts Q† v or Q y (`meter`): every complex number of the level above times the `level_dim`
     /// columns of its block, 8 flops each; Q read once, the two fields (`reals`) once.
     fn count(&self, vectors: usize) {
         let size = std::mem::size_of::<T>();
         crate::solver::preconditioner::multigrid::count::level_transfer(
             self.parent_sites,
-            self.pd,
-            self.nq,
+            self.parent_dim,
+            self.level_dim,
             vectors,
             size,
         );
@@ -664,8 +683,8 @@ impl<T: LevelReal> Level<T> {
 
     /// Q† v.
     fn restrict(&self, v: &DeviceCoarse<T>) -> DeviceCoarse<T> {
-        assert!((v.sites, v.dim) == (self.parent_sites, self.pd));
-        let out = must(DeviceCoarse::zeros(self.blocks, self.nq, v.vectors)).on(&self.lat);
+        assert!((v.sites, v.dim) == (self.parent_sites, self.parent_dim));
+        let out = must(DeviceCoarse::zeros(self.blocks, self.level_dim, v.vectors)).on(&self.lat);
         self.count(v.vectors);
         // SAFETY: fields of the two lattices, Q and the table of this level.
         unsafe {
@@ -675,10 +694,10 @@ impl<T: LevelReal> Level<T> {
                 self.q.ptr,
                 self.members.ptr,
                 self.blocks as i32,
-                self.nq as i32,
+                self.level_dim as i32,
                 self.block_volume as i32,
                 self.parent_sites as i32,
-                self.pd as i32,
+                self.parent_dim as i32,
                 v.vectors as i32,
             );
         }
@@ -687,8 +706,10 @@ impl<T: LevelReal> Level<T> {
 
     /// out = Q y, or out += Q y.
     fn prolong(&self, out: &mut DeviceCoarse<T>, y: &DeviceCoarse<T>, add: bool) {
-        assert!((y.sites, y.dim) == (self.blocks, self.nq));
-        assert!((out.sites, out.dim, out.vectors) == (self.parent_sites, self.pd, y.vectors));
+        assert!((y.sites, y.dim) == (self.blocks, self.level_dim));
+        assert!(
+            (out.sites, out.dim, out.vectors) == (self.parent_sites, self.parent_dim, y.vectors)
+        );
         self.count(y.vectors);
         // SAFETY: fields of the two lattices, Q and the table of this level.
         unsafe {
@@ -698,10 +719,10 @@ impl<T: LevelReal> Level<T> {
                 self.q.ptr,
                 self.owner.ptr,
                 self.blocks as i32,
-                self.nq as i32,
+                self.level_dim as i32,
                 self.block_volume as i32,
                 self.parent_sites as i32,
-                self.pd as i32,
+                self.parent_dim as i32,
                 i32::from(add),
                 y.vectors as i32,
             );
@@ -720,15 +741,15 @@ struct Probed {
 /// The operator of `level` from that of the level above (`apply`), by probing as
 /// `LevelOp::probe` of the CPU: sources c_μ apart, c_μ the smallest divisor of the extent from 3
 /// up (or the extent), share no neighbor. Also the applications of the operator above. The
-/// colors go by the global coordinates, so a ghost (a site of the neighboring process) has
-/// the color of the site it stands for.
+/// graph colors go by the global coordinates, so a ghost (a site of the neighboring process) has
+/// the graph color of the site it stands for.
 fn probe<T: LevelReal>(
     level: &Level<T>,
     apply: &mut dyn FnMut(&mut DeviceCoarse<T>, &DeviceCoarse<T>),
 ) -> Result<(DeviceCoarseOp<T>, Probed, usize), Box<dyn Error>> {
-    let nq = level.nq;
+    let level_dim = level.level_dim;
     assert!(
-        nq <= 1024,
+        level_dim <= 1024,
         "a level has at most 1024 complex numbers a site on the device"
     );
     let lat = &level.lat;
@@ -742,34 +763,48 @@ fn probe<T: LevelReal>(
             !(e == 1 || (e == 2 && d >= ND))
         })
         .fold(0u32, |m, d| m | (1 << d));
-    let colors: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
-    let n_colors: usize = colors.iter().product();
-    let color = |c: [usize; ND]| {
+    let graph_colors: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
+    let n_graph_colors: usize = graph_colors.iter().product();
+    let graph_color = |c: [usize; ND]| {
         (0..ND)
             .rev()
-            .fold(0, |s, mu| s * colors[mu] + c[mu] % colors[mu]) as u32
+            .fold(0, |s, mu| s * graph_colors[mu] + c[mu] % graph_colors[mu]) as u32
     };
-    let mut color_of: Vec<u32> = (0..total).map(|t| color(lat.global_coords(t))).collect();
+    let mut graph_color_of: Vec<u32> = (0..total)
+        .map(|t| graph_color(lat.global_coords(t)))
+        .collect();
     if let Some(g) = &ghosts {
-        color_of.extend(g.ghost_coords.iter().map(|&c| color(c)));
+        graph_color_of.extend(g.ghost_coords.iter().map(|&c| graph_color(c)));
     }
-    let color_table = DeviceTable::from_host(&color_of)?;
+    let graph_color_table = DeviceTable::from_host(&graph_color_of)?;
     let neighbor_table = DeviceTable::from_host(&neighbors)?;
-    let matrix = 2 * nq * nq;
+    let matrix = 2 * level_dim * level_dim;
     let diag = DeviceBuffer::<f64>::zeros(matrix * total)?;
     let links = DeviceBuffer::<f64>::zeros(2 * ND * matrix * total)?;
-    let e = must(DeviceCoarse::<T>::zeros(total, nq, nq)).on(lat);
-    let mut p = must(DeviceCoarse::<T>::zeros(level.parent_sites, level.pd, nq));
+    let e = must(DeviceCoarse::<T>::zeros(total, level_dim, level_dim)).on(lat);
+    let mut p = must(DeviceCoarse::<T>::zeros(
+        level.parent_sites,
+        level.parent_dim,
+        level_dim,
+    ));
     let mut ap = p.zeros_like();
     let mut applications = 0;
-    for color in 0..n_colors as u32 {
+    for graph_color in 0..n_graph_colors as u32 {
         crate::solver::preconditioner::multigrid::count::copy(e.data.len, std::mem::size_of::<T>());
-        // SAFETY: a field of nq vectors on this level's lattice and its table of colors.
-        unsafe { T::level_sources(e.data.ptr, color_table.ptr, color, total as i32, nq as i32) };
+        // SAFETY: a field of level_dim vectors on this level's lattice and its table of graph_colors.
+        unsafe {
+            T::level_sources(
+                e.data.ptr,
+                graph_color_table.ptr,
+                graph_color,
+                total as i32,
+                level_dim as i32,
+            )
+        };
         level.prolong(&mut p, &e, false);
         apply(&mut ap, &p);
         let r = level.restrict(&ap);
-        applications += nq;
+        applications += level_dim;
         crate::solver::preconditioner::multigrid::count::copy(r.data.len, std::mem::size_of::<T>());
         // SAFETY: the blocks and links of this lattice, the response on it and its tables.
         unsafe {
@@ -777,17 +812,18 @@ fn probe<T: LevelReal>(
                 diag.ptr,
                 links.ptr,
                 r.data.ptr,
-                color_table.ptr,
+                graph_color_table.ptr,
                 neighbor_table.ptr,
-                color,
+                graph_color,
                 used,
                 total as i32,
-                nq as i32,
+                level_dim as i32,
             );
         }
     }
-    let op = DeviceCoarseOp::from_parts(diag, &links, &neighbors, &vec![0; total], nq, false)?
-        .with_ghosts(ghosts.map(Rc::new));
+    let op =
+        DeviceCoarseOp::from_parts(diag, &links, &neighbors, &vec![0; total], level_dim, false)?
+            .with_ghosts(ghosts.map(Rc::new));
     Ok((
         op,
         Probed {
@@ -1020,13 +1056,13 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
     ) -> Result<Self, Box<dyn Error>> {
         assert!(!super_blocks.is_empty() && vectors.vectors > 0);
         assert_eq!(vectors.sites, lat.num_sites());
-        let (mut parent, mut pd) = (lat.clone(), a.dim());
+        let (mut parent, mut parent_dim) = (lat.clone(), a.dim());
         let mut tests = vectors.select(&(0..vectors.vectors).collect::<Vec<_>>());
         let (mut levels, mut ops) = (Vec::new(), Vec::<DeviceCoarseOp<T>>::new());
         let mut last: Option<Probed> = None;
         let mut setup_applications = 0;
         for (l, &sb) in super_blocks.iter().enumerate() {
-            let level = Level::build(&parent, pd, sb, &tests)?;
+            let level = Level::build(&parent, parent_dim, sb, &tests)?;
             let (op, probed, applications) = if l == 0 {
                 probe(&level, &mut |out, inp| {
                     a.apply(out, inp, true);
@@ -1040,7 +1076,7 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
                 setup_applications = applications;
             }
             tests = level.restrict(&tests);
-            (parent, pd) = (level.lat.clone(), op.dim());
+            (parent, parent_dim) = (level.lat.clone(), op.dim());
             levels.push(level);
             ops.push(op);
             last = Some(probed);

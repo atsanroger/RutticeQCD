@@ -74,6 +74,13 @@ second one would define the kernel twice. Where one operator has a function that
 stored matrix and one that multiplies by it, they end in `_assemble` and `_apply`
 (`coarse_adjoint_assemble`, `coarse_adjoint_apply`; `dense_assemble`, `dense_apply`).
 
+A pointer to device memory is named `d_...`, a pointer to host memory that data is copied to or
+from `h_...` (the results and coefficients of `bridge_cuda_blas_*`). Pointers to the structs and
+small arrays of parameters the launcher reads (`geom`, `info`, `params`, `dims`) have no prefix.
+A name says what the thing is in the physics or the algorithm: `hop_aggregate_faces` (the faces of
+the multigrid aggregates, not those cut between processes), `graph_color` (the coloring of the
+probing, not the SU(3) color); the variants for several processes end in `_comm`.
+
 ## 4. Memory and streams
 
 - Allocate with `DeviceBuffer` (`mod.rs`): it takes memory from a stream-ordered pool and frees it

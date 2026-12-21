@@ -80,11 +80,11 @@ for periodic, antiperiodic and Dirichlet boundaries:
   test vectors and orthonormalized on the device (`bridge_cuda_fold_fill_*`,
   `bridge_cuda_fold_orthonormalize`), the restriction and prolongation
   (`bridge_cuda_fold_restrict_*`, `bridge_cuda_fold_prolong_*`), with P in single or half
-  precision; the coarse operators built on the device (`bridge_cuda_hop_faces_*`, put together
-  there by `bridge_cuda_coarse_units_*` and `bridge_cuda_coarse_columns_*`), applied
+  precision; the coarse operators built on the device (`bridge_cuda_hop_aggregate_faces_*`, put together
+  there by `bridge_cuda_coarse_unit_vectors_*` and `bridge_cuda_coarse_store_columns_*`), applied
   (`bridge_cuda_coarse_apply_*`, `bridge_cuda_coarse_gamma5_*`), the inverses of their blocks
   and |H_xx|^-1 (`bridge_cuda_blocks_inverse`, `bridge_cuda_blocks_abs_inverse_gamma5`); the
-  four-dimensional fields of a five-dimensional one (`bridge_cuda_walls_*`). The coarse
+  four-dimensional fields of a five-dimensional one (`bridge_cuda_mdwf_walls_*`). The coarse
   correction on the device agrees with that of the CPU to 1e-9.
 - The levels below the coarse lattice (`multigrid/levels.cuh`): their local vectors made
   orthonormal on the device (`bridge_cuda_level_basis_*`), the restriction and prolongation
@@ -156,7 +156,7 @@ Conventions:
   Under WSL the device takes more than it has (it pages to the host), so that path has not
   been seen to run.
 - The coarse operator of the domain-wall multigrid is made and kept on the device: P† of each
-  hop and of the block goes into the matrices there (`coarse_columns_kernel`, the links in the
+  hop and of the block goes into the matrices there (`coarse_store_columns_kernel`, the links in the
   precision of the coarse solves), and only the tables of the coarse lattice come from the host
   (until 2026-10-20 the matrices went to the host for every batch of components and back).
 - The Gram matrix of two sets of vectors (`blas_gram_kernel`, `linalg/blas.cuh`) is made by

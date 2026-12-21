@@ -101,38 +101,38 @@ namespace {
     }
 
     template <typename Float>
-    int norm2(double* out, const Float* x, int n, int vectors, cudaStream_t stream) {
+    int norm2(double* h_out, const Float* d_x, int n, int vectors, cudaStream_t stream) {
         const double* r = nullptr;
         const int e = reduce<1>(n / 2, vectors, stream, [=](int first, int) {
-            return bridge_cuda::BlasNorm<Float>{x + static_cast<size_t>(first) * n};
+            return bridge_cuda::BlasNorm<Float>{d_x + static_cast<size_t>(first) * n};
         }, &r);
         if (e != cudaSuccess) return e;
-        std::copy(r, r + vectors, out);
+        std::copy(r, r + vectors, h_out);
         return cudaSuccess;
     }
 
     template <typename Float>
-    int dotc(double* re, double* im, const Float* x, const Float* y, int n, int vectors, cudaStream_t stream) {
+    int dotc(double* h_re, double* h_im, const Float* d_x, const Float* d_y, int n, int vectors, cudaStream_t stream) {
         const double* r = nullptr;
         const int e = reduce<2>(n / 2, vectors, stream, [=](int first, int) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasDot<Float>{x + at, y + at};
+            return bridge_cuda::BlasDot<Float>{d_x + at, d_y + at};
         }, &r);
         if (e != cudaSuccess) return e;
-        std::copy(r, r + vectors, re);
-        std::copy(r + vectors, r + 2 * vectors, im);
+        std::copy(r, r + vectors, h_re);
+        std::copy(r + vectors, r + 2 * vectors, h_im);
         return cudaSuccess;
     }
 
     template <typename Float>
-    int axpy_norm2(Float* y, const Float* x, const double* a, double* norm, int n, int vectors, cudaStream_t stream) {
+    int axpy_norm2(Float* d_y, const Float* d_x, const double* h_a, double* h_norm, int n, int vectors, cudaStream_t stream) {
         const double* r = nullptr;
         const int e = reduce<1>(n / 2, vectors, stream, [=](int first, int count) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasAxpyNorm<Float>{y + at, x + at, coefficients<Float>(a, first, count)};
+            return bridge_cuda::BlasAxpyNorm<Float>{d_y + at, d_x + at, coefficients<Float>(h_a, first, count)};
         }, &r);
         if (e != cudaSuccess) return e;
-        std::copy(r, r + vectors, norm);
+        std::copy(r, r + vectors, h_norm);
         return cudaSuccess;
     }
 
@@ -145,25 +145,25 @@ namespace {
     }
 
     template <typename Float>
-    int scale_axpy2_norm2(Float* s, const double* c, const double* a, const Float* x, const double* b,
-                          const Float* y, double* norm, int n, int vectors, cudaStream_t stream) {
+    int scale_axpy2_norm2(Float* d_s, const double* h_c, const double* h_a, const Float* d_x, const double* h_b,
+                          const Float* d_y, double* h_norm, int n, int vectors, cudaStream_t stream) {
         const double* r = nullptr;
         const int e = reduce<1>(n / 2, vectors, stream, [=](int first, int count) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasScaleAxpy2Norm<Float>{s + at, x + at, y + at,
-                                                          real_coefficients<Float>(c, first, count),
-                                                          coefficients<Float>(a, first, count),
-                                                          coefficients<Float>(b, first, count)};
+            return bridge_cuda::BlasScaleAxpy2Norm<Float>{d_s + at, d_x + at, d_y + at,
+                                                          real_coefficients<Float>(h_c, first, count),
+                                                          coefficients<Float>(h_a, first, count),
+                                                          coefficients<Float>(h_b, first, count)};
         }, &r);
         if (e != cudaSuccess) return e;
-        std::copy(r, r + vectors, norm);
+        std::copy(r, r + vectors, h_norm);
         return cudaSuccess;
     }
 
     // <x_i|y_j> into re[i ny + j], im[i ny + j]: blas_gram_kernel, then the sums of its CUDA
     // blocks added on the device; one wait for the stream.
     template <typename Float>
-    int gram(double* re, double* im, const Float* x, const Float* y, int n, int nx, int ny, cudaStream_t stream) {
+    int gram(double* h_re, double* h_im, const Float* d_x, const Float* d_y, int n, int nx, int ny, cudaStream_t stream) {
         constexpr int T = bridge_cuda::GramTile, NQ = 2 * T * T;
         const int pairs = n / 2, tiles_y = (ny + T - 1) / T;
         const int tiles = ((nx + T - 1) / T) * tiles_y;
@@ -174,7 +174,7 @@ namespace {
         int e = reserve(count_all * per, count_all);
         if (e != cudaSuccess) return e;
         bridge_cuda::blas_gram_kernel<Float><<<dim3(per, tiles), BLOCK_SIZE, 0, stream>>>(
-            reduction.sums, x, y, pairs, nx, ny);
+            reduction.sums, d_x, d_y, pairs, nx, ny);
         bridge_cuda::blas_finish_kernel<<<static_cast<int>(count_all), BLOCK_SIZE, 0, stream>>>(
             reduction.results, reduction.sums, per);
         e = cudaGetLastError();
@@ -190,8 +190,8 @@ namespace {
                 for (int c = 0; c < T && j0 + c < ny; ++c) {
                     const size_t q = static_cast<size_t>(tile) * NQ + 2 * (a * T + c);
                     const size_t at = static_cast<size_t>(i0 + a) * ny + j0 + c;
-                    re[at] = reduction.host[q];
-                    im[at] = reduction.host[q + 1];
+                    h_re[at] = reduction.host[q];
+                    h_im[at] = reduction.host[q + 1];
                 }
             }
         }
@@ -199,60 +199,60 @@ namespace {
     }
 
     template <typename Float>
-    int xpay_norm2_dot(Float* s, const Float* x, const double* a, const Float* y, const Float* z,
-                       double* norm, double* re, double* im, int n, int vectors, cudaStream_t stream) {
+    int xpay_norm2_dot(Float* d_s, const Float* d_x, const double* h_a, const Float* d_y, const Float* d_z,
+                       double* h_norm, double* h_re, double* h_im, int n, int vectors, cudaStream_t stream) {
         const double* r = nullptr;
         const int e = reduce<3>(n / 2, vectors, stream, [=](int first, int count) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasXpayNormDot<Float>{s + at, x + at, y + at, z + at,
-                                                       coefficients<Float>(a, first, count)};
+            return bridge_cuda::BlasXpayNormDot<Float>{d_s + at, d_x + at, d_y + at, d_z + at,
+                                                       coefficients<Float>(h_a, first, count)};
         }, &r);
         if (e != cudaSuccess) return e;
-        std::copy(r, r + vectors, norm);
-        std::copy(r + vectors, r + 2 * vectors, re);
-        std::copy(r + 2 * vectors, r + 3 * vectors, im);
+        std::copy(r, r + vectors, h_norm);
+        std::copy(r + vectors, r + 2 * vectors, h_re);
+        std::copy(r + 2 * vectors, r + 3 * vectors, h_im);
         return cudaSuccess;
     }
 
     template <typename Float>
-    int dot_norms(const Float* s, const Float* x, double* re, double* im, double* norm_s, double* norm_x,
+    int dot_norms(const Float* d_s, const Float* d_x, double* h_re, double* h_im, double* h_norm_s, double* h_norm_x,
                   int n, int vectors, cudaStream_t stream) {
         const double* r = nullptr;
         const int e = reduce<4>(n / 2, vectors, stream, [=](int first, int) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasDotNorms<Float>{s + at, x + at};
+            return bridge_cuda::BlasDotNorms<Float>{d_s + at, d_x + at};
         }, &r);
         if (e != cudaSuccess) return e;
-        std::copy(r, r + vectors, re);
-        std::copy(r + vectors, r + 2 * vectors, im);
-        std::copy(r + 2 * vectors, r + 3 * vectors, norm_s);
-        std::copy(r + 3 * vectors, r + 4 * vectors, norm_x);
+        std::copy(r, r + vectors, h_re);
+        std::copy(r + vectors, r + 2 * vectors, h_im);
+        std::copy(r + 2 * vectors, r + 3 * vectors, h_norm_s);
+        std::copy(r + 3 * vectors, r + 4 * vectors, h_norm_x);
         return cudaSuccess;
     }
 
     template <typename Float>
-    void xpay(Float* s, const Float* x, const double* a, const Float* y, int n, int vectors, cudaStream_t stream) {
+    void xpay(Float* d_s, const Float* d_x, const double* h_a, const Float* d_y, int n, int vectors, cudaStream_t stream) {
         map(n / 2, vectors, stream, [=](int first, int count) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasXpay<Float>{s + at, x + at, y + at, coefficients<Float>(a, first, count)};
+            return bridge_cuda::BlasXpay<Float>{d_s + at, d_x + at, d_y + at, coefficients<Float>(h_a, first, count)};
         });
     }
 
     template <typename Float>
-    void axpy2(Float* s, const double* a, const Float* x, const double* b, const Float* y, int n, int vectors, cudaStream_t stream) {
+    void axpy2(Float* d_s, const double* h_a, const Float* d_x, const double* h_b, const Float* d_y, int n, int vectors, cudaStream_t stream) {
         map(n / 2, vectors, stream, [=](int first, int count) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasAxpy2<Float>{s + at, x + at, y + at, coefficients<Float>(a, first, count),
-                                                 coefficients<Float>(b, first, count)};
+            return bridge_cuda::BlasAxpy2<Float>{d_s + at, d_x + at, d_y + at, coefficients<Float>(h_a, first, count),
+                                                 coefficients<Float>(h_b, first, count)};
         });
     }
 
     template <typename Float>
-    void axpy_aypx(Float* s, const double* a, const Float* x, const double* b, const Float* y, int n, int vectors, cudaStream_t stream) {
+    void axpy_aypx(Float* d_s, const double* h_a, const Float* d_x, const double* h_b, const Float* d_y, int n, int vectors, cudaStream_t stream) {
         map(n / 2, vectors, stream, [=](int first, int count) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasAxpyAypx<Float>{s + at, x + at, y + at, coefficients<Float>(a, first, count),
-                                                    coefficients<Float>(b, first, count)};
+            return bridge_cuda::BlasAxpyAypx<Float>{d_s + at, d_x + at, d_y + at, coefficients<Float>(h_a, first, count),
+                                                    coefficients<Float>(h_b, first, count)};
         });
     }
 
@@ -265,199 +265,199 @@ namespace {
     }
 
     template <typename Float>
-    void chebyshev_step(Float* out, Float* d, Float* r, const Float* ad, const double* c, const double* a,
+    void chebyshev_step(Float* d_out, Float* d_d, Float* d_r, const Float* d_ad, const double* h_c, const double* h_a,
                         int n, int vectors, cudaStream_t stream) {
         map(n / 2, vectors, stream, [=](int first, int count) {
             const size_t at = static_cast<size_t>(first) * n;
-            return bridge_cuda::BlasChebyshevStep<Float>{out + at, d + at, r + at, ad + at,
+            return bridge_cuda::BlasChebyshevStep<Float>{d_out + at, d_d + at, d_r + at, d_ad + at,
                                                          constant<Float>(1.0, count), constant<Float>(-1.0, count),
-                                                         real_coefficients<Float>(c, first, count),
-                                                         coefficients<Float>(a, first, count)};
+                                                         real_coefficients<Float>(h_c, first, count),
+                                                         coefficients<Float>(h_a, first, count)};
         });
     }
 }
 
 extern "C" {
 
-int bridge_cuda_blas_norm2_f32(double* out, const float* x, int n, int vectors, cudaStream_t stream) {
-    return norm2(out, x, n, vectors, stream);
+int bridge_cuda_blas_norm2_f32(double* h_out, const float* d_x, int n, int vectors, cudaStream_t stream) {
+    return norm2(h_out, d_x, n, vectors, stream);
 }
-int bridge_cuda_blas_norm2_f64(double* out, const double* x, int n, int vectors, cudaStream_t stream) {
-    return norm2(out, x, n, vectors, stream);
-}
-
-int bridge_cuda_blas_dotc_f32(double* re, double* im, const float* x, const float* y, int n, int vectors, cudaStream_t stream) {
-    return dotc(re, im, x, y, n, vectors, stream);
-}
-int bridge_cuda_blas_dotc_f64(double* re, double* im, const double* x, const double* y, int n, int vectors, cudaStream_t stream) {
-    return dotc(re, im, x, y, n, vectors, stream);
+int bridge_cuda_blas_norm2_f64(double* h_out, const double* d_x, int n, int vectors, cudaStream_t stream) {
+    return norm2(h_out, d_x, n, vectors, stream);
 }
 
-int bridge_cuda_blas_axpy_norm2_f32(float* y, const float* x, const double* a, double* norm, int n, int vectors, cudaStream_t stream) {
-    return axpy_norm2(y, x, a, norm, n, vectors, stream);
+int bridge_cuda_blas_dotc_f32(double* h_re, double* h_im, const float* d_x, const float* d_y, int n, int vectors, cudaStream_t stream) {
+    return dotc(h_re, h_im, d_x, d_y, n, vectors, stream);
 }
-int bridge_cuda_blas_axpy_norm2_f64(double* y, const double* x, const double* a, double* norm, int n, int vectors, cudaStream_t stream) {
-    return axpy_norm2(y, x, a, norm, n, vectors, stream);
-}
-
-int bridge_cuda_blas_xpay_norm2_dot_f32(float* s, const float* x, const double* a, const float* y, const float* z, double* norm, double* re, double* im, int n, int vectors, cudaStream_t stream) {
-    return xpay_norm2_dot(s, x, a, y, z, norm, re, im, n, vectors, stream);
-}
-int bridge_cuda_blas_xpay_norm2_dot_f64(double* s, const double* x, const double* a, const double* y, const double* z, double* norm, double* re, double* im, int n, int vectors, cudaStream_t stream) {
-    return xpay_norm2_dot(s, x, a, y, z, norm, re, im, n, vectors, stream);
+int bridge_cuda_blas_dotc_f64(double* h_re, double* h_im, const double* d_x, const double* d_y, int n, int vectors, cudaStream_t stream) {
+    return dotc(h_re, h_im, d_x, d_y, n, vectors, stream);
 }
 
-int bridge_cuda_blas_dot_norms_f32(const float* s, const float* x, double* re, double* im, double* norm_s, double* norm_x, int n, int vectors, cudaStream_t stream) {
-    return dot_norms(s, x, re, im, norm_s, norm_x, n, vectors, stream);
+int bridge_cuda_blas_axpy_norm2_f32(float* d_y, const float* d_x, const double* h_a, double* h_norm, int n, int vectors, cudaStream_t stream) {
+    return axpy_norm2(d_y, d_x, h_a, h_norm, n, vectors, stream);
 }
-int bridge_cuda_blas_dot_norms_f64(const double* s, const double* x, double* re, double* im, double* norm_s, double* norm_x, int n, int vectors, cudaStream_t stream) {
-    return dot_norms(s, x, re, im, norm_s, norm_x, n, vectors, stream);
-}
-
-int bridge_cuda_blas_gram_f32(double* re, double* im, const float* x, const float* y, int n, int nx, int ny, cudaStream_t stream) {
-    return gram(re, im, x, y, n, nx, ny, stream);
-}
-int bridge_cuda_blas_gram_f64(double* re, double* im, const double* x, const double* y, int n, int nx, int ny, cudaStream_t stream) {
-    return gram(re, im, x, y, n, nx, ny, stream);
+int bridge_cuda_blas_axpy_norm2_f64(double* d_y, const double* d_x, const double* h_a, double* h_norm, int n, int vectors, cudaStream_t stream) {
+    return axpy_norm2(d_y, d_x, h_a, h_norm, n, vectors, stream);
 }
 
-int bridge_cuda_blas_scale_axpy2_norm2_f32(float* s, const double* c, const double* a, const float* x, const double* b, const float* y, double* norm, int n, int vectors, cudaStream_t stream) {
-    return scale_axpy2_norm2(s, c, a, x, b, y, norm, n, vectors, stream);
+int bridge_cuda_blas_xpay_norm2_dot_f32(float* d_s, const float* d_x, const double* h_a, const float* d_y, const float* d_z, double* h_norm, double* h_re, double* h_im, int n, int vectors, cudaStream_t stream) {
+    return xpay_norm2_dot(d_s, d_x, h_a, d_y, d_z, h_norm, h_re, h_im, n, vectors, stream);
 }
-int bridge_cuda_blas_scale_axpy2_norm2_f64(double* s, const double* c, const double* a, const double* x, const double* b, const double* y, double* norm, int n, int vectors, cudaStream_t stream) {
-    return scale_axpy2_norm2(s, c, a, x, b, y, norm, n, vectors, stream);
-}
-
-void bridge_cuda_blas_xpay_f32(float* s, const float* x, const double* a, const float* y, int n, int vectors, cudaStream_t stream) {
-    xpay(s, x, a, y, n, vectors, stream);
-}
-void bridge_cuda_blas_xpay_f64(double* s, const double* x, const double* a, const double* y, int n, int vectors, cudaStream_t stream) {
-    xpay(s, x, a, y, n, vectors, stream);
+int bridge_cuda_blas_xpay_norm2_dot_f64(double* d_s, const double* d_x, const double* h_a, const double* d_y, const double* d_z, double* h_norm, double* h_re, double* h_im, int n, int vectors, cudaStream_t stream) {
+    return xpay_norm2_dot(d_s, d_x, h_a, d_y, d_z, h_norm, h_re, h_im, n, vectors, stream);
 }
 
-void bridge_cuda_blas_axpy2_f32(float* s, const double* a, const float* x, const double* b, const float* y, int n, int vectors, cudaStream_t stream) {
-    axpy2(s, a, x, b, y, n, vectors, stream);
+int bridge_cuda_blas_dot_norms_f32(const float* d_s, const float* d_x, double* h_re, double* h_im, double* h_norm_s, double* h_norm_x, int n, int vectors, cudaStream_t stream) {
+    return dot_norms(d_s, d_x, h_re, h_im, h_norm_s, h_norm_x, n, vectors, stream);
 }
-void bridge_cuda_blas_axpy2_f64(double* s, const double* a, const double* x, const double* b, const double* y, int n, int vectors, cudaStream_t stream) {
-    axpy2(s, a, x, b, y, n, vectors, stream);
-}
-
-void bridge_cuda_blas_axpy_aypx_f32(float* s, const double* a, const float* x, const double* b, const float* y, int n, int vectors, cudaStream_t stream) {
-    axpy_aypx(s, a, x, b, y, n, vectors, stream);
-}
-void bridge_cuda_blas_axpy_aypx_f64(double* s, const double* a, const double* x, const double* b, const double* y, int n, int vectors, cudaStream_t stream) {
-    axpy_aypx(s, a, x, b, y, n, vectors, stream);
+int bridge_cuda_blas_dot_norms_f64(const double* d_s, const double* d_x, double* h_re, double* h_im, double* h_norm_s, double* h_norm_x, int n, int vectors, cudaStream_t stream) {
+    return dot_norms(d_s, d_x, h_re, h_im, h_norm_s, h_norm_x, n, vectors, stream);
 }
 
-void bridge_cuda_blas_chebyshev_step_f32(float* out, float* d, float* r, const float* ad, const double* c, const double* a, int n, int vectors, cudaStream_t stream) {
-    chebyshev_step(out, d, r, ad, c, a, n, vectors, stream);
+int bridge_cuda_blas_gram_f32(double* h_re, double* h_im, const float* d_x, const float* d_y, int n, int nx, int ny, cudaStream_t stream) {
+    return gram(h_re, h_im, d_x, d_y, n, nx, ny, stream);
 }
-void bridge_cuda_blas_chebyshev_step_f64(double* out, double* d, double* r, const double* ad, const double* c, const double* a, int n, int vectors, cudaStream_t stream) {
-    chebyshev_step(out, d, r, ad, c, a, n, vectors, stream);
+int bridge_cuda_blas_gram_f64(double* h_re, double* h_im, const double* d_x, const double* d_y, int n, int nx, int ny, cudaStream_t stream) {
+    return gram(h_re, h_im, d_x, d_y, n, nx, ny, stream);
 }
 
-void bridge_cuda_blas_scal_f32(float* x, const double* a, int n, int vectors, cudaStream_t stream) {
+int bridge_cuda_blas_scale_axpy2_norm2_f32(float* d_s, const double* h_c, const double* h_a, const float* d_x, const double* h_b, const float* d_y, double* h_norm, int n, int vectors, cudaStream_t stream) {
+    return scale_axpy2_norm2(d_s, h_c, h_a, d_x, h_b, d_y, h_norm, n, vectors, stream);
+}
+int bridge_cuda_blas_scale_axpy2_norm2_f64(double* d_s, const double* h_c, const double* h_a, const double* d_x, const double* h_b, const double* d_y, double* h_norm, int n, int vectors, cudaStream_t stream) {
+    return scale_axpy2_norm2(d_s, h_c, h_a, d_x, h_b, d_y, h_norm, n, vectors, stream);
+}
+
+void bridge_cuda_blas_xpay_f32(float* d_s, const float* d_x, const double* h_a, const float* d_y, int n, int vectors, cudaStream_t stream) {
+    xpay(d_s, d_x, h_a, d_y, n, vectors, stream);
+}
+void bridge_cuda_blas_xpay_f64(double* d_s, const double* d_x, const double* h_a, const double* d_y, int n, int vectors, cudaStream_t stream) {
+    xpay(d_s, d_x, h_a, d_y, n, vectors, stream);
+}
+
+void bridge_cuda_blas_axpy2_f32(float* d_s, const double* h_a, const float* d_x, const double* h_b, const float* d_y, int n, int vectors, cudaStream_t stream) {
+    axpy2(d_s, h_a, d_x, h_b, d_y, n, vectors, stream);
+}
+void bridge_cuda_blas_axpy2_f64(double* d_s, const double* h_a, const double* d_x, const double* h_b, const double* d_y, int n, int vectors, cudaStream_t stream) {
+    axpy2(d_s, h_a, d_x, h_b, d_y, n, vectors, stream);
+}
+
+void bridge_cuda_blas_axpy_aypx_f32(float* d_s, const double* h_a, const float* d_x, const double* h_b, const float* d_y, int n, int vectors, cudaStream_t stream) {
+    axpy_aypx(d_s, h_a, d_x, h_b, d_y, n, vectors, stream);
+}
+void bridge_cuda_blas_axpy_aypx_f64(double* d_s, const double* h_a, const double* d_x, const double* h_b, const double* d_y, int n, int vectors, cudaStream_t stream) {
+    axpy_aypx(d_s, h_a, d_x, h_b, d_y, n, vectors, stream);
+}
+
+void bridge_cuda_blas_chebyshev_step_f32(float* d_out, float* d_d, float* d_r, const float* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream) {
+    chebyshev_step(d_out, d_d, d_r, d_ad, h_c, h_a, n, vectors, stream);
+}
+void bridge_cuda_blas_chebyshev_step_f64(double* d_out, double* d_d, double* d_r, const double* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream) {
+    chebyshev_step(d_out, d_d, d_r, d_ad, h_c, h_a, n, vectors, stream);
+}
+
+void bridge_cuda_blas_scal_f32(float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream) {
     for (int v = 0; v < vectors; v += bridge_cuda::BlasVectors) {
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<float> c{};
-        for (int k = 0; k < count; ++k) c.re[k] = static_cast<float>(a[v + k]);
+        for (int k = 0; k < count; ++k) c.re[k] = static_cast<float>(h_a[v + k]);
         bridge_cuda::blas_scal_kernel<float><<<bridge_cuda::grid_size_for(static_cast<size_t>(n) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
-            x + static_cast<size_t>(v) * n, c, n, count);
+            d_x + static_cast<size_t>(v) * n, c, n, count);
     }
 }
 
-void bridge_cuda_blas_caxpy_f32(float* y, const float* x, const double* a, int n, int vectors, cudaStream_t stream) {
+void bridge_cuda_blas_caxpy_f32(float* d_y, const float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream) {
     for (int v = 0; v < vectors; v += bridge_cuda::BlasVectors) {
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<float> c{};
         for (int k = 0; k < count; ++k) {
-            c.re[k] = static_cast<float>(a[2 * (v + k)]);
-            c.im[k] = static_cast<float>(a[2 * (v + k) + 1]);
+            c.re[k] = static_cast<float>(h_a[2 * (v + k)]);
+            c.im[k] = static_cast<float>(h_a[2 * (v + k) + 1]);
         }
         bridge_cuda::blas_caxpy_kernel<float><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
-            y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
+            d_y + static_cast<size_t>(v) * n, d_x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
 
-void bridge_cuda_blas_caypx_f32(float* y, const float* x, const double* a, int n, int vectors, cudaStream_t stream) {
+void bridge_cuda_blas_caypx_f32(float* d_y, const float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream) {
     for (int v = 0; v < vectors; v += bridge_cuda::BlasVectors) {
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<float> c{};
         for (int k = 0; k < count; ++k) {
-            c.re[k] = static_cast<float>(a[2 * (v + k)]);
-            c.im[k] = static_cast<float>(a[2 * (v + k) + 1]);
+            c.re[k] = static_cast<float>(h_a[2 * (v + k)]);
+            c.im[k] = static_cast<float>(h_a[2 * (v + k) + 1]);
         }
         bridge_cuda::blas_caypx_kernel<float><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
-            y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
+            d_y + static_cast<size_t>(v) * n, d_x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
 
-void bridge_cuda_blas_scal_f64(double* x, const double* a, int n, int vectors, cudaStream_t stream) {
+void bridge_cuda_blas_scal_f64(double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream) {
     for (int v = 0; v < vectors; v += bridge_cuda::BlasVectors) {
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<double> c{};
-        for (int k = 0; k < count; ++k) c.re[k] = static_cast<double>(a[v + k]);
+        for (int k = 0; k < count; ++k) c.re[k] = static_cast<double>(h_a[v + k]);
         bridge_cuda::blas_scal_kernel<double><<<bridge_cuda::grid_size_for(static_cast<size_t>(n) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
-            x + static_cast<size_t>(v) * n, c, n, count);
+            d_x + static_cast<size_t>(v) * n, c, n, count);
     }
 }
 
-void bridge_cuda_blas_caxpy_f64(double* y, const double* x, const double* a, int n, int vectors, cudaStream_t stream) {
+void bridge_cuda_blas_caxpy_f64(double* d_y, const double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream) {
     for (int v = 0; v < vectors; v += bridge_cuda::BlasVectors) {
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<double> c{};
         for (int k = 0; k < count; ++k) {
-            c.re[k] = static_cast<double>(a[2 * (v + k)]);
-            c.im[k] = static_cast<double>(a[2 * (v + k) + 1]);
+            c.re[k] = static_cast<double>(h_a[2 * (v + k)]);
+            c.im[k] = static_cast<double>(h_a[2 * (v + k) + 1]);
         }
         bridge_cuda::blas_caxpy_kernel<double><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
-            y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
+            d_y + static_cast<size_t>(v) * n, d_x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
 
-void bridge_cuda_blas_caypx_f64(double* y, const double* x, const double* a, int n, int vectors, cudaStream_t stream) {
+void bridge_cuda_blas_caypx_f64(double* d_y, const double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream) {
     for (int v = 0; v < vectors; v += bridge_cuda::BlasVectors) {
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<double> c{};
         for (int k = 0; k < count; ++k) {
-            c.re[k] = static_cast<double>(a[2 * (v + k)]);
-            c.im[k] = static_cast<double>(a[2 * (v + k) + 1]);
+            c.re[k] = static_cast<double>(h_a[2 * (v + k)]);
+            c.im[k] = static_cast<double>(h_a[2 * (v + k) + 1]);
         }
         bridge_cuda::blas_caypx_kernel<double><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
-            y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
+            d_y + static_cast<size_t>(v) * n, d_x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
 
-void bridge_cuda_blas_rotate_f32(float* x, const double* c, int n, int vectors, cudaStream_t stream) {
-    bridge_cuda::blas_rotate_kernel<float><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(x, c, n / 2, vectors);
+void bridge_cuda_blas_rotate_f32(float* d_x, const double* d_c, int n, int vectors, cudaStream_t stream) {
+    bridge_cuda::blas_rotate_kernel<float><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_x, d_c, n / 2, vectors);
 }
 
-void bridge_cuda_blas_rotate_f64(double* x, const double* c, int n, int vectors, cudaStream_t stream) {
-    bridge_cuda::blas_rotate_kernel<double><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(x, c, n / 2, vectors);
+void bridge_cuda_blas_rotate_f64(double* d_x, const double* d_c, int n, int vectors, cudaStream_t stream) {
+    bridge_cuda::blas_rotate_kernel<double><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_x, d_c, n / 2, vectors);
 }
 
-void bridge_cuda_blas_combine_f32(float* out, const float* x, const double* c, int n, int n_in, int n_out, cudaStream_t stream) {
+void bridge_cuda_blas_combine_f32(float* d_out, const float* d_x, const double* d_c, int n, int n_in, int n_out, cudaStream_t stream) {
     for (int j0 = 0; j0 < n_out; j0 += bridge_cuda::RotateVectors) {
         const int count = std::min(bridge_cuda::RotateVectors, n_out - j0);
-        bridge_cuda::blas_combine_kernel<float><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(out, x, c, n / 2, n_in, n_out, j0, count);
+        bridge_cuda::blas_combine_kernel<float><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_x, d_c, n / 2, n_in, n_out, j0, count);
     }
 }
 
-void bridge_cuda_blas_combine_f64(double* out, const double* x, const double* c, int n, int n_in, int n_out, cudaStream_t stream) {
+void bridge_cuda_blas_combine_f64(double* d_out, const double* d_x, const double* d_c, int n, int n_in, int n_out, cudaStream_t stream) {
     for (int j0 = 0; j0 < n_out; j0 += bridge_cuda::RotateVectors) {
         const int count = std::min(bridge_cuda::RotateVectors, n_out - j0);
-        bridge_cuda::blas_combine_kernel<double><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(out, x, c, n / 2, n_in, n_out, j0, count);
+        bridge_cuda::blas_combine_kernel<double><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_x, d_c, n / 2, n_in, n_out, j0, count);
     }
 }
 
-void bridge_cuda_cast_f64_to_f32(float* dst, const double* src, int total_elements, cudaStream_t stream) {
+void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, int total_elements, cudaStream_t stream) {
     int grid = bridge_cuda::grid_size_for(total_elements, BLOCK_SIZE);
-    bridge_cuda::cast_f64_to_f32_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(dst, src, total_elements);
+    bridge_cuda::cast_f64_to_f32_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(d_dst, d_src, total_elements);
 }
 
-void bridge_cuda_cast_f32_to_f64(double* dst, const float* src, int total_elements, cudaStream_t stream) {
+void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, int total_elements, cudaStream_t stream) {
     int grid = bridge_cuda::grid_size_for(total_elements, BLOCK_SIZE);
-    bridge_cuda::cast_f32_to_f64_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(dst, src, total_elements);
+    bridge_cuda::cast_f32_to_f64_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(d_dst, d_src, total_elements);
 }
 
 } // extern "C"

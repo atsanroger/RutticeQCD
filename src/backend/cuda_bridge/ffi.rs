@@ -235,7 +235,7 @@ pub trait DeviceReal:
         to_half: i32,
         vectors: i32,
     );
-    unsafe fn walls(
+    unsafe fn mdwf_walls(
         out: *mut Self,
         inp: *const Self,
         sites: i32,
@@ -292,9 +292,9 @@ pub trait DeviceReal:
         vectors: i32,
     );
     unsafe fn coarse_gamma5(v: *mut Self, n_coarse: i32, dim: i32, vectors: i32);
-    /// `bridge_cuda_hop_faces`: the hops of `inp` sorted by whether a neighbor term comes from another
+    /// `bridge_cuda_hop_aggregate_faces`: the hops of `inp` sorted by whether a neighbor term comes from another
     /// block of `block` sites, into `inside` (added) and `faces` (the faces of the 8 neighbor terms).
-    unsafe fn hop_faces(
+    unsafe fn hop_aggregate_faces(
         faces: *mut Self,
         inside: *mut Self,
         inp: *const Self,
@@ -328,8 +328,8 @@ pub trait DeviceReal:
 macro_rules! device_real {
     ($t:ty: $clover_term:ident, $mdwf:ident, $hop:ident,
      $fifth:ident, $gemm:ident, $hop_gemm:ident, $gamma5:ident, $even_odd_copy:ident, $scal:ident,
-     $caxpy:ident, $caypx:ident, $walls:ident, $restrict:ident, $prolong:ident, $pass:ident,
-     $coarse_gamma5:ident, $hop_faces:ident, $fill:ident, $rotate:ident) => {
+     $caxpy:ident, $caypx:ident, $mdwf_walls:ident, $restrict:ident, $prolong:ident, $pass:ident,
+     $coarse_gamma5:ident, $hop_aggregate_faces:ident, $fill:ident, $rotate:ident) => {
         extern "C" {
             fn $clover_term(
                 out: *mut $t,
@@ -420,7 +420,7 @@ macro_rules! device_real {
                 vectors: i32,
                 stream: *mut c_void,
             );
-            fn $walls(
+            fn $mdwf_walls(
                 out: *mut $t,
                 inp: *const $t,
                 sites: i32,
@@ -487,7 +487,7 @@ macro_rules! device_real {
                 vectors: i32,
                 stream: *mut c_void,
             );
-            fn $hop_faces(
+            fn $hop_aggregate_faces(
                 faces: *mut $t,
                 inside: *mut $t,
                 inp: *const $t,
@@ -659,7 +659,7 @@ macro_rules! device_real {
             ) {
                 $even_odd_copy(half, full, geometry, even_odd, to_half, vectors, STREAM)
             }
-            unsafe fn walls(
+            unsafe fn mdwf_walls(
                 out: *mut Self,
                 inp: *const Self,
                 sites: i32,
@@ -669,7 +669,7 @@ macro_rules! device_real {
                 to_4d: i32,
                 vectors: i32,
             ) {
-                $walls(out, inp, sites, ls, s_minus, s_plus, to_4d, vectors, STREAM)
+                $mdwf_walls(out, inp, sites, ls, s_minus, s_plus, to_4d, vectors, STREAM)
             }
             unsafe fn fold_restrict(
                 coarse: *mut Self,
@@ -762,7 +762,7 @@ macro_rules! device_real {
             unsafe fn coarse_gamma5(v: *mut Self, n_coarse: i32, dim: i32, vectors: i32) {
                 $coarse_gamma5(v, n_coarse, dim, vectors, STREAM)
             }
-            unsafe fn hop_faces(
+            unsafe fn hop_aggregate_faces(
                 faces: *mut Self,
                 inside: *mut Self,
                 inp: *const Self,
@@ -775,7 +775,7 @@ macro_rules! device_real {
                 block: *const i32,
                 vectors: i32,
             ) {
-                $hop_faces(
+                $hop_aggregate_faces(
                     faces, inside, inp, gauge, geometry, kappa, mass, b5, c5, block, vectors,
                     STREAM,
                 )
@@ -812,13 +812,13 @@ device_real!(f32: bridge_cuda_clover_term_f32, bridge_cuda_mdwf_dslash_1pass_f32
     bridge_cuda_mdwf_fifth_f32, bridge_cuda_fifth_gemm_f32, bridge_cuda_hop_gemm_f32, bridge_cuda_gamma5_f32,
     bridge_cuda_even_odd_copy_f32, bridge_cuda_blas_scal_f32, bridge_cuda_blas_caxpy_f32,
     bridge_cuda_blas_caypx_f32,
-    bridge_cuda_walls_f32, bridge_cuda_fold_restrict_f32, bridge_cuda_fold_prolong_f32,
-    bridge_cuda_coarse_apply_f32, bridge_cuda_coarse_gamma5_f32, bridge_cuda_hop_faces_f32,
+    bridge_cuda_mdwf_walls_f32, bridge_cuda_fold_restrict_f32, bridge_cuda_fold_prolong_f32,
+    bridge_cuda_coarse_apply_f32, bridge_cuda_coarse_gamma5_f32, bridge_cuda_hop_aggregate_faces_f32,
     bridge_cuda_fold_fill_f32, bridge_cuda_blas_rotate_f32);
 device_real!(f64: bridge_cuda_clover_term_f64, bridge_cuda_mdwf_dslash_1pass_f64, bridge_cuda_hop_f64,
     bridge_cuda_mdwf_fifth_f64, bridge_cuda_fifth_gemm_f64, bridge_cuda_hop_gemm_f64, bridge_cuda_gamma5_f64,
     bridge_cuda_even_odd_copy_f64, bridge_cuda_blas_scal_f64, bridge_cuda_blas_caxpy_f64,
     bridge_cuda_blas_caypx_f64,
-    bridge_cuda_walls_f64, bridge_cuda_fold_restrict_f64, bridge_cuda_fold_prolong_f64,
-    bridge_cuda_coarse_apply_f64, bridge_cuda_coarse_gamma5_f64, bridge_cuda_hop_faces_f64,
+    bridge_cuda_mdwf_walls_f64, bridge_cuda_fold_restrict_f64, bridge_cuda_fold_prolong_f64,
+    bridge_cuda_coarse_apply_f64, bridge_cuda_coarse_gamma5_f64, bridge_cuda_hop_aggregate_faces_f64,
     bridge_cuda_fold_fill_f64, bridge_cuda_blas_rotate_f64);

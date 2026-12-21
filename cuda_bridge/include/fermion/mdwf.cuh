@@ -176,7 +176,7 @@ __global__ void gamma5_kernel(
 //   from_4d: out_(s_minus) = P- in, out_(s_plus) = P+ in; the other s are left as they are.
 // -------------------------------------------------------------------------
 template <typename Float>
-__global__ void walls_kernel(
+__global__ void mdwf_walls_kernel(
     Float* __restrict__ d_out,
     const Float* __restrict__ d_in,
     int sites,

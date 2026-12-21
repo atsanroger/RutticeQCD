@@ -55,7 +55,7 @@ namespace {
     // The hops (hop_kernel) on the whole output (AllSites, h null), its bulk (BulkSites) or its
     // boundary (BoundarySites); with the blocks d_clover, the clover operator T d_from + H d_in.
     template <typename Float>
-    void hop_part(
+    void hop_comm(
         Float* d_out, const Float* d_in, const Float* d_gauge, const Float* d_from,
         const Float* d_clover, const BridgeCudaGeometry* geom, double kappa, double mass,
         double b5, double c5, int dagger, int out_even_odd, int vectors,
@@ -85,7 +85,7 @@ namespace {
     // with the clover blocks, on the blocks of that checkerboard, zero elsewhere. The block operator of the
     // Schwarz smoother.
     template <typename Float>
-    void hop_block(
+    void hop_sap_blocks(
         Float* d_out, const Float* d_in, const Float* d_gauge, const Float* d_from,
         const Float* d_clover, const BridgeCudaGeometry* geom, double kappa, int dagger,
         int vectors, const int* cut, cudaStream_t stream)
@@ -106,7 +106,7 @@ namespace {
 
     // D in one pass (mdwf_dslash_1pass_kernel) on the bulk or the boundary.
     template <typename Float>
-    void dslash_part(
+    void dslash_comm(
         Float* d_out, const Float* d_in, const Float* d_gauge,
         const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
         int vectors, const BridgeCudaCommInfo* h, int computed_sites, cudaStream_t stream)
@@ -242,56 +242,56 @@ namespace {
 
 extern "C" {
 
-void bridge_cuda_hop_block_f32(
+void bridge_cuda_hop_sap_blocks_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const int* cut,
     cudaStream_t stream)
 {
-    hop_block<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, dagger, vectors, cut, stream);
+    hop_sap_blocks<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, dagger, vectors, cut, stream);
 }
 
-void bridge_cuda_hop_block_f64(
+void bridge_cuda_hop_sap_blocks_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const int* cut,
     cudaStream_t stream)
 {
-    hop_block<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, dagger, vectors, cut, stream);
+    hop_sap_blocks<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, dagger, vectors, cut, stream);
 }
 
-void bridge_cuda_hop_part_f32(
+void bridge_cuda_hop_comm_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream)
 {
-    hop_part<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
+    hop_comm<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
                     out_even_odd, vectors, info, computed_sites, stream);
 }
 
-void bridge_cuda_hop_part_f64(
+void bridge_cuda_hop_comm_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream)
 {
-    hop_part<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
+    hop_comm<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
                      out_even_odd, vectors, info, computed_sites, stream);
 }
 
-void bridge_cuda_mdwf_dslash_part_f32(
+void bridge_cuda_mdwf_dslash_comm_f32(
     float* d_out, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
     int vectors, const BridgeCudaCommInfo* info, int computed_sites, cudaStream_t stream)
 {
-    dslash_part<float>(d_out, d_in, d_gauge, geom, params, vectors, info, computed_sites, stream);
+    dslash_comm<float>(d_out, d_in, d_gauge, geom, params, vectors, info, computed_sites, stream);
 }
 
-void bridge_cuda_mdwf_dslash_part_f64(
+void bridge_cuda_mdwf_dslash_comm_f64(
     double* d_out, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
     int vectors, const BridgeCudaCommInfo* info, int computed_sites, cudaStream_t stream)
 {
-    dslash_part<double>(d_out, d_in, d_gauge, geom, params, vectors, info, computed_sites, stream);
+    dslash_comm<double>(d_out, d_in, d_gauge, geom, params, vectors, info, computed_sites, stream);
 }
 
 void bridge_cuda_hop_pack_f32(
@@ -332,7 +332,7 @@ void bridge_cuda_hop_f32(
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     int dagger, int out_even_odd, int vectors, cudaStream_t stream)
 {
-    hop_part<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
+    hop_comm<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
                   out_even_odd, vectors, nullptr, bridge_cuda::AllSites, stream);
 }
 
@@ -388,7 +388,7 @@ void bridge_cuda_hop_f64(
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     int dagger, int out_even_odd, int vectors, cudaStream_t stream)
 {
-    hop_part<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
+    hop_comm<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, mass, b5, c5, dagger,
                   out_even_odd, vectors, nullptr, bridge_cuda::AllSites, stream);
 }
 
@@ -484,21 +484,21 @@ void bridge_cuda_fifth_gemm_f64(
 }
 
 namespace {
-    // The threads of hop_faces_kernel (fermion/hops.cuh): FacesSites sites and FacesSiteSpinors
+    // The threads of hop_aggregate_faces_kernel (fermion/hops.cuh): AggregateFacesSites sites and AggregateFacesSiteSpinors
     // spinors of each per block.
-    dim3 faces_block() { return dim3(bridge_cuda::FacesSites, bridge_cuda::FacesSiteSpinors); }
-    dim3 faces_grid(int sites, int Ls, int vectors) {
-        return dim3((sites + bridge_cuda::FacesSites - 1) / bridge_cuda::FacesSites,
-                    (Ls * vectors + bridge_cuda::FacesSiteSpinors - 1) / bridge_cuda::FacesSiteSpinors);
+    dim3 aggregate_faces_block() { return dim3(bridge_cuda::AggregateFacesSites, bridge_cuda::AggregateFacesSiteSpinors); }
+    dim3 aggregate_faces_grid(int sites, int Ls, int vectors) {
+        return dim3((sites + bridge_cuda::AggregateFacesSites - 1) / bridge_cuda::AggregateFacesSites,
+                    (Ls * vectors + bridge_cuda::AggregateFacesSiteSpinors - 1) / bridge_cuda::AggregateFacesSiteSpinors);
     }
 }
 
-void bridge_cuda_hop_faces_comm_f32(
+void bridge_cuda_hop_aggregate_faces_comm_f32(
     float* d_faces, float* d_inside, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     const int* block, int vectors, const BridgeCudaCommInfo* info, cudaStream_t stream)
 {
-    bridge_cuda::hop_faces_kernel<float, true><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
+    bridge_cuda::hop_aggregate_faces_kernel<float, true><<<aggregate_faces_grid(volume(geom), geom->Ls, vectors), aggregate_faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
         bridge_cuda::hop_lattice<float>(geom),
         bridge_cuda::HopCoefficients<float>{false, static_cast<float>(kappa), static_cast<float>(mass),
@@ -508,12 +508,12 @@ void bridge_cuda_hop_faces_comm_f32(
     );
 }
 
-void bridge_cuda_hop_faces_comm_f64(
+void bridge_cuda_hop_aggregate_faces_comm_f64(
     double* d_faces, double* d_inside, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     const int* block, int vectors, const BridgeCudaCommInfo* info, cudaStream_t stream)
 {
-    bridge_cuda::hop_faces_kernel<double, true><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
+    bridge_cuda::hop_aggregate_faces_kernel<double, true><<<aggregate_faces_grid(volume(geom), geom->Ls, vectors), aggregate_faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
         bridge_cuda::hop_lattice<double>(geom),
         bridge_cuda::HopCoefficients<double>{false, static_cast<double>(kappa), static_cast<double>(mass),
@@ -523,12 +523,12 @@ void bridge_cuda_hop_faces_comm_f64(
     );
 }
 
-void bridge_cuda_hop_faces_f32(
+void bridge_cuda_hop_aggregate_faces_f32(
     float* d_faces, float* d_inside, const float* d_in, const float* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     const int* block, int vectors, cudaStream_t stream)
 {
-    bridge_cuda::hop_faces_kernel<float><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
+    bridge_cuda::hop_aggregate_faces_kernel<float><<<aggregate_faces_grid(volume(geom), geom->Ls, vectors), aggregate_faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
         bridge_cuda::hop_lattice<float>(geom),
         bridge_cuda::HopCoefficients<float>{false, static_cast<float>(kappa), static_cast<float>(mass),
@@ -537,12 +537,12 @@ void bridge_cuda_hop_faces_f32(
     );
 }
 
-void bridge_cuda_hop_faces_f64(
+void bridge_cuda_hop_aggregate_faces_f64(
     double* d_faces, double* d_inside, const double* d_in, const double* d_gauge,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
     const int* block, int vectors, cudaStream_t stream)
 {
-    bridge_cuda::hop_faces_kernel<double><<<faces_grid(volume(geom), geom->Ls, vectors), faces_block(), 0, stream>>>(
+    bridge_cuda::hop_aggregate_faces_kernel<double><<<aggregate_faces_grid(volume(geom), geom->Ls, vectors), aggregate_faces_block(), 0, stream>>>(
         d_faces, d_inside, d_in, d_gauge, geom->link_rows,
         bridge_cuda::hop_lattice<double>(geom),
         bridge_cuda::HopCoefficients<double>{false, static_cast<double>(kappa), static_cast<double>(mass),
@@ -551,20 +551,20 @@ void bridge_cuda_hop_faces_f64(
     );
 }
 
-void bridge_cuda_walls_f32(
+void bridge_cuda_mdwf_walls_f32(
     float* d_out, const float* d_in, int sites, int Ls, int s_minus, int s_plus, int to_4d,
     int vectors, cudaStream_t stream)
 {
-    bridge_cuda::walls_kernel<float><<<site_grid(sites, 1, vectors), site_block(1, vectors), 0, stream>>>(
+    bridge_cuda::mdwf_walls_kernel<float><<<site_grid(sites, 1, vectors), site_block(1, vectors), 0, stream>>>(
         d_out, d_in, sites, Ls, s_minus, s_plus, to_4d, vectors
     );
 }
 
-void bridge_cuda_walls_f64(
+void bridge_cuda_mdwf_walls_f64(
     double* d_out, const double* d_in, int sites, int Ls, int s_minus, int s_plus, int to_4d,
     int vectors, cudaStream_t stream)
 {
-    bridge_cuda::walls_kernel<double><<<site_grid(sites, 1, vectors), site_block(1, vectors), 0, stream>>>(
+    bridge_cuda::mdwf_walls_kernel<double><<<site_grid(sites, 1, vectors), site_block(1, vectors), 0, stream>>>(
         d_out, d_in, sites, Ls, s_minus, s_plus, to_4d, vectors
     );
 }
@@ -609,7 +609,7 @@ int bridge_cuda_hop_gemm_f64(
                             nullptr, bridge_cuda::AllSites, stream);
 }
 
-int bridge_cuda_hop_gemm_part_f32(
+int bridge_cuda_hop_gemm_comm_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
     int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
@@ -619,7 +619,7 @@ int bridge_cuda_hop_gemm_part_f32(
                            info, computed_sites, stream);
 }
 
-int bridge_cuda_hop_gemm_part_f64(
+int bridge_cuda_hop_gemm_comm_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
     int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,

@@ -102,7 +102,9 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 - A template on the precision (`Float`), shared pieces as `__device__ __forceinline__` functions
   (`a_plus_y_Y`, `load_link`, a neighbor term of the hop).
 - A launcher per precision inside `extern "C"` (`..._f32`, `..._f64`), taking a `cudaStream_t`,
-  declared and commented in `bridge_cuda.h`.
+  declared and commented in `bridge_cuda.h`. Pointers to device memory are `d_...`, to host memory
+  that data crosses to or from `h_...`; parameter structs have no prefix. Names that could be read
+  two ways say which (`hop_aggregate_faces`, `graph_color`); several-process variants end in `_comm`.
 - Rust binds it in a trait over the precisions (`DeviceReal` in `ffi.rs`, or a module trait such
   as `CommReal`, `LevelReal`) and wraps it in a method that checks shapes.
 - Kernels are asynchronous; do not synchronize in a wrapper. Memory comes from the stream-ordered

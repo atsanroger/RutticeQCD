@@ -490,7 +490,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                         // SAFETY: as for `hop_gemm` below, which this shape fits; the buffers of
                         // `info` are those of this output.
                         unsafe {
-                            T::hop_gemm_part(
+                            T::hop_gemm_comm(
                                 out.data.ptr,
                                 inp.data.ptr,
                                 gauge,
@@ -579,7 +579,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         // SAFETY: a field of one spinor per site and one of `ls`, on the same lattice with as
         // many vectors.
         unsafe {
-            T::walls(
+            T::mdwf_walls(
                 b.data.ptr,
                 eta.data.ptr,
                 eta.sites() as i32,
@@ -610,7 +610,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         );
         // SAFETY: as in `source_5d`.
         unsafe {
-            T::walls(
+            T::mdwf_walls(
                 out.data.ptr,
                 psi.data.ptr,
                 psi.sites() as i32,
@@ -796,7 +796,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             |info, computed_sites| {
                 // SAFETY: as above; the buffers of `info` are those of this output.
                 unsafe {
-                    T::dslash_part(
+                    T::dslash_comm(
                         out.data.ptr,
                         inp.data.ptr,
                         gauge,

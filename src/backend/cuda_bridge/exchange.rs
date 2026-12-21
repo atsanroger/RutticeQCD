@@ -45,12 +45,12 @@ pub(super) const BOUNDARY_SITES: i32 = 2;
 
 /// The kernels of several processes in one precision.
 pub trait CommReal: Sized + Copy + Default + Send + 'static {
-    /// `bridge_cuda_hop_part`.
+    /// `bridge_cuda_hop_comm`.
     ///
     /// # Safety
     /// As `DeviceReal::hop`; `info` as `CommExchange::around` makes it.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn hop_part(
+    unsafe fn hop_comm(
         out: *mut Self,
         inp: *const Self,
         gauge: *const Self,
@@ -65,14 +65,14 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         info: *const CommInfo,
         computed_sites: i32,
     );
-    /// `bridge_cuda_hop_gemm_part`: the hops and the product by `matrix` in one pass on a part
+    /// `bridge_cuda_hop_gemm_comm`: the hops and the product by `matrix` in one pass on a part
     /// of the sites of the output.
     ///
     /// # Safety
     /// As `DeviceReal::hop_gemm`, which this shape must fit (`hop_gemm_fits`); `info` as for
-    /// `hop_part`.
+    /// `hop_comm`.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn hop_gemm_part(
+    unsafe fn hop_gemm_comm(
         out: *mut Self,
         inp: *const Self,
         gauge: *const Self,
@@ -86,14 +86,14 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         info: *const CommInfo,
         computed_sites: i32,
     );
-    /// Whether the spinors of a block of `hop_gemm_part` fit its shared memory for this Ls.
+    /// Whether the spinors of a block of `hop_gemm_comm` fit its shared memory for this Ls.
     fn hop_gemm_fits(ls: usize) -> bool;
-    /// `bridge_cuda_mdwf_dslash_part`.
+    /// `bridge_cuda_mdwf_dslash_comm`.
     ///
     /// # Safety
-    /// As `DeviceReal::mdwf_dslash`; `info` as for `hop_part`.
+    /// As `DeviceReal::mdwf_dslash`; `info` as for `hop_comm`.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn dslash_part(
+    unsafe fn dslash_comm(
         out: *mut Self,
         inp: *const Self,
         gauge: *const Self,
@@ -123,12 +123,12 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
     fn host_exchange(comm: &dyn crate::Comm, spec: &ExchangeSpec) -> Box<dyn CommBuffers<Self>>;
     /// `ncclDataType_t` of this precision.
     const NCCL_TYPE: i32;
-    /// `bridge_cuda_hop_faces_comm`.
+    /// `bridge_cuda_hop_aggregate_faces_comm`.
     ///
     /// # Safety
-    /// As `DeviceReal::hop_faces`; `info` as for `hop_part`.
+    /// As `DeviceReal::hop_aggregate_faces`; `info` as for `hop_comm`.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn hop_faces_comm(
+    unsafe fn hop_aggregate_faces_comm(
         faces: *mut Self,
         inside: *mut Self,
         inp: *const Self,
@@ -309,7 +309,7 @@ macro_rules! comm_real {
 
         impl CommReal for $t {
             const NCCL_TYPE: i32 = $nccl;
-            unsafe fn hop_faces_comm(
+            unsafe fn hop_aggregate_faces_comm(
                 faces: *mut $t,
                 inside: *mut $t,
                 inp: *const $t,
@@ -382,7 +382,7 @@ macro_rules! comm_real {
             ) {
                 $place(ghost, buf, first, n, ghosts, dim, vectors, STREAM)
             }
-            unsafe fn hop_part(
+            unsafe fn hop_comm(
                 out: *mut $t,
                 inp: *const $t,
                 gauge: *const $t,
@@ -416,7 +416,7 @@ macro_rules! comm_real {
                     STREAM,
                 )
             }
-            unsafe fn hop_gemm_part(
+            unsafe fn hop_gemm_comm(
                 out: *mut $t,
                 inp: *const $t,
                 gauge: *const $t,
@@ -447,13 +447,13 @@ macro_rules! comm_real {
                     computed_sites,
                     STREAM,
                 );
-                assert!(done != 0, "hop_gemm_part on a shape hop_gemm_fits refuses");
+                assert!(done != 0, "hop_gemm_comm on a shape hop_gemm_fits refuses");
             }
             fn hop_gemm_fits(ls: usize) -> bool {
                 // SAFETY: a pure function of Ls, which reads no memory.
                 unsafe { $gemm_fits(ls as i32) != 0 }
             }
-            unsafe fn dslash_part(
+            unsafe fn dslash_comm(
                 out: *mut $t,
                 inp: *const $t,
                 gauge: *const $t,
@@ -511,13 +511,13 @@ macro_rules! comm_real {
     };
 }
 
-comm_real!(f32: bridge_cuda_hop_part_f32, bridge_cuda_hop_gemm_part_f32, bridge_cuda_hop_gemm_fits_f32,
-    bridge_cuda_mdwf_dslash_part_f32,
-    bridge_cuda_hop_pack_f32, comm_buffers_f32, 7, bridge_cuda_hop_faces_comm_f32,
+comm_real!(f32: bridge_cuda_hop_comm_f32, bridge_cuda_hop_gemm_comm_f32, bridge_cuda_hop_gemm_fits_f32,
+    bridge_cuda_mdwf_dslash_comm_f32,
+    bridge_cuda_hop_pack_f32, comm_buffers_f32, 7, bridge_cuda_hop_aggregate_faces_comm_f32,
     bridge_cuda_coarse_apply_ghost_f32, bridge_cuda_coarse_gather_f32, bridge_cuda_coarse_place_f32);
-comm_real!(f64: bridge_cuda_hop_part_f64, bridge_cuda_hop_gemm_part_f64, bridge_cuda_hop_gemm_fits_f64,
-    bridge_cuda_mdwf_dslash_part_f64,
-    bridge_cuda_hop_pack_f64, comm_buffers_f64, 8, bridge_cuda_hop_faces_comm_f64,
+comm_real!(f64: bridge_cuda_hop_comm_f64, bridge_cuda_hop_gemm_comm_f64, bridge_cuda_hop_gemm_fits_f64,
+    bridge_cuda_mdwf_dslash_comm_f64,
+    bridge_cuda_hop_pack_f64, comm_buffers_f64, 8, bridge_cuda_hop_aggregate_faces_comm_f64,
     bridge_cuda_coarse_apply_ghost_f64, bridge_cuda_coarse_gather_f64, bridge_cuda_coarse_place_f64);
 
 /// NCCL between the devices of the processes.

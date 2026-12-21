@@ -353,7 +353,7 @@ __global__ void coarse_gamma5_kernel(Float* __restrict__ d_v, int n_coarse, int 
 // at component first + v of every coarse site and 0 at the others. GridStride over (site,
 // component); the padding of the field is left as it is (zero).
 template <typename Float>
-__global__ void coarse_units_kernel(Float* __restrict__ d_v, int n_coarse, int dim, int first)
+__global__ void coarse_unit_vectors_kernel(Float* __restrict__ d_v, int n_coarse, int dim, int first)
 {
     for (const size_t index : GridStride(static_cast<size_t>(n_coarse) * dim)) {
         const int q = static_cast<int>(index);
@@ -370,7 +370,7 @@ __global__ void coarse_units_kernel(Float* __restrict__ d_v, int n_coarse, int d
 // (site, row): the coarse operator is put together on the device as it is made, in the
 // precision it is kept in.
 template <typename Float, typename Target>
-__global__ void coarse_columns_kernel(Target* __restrict__ d_target, const Float* __restrict__ d_c,
+__global__ void coarse_store_columns_kernel(Target* __restrict__ d_target, const Float* __restrict__ d_c,
                                       int n_coarse, int dim, int first)
 {
     for (const size_t index : GridStride(static_cast<size_t>(n_coarse) * dim)) {

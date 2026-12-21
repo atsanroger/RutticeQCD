@@ -10,13 +10,13 @@ use crate::Vector;
 
 /// The kernels of SAP in one precision.
 pub trait SapReal: Sized + Copy + 'static {
-    /// `bridge_cuda_hop_block`.
+    /// `bridge_cuda_hop_sap_blocks`.
     ///
     /// # Safety
     /// Fields of one spinor a site on the whole lattice of `geometry`, `vectors` of them; `out`
     /// none of the others; `clover` null or the blocks of every site; `cut` six numbers.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn hop_block(
+    unsafe fn hop_sap_blocks(
         out: *mut Self,
         inp: *const Self,
         gauge: *const Self,
@@ -123,7 +123,7 @@ macro_rules! sap_real {
         }
 
         impl SapReal for $t {
-            unsafe fn hop_block(
+            unsafe fn hop_sap_blocks(
                 out: *mut $t,
                 inp: *const $t,
                 gauge: *const $t,
@@ -197,9 +197,9 @@ macro_rules! sap_real {
     };
 }
 
-sap_real!(f32: bridge_cuda_hop_block_f32, bridge_cuda_sap_keep_checkerboard_f32,
+sap_real!(f32: bridge_cuda_hop_sap_blocks_f32, bridge_cuda_sap_keep_checkerboard_f32,
     bridge_cuda_sap_alpha_f32, bridge_cuda_sap_update_f32);
-sap_real!(f64: bridge_cuda_hop_block_f64, bridge_cuda_sap_keep_checkerboard_f64,
+sap_real!(f64: bridge_cuda_hop_sap_blocks_f64, bridge_cuda_sap_keep_checkerboard_f64,
     bridge_cuda_sap_alpha_f64, bridge_cuda_sap_update_f64);
 
 /// The block operator a four-dimensional operator on the device gives SAP.

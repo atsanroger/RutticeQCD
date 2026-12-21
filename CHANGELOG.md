@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Names of the C interface that could be read two ways: `hop_faces` is `hop_aggregate_faces` (the
+  faces of the multigrid aggregates, for the coarse operator; declared with it), the variants for
+  several processes end in `_comm` (`hop_comm`, `mdwf_dslash_comm`, `hop_gemm_comm`, as
+  `hop_aggregate_faces_comm`), `hop_block` is `hop_sap_blocks`, `walls` is `mdwf_walls`,
+  `coarse_units` and `coarse_columns` are `coarse_unit_vectors` and `coarse_store_columns`; the
+  levels below the coarse lattice say `graph_color` for the coloring of the probing,
+  `level_dim` and `parent_dim` for `nq` and `pd`. The pointers of `bridge_cuda_blas_*` and the
+  casts are `d_...` on the device and `h_...` on the host (GPU_KERNELS, CLAUDE.md). The Rust
+  bindings follow.
+
 - The kernels that walk paths of links share `gauge/link_matrix.cuh` (namespace
   `bridge_cuda::link_math`): the 3 x 3 matrix `LinkMatrix` (was `M3`), `Complex` (was `C`), the
   extended lattice (`StoutGeometry`, `extended`, `shift`), `walk`, `traceless_antihermitian` and

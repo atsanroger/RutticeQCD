@@ -677,7 +677,7 @@ impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
         count_fine::<T>(inp.sites(), inp.vectors, WILSON_FLOPS as f64, 10.0, links);
         // SAFETY: two fields of this lattice (`out` not `inp`), its links, no clover blocks.
         unsafe {
-            T::hop_block(
+            T::hop_sap_blocks(
                 out.data.ptr,
                 inp.data.ptr,
                 self.gauge.links.ptr,
@@ -708,7 +708,7 @@ impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaClover<T> {
         );
         // SAFETY: two fields of this lattice (`out` not `inp`), its links and clover blocks.
         unsafe {
-            T::hop_block(
+            T::hop_sap_blocks(
                 out.data.ptr,
                 inp.data.ptr,
                 self.gauge.links.ptr,

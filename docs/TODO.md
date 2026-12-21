@@ -325,8 +325,8 @@ matrices of a setup before).
 for every batch of components (`DeviceCoarse::values`), put them into the matrices there, and
 `DeviceCoarseOp::new` sent them back (in double precision, then converted); the unit vectors
 of a batch were made on the host too. Now `coarse_operator_on_device`: the matrices are written
-on the device as they are made (`coarse_columns_kernel`, the links directly in the precision of
-the coarse solves; `coarse_units_kernel`), and only the tables of the coarse lattice (its
+on the device as they are made (`coarse_store_columns_kernel`, the links directly in the precision of
+the coarse solves; `coarse_unit_vectors_kernel`), and only the tables of the coarse lattice (its
 neighbors and parities) go up from the host. The checksums of P†DP and of the whole run the
 same bit for bit; setup of 16⁴ with levels 29 s against 27 s, of 12⁴ 15 s against 14 s. The
 device holds the links while the fine fields of the build are there: peak of the bootstrap on
@@ -501,6 +501,14 @@ pass of its own.
   links on several processes, as the device's extended field) would move a fraction of that.
   The blocks and their inverses after it are made by the threads of the pool since this date
   (by the difference of the two timings: 0.15 s to 0.04 s).
+- Arrays of four indexed by a direction known only at run time go to local memory (found
+  2026-12-21 with ncu). In `hop_aggregate_faces_kernel` the aggregate-face helpers
+  (`on_aggregate_face`, `sites_in_aggregate_face`, `index_in_aggregate_face`) take the neighbor
+  term outside the `switch` that makes it a constant for `hops`; ncu counts 21% of the L1
+  sectors as local memory and estimates up to 22.5% of the kernel, which took 4.66 s (2.6%) of
+  an MG run in the nsys profile: an estimated 1 s at most. `shift` of `gauge/link_matrix.cuh`
+  in `stout_step_kernel` likewise (HMC, not the MG setup). Moving the helpers into the
+  `switch` would make the indices constants; to be designed and timed on a whole run.
 
 ### 17. Where to look next (collected 2026-10-20)
 
@@ -1079,7 +1087,7 @@ Next:
   (a) Done: a budget of half the room, at most 6 GB. The checksums of `rerunA/T_ps_S__v2` the
   same at every stage (`filterscanA/checksum_batch_*`); the setup of T_ms_S m 0.001 v2 takes
   233 s against 246 s, its device peak 18.4 GB against 17.0 GB (the solve's 20.6 GB the same).
-  (b) Done for the hops: `hop_faces_kernel` makes the 8 neighbor terms in one pass, adds those within
+  (b) Done for the hops: `hop_aggregate_faces_kernel` makes the 8 neighbor terms in one pass, adds those within
   an aggregate to `inside` in the order of the neighbor terms (`__fadd_rn`) and writes the others into
   compact faces, which the restriction reads in its neighbor term mode. 20 ms per two components against
   8 × 6.2 ms per component, 25.6 s → 5.2 s per setup (`filterscanA/prof_faces2*`). The
