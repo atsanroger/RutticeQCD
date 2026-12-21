@@ -67,7 +67,7 @@ pub struct CoarseOp<T: Storage> {
     exchange: Mutex<Option<Exchange<T>>>,
     /// The links B_dir(Y) of the neighbors Y on other processes, by the face they arrive
     /// on (the hop from here to Y), for `mult_adjoint`.
-    ghost_links: OnceLock<[Vec<T>; FACES]>,
+    neighbor_copy_links: OnceLock<[Vec<T>; FACES]>,
     /// What the even-odd form needs (`prepare_even_odd`).
     even_odd: Option<EvenOdd<T>>,
 }
@@ -273,7 +273,7 @@ impl<T: Storage> CoarseOp<T> {
             scratch: None,
             adjoint_from_gamma5,
             exchange: Mutex::new(None),
-            ghost_links: OnceLock::new(),
+            neighbor_copy_links: OnceLock::new(),
             even_odd: None,
         })
     }
@@ -301,7 +301,7 @@ impl<T: Storage> CoarseOp<T> {
             scratch: None,
             adjoint_from_gamma5: true,
             exchange: Mutex::new(None),
-            ghost_links: OnceLock::new(),
+            neighbor_copy_links: OnceLock::new(),
             even_odd: None,
         }
     }
@@ -413,7 +413,7 @@ impl<T: Storage> CoarseOp<T> {
             scratch: None,
             adjoint_from_gamma5: false,
             exchange: Mutex::new(None),
-            ghost_links: OnceLock::new(),
+            neighbor_copy_links: OnceLock::new(),
             even_odd: None,
         })
     }
@@ -539,7 +539,7 @@ impl<T: Storage> CoarseOp<T> {
             scratch: None,
             adjoint_from_gamma5: self.adjoint_from_gamma5,
             exchange: Mutex::new(None),
-            ghost_links: OnceLock::new(),
+            neighbor_copy_links: OnceLock::new(),
             even_odd: self.even_odd.as_ref().map(|eo| EvenOdd {
                 odd: eo.odd.clone(),
                 inverse: convert(&eo.inverse),
@@ -559,8 +559,10 @@ impl<T: Storage> CoarseOp<T> {
         let (dim, matrix) = (self.dim, 2 * self.dim * self.dim);
         let n_coarse = self.lat.num_sites();
         let site_len = inp.site_len();
-        let ghost = self.exchanged_faces(inp);
-        let ghost_links = self.ghost_links.get_or_init(|| self.exchange_links());
+        let neighbor_copies = self.exchanged_faces(inp);
+        let neighbor_copy_links = self
+            .neighbor_copy_links
+            .get_or_init(|| self.exchange_links());
         for_sites(out.slab_mut(0), site_len, |x, out| {
             out.fill(T::default());
             // (the block applied as its conjugate transpose, the field it multiplies)
@@ -574,8 +576,8 @@ impl<T: Storage> CoarseOp<T> {
                         (&self.links[at..at + matrix], inp.site(0, site))
                     }
                     Source::Buffer { index, .. } => (
-                        &ghost_links[d][index * matrix..(index + 1) * matrix],
-                        &ghost[d][index * site_len..(index + 1) * site_len],
+                        &neighbor_copy_links[d][index * matrix..(index + 1) * matrix],
+                        &neighbor_copies[d][index * site_len..(index + 1) * site_len],
                     ),
                     Source::Zero => unreachable!("the coarse stencil is periodic"),
                 };
@@ -625,7 +627,7 @@ impl<T: Storage> CoarseOp<T> {
             let at = x * matrix..(x + 1) * matrix;
             dagger(&self.diag[at.clone()], &mut diag[at]);
         }
-        let ghost_links = self.exchange_links();
+        let neighbor_copy_links = self.exchange_links();
         let mut links = vec![T::default(); self.links.len()];
         for (d, (mu, dir)) in DIRECTIONS.into_iter().enumerate() {
             let back = (d + ND) % (2 * ND);
@@ -636,7 +638,7 @@ impl<T: Storage> CoarseOp<T> {
                         &self.links[at..at + matrix]
                     }
                     Source::Buffer { index, .. } => {
-                        &ghost_links[d][index * matrix..(index + 1) * matrix]
+                        &neighbor_copy_links[d][index * matrix..(index + 1) * matrix]
                     }
                     Source::Zero => unreachable!("the coarse stencil is periodic"),
                 };
@@ -654,7 +656,7 @@ impl<T: Storage> CoarseOp<T> {
             scratch: None,
             adjoint_from_gamma5: self.adjoint_from_gamma5,
             exchange: Mutex::new(None),
-            ghost_links: OnceLock::new(),
+            neighbor_copy_links: OnceLock::new(),
             even_odd: None,
         }
     }
@@ -741,7 +743,7 @@ impl<T: Storage> CoarseOp<T> {
         let read = read + if hops_of.is_some() { 8 } else { 0 };
         count::<T>(self.dim, n_coarse / 2, out.num_vectors(), matrices, read);
         let site_len = out.site_len();
-        let ghost = hops_of.map(|(h, _)| self.exchanged_faces(h));
+        let neighbor_copies = hops_of.map(|(h, _)| self.exchanged_faces(h));
         for_sites(out.slab_mut(0), site_len, |x, out| {
             if eo.odd[x] != odd {
                 out.fill(T::default());
@@ -766,12 +768,12 @@ impl<T: Storage> CoarseOp<T> {
                     false,
                 );
             }
-            if let (Some((h, minus)), Some(ghost)) = (hops_of, ghost.as_ref()) {
+            if let (Some((h, minus)), Some(neighbor_copies)) = (hops_of, neighbor_copies.as_ref()) {
                 for (d, (mu, dir)) in DIRECTIONS.into_iter().enumerate() {
                     let v = match self.stencil.source(x, mu, dir) {
                         Source::Local { site, .. } => h.site(0, site),
                         Source::Buffer { index, .. } => {
-                            &ghost[d][index * site_len..(index + 1) * site_len]
+                            &neighbor_copies[d][index * site_len..(index + 1) * site_len]
                         }
                         Source::Zero => unreachable!("the coarse stencil is periodic"),
                     };
@@ -862,7 +864,7 @@ impl<T: Storage> CoarseOp<T> {
         let site_len = inp.site_len();
         let half = dim / 2;
 
-        let ghost = self.exchanged_faces(inp);
+        let neighbor_copies = self.exchanged_faces(inp);
 
         for_sites(out.slab_mut(0), site_len, |x, out| {
             // (matrix, the field it multiplies)
@@ -873,7 +875,7 @@ impl<T: Storage> CoarseOp<T> {
                 let v = match self.stencil.source(x, mu, dir) {
                     Source::Local { site, .. } => inp.site(0, site),
                     Source::Buffer { index, .. } => {
-                        &ghost[d][index * site_len..(index + 1) * site_len]
+                        &neighbor_copies[d][index * site_len..(index + 1) * site_len]
                     }
                     Source::Zero => unreachable!("the coarse stencil is periodic"),
                 };

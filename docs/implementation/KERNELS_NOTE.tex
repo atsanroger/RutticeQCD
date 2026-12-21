@@ -788,7 +788,7 @@ adjoint therefore couples the output at $X$ to the input at $Y$, with the matrix
 $F[d][X]$ is the site whose hop $d$ reaches $X$. On one process every site has exactly one such
 site for each $d$, so the table $F$ is $N$ inverted, one direction at a time; it is the only
 thing \code{matrix\_free\_adjoint} makes. On a lattice cut between processes $F[d][X]$ can
-be a ghost whose links live on the neighboring process, and the copy of the previous subsection
+be a neighbor copy whose links live on the neighboring process, and the copy of the previous subsection
 is used.
 
 \textbf{The matrix product.} With $m = B_d(Y)$ and $u = u(Y)$, the entry $c$ of $m\dg u$ is

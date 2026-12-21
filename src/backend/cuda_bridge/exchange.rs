@@ -142,7 +142,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
     /// `bridge_cuda_coarse_apply_comm`.
     ///
     /// # Safety
-    /// As `DeviceReal::coarse_apply`; `ghost` a coarse field of `ghosts` sites and as many
+    /// As `DeviceReal::coarse_apply`; `neighbor_copies` a coarse field of `neighbor_copy_sites` sites and as many
     /// vectors, which the neighbors `>= sites` index.
     #[allow(clippy::too_many_arguments)]
     unsafe fn coarse_apply_comm(
@@ -156,8 +156,8 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         neighbor_sites: *const u32,
         odd: *const u32,
         sizes: [i32; 6],
-        ghost: *const Self,
-        ghosts: i32,
+        neighbor_copies: *const Self,
+        neighbor_copy_sites: i32,
     );
     /// `bridge_cuda_coarse_gather` and `bridge_cuda_coarse_place`.
     ///
@@ -175,11 +175,11 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
     /// # Safety
     /// As `coarse_gather`.
     unsafe fn coarse_place(
-        ghost: *mut Self,
+        neighbor_copies: *mut Self,
         buf: *const Self,
         first: i32,
         n: i32,
-        ghosts: i32,
+        neighbor_copy_sites: i32,
         dim: i32,
         vectors: i32,
     );
@@ -220,8 +220,8 @@ macro_rules! comm_real {
                 minus: i32,
                 gamma5: i32,
                 vectors: i32,
-                ghost: *const $t,
-                ghosts: i32,
+                neighbor_copies: *const $t,
+                neighbor_copy_sites: i32,
                 stream: *mut c_void,
             );
             fn $gather(
@@ -235,11 +235,11 @@ macro_rules! comm_real {
                 stream: *mut c_void,
             );
             fn $place(
-                ghost: *mut $t,
+                neighbor_copies: *mut $t,
                 buf: *const $t,
                 first: i32,
                 n: i32,
-                ghosts: i32,
+                neighbor_copy_sites: i32,
                 dim: i32,
                 vectors: i32,
                 stream: *mut c_void,
@@ -336,8 +336,8 @@ macro_rules! comm_real {
                 neighbor_sites: *const u32,
                 odd: *const u32,
                 [n_coarse, dim, parity, minus, gamma5, vectors]: [i32; 6],
-                ghost: *const $t,
-                ghosts: i32,
+                neighbor_copies: *const $t,
+                neighbor_copy_sites: i32,
             ) {
                 $pass(
                     out,
@@ -355,8 +355,8 @@ macro_rules! comm_real {
                     minus,
                     gamma5,
                     vectors,
-                    ghost,
-                    ghosts,
+                    neighbor_copies,
+                    neighbor_copy_sites,
                     STREAM,
                 )
             }
@@ -372,15 +372,24 @@ macro_rules! comm_real {
                 $gather(buf, field, sites, n, n_coarse, dim, vectors, STREAM)
             }
             unsafe fn coarse_place(
-                ghost: *mut $t,
+                neighbor_copies: *mut $t,
                 buf: *const $t,
                 first: i32,
                 n: i32,
-                ghosts: i32,
+                neighbor_copy_sites: i32,
                 dim: i32,
                 vectors: i32,
             ) {
-                $place(ghost, buf, first, n, ghosts, dim, vectors, STREAM)
+                $place(
+                    neighbor_copies,
+                    buf,
+                    first,
+                    n,
+                    neighbor_copy_sites,
+                    dim,
+                    vectors,
+                    STREAM,
+                )
             }
             unsafe fn hop_comm(
                 out: *mut $t,

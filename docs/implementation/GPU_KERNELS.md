@@ -123,7 +123,7 @@ A kernel that reads neighbors must handle a cut lattice (see
 - fermion hops: template on `Sites` (`AllSites`, `BulkSites`, `BoundarySites`) and read remote neighbor terms from a `CommInfo`
   (`hops<Float, Comm>`);
 - gauge paths: read an extended field (`GaugeLinkGeometry` with local extents and depths);
-- coarse operators: neighbors through a table that may point at ghost sites.
+- coarse operators: neighbors through a table that may point at neighbor copies.
 
 A kernel that does not read neighbors needs nothing.
 

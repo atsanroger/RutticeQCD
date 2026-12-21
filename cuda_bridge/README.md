@@ -37,7 +37,7 @@ cuda_bridge/
 │   │   └── links.cuh             # HMC's operations on the links, the gauge force and action
 │   ├── multigrid/
 │   │   ├── interpolation.cuh     # P (folded in s, or in spin for Ls = 1), restriction and prolongation
-│   │   ├── coarse_op.cuh         # The coarse operator: applied, assembled, its adjoint, its ghosts
+│   │   ├── coarse_op.cuh         # The coarse operator: applied, assembled, its adjoint, the neighbor copies
 │   │   ├── block_linalg.cuh      # The inverses of the dense matrices of the coarse sites
 │   │   ├── levels.cuh            # The levels below the coarse lattice
 │   │   └── sap.cuh               # The Schwarz smoother: block minimal-residual steps

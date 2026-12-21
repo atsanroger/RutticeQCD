@@ -291,7 +291,7 @@ the propagator solves without the multigrid (CGNE, mixed CGNE, Chebyshev), the e
 pseudospectra, stout smearing, and HMC with the Standard and Ratio actions without the multigrid
 (smeared or not, Neff's α, Lexical or Even_odd, CG or mixed CG), and the multigrid of both
 (an aggregate within the local lattice of a process; the coarse lattice exchanges its faces into
-ghost sites). The hops exchange the faces of
+neighbor copies). The hops exchange the faces of
 the local lattice while the bulk is computed; the gauge field's paths (staples, rectangles,
 the chain rule) read an extension of one or two layers, corners included. The faces go from GPU to GPU
 by NCCL with the feature `nccl` (`NCCL_HOME` to build), through the host otherwise, and through

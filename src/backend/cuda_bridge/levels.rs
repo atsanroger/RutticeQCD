@@ -6,7 +6,7 @@
 //! of the last level (`multigrid/dense.cu`, by cuSOLVER: any size) made there. Only the tables
 //! of the lattices of the levels are made on the host.
 
-use super::coarse::{CoarseGhosts, DeviceTable};
+use super::coarse::{CoarseNeighborCopies, DeviceTable};
 use super::*;
 use crate::solver::preconditioner::multigrid::{LevelBootstrap, MultigridError};
 use crate::{Vector, C64};
@@ -741,7 +741,7 @@ struct Probed {
 /// The operator of `level` from that of the level above (`apply`), by probing as
 /// `LevelOp::probe` of the CPU: sources c_μ apart, c_μ the smallest divisor of the extent from 3
 /// up (or the extent), share no neighbor. Also the applications of the operator above. The
-/// graph colors go by the global coordinates, so a ghost (a site of the neighboring process) has
+/// graph colors go by the global coordinates, so a neighbor copy (a site of the neighboring process) has
 /// the graph color of the site it stands for.
 fn probe<T: LevelReal>(
     level: &Level<T>,
@@ -755,7 +755,7 @@ fn probe<T: LevelReal>(
     let lat = &level.lat;
     let ext = lat.global;
     let total = lat.num_sites();
-    let (neighbors, ghosts) = CoarseGhosts::tables(lat)?;
+    let (neighbors, copies) = CoarseNeighborCopies::tables(lat)?;
     // A direction of extent 1 is in the block; of extent 2 its two hops are the same one.
     let used = (0..2 * ND)
         .filter(|&d| {
@@ -773,8 +773,8 @@ fn probe<T: LevelReal>(
     let mut graph_color_of: Vec<u32> = (0..total)
         .map(|t| graph_color(lat.global_coords(t)))
         .collect();
-    if let Some(g) = &ghosts {
-        graph_color_of.extend(g.ghost_coords.iter().map(|&c| graph_color(c)));
+    if let Some(g) = &copies {
+        graph_color_of.extend(g.neighbor_copy_coords.iter().map(|&c| graph_color(c)));
     }
     let graph_color_table = DeviceTable::from_host(&graph_color_of)?;
     let neighbor_table = DeviceTable::from_host(&neighbors)?;
@@ -823,7 +823,7 @@ fn probe<T: LevelReal>(
     }
     let op =
         DeviceCoarseOp::from_parts(diag, &links, &neighbors, &vec![0; total], level_dim, false)?
-            .with_ghosts(ghosts.map(Rc::new));
+            .with_neighbor_copies(copies.map(Rc::new));
     Ok((
         op,
         Probed {
@@ -1165,8 +1165,8 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
     /// device; with the even-odd form where this has it, and the inverses of its blocks
     /// (A(X)⁻¹)†.
     pub fn adjoint(&self) -> Result<Self, Box<dyn Error>> {
-        if let Some(ghosts) = self.ghosts() {
-            return self.adjoint_across(ghosts);
+        if let Some(copies) = self.neighbor_copies() {
+            return self.adjoint_across(copies);
         }
         let (sites, dim) = (self.sites(), self.dim());
         let (neighbors, odd) = self.tables();
@@ -1210,12 +1210,12 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
     /// The exact adjoint A† applied from the blocks and links of this operator, with no second
     /// operator stored (`coarse_adjoint_apply_kernel`): the table of the sites every hop comes
     /// from is the only thing made. On one process; `None` on a lattice cut between processes,
-    /// whose adjoint needs the links of the ghosts (`adjoint`), and above the dimension 256
+    /// whose adjoint needs the links of the neighbor copies (`adjoint`), and above the dimension 256
     /// (128 test vectors) the kernel takes, where the copy serves.
     pub fn matrix_free_adjoint(
         self: &Rc<Self>,
     ) -> Result<Option<MatrixFreeAdjoint<T>>, Box<dyn Error>> {
-        if self.ghosts().is_some() || self.dim() > 256 {
+        if self.neighbor_copies().is_some() || self.dim() > 256 {
             return Ok(None);
         }
         assert!(
@@ -1236,11 +1236,11 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
     }
 
     /// `adjoint` on a lattice cut between processes: Y = the site hop d of X comes from in the
-    /// adjoint is X's neighbor the other way, maybe a ghost, whose links come from the
+    /// adjoint is X's neighbor the other way, maybe a neighbor copy, whose links come from the
     /// neighboring process (exchanged on the host, once); the links of the adjoint are their
     /// conjugate transposes, made on the host (a copy with signs: the same numbers as the
     /// kernel's).
-    fn adjoint_across(&self, ghosts: &Rc<CoarseGhosts>) -> Result<Self, Box<dyn Error>> {
+    fn adjoint_across(&self, copies: &Rc<CoarseNeighborCopies>) -> Result<Self, Box<dyn Error>> {
         let (sites, dim) = (self.sites(), self.dim());
         let (neighbors, odd) = self.tables();
         let matrix = 2 * dim * dim;
@@ -1250,7 +1250,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
             from[d * sites..(d + 1) * sites]
                 .copy_from_slice(&neighbors[back * sites..(back + 1) * sites]);
         }
-        // The links of every site, all directions together, and those of the ghosts.
+        // The links of every site, all directions together, and those of the neighbor copies.
         let links = self.links().download()?;
         let per_site = 2 * ND * matrix;
         let mut by_site = vec![0.0; sites * per_site];
@@ -1261,7 +1261,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
                     .copy_from_slice(&links[at..at + matrix]);
             }
         }
-        let ghost_links = ghosts.of_host(&by_site, per_site);
+        let neighbor_copy_links = copies.of_host(&by_site, per_site);
         let mut adjoint = vec![0.0; links.len()];
         for d in 0..2 * ND {
             for x in 0..sites {
@@ -1270,7 +1270,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
                     &by_site[y * per_site + d * matrix..y * per_site + (d + 1) * matrix]
                 } else {
                     let g = y - sites;
-                    &ghost_links[g * per_site + d * matrix..g * per_site + (d + 1) * matrix]
+                    &neighbor_copy_links[g * per_site + d * matrix..g * per_site + (d + 1) * matrix]
                 };
                 let out = &mut adjoint[(d * sites + x) * matrix..(d * sites + x + 1) * matrix];
                 for i in 0..dim {
@@ -1298,7 +1298,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         convert(&mut converted, &links);
         Ok(
             Self::from_device_links(diag, converted, &from, odd, dim, self.has_even_odd())?
-                .with_ghosts(Some(ghosts.clone())),
+                .with_neighbor_copies(Some(copies.clone())),
         )
     }
 }

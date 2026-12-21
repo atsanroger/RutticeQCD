@@ -7,7 +7,7 @@
 #include <cuda_runtime.h>
 
 // The coarse operator of the multigrid: its passes over a coarse field, the exchange of its
-// ghosts, and the pieces that build it and its adjoint. Coarse fields as interpolation.cuh says.
+// neighbor copies, and the pieces that build it and its adjoint. Coarse fields as interpolation.cuh says.
 
 namespace bridge_cuda {
 
@@ -89,7 +89,7 @@ __global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps, Hops ? 3 : 5) 
     const unsigned* __restrict__ d_odd,
     int n_coarse, int dim,
     int even_odd, Float sign, int gamma5,
-    const Float* __restrict__ d_ghost = nullptr, int n_ghost = 0)
+    const Float* __restrict__ d_neighbor_copies = nullptr, int n_neighbor_copies = 0)
 {
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     Float* sum = reinterpret_cast<Float*>(dynamic_shmem);
@@ -118,13 +118,13 @@ __global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps, Hops ? 3 : 5) 
         const Float* v = (s == 0) ? d_diag_of : d_hops_of;
         if (v == nullptr) continue;
         size_t Y = (s == 0) ? X : d_neighbor_sites[static_cast<size_t>(s - 1) * n_coarse + X];
-        // On several processes a neighbor Y >= n_coarse is a ghost: site Y - n_coarse of
-        // d_ghost, a field of n_ghost sites (the faces of the neighboring processes).
+        // On several processes a neighbor Y >= n_coarse is a neighbor copy: site Y - n_coarse of
+        // d_neighbor_copies, a field of n_neighbor_copies sites (the faces of the neighboring processes).
         size_t q;
         if (Y >= static_cast<size_t>(n_coarse)) {
             Y -= n_coarse;
-            v = d_ghost;
-            q = blockIdx.y * complex_field_reals(n_ghost, dim) + real_part_index(Y * dim + col);
+            v = d_neighbor_copies;
+            q = blockIdx.y * complex_field_reals(n_neighbor_copies, dim) + real_part_index(Y * dim + col);
         } else {
             q = first + real_part_index(Y * dim + col);
         }
@@ -312,7 +312,7 @@ __global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps) coarse_adjoint
 
 // Several processes: the sites d_sites[0 .. n) of a coarse field of n_coarse sites to d_buf, a
 // coarse field of n sites (a face to send), and such a field to sites first .. first + n of a
-// field of n_ghost sites (the ghosts of a face received). GridStride over the complex numbers,
+// field of n_neighbor_copies sites (the neighbor copies of a face received). GridStride over the complex numbers,
 // blockIdx.y the vector.
 template <typename Float>
 __global__ void coarse_gather_kernel(Float* __restrict__ d_buf, const Float* __restrict__ d_field,
@@ -328,14 +328,14 @@ __global__ void coarse_gather_kernel(Float* __restrict__ d_buf, const Float* __r
 }
 
 template <typename Float>
-__global__ void coarse_place_kernel(Float* __restrict__ d_ghost, const Float* __restrict__ d_buf,
-                                    int first, int n, int n_ghost, int dim)
+__global__ void coarse_place_kernel(Float* __restrict__ d_neighbor_copies, const Float* __restrict__ d_buf,
+                                    int first, int n, int n_neighbor_copies, int dim)
 {
     for (const size_t q : GridStride(static_cast<size_t>(n) * dim)) {
         const size_t from = blockIdx.y * complex_field_reals(n, dim) + real_part_index(q);
-        const size_t to = blockIdx.y * complex_field_reals(n_ghost, dim) + real_part_index(static_cast<size_t>(first) * dim + q);
-        d_ghost[to] = d_buf[from];
-        d_ghost[to + WarpSize] = d_buf[from + WarpSize];
+        const size_t to = blockIdx.y * complex_field_reals(n_neighbor_copies, dim) + real_part_index(static_cast<size_t>(first) * dim + q);
+        d_neighbor_copies[to] = d_buf[from];
+        d_neighbor_copies[to + WarpSize] = d_buf[from + WarpSize];
     }
 }
 

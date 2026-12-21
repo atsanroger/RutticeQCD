@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The copies of the neighbors' sites a cut coarse lattice reads (the coarse operator on several
+  processes) are called neighbor copies, no longer ghosts, which the multigrid papers use for
+  spurious low modes: `CoarseNeighborCopies` (was `CoarseGhosts`), `neighbor_copy_sites`,
+  `d_neighbor_copies` and `n_neighbor_copies` in `bridge_cuda_coarse_apply_comm_*` and
+  `bridge_cuda_coarse_place_*`; the notes follow.
+
 - The C interface stands alone for a C or C++ caller. `base/types.h` compiles as C
   (`BRIDGE_CUDA_NDIM` in place of `bridge_cuda::NDim`, checked equal); the values of
   `even_odd` and `computed_sites` are public enums (`BridgeCudaEvenOdd`, `BridgeCudaSites`),

@@ -136,8 +136,8 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 
 **Several processes**
 - A kernel that reads neighbors handles a cut lattice: fermion hops through `CommInfo` and the
-  bulk and boundary sites; gauge paths through an extended field; coarse operators through ghost
-  sites in the neighbor table. A kernel that reads only its own site needs nothing.
+  bulk and boundary sites; gauge paths through an extended field; coarse operators through copies of
+  the neighbors' sites in the neighbor table. A kernel that reads only its own site needs nothing.
 
 **Documentation**
 - Every kernel and every trick in it is explained in `docs/implementation/KERNELS_NOTE`

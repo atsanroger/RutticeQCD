@@ -390,21 +390,21 @@ void bridge_cuda_coarse_apply_f64(
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors, cudaStream_t stream);
 
-// The same on several processes, with the neighbors beyond n_coarse read from d_ghost.
+// The same on several processes, with the neighbors beyond n_coarse read from d_neighbor_copies.
 void bridge_cuda_coarse_apply_comm_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
     const float* d_diag, const float* d_links, const float* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
-    const float* d_ghost, int n_ghost, cudaStream_t stream);
+    const float* d_neighbor_copies, int n_neighbor_copies, cudaStream_t stream);
 void bridge_cuda_coarse_apply_comm_f64(
     double* d_out, const double* d_base, const double* d_diag_of, const double* d_hops_of,
     const double* d_diag, const double* d_links, const double* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
-    const double* d_ghost, int n_ghost, cudaStream_t stream);
+    const double* d_neighbor_copies, int n_neighbor_copies, cudaStream_t stream);
 
-// A face of a coarse field into a buffer (gather), and a received buffer into the ghosts (place).
+// A face of a coarse field into a buffer (gather), and a received buffer into the neighbor copies (place).
 void bridge_cuda_coarse_gather_f32(
     float* d_buf, const float* d_field, const unsigned* d_sites, int n, int n_coarse, int dim, int vectors,
     cudaStream_t stream);
@@ -412,9 +412,9 @@ void bridge_cuda_coarse_gather_f64(
     double* d_buf, const double* d_field, const unsigned* d_sites, int n, int n_coarse, int dim, int vectors,
     cudaStream_t stream);
 void bridge_cuda_coarse_place_f32(
-    float* d_ghost, const float* d_buf, int first, int n, int n_ghost, int dim, int vectors, cudaStream_t stream);
+    float* d_neighbor_copies, const float* d_buf, int first, int n, int n_neighbor_copies, int dim, int vectors, cudaStream_t stream);
 void bridge_cuda_coarse_place_f64(
-    double* d_ghost, const double* d_buf, int first, int n, int n_ghost, int dim, int vectors,
+    double* d_neighbor_copies, const double* d_buf, int first, int n, int n_neighbor_copies, int dim, int vectors,
     cudaStream_t stream);
 
 // v = Gamma_5 v on the coarse lattice.

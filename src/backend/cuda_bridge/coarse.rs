@@ -1452,18 +1452,18 @@ pub struct DeviceCoarseOp<T = f64> {
     sites: usize,
     dim: usize,
     /// On several processes, the sites of the neighboring processes the hops read.
-    ghosts: Option<Rc<CoarseGhosts>>,
+    neighbor_copies: Option<Rc<CoarseNeighborCopies>>,
 }
 
-/// The precision and the number of vectors of the fields whose exchanges `CoarseGhosts` keeps.
+/// The precision and the number of vectors of the fields whose exchanges `CoarseNeighborCopies` keeps.
 type KeptKey = (std::any::TypeId, usize);
 
-/// The ghosts of a coarse lattice cut between processes: for the hops of its sites on a face,
+/// The neighbor copies of a coarse lattice cut between processes: for the hops of its sites on a face,
 /// the sites of the neighboring process across it, numbered from `sites` on in the tables of
 /// the operator (`coarse_apply_kernel` reads them from a field of their own). A face's sites
 /// are numbered by their three other coordinates (as the faces of the fine lattice), the same
 /// on both sides: what arrives on face f is placed from `first[f]` on in that order.
-pub(super) struct CoarseGhosts {
+pub(super) struct CoarseNeighborCopies {
     lat: Arc<Lattice>,
     /// The local sites sent through each face, in the order of the face; none where the
     /// direction is not cut. The same on the host.
@@ -1471,17 +1471,17 @@ pub(super) struct CoarseGhosts {
     send_host: Vec<Vec<u32>>,
     first: [usize; 2 * ND],
     count: [usize; 2 * ND],
-    pub(super) ghosts: usize,
-    /// The global coordinates of every ghost.
-    pub(super) ghost_coords: Vec<[usize; ND]>,
-    /// The buffers of the exchanges and the ghosts, for each precision and number of vectors.
+    pub(super) neighbor_copy_sites: usize,
+    /// The global coordinates of every neighbor copy.
+    pub(super) neighbor_copy_coords: Vec<[usize; ND]>,
+    /// The buffers of the exchanges and the neighbor copies, for each precision and number of vectors.
     kept: RefCell<Vec<(KeptKey, Box<dyn std::any::Any>)>>,
 }
 
-impl CoarseGhosts {
+impl CoarseNeighborCopies {
     /// The site every hop of every local site comes from (`[direction][site]`, directions as
-    /// `comm::FACES`: forward 0..3, backward 0..3), ghosts from `sites` on, and the ghosts; no
-    /// ghosts on one process.
+    /// `comm::FACES`: forward 0..3, backward 0..3), neighbor copies from `sites` on, and the neighbor copies; no
+    /// neighbor copies on one process.
     pub(super) fn tables(lat: &Arc<Lattice>) -> Result<(Vec<u32>, Option<Self>), CudaError> {
         let sites = lat.num_sites();
         let local = lat.local;
@@ -1504,7 +1504,7 @@ impl CoarseGhosts {
         }
         let mut neighbor_sites = vec![0u32; 2 * ND * sites];
         let mut send: Vec<Vec<u32>> = count.iter().map(|&n| vec![0; n]).collect();
-        let mut ghost_coords = vec![[0; ND]; count.iter().sum()];
+        let mut neighbor_copy_coords = vec![[0; ND]; count.iter().sum()];
         for x in 0..sites {
             let c = lat.coords(x);
             for f in 0..2 * ND {
@@ -1521,7 +1521,7 @@ impl CoarseGhosts {
                     } else {
                         (g[mu] + lat.global[mu] - 1) % lat.global[mu]
                     };
-                    ghost_coords[first[f] + face(c, mu)] = g;
+                    neighbor_copy_coords[first[f] + face(c, mu)] = g;
                     sites + first[f] + face(c, mu)
                 } else {
                     let mut n = c;
@@ -1559,15 +1559,15 @@ impl CoarseGhosts {
                 send_host,
                 first,
                 count,
-                ghosts: count.iter().sum(),
-                ghost_coords,
+                neighbor_copy_sites: count.iter().sum(),
+                neighbor_copy_coords,
                 kept: RefCell::new(Vec::new()),
             }),
         ))
     }
 
-    /// `per_site` reals of every local site (site after site), for the ghosts: what the
-    /// neighboring processes have at the sites the ghosts stand for, ghost after ghost.
+    /// `per_site` reals of every local site (site after site), for the neighbor copies: what the
+    /// neighboring processes have at the sites the neighbor copies stand for, copy after copy.
     pub(super) fn of_host(&self, local: &[f64], per_site: usize) -> Vec<f64> {
         let neighbor_ranks = super::exchange::neighbor_ranks(&self.lat);
         let spec = crate::comm::ExchangeSpec {
@@ -1585,17 +1585,17 @@ impl CoarseGhosts {
         }
         ex.start();
         ex.wait();
-        let mut ghosts = vec![0.0; self.ghosts * per_site];
+        let mut copies = vec![0.0; self.neighbor_copy_sites * per_site];
         for f in 0..2 * ND {
             let n = self.count[f] * per_site;
             let at = self.first[f] * per_site;
-            ghosts[at..at + n].copy_from_slice(ex.recv_buffer(f));
+            copies[at..at + n].copy_from_slice(ex.recv_buffer(f));
         }
-        ghosts
+        copies
     }
 
-    /// The ghosts of `field`: its faces gathered, exchanged with the neighboring processes,
-    /// and placed, a coarse field of `ghosts` sites. The buffers are kept for each number of
+    /// The neighbor copies of `field`: its faces gathered, exchanged with the neighboring processes,
+    /// and placed, a coarse field of `neighbor_copy_sites` sites. The buffers are kept for each number of
     /// vectors and precision (a coarse solve exchanges hundreds of times).
     fn of<T: DeviceReal>(&self, field: &DeviceCoarse<T>) -> std::cell::RefMut<'_, DeviceBuffer<T>> {
         let (dim, vectors) = (field.dim, field.vectors);
@@ -1608,13 +1608,13 @@ impl CoarseGhosts {
                 let len = self.count.map(|n| if n > 0 { reals(n) } else { 0 });
                 let made: (Faces<T>, DeviceBuffer<T>) = (
                     Faces::new(&self.lat, len),
-                    must(DeviceBuffer::zeros(reals(self.ghosts))),
+                    must(DeviceBuffer::zeros(reals(self.neighbor_copy_sites))),
                 );
                 kept.push((key, Box::new(made)));
                 kept.len() - 1
             }
         };
-        let (faces, ghost) = kept[at]
+        let (faces, copies) = kept[at]
             .1
             .downcast_mut::<(Faces<T>, DeviceBuffer<T>)>()
             .expect("kept for this precision");
@@ -1638,15 +1638,15 @@ impl CoarseGhosts {
         faces.exchange();
         for (f, buf) in faces.recv.iter().enumerate() {
             if let Some(buf) = buf {
-                // SAFETY: what arrived is a coarse field of `count[f]` sites; the ghosts one of
-                // `ghosts` sites, which places them from `first[f]` on.
+                // SAFETY: what arrived is a coarse field of `count[f]` sites; the neighbor copies one of
+                // `neighbor_copy_sites` sites, which places them from `first[f]` on.
                 unsafe {
                     T::coarse_place(
-                        ghost.ptr,
+                        copies.ptr,
                         buf.ptr,
                         self.first[f] as i32,
                         self.count[f] as i32,
-                        self.ghosts as i32,
+                        self.neighbor_copy_sites as i32,
                         dim as i32,
                         vectors as i32,
                     );
@@ -1714,7 +1714,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         even_odd: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let sites = lat.num_sites();
-        let (neighbor_sites, ghosts) = if lat.comm.size() == 1 {
+        let (neighbor_sites, copies) = if lat.comm.size() == 1 {
             let mut neighbor_sites = vec![0u32; 8 * sites];
             let table = crate::solver::preconditioner::multigrid::coarse_neighbors(lat);
             for (x, hops) in table.iter().enumerate() {
@@ -1724,7 +1724,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             }
             (neighbor_sites, None)
         } else {
-            CoarseGhosts::tables(lat)?
+            CoarseNeighborCopies::tables(lat)?
         };
         let odd: Vec<u32> = (0..sites)
             .map(|x| (lat.global_coords(x).iter().sum::<usize>() % 2) as u32)
@@ -1737,7 +1737,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             dim,
             even_odd && lat.global.iter().all(|l| l % 2 == 0),
         )?;
-        op.ghosts = ghosts.map(Rc::new);
+        op.neighbor_copies = copies.map(Rc::new);
         Ok(op)
     }
 
@@ -1832,7 +1832,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             tables: (neighbor_sites.to_vec(), odd.to_vec()),
             sites,
             dim,
-            ghosts: None,
+            neighbor_copies: None,
         })
     }
 
@@ -1856,15 +1856,15 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         self.dim
     }
 
-    /// The ghosts of the lattice, if it is cut between processes.
-    pub(super) fn ghosts(&self) -> Option<&Rc<CoarseGhosts>> {
-        self.ghosts.as_ref()
+    /// The neighbor copies of the lattice, if it is cut between processes.
+    pub(super) fn neighbor_copies(&self) -> Option<&Rc<CoarseNeighborCopies>> {
+        self.neighbor_copies.as_ref()
     }
 
-    /// The operator with the ghosts of its lattice (`CoarseGhosts::tables`, whose table it was
+    /// The operator with the neighbor copies of its lattice (`CoarseNeighborCopies::tables`, whose table it was
     /// made with).
-    pub(super) fn with_ghosts(mut self, ghosts: Option<Rc<CoarseGhosts>>) -> Self {
-        self.ghosts = ghosts;
+    pub(super) fn with_neighbor_copies(mut self, copies: Option<Rc<CoarseNeighborCopies>>) -> Self {
+        self.neighbor_copies = copies;
         self
     }
 
@@ -1982,9 +1982,9 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         let flops = 8.0 * d * d * n_matrices * sites * v;
         let bytes = (2.0 * d * d * n_matrices + 2.0 * d * (read + 1.0) * v) * sites * size as f64;
         crate::meter::add(crate::meter::Work::Coarse, size, flops, bytes);
-        // On several processes the hops read the ghosts of the field they act on.
-        if let (Some(ghosts), Some((h, minus))) = (&self.ghosts, hops_of) {
-            let ghost = ghosts.of(h);
+        // On several processes the hops read the neighbor copies of the field they act on.
+        if let (Some(copies), Some((h, minus))) = (&self.neighbor_copies, hops_of) {
+            let received = copies.of(h);
             let sizes = [
                 self.sites as i32,
                 self.dim as i32,
@@ -1993,7 +1993,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                 i32::from(gamma5),
                 out.vectors as i32,
             ];
-            // SAFETY: as below; the ghosts a coarse field of `ghosts` sites with the vectors of
+            // SAFETY: as below; the neighbor copies a coarse field of `neighbor_copy_sites` sites with the vectors of
             // `h`, which the tables index from `sites` on.
             unsafe {
                 T::coarse_apply_comm(
@@ -2007,8 +2007,8 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                     self.neighbor_sites.ptr,
                     self.odd.ptr,
                     sizes,
-                    ghost.ptr.cast_const(),
-                    ghosts.ghosts as i32,
+                    received.ptr.cast_const(),
+                    copies.neighbor_copy_sites as i32,
                 );
             }
             return;

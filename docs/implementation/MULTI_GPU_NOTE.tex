@@ -318,7 +318,7 @@ overwrites what its neighbor reads); a feature \code{nvshmem}; bootstrap by the 
 unique identifier as NCCL; first the stream-ordered form
 \code{putmem\_signal\_on\_stream}/\code{signal\_wait\_until\_on\_stream}, then the direct stores within
 a node. NCCL and NVSHMEM can live in one program (NCCL for the fine operator and the sums, NVSHMEM
-for the coarse ghosts); the symmetric heap should then be kept small
+for the coarse neighbor copies); the symmetric heap should then be kept small
 (\code{NVSHMEM\_SYMMETRIC\_SIZE}). Recent NCCL versions add symmetric memory and device-initiated
 operations of their own, which might give the same without NVSHMEM; that has to be checked against
 their documentation first.
@@ -375,7 +375,7 @@ with $H_\mu$ the forward neighbor term alone and $e_j$ the unit vector of compon
 $H_\mu$ at a fine site of $X$ on the face reads $Pe_j$ on the next GPU: a face exchange of the field
 $Pe_j$, done once per batch of $j$ and used for all eight neighbor terms.
 
-\subsection{Ghost sites}
+\subsection{Copies of the neighbors' sites}
 
 The coarse kernel reads a neighbor through a table $N[d][X]$. On several processes it points past
 the local sites:
@@ -387,7 +387,7 @@ n_{\text{sites}} + \text{first}[d] + f(X), & \text{across a cut},
 \qquad \text{first}[d]=\sum_{d'<d}\text{count}[d'],
 \end{equation}
 with $f$ the face number of Eq.~\eqref{eq:face} on the coarse lattice. Before each application the
-faces of the input are gathered, exchanged and placed at those indices of a separate ghost field.
+faces of the input are gathered, exchanged and placed at those indices of a separate neighbor copy field.
 The vectors keep only local sites, so an inner product is a local sum followed by a sum over
 processes.
 
@@ -407,7 +407,7 @@ so
 \begin{equation}
 (A\dg u)(Y) = A(Y)\dg u(Y) + \sum_d B_d\big(N[\bar d][Y]\big)\dg\,u\big(N[\bar d][Y]\big).
 \end{equation}
-When $N[\bar d][Y]$ is a ghost its link $B_d$ lives on the neighboring process. We exchange the
+When $N[\bar d][Y]$ is a neighbor copy its link $B_d$ lives on the neighboring process. We exchange the
 links of the face sites once (at setup) and form the conjugate transposes; a conjugate transpose
 is a copy with signs, so the numbers are those of one GPU.
 
@@ -420,7 +420,7 @@ Its operator is probed with colors. With $k_\mu$ the smallest divisor $\ge3$ of 
 \begin{equation}
 \text{color}(c) = \sum_\mu \big(c_\mu \bmod k_\mu\big)\prod_{\nu<\mu}k_\nu,
 \end{equation}
-of the \emph{global} coordinates $c$. A ghost stands for a site of the neighbor whose global
+of the \emph{global} coordinates $c$. A neighbor copy stands for a site of the neighbor whose global
 coordinates we know, so it gets that site's color, and probing finds the links across the cut.
 
 The last level is solved with its dense inverse. Every process gathers the whole level: each puts
@@ -465,8 +465,8 @@ CGNE (domain-wall; clover Schur) & iterations within 0.2\%, $10^{-11}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-Every bit-for-bit test was also broken on purpose (wrong boundary factor, extension too shallow, ghosts
-on the wrong face, wrong ghost colors, ghost links of the wrong direction, the boundary of the
+Every bit-for-bit test was also broken on purpose (wrong boundary factor, extension too shallow, neighbor copies
+on the wrong face, wrong neighbor copy colors, neighbor copy links of the wrong direction, the boundary of the
 Wilson and clover operators skipped, the boundary of the fused hops and product skipped) and then failed.
 
 With two MPI processes on $4^3\times8$, GPU and CPU alike: the propagator (CG, mixed CG, the
