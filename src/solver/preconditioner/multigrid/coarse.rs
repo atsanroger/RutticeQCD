@@ -278,8 +278,8 @@ impl<T: Storage> CoarseOp<T> {
         })
     }
 
-    /// exp/ls16-diag (RUTTICE_DSYM): the adjoint from Γ5 again, for P† A R P with A R
-    /// Γ5-Hermitian (D B5⁻¹), which `build_with` with R cannot know.
+    /// The adjoint from Γ5 again, for P† A R P with A R Γ5-Hermitian (D B5⁻¹), which
+    /// `build_with` with R cannot know.
     pub(crate) fn with_gamma5_adjoint(mut self) -> Self {
         self.adjoint_from_gamma5 = true;
         self

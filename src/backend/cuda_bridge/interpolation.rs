@@ -4,7 +4,7 @@
 use super::*;
 use crate::kernel::{Dirac, Gamma, GammaRepre, Real, Unit};
 use crate::solver::preconditioner::multigrid::{
-    lifted_vectors, Aggregation, Basis, LiftSource, Lifts, MultigridError, Transfer,
+    lifted_vectors, Aggregation, Basis, BasisKind, LiftSource, Lifts, MultigridError, Transfer,
 };
 use crate::Parity;
 use crate::{Storage, Vector, F16};
@@ -104,8 +104,8 @@ pub struct DeviceBasis {
     dims: [i32; ND],
     /// γ5 of the fold and whether P is in half precision.
     fold: FoldSpec,
-    /// exp/ls16-diag (RUTTICE_SPLIT): P_v, the basis of the Pauli-Villars factor; this one
-    /// is then P_q. Restrict and prolong use P_v while `env::PV_TRANSFER` is set.
+    /// P_v, the basis of the Pauli-Villars factor, when the basis is split; this one is then
+    /// P_q. The Pauli-Villars step restricts and prolongs with it (`Transfer::restrict_pv`).
     pub(super) pv: Option<Box<DeviceBasis>>,
 }
 
@@ -361,8 +361,21 @@ impl DeviceBasis {
         y: &DeviceSpinor<T>,
         half: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::pv_eo_kind(op, pv, agg, y, half, BasisKind::Shared)
+    }
+
+    /// `pv_eo` of the kind `kind`: shared, or split into P_q of the B s lifts and P_v of the
+    /// t̂ lifts.
+    pub fn pv_eo_kind<T: DeviceReal>(
+        op: &CudaMdwf<T>,
+        pv: &CudaMdwf<T>,
+        agg: &Arc<Aggregation>,
+        y: &DeviceSpinor<T>,
+        half: bool,
+        kind: BasisKind,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         assert_eq!(y.parity, Some(Parity::Even));
-        Self::pv_eo_of(op, pv, agg, y, (y.ls, &y.lat), half)
+        Self::pv_eo_of(op, pv, agg, y, (y.ls, &y.lat), half, kind)
     }
 
     /// `pv_eo` of the vectors waiting on the host (`DeviceSpinor::stash`): two of them on the
@@ -373,9 +386,10 @@ impl DeviceBasis {
         agg: &Arc<Aggregation>,
         y: &Stashed<T>,
         half: bool,
+        kind: BasisKind,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         assert_eq!(y.parity(), Some(Parity::Even));
-        Self::pv_eo_of(op, pv, agg, y, (y.ls(), y.lattice()), half)
+        Self::pv_eo_of(op, pv, agg, y, (y.ls(), y.lattice()), half, kind)
     }
 
     fn pv_eo_of<T: DeviceReal, Y: LiftSource<DeviceSpinor<T>>>(
@@ -385,9 +399,10 @@ impl DeviceBasis {
         y: &Y,
         (ls, lat): (usize, &Arc<Lattice>),
         half: bool,
+        kind: BasisKind,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let n = y.count();
-        let split = crate::env::split();
+        let split = kind == BasisKind::Split;
         let columns = match split {
             true => n,
             false => Lifts::from_env().columns(n),
@@ -398,7 +413,7 @@ impl DeviceBasis {
             std::mem::size_of::<T>(),
             (n * lat.num_sites() / 2 * 24 * ls * std::mem::size_of::<T>()) as f64 / (1u64 << 30) as f64
         ));
-        // exp/ls16-diag (RUTTICE_SPLIT): P_v of the t̂ lifts.
+        // Split: P_v of the t̂ lifts.
         let mut basis_v = match split {
             true => Some(Self::empty(agg, ls, n, half)?),
             false => None,
@@ -407,7 +422,7 @@ impl DeviceBasis {
         let sites = Some(lat.num_global_sites() as f64);
         // Two vectors at a time: the fields on the whole lattice are large.
         lifted_vectors((op, pv), &DeviceParities, &whole, y, 2, sites, |i, s| {
-            // exp/ls16-diag (RUTTICE_DSYM): B s in place of the s lifts (columns 0 .. n).
+            // Split: P_q of the B s (columns 0 .. n), P_v of the t̂.
             if let Some(bv) = basis_v.as_mut() {
                 assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
                 if i < n {
@@ -417,11 +432,6 @@ impl DeviceBasis {
                 } else {
                     bv.add(i - n, s);
                 }
-            } else if op.dsym() && i < n {
-                assert!(i + s.vectors <= n, "a chunk of lifts of one kind");
-                let mut bs = s.zeros_like();
-                op.dsym_lift(&mut bs, s);
-                basis.add(i, &bs);
             } else {
                 basis.add(i, s);
             }
@@ -477,7 +487,7 @@ impl DeviceBasis {
         let whole = DeviceSpinor::<T>::zeros_fifth(lat, ls)?.zeros_with(0);
         lifted_vectors((op, pv), &DeviceParities, &whole, y, 2, None, |i, s| {
             if split && i >= n {
-                // exp/ls16-diag (RUTTICE_SPLIT): the levels of the quark factor from P_q† B s.
+                // Split: the levels of the quark factor from P_q† B s.
                 return;
             }
             let mut c = self.coarse_field::<T>(s.vectors);
@@ -519,14 +529,12 @@ impl DeviceBasis {
         self.n
     }
 
-    /// exp/ls16-diag (RUTTICE_SPLIT): P_v while the correction is in its Pauli-Villars step.
-    fn pv_now(&self) -> Option<&DeviceBasis> {
-        self.pv
-            .as_deref()
-            .filter(|_| crate::env::PV_TRANSFER.with(|f| f.get()))
+    /// Whether the basis is split: P_q for the quark factor, P_v for the Pauli-Villars one.
+    pub(crate) fn is_split(&self) -> bool {
+        self.pv.is_some()
     }
 
-    /// exp/ls16-diag (RUTTICE_SPLIT): the basis the Pauli-Villars coarse operator is built on.
+    /// The basis the Pauli-Villars coarse operator is built on: P_v when split, else this one.
     pub(super) fn pv_basis(&self) -> &DeviceBasis {
         self.pv.as_deref().unwrap_or(self)
     }
@@ -545,9 +553,6 @@ impl DeviceBasis {
 
     /// A zero field on the coarse lattice.
     pub fn coarse_field<T: DeviceReal>(&self, vectors: usize) -> DeviceCoarse<T> {
-        if let Some(pv) = self.pv_now() {
-            return pv.coarse_field(vectors);
-        }
         must(DeviceCoarse::zeros(self.coarse_sites, 2 * self.n, vectors)).on(&self.coarse)
     }
 
@@ -560,9 +565,6 @@ impl DeviceBasis {
     /// `coarse = P† fine`, or `P† J fine` for a field on the sites of one parity (J puts it
     /// onto the whole lattice, zero on the other sites).
     pub fn restrict<T: DeviceReal>(&self, coarse: &mut DeviceCoarse<T>, fine: &DeviceSpinor<T>) {
-        if let Some(pv) = self.pv_now() {
-            return pv.restrict(coarse, fine);
-        }
         self.check(coarse, fine);
         let sites = fine.sites();
         self.count(coarse, sites, fine.vectors, fine.data.len, 1.0);
@@ -645,9 +647,6 @@ impl DeviceBasis {
 
     /// `fine = P coarse`, or `J† P coarse` on the sites of the parity `fine` is on.
     pub fn prolong<T: DeviceReal>(&self, fine: &mut DeviceSpinor<T>, coarse: &DeviceCoarse<T>) {
-        if let Some(pv) = self.pv_now() {
-            return pv.prolong(fine, coarse);
-        }
         self.check(coarse, fine);
         self.count(coarse, fine.sites(), fine.vectors, fine.data.len, 1.0);
         // SAFETY: as in `restrict`.
@@ -678,5 +677,17 @@ impl<T: DeviceReal> Transfer<DeviceSpinor<T>, DeviceCoarse<T>> for DeviceBasis {
     }
     fn prolong(&self, fine: &mut DeviceSpinor<T>, coarse: &DeviceCoarse<T>) {
         DeviceBasis::prolong(self, fine, coarse);
+    }
+    fn pv_coarse_field(&self, vectors: usize) -> DeviceCoarse<T> {
+        self.pv_basis().coarse_field(vectors)
+    }
+    fn restrict_pv(&self, coarse: &mut DeviceCoarse<T>, fine: &DeviceSpinor<T>) {
+        self.pv_basis().restrict(coarse, fine);
+    }
+    fn prolong_pv(&self, fine: &mut DeviceSpinor<T>, coarse: &DeviceCoarse<T>) {
+        self.pv_basis().prolong(fine, coarse);
+    }
+    fn is_split(&self) -> bool {
+        self.is_split()
     }
 }

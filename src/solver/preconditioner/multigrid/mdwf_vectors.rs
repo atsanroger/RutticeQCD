@@ -4,7 +4,8 @@
 use super::mdwf_backend::SetupStage;
 use super::mdwf_cycle::{CoarseParts, PvEoCycle};
 use super::mdwf_even_odd::{
-    pv_eo_basis_stored, pv_eo_coarse_vectors, BasisStorage, CoarseKrylov, PvEoBasis, PvEoParams,
+    pv_eo_basis_stored, pv_eo_coarse_vectors, BasisKind, BasisStorage, CoarseKrylov, PvEoBasis,
+    PvEoParams,
 };
 use super::{Aggregation, LevelBootstrap, MultigridError};
 use crate::fermion::{EoForm, Mdwf, PvEvenOdd};
@@ -544,7 +545,7 @@ pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
     agg: &Arc<Aggregation>,
     y: &mut HalfField<Aos, F>,
     params: BootstrapParams,
-    storage: BasisStorage,
+    (storage, kind): (BasisStorage, BasisKind),
     (super_blocks, refine, for_pv): LevelLists<'_>,
     mut starting: Option<(Rc<PvEoBasis<F>>, CoarseParts<f32>)>,
     top: &mut Option<f64>,
@@ -582,7 +583,7 @@ pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
                 drop(cycle);
                 return waiting.back();
             }
-            let basis = pv_eo_basis_stored(op, pv, agg, &y, storage)?;
+            let basis = pv_eo_basis_stored(op, pv, agg, &y, storage, kind)?;
             memdiag("bootstrap basis");
             let mut cycle = PvEoCycle::<G, f32, Aos, F>::with_coarse_storage_top(
                 op,
@@ -637,6 +638,7 @@ pub fn pv_eo_bootstrap_stored<F: Storage, G: GammaRepre>(
     storage: BasisStorage,
     levels: LevelLists<'_>,
 ) -> Result<PvEoBasis<F>, MultigridError> {
+    let kind = BasisKind::Shared;
     let mut top = None;
     pv_eo_bootstrap_rounds(
         op,
@@ -644,11 +646,11 @@ pub fn pv_eo_bootstrap_stored<F: Storage, G: GammaRepre>(
         agg,
         y,
         params,
-        storage,
+        (storage, kind),
         levels,
         None,
         &mut top,
         &mut |_| {},
     )?;
-    pv_eo_basis_stored(op, pv, agg, y, storage)
+    pv_eo_basis_stored(op, pv, agg, y, storage, kind)
 }

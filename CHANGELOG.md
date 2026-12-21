@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The split basis of the domain-wall multigrid is chosen in the parameter file,
+  `MultiGrid.basis : Split` (default `Shared`), on the CPU and the device, in propagator runs and
+  HMC; `RUTTICE_DSYM` and `RUTTICE_SPLIT`, which chose it before, stop a run with the key to
+  give. The basis knows whether it is split (`Transfer::is_split`): the coarse operators and the
+  correction read it there, and the correction applies B⁻¹ (`NeffQ::mult_b_inverse`) only on a
+  split basis. `RUTTICE_DSYM` without `RUTTICE_SPLIT` (P_q† D B⁻¹ P_q on a shared basis), which
+  the note does not use, is gone. The Pauli–Villars restriction and prolongation are methods of
+  `Transfer` (`restrict_pv`, `prolong_pv`, `pv_coarse_field`) in place of a thread-local switch;
+  `RUTTICE_OM_FINE` is the test parameter `PvEoParams::middle_on_fine`. New example
+  `examples/mdwf_pv_eo_mg_ls16.yaml` (setup B at L_s = 16).
+
 - The C library for callers outside RutticeQCD. The head of `bridge_cuda.h` says what the
   library needs (compute capability 8.0, cuSOLVER and cuBLAS), which functions synchronize
   (the BLAS reductions, `dense_inverse`, `dense_abs_inverse`), what is kept between calls for

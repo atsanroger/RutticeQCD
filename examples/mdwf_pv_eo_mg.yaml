@@ -70,6 +70,11 @@ MultiGrid:
   ## basis_precision = {half, single}: how the prolongation is kept, which is most of the
   ## memory of the multigrid
   basis_precision  : half
+  ## basis = {Shared, Split}: one prolongation for the quark and Pauli-Villars factors, or a
+  ## split pair (P_q of B s for the quark factor coarsened as P_q^dag D B^-1 P_q, B = b - cY,
+  ## and P_v for the Pauli-Villars factor). Shared at L_s = 8 in both setups; Split for setup
+  ## B at L_s = 16, where the shared basis stalls (MDWF_MULTIGRID_NOTE Sec. V.G).
+  basis            : Shared
   Setup:
     ## Chebyshev-filtered subspace iteration on A^dag A, then the multigrid bootstrap
     filter_number_of_vectors   : 16

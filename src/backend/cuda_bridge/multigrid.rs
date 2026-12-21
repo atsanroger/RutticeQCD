@@ -14,8 +14,8 @@ use super::{
 };
 use crate::fermion::{EoForm, PvRatio, SplitParity};
 use crate::solver::preconditioner::multigrid::{
-    bootstrap_rounds, low_modes, lowest_ritz_pair, random_even, Aggregation, BootstrapParams,
-    LevelLists, LowModeParams, PvEoParams, TwoGrid, Waiting,
+    bootstrap_rounds, low_modes, lowest_ritz_pair, random_even, Aggregation, BasisKind,
+    BootstrapParams, LevelLists, LowModeParams, PvEoParams, TwoGrid, Waiting,
 };
 use crate::solver::{largest_magnitude, Chebyshev};
 use crate::{
@@ -135,7 +135,16 @@ pub fn device_correction<'o, T: DeviceReal>(
     even: &'o DeviceSpinor<T>,
     half: bool,
 ) -> impl FnMut(DeviceSpinor<T>, bool, &mut Round<'_, T>) -> Grown<T> + 'o {
-    device_correction_with_levels(ops, agg, cycle, even, half, (&[], &[], false), None, None)
+    device_correction_with_levels(
+        ops,
+        agg,
+        cycle,
+        even,
+        (half, BasisKind::Shared),
+        (&[], &[], false),
+        None,
+        None,
+    )
 }
 
 /// `device_correction` with the levels below the coarse lattice for its coarse solves
@@ -152,7 +161,7 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
     agg: &'o Arc<Aggregation>,
     cycle: PvEoParams,
     even: &'o DeviceSpinor<T>,
-    half: bool,
+    (half, kind): (bool, BasisKind),
     (super_blocks, refine, for_pv): LevelLists<'o>,
     mut starting: Option<DeviceParts<f32>>,
     ending: Option<&'o RefCell<Option<DeviceParts<f32>>>>,
@@ -179,7 +188,7 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
                 )?
             }
             None => {
-                let basis = DeviceBasis::pv_eo_stashed(d, pv, agg, &parked, half)?;
+                let basis = DeviceBasis::pv_eo_stashed(d, pv, agg, &parked, half, kind)?;
                 crate::solver::preconditioner::multigrid::memdiag("device basis");
                 let level_vectors = match super_blocks.is_empty() || !with_levels {
                     true => None,

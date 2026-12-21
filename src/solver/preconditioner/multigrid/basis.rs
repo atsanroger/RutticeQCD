@@ -18,8 +18,9 @@ pub struct Basis<T: Storage, S: Storage = T> {
     /// `[fine site][vector][chirality][kept]`, orthonormal over every aggregate.
     data: Vec<S>,
     fields: PhantomData<T>,
-    /// exp/ls16-diag (RUTTICE_SPLIT): P_v, the basis of the Pauli-Villars factor; this one is
-    /// then P_q. `PvEoBasis` restricts and prolongs with P_v while `env::PV_TRANSFER` is set.
+    /// P_v, the basis of the Pauli-Villars factor, when the basis is split; this one is then
+    /// P_q. The Pauli-Villars step of the correction restricts and prolongs with it
+    /// (`Transfer::restrict_pv`, `prolong_pv`).
     pub(crate) pv: Option<Box<Basis<T, S>>>,
 }
 
@@ -94,16 +95,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
         builder.finish()
     }
 
-    /// exp/ls16-diag (RUTTICE_SPLIT): P_v while the correction is in its Pauli-Villars step,
-    /// else this basis.
-    pub(crate) fn pv_now(&self) -> &Self {
-        match (&self.pv, crate::env::PV_TRANSFER.with(|f| f.get())) {
-            (Some(pv), true) => pv,
-            _ => self,
-        }
-    }
-
-    /// exp/ls16-diag (RUTTICE_SPLIT): the basis the Pauli-Villars coarse operator is built on.
+    /// The basis the Pauli-Villars coarse operator is built on: P_v when split, else this one.
     pub(crate) fn pv_basis(&self) -> &Self {
         self.pv.as_deref().unwrap_or(self)
     }

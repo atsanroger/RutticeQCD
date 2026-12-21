@@ -211,7 +211,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         };
         let device = parts.basis.clone();
         let coarse_like = device.coarse_field::<CT>(1);
-        // exp/ls16-diag (RUTTICE_SPLIT): the coarse fields of the second factor on P_v.
+        // The coarse fields of the second factor, on P_v of a split basis.
         let pv_like = device.pv.as_ref().map(|b| b.coarse_field::<CT>(1));
         let coarse = device.coarse.clone();
         let (levels_d, levels_pv) = (parts.levels_d.clone(), parts.levels_pv.clone());
@@ -324,8 +324,8 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         for j in 0..k {
             let mut x = basis.fine_field::<F>(1)?;
             basis.prolong(&mut x, &vf.select(&[j]));
-            d.mult_coarsened_in_place(&mut x);
-            d.mult_coarsened_dagger_in_place(&mut x);
+            d.mult_coarsened_in_place(&mut x, basis.is_split());
+            d.mult_coarsened_dagger_in_place(&mut x, basis.is_split());
             let mut gc = vf.select(&[j]);
             basis.restrict(&mut gc, &x);
             gf.assign(&[j], &gc);

@@ -92,17 +92,22 @@ impl<F: Storage> PvEoBasis<F> {
         on_basis!(self, b => b.num_test_vectors())
     }
 
+    /// Whether the basis is split: P_q for the quark factor, P_v for the Pauli-Villars one.
+    pub fn is_split(&self) -> bool {
+        on_basis!(self, b => b.pv.is_some())
+    }
+
     /// Whether P keeps only half of the fifth dimension (always, as built here).
     pub fn is_folded(&self) -> bool {
         on_basis!(self, b => b.is_folded())
     }
 
     pub fn coarse_field(&self, num_vectors: usize) -> CoarseField<F> {
-        on_basis!(self, b => b.pv_now().coarse_field(num_vectors))
+        on_basis!(self, b => b.coarse_field(num_vectors))
     }
 
     pub fn restrict(&self, coarse: &mut CoarseField<F>, fine: &Field<F, Spinor>) {
-        on_basis!(self, b => b.pv_now().restrict(coarse, fine))
+        on_basis!(self, b => b.restrict(coarse, fine))
     }
 
     pub fn restrict_half(
@@ -111,11 +116,11 @@ impl<F: Storage> PvEoBasis<F> {
         half: &HalfField<Aos, F>,
         index: &EvenOddIndex,
     ) {
-        on_basis!(self, b => b.pv_now().restrict_half(coarse, half, index))
+        on_basis!(self, b => b.restrict_half(coarse, half, index))
     }
 
     pub fn prolong(&self, fine: &mut Field<F, Spinor>, coarse: &CoarseField<F>) {
-        on_basis!(self, b => b.pv_now().prolong(fine, coarse))
+        on_basis!(self, b => b.prolong(fine, coarse))
     }
 
     pub fn prolong_half(
@@ -124,7 +129,32 @@ impl<F: Storage> PvEoBasis<F> {
         coarse: &CoarseField<F>,
         index: &EvenOddIndex,
     ) {
-        on_basis!(self, b => b.pv_now().prolong_half(half, coarse, index))
+        on_basis!(self, b => b.prolong_half(half, coarse, index))
+    }
+
+    /// `coarse_field` of the Pauli-Villars factor: on P_v of a split basis, else on P.
+    pub(crate) fn pv_coarse_field(&self, num_vectors: usize) -> CoarseField<F> {
+        on_basis!(self, b => b.pv_basis().coarse_field(num_vectors))
+    }
+
+    /// `restrict_half` with P_v.
+    pub(crate) fn restrict_half_pv(
+        &self,
+        coarse: &mut CoarseField<F>,
+        half: &HalfField<Aos, F>,
+        index: &EvenOddIndex,
+    ) {
+        on_basis!(self, b => b.pv_basis().restrict_half(coarse, half, index))
+    }
+
+    /// `prolong_half` with P_v.
+    pub(crate) fn prolong_half_pv(
+        &self,
+        half: &mut HalfField<Aos, F>,
+        coarse: &CoarseField<F>,
+        index: &EvenOddIndex,
+    ) {
+        on_basis!(self, b => b.pv_basis().prolong_half(half, coarse, index))
     }
 
     /// P†AP for the operator `op` (`CoarseOp::build`).
@@ -136,8 +166,7 @@ impl<F: Storage> PvEoBasis<F> {
         on_basis!(self, b => CoarseOp::build(op, work, b))
     }
 
-    /// exp/ls16-diag (RUTTICE_SPLIT): P_v† D_PV P_v for the Pauli-Villars operator `op` (P† D_PV
-    /// P without a second basis).
+    /// P_v† D_PV P_v for the Pauli-Villars operator `op` (P† D_PV P on a shared basis).
     pub fn coarse_op_pv<O: HopTerms<Field<F, Spinor>>>(
         &self,
         op: &O,
@@ -146,7 +175,7 @@ impl<F: Storage> PvEoBasis<F> {
         on_basis!(self, b => CoarseOp::build(op, work, b.pv_basis()))
     }
 
-    /// exp/ls16-diag (RUTTICE_DSYM): P† D B5⁻¹ P for the quark operator `op`. D B5⁻¹ is
+    /// P† D B5⁻¹ P for the quark operator `op`, its coarse operator on a split basis. D B5⁻¹ is
     /// Γ5-Hermitian (Γ5 D† Γ5 = B5 D B5⁻¹), so its adjoint is Γ5 of it as for D itself.
     pub fn coarse_op_dsym<G: GammaRepre>(
         &self,
@@ -161,12 +190,6 @@ impl<F: Storage> PvEoBasis<F> {
             on_basis!(self, b => CoarseOp::build_with(op, work, b, Some(&mut b5_inv), false))?;
         Ok(built.with_gamma5_adjoint())
     }
-}
-
-/// exp/ls16-diag (RUTTICE_DSYM): whether `op` is the quark operator coarsened as D B5⁻¹ (the
-/// Pauli-Villars operator, at mass 1, keeps D).
-pub(crate) fn dsym<F: Storage, G: GammaRepre, L: MdwfLayout<F>>(op: &Mdwf<F, G, L>) -> bool {
-    crate::env::switch("RUTTICE_DSYM") && op.params().mass != 1.0
 }
 
 /// Which full-lattice vectors P is made of, for each y_j (`diag::basis_lifts`): `st`
@@ -303,6 +326,17 @@ fn to_unit_sites<V: Vector>(v: &mut V, sites: f64) {
     v.scale(&scales);
 }
 
+/// Which P the domain-wall multigrid makes (the multigrid note, Sec. III).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BasisKind {
+    /// One P for both factors, of the s and t̂ lifts; the quark factor coarsened as P† D P.
+    #[default]
+    Shared,
+    /// P_q of the B s lifts for the quark factor, coarsened as P_q† D B⁻¹ P_q with
+    /// B = b − cY, and P_v of the t̂ lifts for the Pauli-Villars factor (`Basis::pv`).
+    Split,
+}
+
 /// The prolongation from vectors `y` on the even sites (see the top of the file): 2 n
 /// test vectors for n vectors in `y`, on the aggregates `agg`.
 pub fn pv_eo_basis<F: Storage, G: GammaRepre>(
@@ -311,31 +345,46 @@ pub fn pv_eo_basis<F: Storage, G: GammaRepre>(
     agg: &Arc<Aggregation>,
     y: &HalfField<Aos, F>,
 ) -> Result<PvEoBasis<F>, MultigridError> {
-    pv_eo_basis_stored(op, pv, agg, y, BasisStorage::Half)
+    pv_eo_basis_kind(op, pv, agg, y, BasisKind::Shared)
 }
 
-/// `pv_eo_basis` with P kept as `storage` says.
+/// `pv_eo_basis` of the kind `kind`: shared, or split into P_q of the B5 s lifts and P_v of
+/// the t̂ lifts.
+pub fn pv_eo_basis_kind<F: Storage, G: GammaRepre>(
+    op: &Mdwf<F, G>,
+    pv: &Mdwf<F, G>,
+    agg: &Arc<Aggregation>,
+    y: &HalfField<Aos, F>,
+    kind: BasisKind,
+) -> Result<PvEoBasis<F>, MultigridError> {
+    pv_eo_basis_stored(op, pv, agg, y, BasisStorage::Half, kind)
+}
+
+/// `pv_eo_basis` of the kind `kind`, with P kept as `storage` says.
 pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
     op: &Mdwf<F, G>,
     pv: &Mdwf<F, G>,
     agg: &Arc<Aggregation>,
     y: &HalfField<Aos, F>,
     storage: BasisStorage,
+    kind: BasisKind,
 ) -> Result<PvEoBasis<F>, MultigridError> {
     fn built<F: Storage, S: Storage, G: GammaRepre>(
         op: &Mdwf<F, G>,
         pv: &Mdwf<F, G>,
         agg: &Arc<Aggregation>,
         y: &HalfField<Aos, F>,
+        kind: BasisKind,
     ) -> Result<Basis<F, S>, MultigridError> {
         let lat = agg.fine_lattice().clone();
         let n = y.num_vectors();
-        // exp/ls16-diag (RUTTICE_SPLIT, as `DeviceBasis::pv_eo`): P_q of the B5 s (n columns)
-        // and P_v of the t̂ (n columns). RUTTICE_DSYM alone: B5 s in place of the s lifts.
-        let split = crate::env::split();
+        // Split (as `DeviceBasis::pv_eo`): P_q of the B s (n columns) and P_v of the t̂
+        // (n columns).
+        let split = kind == BasisKind::Split;
         if split && Lifts::from_env() != Lifts::ST {
             return Err(MultigridError::Backend(
-                "RUTTICE_SPLIT needs the s and t-hat lifts (RUTTICE_BASIS_LIFTS=st)".into(),
+                "MultiGrid.basis : Split needs the s and t-hat lifts (unset RUTTICE_BASIS_LIFTS)"
+                    .into(),
             ));
         }
         let columns = match split {
@@ -344,7 +393,6 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         };
         let new = |columns| BasisBuilder::<F, S>::new(agg, columns).folded(Reflection(G::GAMMA5));
         let (mut builder, mut builder_v) = (new(columns), split.then(|| new(n)));
-        let dsym = dsym(op);
         let mut work = op.work();
         let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
         let (mut g5, mut bs) = (whole.zeros_like(), whole.zeros_like());
@@ -361,7 +409,7 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
                     op.mult_gamma5(&mut work, &mut g5, v);
                     bv.add(i - n, v, &g5);
                 }
-                (_, true) if dsym => {
+                (Some(_), true) => {
                     op.mult_b5(&mut bs, v, false);
                     op.mult_gamma5(&mut work, &mut g5, &bs);
                     builder.add(i, &bs, &g5);
@@ -379,8 +427,8 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         Ok(basis)
     }
     Ok(match storage {
-        BasisStorage::Half => PvEoBasis::Half(built(op, pv, agg, y)?),
-        BasisStorage::Single => PvEoBasis::Single(built(op, pv, agg, y)?),
+        BasisStorage::Half => PvEoBasis::Half(built(op, pv, agg, y, kind)?),
+        BasisStorage::Single => PvEoBasis::Single(built(op, pv, agg, y, kind)?),
     })
 }
 
@@ -394,9 +442,9 @@ pub fn pv_eo_coarse_vectors<F: Storage, G: GammaRepre>(
 ) -> Vec<CoarseField> {
     let lat = basis.aggregation().fine_lattice().clone();
     let n = y.num_vectors();
-    // exp/ls16-diag (RUTTICE_SPLIT, as `DeviceBasis::pv_eo_coarse_vectors`): the levels of the
-    // quark factor from P_q† B5 s alone.
-    let split = on_basis!(basis, b => b.pv.is_some());
+    // Split (as `DeviceBasis::pv_eo_coarse_vectors`): the levels of the quark factor from
+    // P_q† B5 s alone.
+    let split = basis.is_split();
     let columns = match split {
         true => n,
         false => Lifts::from_env().columns(n),
@@ -524,6 +572,9 @@ pub struct PvEoParams {
     /// Steps of the power iteration for |λ_max|, from a random vector with this seed.
     pub power_steps: usize,
     pub seed: u64,
+    /// For tests: the factors between the two coarse solves applied on the fine lattice
+    /// (prolong, O_M, restrict) in place of the coarse matrices M_c = P_q† J O_M J† P_v.
+    pub middle_on_fine: bool,
 }
 
 impl Default for PvEoParams {
@@ -546,6 +597,7 @@ impl Default for PvEoParams {
             pv_solver: FactorSolve::Regularized { eps: 1e-3 },
             power_steps: 50,
             seed: 5,
+            middle_on_fine: false,
         }
     }
 }

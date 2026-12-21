@@ -287,7 +287,10 @@ mod device {
             &agg,
             cycle,
             &even,
-            true,
+            (
+                true,
+                ruttice::solver::preconditioner::multigrid::BasisKind::Shared,
+            ),
             (&super_blocks, &refine, false),
             None,
             None,

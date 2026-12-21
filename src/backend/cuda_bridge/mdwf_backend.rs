@@ -140,7 +140,7 @@ fn vectors_in<T: DeviceReal>(
         agg,
         settings.bootstrap.cycle,
         even,
-        !settings.basis_single,
+        (!settings.basis_single, settings.basis),
         settings.levels(),
         starting,
         same.then_some(&ending),
@@ -217,6 +217,7 @@ fn basis_in<T: DeviceReal>(
         agg,
         y,
         !settings.basis_single,
+        settings.basis,
     )?);
     report(SetupStage::Checksum("P", &|| {
         basis.checksum().expect("a checksum on the device")

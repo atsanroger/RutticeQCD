@@ -161,6 +161,17 @@ keyword_enum! {
 }
 
 keyword_enum! {
+    /// The prolongation of the domain-wall multigrid (the multigrid note, Sec. III).
+    pub enum BasisChoice {
+        /// One P for both factors, of the s and t-hat lifts; the quark factor coarsened as P† D P.
+        Shared => ["shared"],
+        /// P_q of the B s lifts for the quark factor, coarsened as P_q† D B⁻¹ P_q (B = b − cY),
+        /// and P_v of the t-hat lifts for the Pauli-Villars factor.
+        Split => ["split"],
+    }
+}
+
+keyword_enum! {
     /// How a device keeps the prolongation of the multigrid.
     pub enum BasisPrecision {
         Half => ["half", "f16", "fp16", "float16", "binary16", "hp"],

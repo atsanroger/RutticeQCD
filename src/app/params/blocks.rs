@@ -436,6 +436,9 @@ pub struct MultigridBlock {
     /// precision unless this says single. The coarse operators are built from it as it is kept.
     #[serde(rename = "basis_precision")]
     pub(crate) basis_precision_given: Option<BasisPrecision>,
+    /// The prolongation of the domain-wall multigrid: shared unless this says split.
+    #[serde(rename = "basis")]
+    pub(crate) basis_given: Option<BasisChoice>,
     #[serde(rename = "Setup", default)]
     pub setup: SetupBlock,
     #[serde(rename = "Smoother", default)]
@@ -463,6 +466,11 @@ impl MultigridBlock {
 
     pub fn fine_precision(&self) -> PrecisionType {
         self.fine_precision_given.unwrap_or(PrecisionType::Single)
+    }
+
+    /// Shared unless the file says split.
+    pub fn basis(&self) -> BasisChoice {
+        self.basis_given.unwrap_or(BasisChoice::Shared)
     }
 
     /// Half unless the file says single.
@@ -1040,7 +1048,7 @@ impl SolverBlock {
                 "{name}: coarse solvers are preconditioned by the inverses of their diagonal blocks"
             )));
         }
-        // exp/ls16-diag: the quark factor may be regularized as well (CG with tikhonov_epsilon).
+        // The quark factor may be regularized as well (CG with tikhonov_epsilon).
         if self.tikhonov_epsilon != 0.0 && self.solver_type != SolverType::Cg {
             return Err(invalid(format!(
                 "{name}: tikhonov_epsilon goes with solver_type CG in Coarse_Solver_PV"

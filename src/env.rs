@@ -33,18 +33,6 @@ pub(crate) fn choice(name: &str, choices: &[&str]) -> Option<usize> {
     })
 }
 
-thread_local! {
-    /// exp/ls16-diag (RUTTICE_SPLIT): set by the correction around the restriction and the
-    /// prolongation of its Pauli-Villars step; a split P then uses its second basis P_v.
-    pub(crate) static PV_TRANSFER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// exp/ls16-diag: RUTTICE_SPLIT=1 (with RUTTICE_DSYM=1): two bases, P_q of the χ± B5 s for the
-/// quark factor and P_v of the χ± t̂ for the Pauli-Villars factor.
-pub(crate) fn split() -> bool {
-    switch("RUTTICE_SPLIT") && switch("RUTTICE_DSYM")
-}
-
 /// The switches of experiments that are no longer in the program (their code is in the git
 /// history of the `exp/*` branches).
 const REMOVED: [&str; 25] = [
@@ -75,9 +63,20 @@ const REMOVED: [&str; 25] = [
     "RUTTICE_B5_DAGGER",
 ];
 
-/// An error naming the first switch of `REMOVED` that is set, so that a run asking for an
-/// experiment does not run without it.
+/// Switches that became keys of the parameter file, with the key.
+const MOVED: [(&str, &str); 2] = [
+    ("RUTTICE_SPLIT", "MultiGrid.basis : Split"),
+    ("RUTTICE_DSYM", "MultiGrid.basis : Split"),
+];
+
+/// An error naming the first switch of `REMOVED` or `MOVED` that is set, so that a run asking
+/// for an experiment or a method does not run without it.
 pub(crate) fn refuse_removed() -> Result<(), String> {
+    if let Some((v, key)) = MOVED.iter().find(|(v, _)| value(v).is_some()) {
+        return Err(format!(
+            "{v} is set, but the parameter file chooses this now; unset it and give {key}"
+        ));
+    }
     match REMOVED.iter().find(|v| value(v).is_some()) {
         Some(v) => Err(format!(
             "{v} is set, but that experiment is no longer in the program; unset it"

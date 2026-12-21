@@ -1706,6 +1706,7 @@ Action_F_1:
     for keys in [
         &["  fine_precision : double"][..],
         &["  basis_precision : single"],
+        &["  basis : Split"],
         &["  MultiGrid_Level2:", "    super_block_size : 2"],
     ] {
         assert!(ok(

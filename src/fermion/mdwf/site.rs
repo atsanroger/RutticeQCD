@@ -336,9 +336,9 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         self.site_inv_plain(out, inp, mass, dagger, q, self.site_coefficients());
     }
 
-    /// exp/ls16-diag (RUTTICE_DSYM): `out = B5 inp`, or `B5⁻¹ inp`, B5 = b − cY at the mass
-    /// of this operator (`MdwfParams::b5_site`), on the sites `inp` has. D B5⁻¹ is then the
-    /// operator the quark factor coarsens, and P holds B5 s for the lifts s.
+    /// `out = B5 inp`, or `B5⁻¹ inp`, B5 = b − cY at the mass of this operator
+    /// (`MdwfParams::b5_site`), on the sites `inp` has. On a split basis D B5⁻¹ is the operator
+    /// the quark factor coarsens, and P_q holds B5 s for the lifts s.
     pub(crate) fn mult_b5<S: Sites>(
         &self,
         out: &mut Field<T, Spinor, S, L>,

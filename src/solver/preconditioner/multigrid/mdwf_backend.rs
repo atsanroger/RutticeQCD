@@ -6,8 +6,8 @@
 
 use super::{
     pv_eo_basis_stored, pv_eo_bootstrap_rounds, pv_eo_coarse_vectors, pv_eo_low_modes, random_even,
-    Aggregation, BasisStorage, BootstrapParams, CoarseParts, LevelBootstrap, LowModeParams,
-    PvEoBasis, PvEoCycle, PvEoParams,
+    Aggregation, BasisKind, BasisStorage, BootstrapParams, CoarseParts, LevelBootstrap,
+    LowModeParams, PvEoBasis, PvEoCycle, PvEoParams,
 };
 use crate::fermion::{EoForm, EvenOdd, Mdwf, PvEvenOdd, SplitParity};
 use crate::kernel::GammaRepre;
@@ -65,6 +65,8 @@ pub struct MdwfMultigridSettings {
     pub(crate) fine_single: bool,
     /// P kept in single precision; false: in half precision.
     pub(crate) basis_single: bool,
+    /// One P for both factors, or P_q and P_v (`BasisKind`).
+    pub basis: BasisKind,
     /// Levels below the coarse lattice for the coarse solves.
     pub levels: CoarseLevels,
 }
@@ -96,7 +98,7 @@ impl MdwfMultigridSettings {
         None
     }
 
-    /// The settings of `cycle`, the cycle in double precision, P in half precision, no levels.
+    /// The settings of `cycle`, the cycle in double precision, P in half precision and shared, no levels.
     pub fn new(block: [usize; ND], test_vectors: usize, cycle: PvEoParams) -> Self {
         Self {
             block,
@@ -110,6 +112,7 @@ impl MdwfMultigridSettings {
             coarse_double: false,
             fine_single: false,
             basis_single: false,
+            basis: BasisKind::Shared,
             levels: CoarseLevels::default(),
         }
     }
@@ -329,7 +332,7 @@ fn vectors_in<F: Storage, G: GammaRepre>(
                 &agg,
                 &mut y,
                 settings.bootstrap,
-                settings.storage(),
+                (settings.storage(), settings.basis),
                 settings.levels(),
                 starting,
                 bootstrap_top,
@@ -344,7 +347,7 @@ fn vectors_in<F: Storage, G: GammaRepre>(
                 &agg,
                 &mut y,
                 settings.bootstrap,
-                settings.storage(),
+                (settings.storage(), settings.basis),
                 settings.levels(),
                 starting,
                 bootstrap_top,
@@ -390,7 +393,14 @@ fn parts_in<F: Storage, G: GammaRepre>(
     }
     let agg = Aggregation::new(lat, settings.block);
     super::mdwf_vectors::memdiag("parts start");
-    let basis = Rc::new(pv_eo_basis_stored(op, pv, &agg, y, settings.storage())?);
+    let basis = Rc::new(pv_eo_basis_stored(
+        op,
+        pv,
+        &agg,
+        y,
+        settings.storage(),
+        settings.basis,
+    )?);
     super::mdwf_vectors::memdiag("parts basis");
     let (super_blocks, refine) = settings.level_lists();
     let vectors = (!super_blocks.is_empty()).then(|| pv_eo_coarse_vectors(op, pv, &basis, y));

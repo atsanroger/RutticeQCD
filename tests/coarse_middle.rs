@@ -3,13 +3,13 @@
 //! lattice (prolong, O_M, restrict), to rounding, in the right form, the left form and the left
 //! form with Neff's α. The outside check is the identity itself: the two orders of the same
 //! products (MG note, Eq. corr and Sec. III.A.5).
-//!
-//! Its own test binary: RUTTICE_OM_FINE switches the cycles made while it is set to the fine
-//! path, and no other test may make a cycle meanwhile.
+//! The fine path is `PvEoParams::middle_on_fine`.
 
 use ruttice::fermion::{EoForm, FermionOp, Mdwf, MdwfParams, PvEvenOdd};
 use ruttice::gauge::random_gauge;
-use ruttice::solver::preconditioner::multigrid::{pv_eo_basis, Aggregation, PvEoCycle, PvEoParams};
+use ruttice::solver::preconditioner::multigrid::{
+    pv_eo_basis_kind, Aggregation, BasisKind, PvEoCycle, PvEoParams,
+};
 use ruttice::solver::{largest_magnitude, ChebyshevFilter, Gcr, Solver, Stop};
 use ruttice::{
     extract_parity, random_spinor, Aos, Boundary, Field, Gauge, Half, Lattice, LinearFn, Normal,
@@ -105,14 +105,14 @@ fn coarse_matrix_gives_the_fine_middle_factors() {
     let params = PvEoParams::default();
 
     // The shared basis (P†DP, M_c = P† J O_M J† P), then the split one (P_q†D_sym P_q with
-    // P_q of the B5 s and P_v of the t̂, M_c = P_q† J O_M J† P_v), read from the environment
-    // while the basis, the cycles and their corrections are made and applied.
-    for split in [false, true] {
-        if split {
-            std::env::set_var("RUTTICE_SPLIT", "1");
-            std::env::set_var("RUTTICE_DSYM", "1");
-        }
-        let basis = pv_eo_basis(&op, &pv, &agg, &y).unwrap();
+    // P_q of the B5 s and P_v of the t̂, M_c = P_q† J O_M J† P_v).
+    let on_fine = PvEoParams {
+        middle_on_fine: true,
+        ..params
+    };
+    for kind in [BasisKind::Shared, BasisKind::Split] {
+        let split = kind == BasisKind::Split;
+        let basis = pv_eo_basis_kind(&op, &pv, &agg, &y, kind).unwrap();
         for (op_a, form) in [
             (&op, EoForm::Right),
             (&op, EoForm::Left),
@@ -123,11 +123,10 @@ fn coarse_matrix_gives_the_fine_middle_factors() {
             let mut with_mc =
                 PvEoCycle::<_, f64, Aos, f64>::with_coarse_storage(&op, &pv, outer, &basis, params)
                     .unwrap();
-            std::env::set_var("RUTTICE_OM_FINE", "1");
-            let mut fine =
-                PvEoCycle::<_, f64, Aos, f64>::with_coarse_storage(&op, &pv, outer, &basis, params)
-                    .unwrap();
-            std::env::remove_var("RUTTICE_OM_FINE");
+            let mut fine = PvEoCycle::<_, f64, Aos, f64>::with_coarse_storage(
+                &op, &pv, outer, &basis, on_fine,
+            )
+            .unwrap();
             let (mut e_mc, mut e_fine) = (like.zeros_like(), like.zeros_like());
             with_mc.mult(&mut e_mc, &r);
             fine.mult(&mut e_fine, &r);
@@ -137,11 +136,8 @@ fn coarse_matrix_gives_the_fine_middle_factors() {
             let mut a = PvEvenOdd::new(op_a, &pv, form, &like);
             let mut steps = [0; 2];
             for (k, fine_path) in [false, true].into_iter().enumerate() {
-                if fine_path {
-                    std::env::set_var("RUTTICE_OM_FINE", "1");
-                }
-                let mut cycle = PvEoCycle::new(&op, &pv, outer, &basis, params).unwrap();
-                std::env::remove_var("RUTTICE_OM_FINE");
+                let p = if fine_path { on_fine } else { params };
+                let mut cycle = PvEoCycle::new(&op, &pv, outer, &basis, p).unwrap();
                 let mut sol = like.zeros_like();
                 steps[k] = Gcr::new(stop, 2)
                     .solve(&mut a, Some(&mut cycle), &mut sol, &r)
@@ -160,7 +156,5 @@ fn coarse_matrix_gives_the_fine_middle_factors() {
             );
             assert!(steps[0].abs_diff(steps[1]) <= 1);
         }
-        std::env::remove_var("RUTTICE_SPLIT");
-        std::env::remove_var("RUTTICE_DSYM");
     }
 }

@@ -93,6 +93,18 @@ impl<F: Storage> Transfer<HalfField<Aos, F>, CoarseField<F>> for HalfTransfer<'_
     fn prolong(&self, fine: &mut HalfField<Aos, F>, coarse: &CoarseField<F>) {
         self.basis.prolong_half(fine, coarse, &self.index);
     }
+    fn pv_coarse_field(&self, vectors: usize) -> CoarseField<F> {
+        self.basis.pv_coarse_field(vectors)
+    }
+    fn restrict_pv(&self, coarse: &mut CoarseField<F>, fine: &HalfField<Aos, F>) {
+        self.basis.restrict_half_pv(coarse, fine, &self.index);
+    }
+    fn prolong_pv(&self, fine: &mut HalfField<Aos, F>, coarse: &CoarseField<F>) {
+        self.basis.prolong_half_pv(fine, coarse, &self.index);
+    }
+    fn is_split(&self) -> bool {
+        self.basis.is_split()
+    }
 }
 
 impl<F: Storage, G: GammaRepre> NeffQ<HalfField<Aos, F>> for Mdwf<F, G> {
@@ -103,13 +115,9 @@ impl<F: Storage, G: GammaRepre> NeffQ<HalfField<Aos, F>> for Mdwf<F, G> {
         let p = self.params();
         [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
     }
-    /// exp/ls16-diag (RUTTICE_DSYM): B5⁻¹ on the even sites (site-local), as on the device.
-    fn dsym_right(&self, out: &mut HalfField<Aos, F>, inp: &HalfField<Aos, F>) -> bool {
-        if !super::mdwf_even_odd::dsym(self) {
-            return false;
-        }
+    /// B5⁻¹ on the even sites (site-local), as on the device.
+    fn mult_b_inverse(&self, out: &mut HalfField<Aos, F>, inp: &HalfField<Aos, F>) {
         self.mult_b5(out, inp, true);
-        true
     }
 }
 
@@ -387,8 +395,8 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         // The coarse operators, with the even-odd form where they are solved in it, and the
         // matrices on the coarse sites that precondition their solves.
         // Built as the fields are stored; the inverses on the coarse sites in double precision.
-        // exp/ls16-diag (RUTTICE_DSYM): the quark factor coarsened as P† D B5⁻¹ P.
-        let mut coarse_d = match super::mdwf_even_odd::dsym(op) {
+        // On a split basis the quark factor is coarsened as P_q† D B5⁻¹ P_q.
+        let mut coarse_d = match basis.is_split() {
             true => basis.coarse_op_dsym(op, &mut op.work())?,
             false => basis.coarse_op(op, &mut op.work()),
         }
@@ -399,7 +407,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         // adjoint P†D_PV†P, solved as the first factor is; the regularized solve also applies
         // P†D_PV P.
         let minres = params.pv_solver == CoarseKrylov::Minres;
-        // exp/ls16-diag (RUTTICE_SPLIT): on P_v.
+        // On P_v of a split basis.
         let plain_pv = basis.coarse_op_pv(pv, &mut pv.work()).to_storage::<f64>();
         let (mut coarse_pv, adjoint_pv) = match minres {
             true => (plain_pv, None),

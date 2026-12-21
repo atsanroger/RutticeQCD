@@ -166,10 +166,10 @@ The domain-wall multigrid is still changing. The multigrid note
 factor. The first is P† D P with one basis shared by the quark and Pauli–Villars factors, the
 coarsening of D itself; `main` runs it by default, and the note uses it for every result at
 L_s = 8 (32 test vectors). The second is P_q† D B5⁻¹ P_q, with B5 = b − cY and separate bases
-for the two factors (the split basis), switched on by `RUTTICE_DSYM=1 RUTTICE_SPLIT=1`; the
-note uses it at L_s = 16 in setup B (M5 = 1.8, bare links), where the shared basis stalls, and
-compares the two at L_s = 8 and 16 (Sec. V.G). The branch `exp/dsym` makes the second the
-default, under the key `MultiGrid.coarse_quark_operator`, and is not merged. The bootstrap of
+for the two factors (the split basis), chosen by `MultiGrid.basis : Split` (the default is
+`Shared`, [USAGE.md](USAGE.md)); the note uses it at L_s = 16 in setup B (M5 = 1.8, bare
+links), where the shared basis stalls, and compares the two at L_s = 8 and 16 (Sec. V.G). The
+variables `RUTTICE_DSYM` and `RUTTICE_SPLIT` that chose it before stop a run. The bootstrap of
 the note is the automatic rule with rounds added where GCR stalls
 (`Setup.bootstrap_maximum_number_of_rounds : 8`, [USAGE.md](USAGE.md)).
 

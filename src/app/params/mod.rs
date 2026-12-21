@@ -572,4 +572,28 @@ convergence_criterion_squared = 1e-18
         let e = err(MINIMAL.replace("  quark_mass              : 0.005\n", ""));
         assert!(e.contains("quark_mass is needed for domain-wall"), "{e}");
     }
+
+    /// `MultiGrid.basis` of the two domain-wall examples: shared at L_s = 8, split at L_s = 16;
+    /// an unknown value is refused.
+    #[test]
+    fn multigrid_basis_of_the_examples() {
+        use crate::solver::preconditioner::multigrid::BasisKind;
+        let basis = |text: &str| {
+            let p = parse(text).unwrap();
+            let mg = p.multigrid.as_ref().unwrap();
+            mg.mdwf_settings(PrecisionType::Single).basis
+        };
+        let shared = include_str!("../../../examples/mdwf_pv_eo_mg.yaml");
+        // The device example read on the CPU: everything but the backend.
+        let split = include_str!("../../../examples/mdwf_pv_eo_mg_ls16.yaml")
+            .replace("backend       : cuda_bridge", "backend       : cpu");
+        assert_eq!(basis(shared), BasisKind::Shared);
+        assert_eq!(basis(&split), BasisKind::Split);
+        assert_eq!(
+            basis(&shared.replace("  basis            : Shared\n", "")),
+            BasisKind::Shared
+        );
+        let bad = split.replace("basis            : Split", "basis            : Halves");
+        assert!(parse(&bad).is_err());
+    }
 }

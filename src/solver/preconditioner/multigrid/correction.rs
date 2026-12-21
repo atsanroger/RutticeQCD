@@ -244,6 +244,24 @@ pub trait Transfer<V, G> {
     fn restrict(&self, coarse: &mut G, fine: &V);
     /// `fine = J† P coarse`, J† taking the even sites.
     fn prolong(&self, fine: &mut V, coarse: &G);
+    /// A zero coarse field of the Pauli-Villars factor: on P_v of a split basis, else on P.
+    fn pv_coarse_field(&self, vectors: usize) -> G {
+        self.coarse_field(vectors)
+    }
+    /// `coarse = P_v† J fine`, the restriction of the Pauli-Villars factor (P_v = P unless the
+    /// basis is split).
+    fn restrict_pv(&self, coarse: &mut G, fine: &V) {
+        self.restrict(coarse, fine)
+    }
+    /// `fine = J† P_v coarse`, the prolongation of the Pauli-Villars factor.
+    fn prolong_pv(&self, fine: &mut V, coarse: &G) {
+        self.prolong(fine, coarse)
+    }
+    /// Whether the basis is split (`BasisKind::Split`): P_q, made of the B s, for the quark
+    /// factor and P_v for the Pauli-Villars one.
+    fn is_split(&self) -> bool {
+        false
+    }
 }
 
 /// A P shared by several corrections (the cycles of Ã and Ã† in HMC).
@@ -256,6 +274,18 @@ impl<V, G, T: Transfer<V, G>> Transfer<V, G> for std::rc::Rc<T> {
     }
     fn prolong(&self, fine: &mut V, coarse: &G) {
         (**self).prolong(fine, coarse)
+    }
+    fn pv_coarse_field(&self, vectors: usize) -> G {
+        (**self).pv_coarse_field(vectors)
+    }
+    fn restrict_pv(&self, coarse: &mut G, fine: &V) {
+        (**self).restrict_pv(coarse, fine)
+    }
+    fn prolong_pv(&self, fine: &mut V, coarse: &G) {
+        (**self).prolong_pv(fine, coarse)
+    }
+    fn is_split(&self) -> bool {
+        (**self).is_split()
     }
 }
 
@@ -322,11 +352,9 @@ pub(crate) fn minres_on_hermitian<C: Vector, D: CoarseOperator<C> + ?Sized>(
 pub trait NeffQ<V>: EvenOdd<V> {
     /// `out = Q inp`, or `Q⁻¹ inp`.
     fn mult_q(&self, out: &mut V, inp: &V, inverse: bool);
-    /// exp/ls16-diag (RUTTICE_DSYM): `out = B⁻¹ inp` with B = b − cY of the quark operator,
-    /// whose coarse operator is then P† D B⁻¹ P; false (and nothing done) otherwise.
-    fn dsym_right(&self, _out: &mut V, _inp: &V) -> bool {
-        false
-    }
+    /// `out = B⁻¹ inp` with B = b − cY, site-local: on a split basis the quark factor is
+    /// coarsened as P_q† D B⁻¹ P_q, so its correction ends with B⁻¹.
+    fn mult_b_inverse(&self, out: &mut V, inp: &V);
     /// The parameters its site-local factors depend on: L_s, M5, m, b, c and Neff's α.
     fn site_parameters(&self) -> [f64; 6];
 }
@@ -387,8 +415,8 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     gc: C,
     w: C,
     c: C,
-    /// exp/ls16-diag (RUTTICE_SPLIT): the coarse fields of the Pauli-Villars step, of the
-    /// dimension of P_v (that of P otherwise).
+    /// The coarse fields of the Pauli-Villars step, of the dimension of P_v (that of P on a
+    /// shared basis).
     g_pv: G,
     gc_pv: C,
     coarse_applications: Cell<usize>,
@@ -436,9 +464,7 @@ where
                 "the {name} coarse factor: its adjoint goes with the regularized solve, and only with it"
             );
         }
-        crate::env::PV_TRANSFER.with(|f| f.set(true));
-        let g_pv = transfer.coarse_field(1);
-        crate::env::PV_TRANSFER.with(|f| f.set(false));
+        let g_pv = transfer.pv_coarse_field(1);
         Self {
             g_pv,
             gc_pv: coarse_like.zeros_with(1),
@@ -468,12 +494,12 @@ where
 
     /// From now on the factors between the two coarse solves are M_c = P_q† J O_M J† P_v, one
     /// matrix on each coarse site, taken from `cache` or made by `probe_middle` and put there.
-    /// RUTTICE_OM_FINE=1 keeps them on the fine lattice (prolong, O_M, restrict), as before.
+    /// `params.middle_on_fine` keeps them on the fine lattice (prolong, O_M, restrict).
     pub(crate) fn use_middle(
         &mut self,
         cache: &MiddleCache<D::SiteBlocks>,
     ) -> Result<(), MultigridError> {
-        if crate::env::switch("RUTTICE_OM_FINE") {
+        if self.params.middle_on_fine {
             self.middle = None;
             return Ok(());
         }
@@ -527,9 +553,7 @@ where
             let mut out = self.gc.zeros_with(m);
             let (mut h, mut e) = (self.h.zeros_with(m), self.h.zeros_with(m));
             let mut g = self.transfer.coarse_field(m);
-            crate::env::PV_TRANSFER.with(|f| f.set(true));
-            let mut g_pv = self.transfer.coarse_field(m);
-            crate::env::PV_TRANSFER.with(|f| f.set(false));
+            let mut g_pv = self.transfer.pv_coarse_field(m);
             middle_fine(
                 &self.transfer,
                 (self.outer.0, self.outer.1),
@@ -553,7 +577,7 @@ where
     }
 
     #[cfg(feature = "cuda-bridge")]
-    /// exp/mr-coarse: c = D_c⁻¹ g for the quark coarse operator, by the solver of the cycle
+    /// For the ghost diagnostic: c = D_c⁻¹ g for the quark coarse operator, by the solver of the cycle
     /// (its preconditioners and levels) to |r|²/|b|² < `tolerance_sqr`.
     pub(crate) fn solve_quark_coarse(&mut self, c: &mut C, g: &C, tolerance_sqr: f64, max: usize) {
         let stop = Stop::simple(tolerance_sqr, max);
@@ -632,8 +656,7 @@ where
         &self.params
     }
 
-    /// exp/ls16-diag (RUTTICE_SPLIT): the coarse fields of the Pauli-Villars step like `c`
-    /// (the dimension of P_v).
+    /// The coarse fields of the Pauli-Villars step like `c` (the dimension of P_v).
     #[cfg(feature = "cuda-bridge")]
     pub(crate) fn set_pv_like(&mut self, c: &C) {
         self.gc_pv = c.zeros_with(1);
@@ -656,10 +679,10 @@ where
         self.levels_pv = Some(levels);
     }
 
-    /// exp/ls16-diag: after `correct`, the quark solution c in the fine precision (`g`), the
-    /// same in the coarse precision, P, D and P†DP.
+    /// For the ghost diagnostic: after `correct`, the quark solution c in the fine precision
+    /// (`g`), the same in the coarse precision, P, D and P†DP.
     #[cfg(feature = "cuda-bridge")]
-    /// exp/mr-coarse: the quark operator that the quark factor coarsens.
+    /// For the ghost diagnostic: the quark operator that the quark factor coarsens.
     pub(crate) fn plain_op(&self) -> &'a O {
         self.plain.0
     }
@@ -725,10 +748,8 @@ where
             EoForm::Right => pv.diag(work, h, r, even, Dagger::Yes),
             EoForm::Left => pv_a.mult_q(h, r, true),
         }
-        // exp/ls16-diag (RUTTICE_SPLIT): the Pauli-Villars step restricts and prolongs with P_v.
-        crate::env::PV_TRANSFER.with(|f| f.set(true));
-        transfer.restrict(g_pv, h);
-        crate::env::PV_TRANSFER.with(|f| f.set(false));
+        // The Pauli-Villars step restricts and prolongs with P_v (P unless the basis is split).
+        transfer.restrict_pv(g_pv, h);
         gc_pv.convert_from(g_pv);
 
         // w = (P†D_PV†P)⁻¹ g: by CG on the regularized normal equations of the exact adjoint
@@ -795,11 +816,12 @@ where
                 gc,
             );
         }
-        // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); with RUTTICE_DSYM
-        // e = O_L B_e⁻¹ J† P c.
+        // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); on a split basis
+        // e = O_L B_e⁻¹ J† P_q c.
         g.convert_from(c);
         transfer.prolong(h, g);
-        if op.dsym_right(e, h) {
+        if transfer.is_split() {
+            op.mult_b_inverse(e, h);
             h.copy_from(e);
         }
         match form {
@@ -830,9 +852,7 @@ fn middle_fine<V, G, C, O, T>(
     T: Transfer<V, G>,
 {
     g_pv.convert_from(inp);
-    crate::env::PV_TRANSFER.with(|f| f.set(true));
-    transfer.prolong(h, g_pv);
-    crate::env::PV_TRANSFER.with(|f| f.set(false));
+    transfer.prolong_pv(h, g_pv);
     if form == EoForm::Left {
         pv_a.diag(work_a, e, h, Parity::Even, Dagger::Yes);
         op_a.diag(work_a, h, e, Parity::Even, Dagger::No);

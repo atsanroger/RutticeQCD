@@ -2,7 +2,7 @@
 
 use super::blocks::MultigridBlock;
 use super::*;
-use crate::solver::preconditioner::multigrid::{CoarseLevels, MdwfMultigridSettings};
+use crate::solver::preconditioner::multigrid::{BasisKind, CoarseLevels, MdwfMultigridSettings};
 
 /// Whether a file is a parameter file in the style of Bridge++: one with a `Main` section.
 pub(crate) fn is_bridge_style(path: &Path) -> Result<bool, CliError> {
@@ -651,6 +651,10 @@ impl MultigridBlock {
             coarse_double: self.coarse_precision() == PrecisionType::Double,
             fine_single: self.fine_precision_given.unwrap_or(fine_default) == PrecisionType::Single,
             basis_single: self.basis_precision() == BasisPrecision::Single,
+            basis: match self.basis() {
+                BasisChoice::Shared => BasisKind::Shared,
+                BasisChoice::Split => BasisKind::Split,
+            },
             levels: CoarseLevels::new(
                 &self.super_blocks(),
                 &self.level_bootstrap(),
@@ -834,6 +838,7 @@ impl MultigridBlock {
             ),
             ("fine_precision", self.fine_precision_given.is_some()),
             ("basis_precision", self.basis_precision_given.is_some()),
+            ("basis", self.basis_given.is_some()),
             ("levels_for_pauli_villars", self.levels_for_pauli_villars),
             ("Setup.checkpoint", self.setup.checkpoint.is_some()),
             (

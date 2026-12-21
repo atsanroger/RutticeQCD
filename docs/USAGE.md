@@ -199,7 +199,11 @@ everything the CPU has: the outer solvers and operator types, mixed-precision CG
 preconditioner, `Chebyshev` or the multigrid with its setup, the same keys meaning the same
 thing (above the coarse lattice in single precision unless `MultiGrid.fine_precision : double`,
 the outer solver in double precision either way; the prolongation in half precision unless
-`basis_precision : single`, which is most of its memory). `Setup.filter_number_in_block`
+`basis_precision : single`, which is most of its memory). The domain-wall multigrid makes one
+prolongation for both factors unless `MultiGrid.basis : Split`, which makes P_q of the B s lifts
+for the quark factor (coarsened as P_q† D B⁻¹ P_q, B = b − cY) and P_v of the t̂ lifts for the
+Pauli–Villars factor; `Shared` serves L_s = 8 in both setups of the multigrid note, `Split`
+setup B at L_s = 16 (its Sec. V.G). `Setup.filter_number_in_block`
 vectors are filtered at a time: fewer take less memory. The bootstrap of the domain-wall
 multigrid ends by itself: after every round it measures the lowest Ritz value of Ã†Ã on the test
 vectors (printed on the device), and from the third round on a round begins by improving the
@@ -390,7 +394,7 @@ multigrid tuned on propagators is copied over as it is. The domain-wall coarse s
 single precision unless `coarse_precision : double`, as in the propagator files; the rest of
 the cycle is in single precision unless `fine_precision : double`, as in the propagator files (the
 outer GCR in double either way, so the solves reach the same tolerance); P in half precision unless `basis_precision :
-single`. The levels below the coarse lattice (`MultiGrid_Level2` and on,
+single`, `basis` as in the propagator files. The levels below the coarse lattice (`MultiGrid_Level2` and on,
 `levels_for_pauli_villars`) are made with P and kept with it; at small masses on large lattices
 they are what keeps the coarse solves cheap. All of it is the same on the CPU and on the device.
 `Setup.checkpoint` is refused: HMC makes its test vectors for the links of each trajectory.
