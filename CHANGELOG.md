@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Layout of the CUDA kernels: at most two variables declared on a line (a real and imaginary
+  part, or two entries of one complex number, share one); in `fermion/`, `linalg/` and
+  `multigrid/` blank lines between the stages of long kernels, and the timings that stood in comments
+  moved into `KERNELS_NOTE` (P restriction and prolongation, CholeskyQR2, the Jacobi rounds,
+  the registers of `coarse_apply_kernel`, `level_restrict`). Spelling in `base/types.h`. The
+  machine code of every kernel is the same. `gauge/` and `fermion/clover_links.cuh` follow
+  with the gauge step.
+
 - `multigrid/fold.cuh` and `fold.cu` split by what they compute, each header compiled by the
   `.cu` of its name: `interpolation` (P, its restriction and prolongation, filling and
   orthonormalizing it), `coarse_op` (the coarse operator applied, assembled, its adjoint and

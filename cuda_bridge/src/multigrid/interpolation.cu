@@ -47,6 +47,7 @@ namespace {
         const int sites_at_once = chunk < 128 ? 128 / chunk : 1;
         const int threads = sites_at_once * chunk;
         const int per_site = vectors < bridge_cuda::FoldVectors ? vectors : bridge_cuda::FoldVectors;
+
         const size_t shared =
             bridge_cuda::fold_restrict_shared<Float, Stored>(sites_at_once, chunk, kept, per_site, block_volume);
         if (shared > bridge_cuda::shared_optin()) {
@@ -55,6 +56,7 @@ namespace {
                 d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, n, vectors, g);
             return;
         }
+
         dim3 grid(n_coarse, groups(vectors), chunks);
         if (chunks == 1) {
             static bridge_cuda::Allowed allowed;

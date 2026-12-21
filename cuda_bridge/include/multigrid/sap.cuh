@@ -47,8 +47,11 @@ __global__ void __launch_bounds__(SapThreads) sap_alpha_kernel(
     const unsigned* __restrict__ d_checkerboard_of_block, const unsigned* __restrict__ d_sites,
     int block_volume, int sites, int vectors, int checkerboard)
 {
-    __shared__ double pr_re[SapThreads], pr_im[SapThreads], pp[SapThreads];
-    const int block = blockIdx.x, v = blockIdx.y, tid = threadIdx.x;
+    __shared__ double pr_re[SapThreads], pr_im[SapThreads];
+    __shared__ double pp[SapThreads];
+    const int block = blockIdx.x;
+    const int v = blockIdx.y;
+    const int tid = threadIdx.x;
     const size_t out = 2 * (static_cast<size_t>(block) * vectors + v);
     if (d_checkerboard_of_block[block] != checkerboard) {
         if (tid == 0) d_alpha[out] = d_alpha[out + 1] = 0.0;
@@ -56,13 +59,15 @@ __global__ void __launch_bounds__(SapThreads) sap_alpha_kernel(
     }
     const Float* p = d_p + v * floats_per_vector(sites, 1);
     const Float* r = d_r + v * floats_per_vector(sites, 1);
-    double re = 0.0, im = 0.0, nn = 0.0;
+    double re = 0.0, im = 0.0;
+    double nn = 0.0;
     for (int j = tid; j < block_volume; j += SapThreads) {
         const int site = d_sites[static_cast<size_t>(block) * block_volume + j];
         #pragma unroll
         for (int k = 0; k < NSpinor; k += NComplex) {
             const double ar = p[aosoa_idx(k, site, NSpinor)], ai = p[aosoa_idx(k + 1, site, NSpinor)];
             const double br = r[aosoa_idx(k, site, NSpinor)], bi = r[aosoa_idx(k + 1, site, NSpinor)];
+
             // conj(p) r
             re += ar * br + ai * bi;
             im += ar * bi - ai * br;
@@ -108,7 +113,8 @@ __global__ void sap_update_kernel(
         #pragma unroll
         for (int k = 0; k < NSpinor; k += NComplex) {
             const int kr = aosoa_idx(k, site, NSpinor), ki = aosoa_idx(k + 1, site, NSpinor);
-            const Float rr = r[kr], ri = r[ki], pr = p[kr], pi = p[ki];
+            const Float rr = r[kr], ri = r[ki];
+            const Float pr = p[kr], pi = p[ki];
             e[kr] += ar * rr - ai * ri;
             e[ki] += ar * ri + ai * rr;
             r[kr] = rr - (ar * pr - ai * pi);

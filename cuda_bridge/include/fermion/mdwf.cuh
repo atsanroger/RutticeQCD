@@ -41,7 +41,9 @@ __global__ void mdwf_dslash_1pass_kernel(
     // A copy in registers: a pointer into lattice would put it in local memory.
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     const int Ls = lattice.Ls, sites = dims[0] * dims[1] * dims[2] * dims[3];
-    const Float mass = coefficients.mass, b5 = coefficients.b5, c5 = coefficients.c5;
+    const Float mass = coefficients.mass;
+    const Float b5 = coefficients.b5;
+    const Float c5 = coefficients.c5;
     const int thread = blockIdx.x * blockDim.x + threadIdx.x;
     const int site_spinor = blockIdx.y * blockDim.y + threadIdx.y;
     if (thread >= (ComputedSites == BoundarySites ? info.boundary_sites : sites) || site_spinor >= Ls * vectors) return;
@@ -99,6 +101,7 @@ __global__ void mdwf_fifth_kernel(
         for (int s_5th = 0; s_5th < Ls; ++s_5th) {
             Float site_out[NSpin][NColor][NComplex];
             a_plus_y_Y<Float>(site_out, d_x, s_5th, Ls, site, mass, a1, y1, dagger != 0);
+
             if (d_z != nullptr) {
                 Float second[NSpin][NColor][NComplex];
                 a_plus_y_Y<Float>(second, d_z, s_5th, Ls, site, mass, a2, y2, dagger != 0);
@@ -111,6 +114,7 @@ __global__ void mdwf_fifth_kernel(
                     }
                 }
             }
+
             #pragma unroll
             for (int s = 0; s < NSpin; ++s) {
                 #pragma unroll
@@ -149,7 +153,9 @@ __global__ void gamma5_kernel(
                     phi[s][c][1] = d_in[aosoa_5d_spinor_idx(c, s, 1, from, Ls, site)];
                 }
             }
+
             mult_gamma5<Float, BRIDGE_CUDA_GAMMA_DIRAC>(g, phi);
+
             #pragma unroll
             for (int s = 0; s < NSpin; ++s) {
                 #pragma unroll
@@ -203,6 +209,7 @@ __global__ void walls_kernel(
             }
         }
     }
+
     Float minus[NSpin][NColor][NComplex], plus[NSpin][NColor][NComplex];
     proj_pl<Float, BRIDGE_CUDA_GAMMA_DIRAC>(minus, m);
     proj_pr<Float, BRIDGE_CUDA_GAMMA_DIRAC>(plus, p);

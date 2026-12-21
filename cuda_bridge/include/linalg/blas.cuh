@@ -141,10 +141,13 @@ __global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* _
                                  const Float* __restrict__ y, int pairs, int nx, int ny) {
     constexpr int NQ = 2 * GramTile * GramTile, WARPS = BLOCK_SIZE / WarpSize;
     __shared__ double s[WARPS][NQ];
-    const int per = gridDim.x, b = blockIdx.x, tile = blockIdx.y;
+    const int per = gridDim.x;
+    const int b = blockIdx.x;
+    const int tile = blockIdx.y;
     const int tiles_y = (ny + GramTile - 1) / GramTile;
     const int i0 = (tile / tiles_y) * GramTile, j0 = (tile % tiles_y) * GramTile;
     const size_t n = 2 * static_cast<size_t>(pairs);
+
     double acc[NQ];
     #pragma unroll
     for (int q = 0; q < NQ; ++q) acc[q] = 0.0;
@@ -169,6 +172,7 @@ __global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* _
             }
         }
     }
+
     const int lane = threadIdx.x % WarpSize, warp = threadIdx.x / WarpSize;
     #pragma unroll
     for (int q = 0; q < NQ; ++q) {
@@ -177,6 +181,7 @@ __global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* _
         for (int step = WarpSize / 2; step > 0; step >>= 1) v += __shfl_xor_sync(0xffffffffu, v, step);
         if (lane == 0) s[warp][q] = v;
     }
+
     __syncthreads();
     if (threadIdx.x < NQ) {
         double block_total = 0.0;
@@ -200,7 +205,8 @@ struct BlasDot {  // <x_v|y_v>
     const Float* x;
     const Float* y;
     __device__ void operator()(int, size_t r, size_t i, double* acc) const {
-        const double xr = x[r], xi = x[i], yr = y[r], yi = y[i];
+        const double xr = x[r], xi = x[i];
+        const double yr = y[r], yi = y[i];
         acc[0] += xr * yr + xi * yi;
         acc[1] += xr * yi - xi * yr;
     }
@@ -211,7 +217,8 @@ struct BlasDotNorms {  // <s_v|x_v>, |s_v|^2, |x_v|^2
     const Float* s;
     const Float* x;
     __device__ void operator()(int, size_t r, size_t i, double* acc) const {
-        const double sr = s[r], si = s[i], xr = x[r], xi = x[i];
+        const double sr = s[r], si = s[i];
+        const double xr = x[r], xi = x[i];
         acc[0] += sr * xr + si * xi;
         acc[1] += sr * xi - si * xr;
         acc[2] += sr * sr + si * si;
@@ -261,7 +268,8 @@ struct BlasScaleAxpy2Norm {  // s_v = c_v s_v + a_v x_v + b_v y_v (c_v real: c.r
     const Float* y;
     BlasCoefficients<Float> c, a, b;
     __device__ void operator()(int v, size_t r, size_t i, double* acc) const {
-        const Float xr = x[r], xi = x[i], yr = y[r], yi = y[i];
+        const Float xr = x[r], xi = x[i];
+        const Float yr = y[r], yi = y[i];
         const Float sr = c.re[v] * s[r] + a.re[v] * xr - a.im[v] * xi + b.re[v] * yr - b.im[v] * yi;
         const Float si = c.re[v] * s[i] + a.re[v] * xi + a.im[v] * xr + b.re[v] * yi + b.im[v] * yr;
         s[r] = sr;
@@ -290,7 +298,8 @@ struct BlasAxpy2 {  // s_v += a_v x_v + b_v y_v
     const Float* y;
     BlasCoefficients<Float> a, b;
     __device__ void operator()(int v, size_t r, size_t i) const {
-        const Float xr = x[r], xi = x[i], yr = y[r], yi = y[i];
+        const Float xr = x[r], xi = x[i];
+        const Float yr = y[r], yi = y[i];
         s[r] += a.re[v] * xr - a.im[v] * xi + b.re[v] * yr - b.im[v] * yi;
         s[i] += a.re[v] * xi + a.im[v] * xr + b.re[v] * yi + b.im[v] * yr;
     }

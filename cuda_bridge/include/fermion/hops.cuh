@@ -77,6 +77,7 @@ __device__ __forceinline__ void a_plus_y_Y(
         }
     }
     if (y == static_cast<Float>(0.0)) return;
+
     // The coefficient of the projected neighbor in Y: -1, or +m across the walls.
     const int is_p = (s_5th + 1 < Ls) ? (s_5th + 1) : 0;
     const int is_m = (s_5th >= 1) ? (s_5th - 1) : (Ls - 1);
@@ -93,6 +94,7 @@ __device__ __forceinline__ void a_plus_y_Y(
             below[s][c][1] = factor_m * d_in[aosoa_5d_spinor_idx(c, s, 1, is_m, Ls, site)];
         }
     }
+
     // Y takes P- from above and P+ from below; Y^dag the other way round.
     Float from_above[NSpin][NColor][NComplex], from_below[NSpin][NColor][NComplex];
     if (dagger) {
@@ -136,6 +138,7 @@ __device__ __forceinline__ void load_link(
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
             const int a = (c + 1) % NColor, b = (c + 2) % NColor;
+
             // conj(u0[a] u1[b] - u0[b] u1[a]), the fused products fixed (su3.cuh, mul_rn).
             u_r[2][c] = fma(u_r[0][a], u_r[1][b], -mul_rn(u_i[0][a], u_i[1][b]))
                       - fma(u_r[0][b], u_r[1][a], -mul_rn(u_i[0][b], u_i[1][a]));
@@ -223,6 +226,7 @@ __device__ __forceinline__ void spin_reconstruct_add(
         }
         return;
     }
+
     #pragma unroll
     for (int c = 0; c < NColor; ++c) {
         site_out[half_row][c][0] = fma(coef, t_r[c], site_out[half_row][c][0]);
@@ -297,7 +301,9 @@ __host__ __device__ __forceinline__ int index_in_face(const int xc[NDim], int mu
     int face_axes[3], n = 0;
     #pragma unroll
     for (int nu = 0; nu < 4; ++nu) if (nu != mu) face_axes[n++] = nu;
-    const int a0 = face_axes[0], a1 = face_axes[1], a2 = face_axes[2];
+    const int a0 = face_axes[0];
+    const int a1 = face_axes[1];
+    const int a2 = face_axes[2];
     const int c0 = half_lattice ? xc[a0] / 2 : xc[a0];
     const int d0 = half_lattice ? dims[a0] / 2 : dims[a0];
     return c0 + d0 * (xc[a1] + dims[a1] * xc[a2]);
@@ -389,12 +395,16 @@ __device__ __forceinline__ void hops(
     const Float bc[NDim] = {lattice.bc[0], lattice.bc[1], lattice.bc[2], lattice.bc[3]};
     const int Ls = lattice.Ls;
     constexpr bool half_lattice = (Index == SiteIndex::EvenOdd);
+
     // H: the forward neighbor term with (1 - gamma_mu), the backward one with (1 + gamma_mu);
     // H^dag the other way round. So a forward term has plus_gamma = dagger, a backward !dagger.
     const bool dagger = coefficients.dagger;
     const Float kappa = coefficients.kappa;
-    const Float mass = coefficients.mass, b5 = coefficients.b5, c5 = coefficients.c5;
+    const Float mass = coefficients.mass;
+    const Float b5 = coefficients.b5;
+    const Float c5 = coefficients.c5;
     const int site = coords_to_site(xc, dims);
+
     if constexpr (Comm) {
         #pragma unroll
         for (int mu = 0; mu < NDim; ++mu) {
@@ -409,6 +419,7 @@ __device__ __forceinline__ void hops(
             const int site_backward = coords_to_site(xc_backward, dims);
             const int field_site_forward = coords_to_field_site(xc_forward, dims, half_lattice);
             const int field_site_backward = coords_to_field_site(xc_backward, dims, half_lattice);
+
             if (neighbors & (1 << mu)) {
                 Float u_r[NColor][NColor], u_i[NColor][NColor];
                 load_link<Float>(u_r, u_i, d_gauge, mu, site, link_rows);
@@ -419,7 +430,8 @@ __device__ __forceinline__ void hops(
                     const Float coef = -kappa * info->bc[mu];
                     #pragma unroll
                     for (int half_row = 0; half_row < 2; ++half_row) {
-                        Float half_re[NColor], half_im[NColor], t_r[NColor], t_i[NColor];
+                        Float half_re[NColor], half_im[NColor];
+                        Float t_r[NColor], t_i[NColor];
                         #pragma unroll
                         for (int c = 0; c < NColor; ++c) {
                             half_re[c] = buf[face_buffer_index(vector, s_5th, Ls, half_row, c, 0, face_site, face_sites)];
@@ -435,6 +447,7 @@ __device__ __forceinline__ void hops(
                     hop_neighbor<Float>(site_out, spinor, u_r, u_i, false, mu, dagger, -kappa * bc_forward);
                 }
             }
+
             if (neighbors & (1 << (NDim + mu))) {
                 if (backward_remote) {
                     const int face_site = index_in_face(xc, mu, dims, half_lattice);
@@ -471,6 +484,7 @@ __device__ __forceinline__ void hops(
             xc_forward[mu] = at_forward_edge ? 0 : xc[mu] + 1;
             xc_backward[mu] = at_backward_edge ? dims[mu] - 1 : xc[mu] - 1;
             const int site_backward = coords_to_site(xc_backward, dims);
+
             // Where the neighbors are in d_in.
             const int field_site_forward = coords_to_field_site(xc_forward, dims, half_lattice);
             const int field_site_backward = coords_to_field_site(xc_backward, dims, half_lattice);
@@ -499,7 +513,8 @@ __device__ __forceinline__ void hops(
                 Float spinor_forward[NSpin][NColor][NComplex], spinor_backward[NSpin][NColor][NComplex];
                 a_plus_y_Y<Float>(spinor_forward, d_in, s_5th, Ls, field_site_forward, mass, b5, -c5, false);
                 a_plus_y_Y<Float>(spinor_backward, d_in, s_5th, Ls, field_site_backward, mass, b5, -c5, false);
-                Float u_forward_r[NColor][NColor], u_forward_i[NColor][NColor], u_backward_r[NColor][NColor], u_backward_i[NColor][NColor];
+                Float u_forward_r[NColor][NColor], u_forward_i[NColor][NColor];
+                Float u_backward_r[NColor][NColor], u_backward_i[NColor][NColor];
                 load_link<Float>(u_forward_r, u_forward_i, d_gauge, mu, site, link_rows);
                 load_link<Float>(u_backward_r, u_backward_i, d_gauge, mu, site_backward, link_rows);
                 // `neighbors`: bit mu for the forward hop in direction mu, bit NDim + mu for the backward one.
@@ -534,19 +549,17 @@ struct AggregateBlock {
 // spare, and where the vector of a thread begins costs a launch with one vector a sixth of
 // its time: it is launched without.
 // -------------------------------------------------------------------------
-// For multiGPU enviroment (`ComputedSites`, see CommInfo): the bulk, the sites of the output none of whose
+// For multiGPU environment (`ComputedSites`, see CommInfo): the bulk, the sites of the output none of whose
 // neighbor terms comes from another process (the others are left as they are), or the boundary, the
 // sites info.boundary lists.
 // `Clover` (Ls = 1): out = T d_from + H in, T the blocks d_clover of the site: the sum starts
 // from T d_from and the neighbor terms are added to it, in every part the same order, so the clover
 // operator D = T + H is one pass on any number of processes.
 // `FourD`: a four-dimensional operator, Ls = 1, b = 1, c = 0 known when compiling, so the
-// fifth dimension leaves no trace in the code (with them only at run time the Wilson operator
-// took half as long again).
+// fifth dimension leaves no trace in the code.
 // `SAPBlock` (with `cut`, SAPBlockCut): the operator restricted to the blocks of one checkerboard, the block
 // operator of the Schwarz smoother. A template parameter, so that the other instances keep all
-// eight neighbor terms as a constant: with the neighbor terms known only at run time the Wilson operator in single
-// precision took 40% longer.
+// eight neighbor terms as a constant.
 template <typename Float, bool MultiRHS, int ComputedSites = AllSites, bool Clover = false, bool FourD = false,
           bool SAPBlock = false, SiteIndex Index = SiteIndex::Lexical>
 __global__ void hop_kernel(
@@ -565,7 +578,9 @@ __global__ void hop_kernel(
         coefficients.b5 = 1;
         coefficients.c5 = 0;
     }
+
     const int Ls = lattice.Ls;
+
     // A copy in registers: a pointer into lattice would put it in local memory.
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     constexpr bool half_lattice = (Index == SiteIndex::EvenOdd);
@@ -621,6 +636,7 @@ __global__ void hop_kernel(
     } else {
         hops<Float, false, Index>(site_out, d_in, d_gauge, link_rows, xc, s_5th, lattice, coefficients, neighbors);
     }
+
     // d_from may be d_out: all of it is read before anything is written, so the loads need not
     // wait for the stores one by one.
     if constexpr (!Clover) {
@@ -681,7 +697,9 @@ __global__ void hop_pack_kernel(
     int face_axes[3], n = 0;
     #pragma unroll
     for (int nu = 0; nu < 4; ++nu) if (nu != mu) face_axes[n++] = nu;
-    const int a0 = face_axes[0], a1 = face_axes[1], a2 = face_axes[2];
+    const int a0 = face_axes[0];
+    const int a1 = face_axes[1];
+    const int a2 = face_axes[2];
     int xc[NDim];
     xc[mu] = forward ? dims[mu] - 1 : 0;
     const int d0 = half_lattice ? dims[a0] / 2 : dims[a0];
@@ -757,15 +775,15 @@ __host__ __device__ __forceinline__ int index_in_aggregate_face(const int xc[NDi
 // sums one launch a neighbor term made through memory did. The block is FacesSites x FacesSiteSpinors
 // (launch with faces_block). `sum` lives in shared memory, 24 reals a thread at a stride of the
 // block (no bank conflicts), since it lasts across the neighbor terms, and each neighbor term calls hops with its
-// mask known at compile time (the switch). In registers, in single precision, the sum spilled
-// 448 bytes a thread at 128 registers, and one block of 256 an SM was latency bound (57 ms for
-// two vectors on 24^3x48); with the neighbor term known only at run time hops spilled 384 bytes.
+// mask known at compile time (the switch), which keeps both from spilling (KERNELS_NOTE).
 // With `Comm` (several processes), a neighbor term across a cut comes from the buffers of `info`; a
 // block never spans two processes, so such a neighbor term always crosses.
 // -------------------------------------------------------------------------
 // The block of threads of hop_faces_kernel: a warp of sites and 4 spinors of each, 128 threads; in
 // single precision four blocks an SM, 128 registers a thread, no spill.
-constexpr int FacesSites = WarpSize, FacesSiteSpinors = 4, FacesThreads = FacesSites * FacesSiteSpinors;
+constexpr int FacesSites = WarpSize;
+constexpr int FacesSiteSpinors = 4;
+constexpr int FacesThreads = FacesSites * FacesSiteSpinors;
 
 __device__ __forceinline__ float add_rn(float a, float b) { return __fadd_rn(a, b); }
 __device__ __forceinline__ double add_rn(double a, double b) { return __dadd_rn(a, b); }
@@ -797,6 +815,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
     site_to_coords(site, xc, dims);
     __shared__ Float sum_shared[NSpin * NColor * NComplex * FacesThreads];
     const int tid = threadIdx.y * FacesSites + threadIdx.x, stride = FacesThreads;
+
     // Real r of this thread's sum.
     auto sum = [&](int s, int c, int ri) -> Float& {
         return sum_shared[((s * NColor + c) * NComplex + ri) * stride + tid];
@@ -816,6 +835,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
     for (int neighbor = 0; neighbor < 2 * NDim; ++neighbor) {
         const int face_sites = sites_in_aggregate_face(neighbor, dims, block);
         Float site_out[NSpin][NColor][NComplex] = {0};
+
         // hops of one neighbor term known at compile time: with the neighbor term known only at run time it keeps
         // the code of all eight and spills.
         auto neighbor_of = [&](auto known) {
@@ -832,6 +852,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
             case 6: neighbor_of(std::integral_constant<int, 6>{}); break;
             default: neighbor_of(std::integral_constant<int, 7>{}); break;
         }
+
         if (on_aggregate_face(xc, neighbor, block)) {
             Float* face = d_faces + face_first + vector * floats_per_vector(face_sites, Ls);
             const int face_site = index_in_aggregate_face(xc, neighbor, dims, block);
@@ -859,6 +880,7 @@ __global__ void __launch_bounds__(FacesThreads, sizeof(Float) == 4 ? 4 : 2) hop_
         }
         face_first += vectors * floats_per_vector(face_sites, Ls);
     }
+
     #pragma unroll
     for (int s = 0; s < NSpin; ++s) {
         #pragma unroll
@@ -889,16 +911,20 @@ __global__ void even_odd_copy_kernel(
     const int half_site = blockIdx.x * blockDim.x + threadIdx.x;
     const int v = blockIdx.y * blockDim.y + threadIdx.y;
     if (half_site >= sites || v >= vectors) return;
+
     Float* __restrict__ h = d_half + v * floats_per_vector(sites, Ls);
     Float* __restrict__ f = d_full + v * floats_per_vector(2 * sites, Ls);
     int xc[NDim];
     const int dims[NDim] = {nx, ny, nz, nt};
     half_site_to_coords(half_site, even_odd, xc, dims);
     const int site = coords_to_site(xc, dims);
+
     for (int s_5th = 0; s_5th < Ls; ++s_5th) {
         #pragma unroll
         for (int j = 0; j < NSpin * NColor * NComplex; ++j) {
-            const int sp = j / (NColor * NComplex), c = (j / NComplex) % NColor, ri = j % NComplex;
+            const int sp = j / (NColor * NComplex);
+            const int c = (j / NComplex) % NColor;
+            const int ri = j % NComplex;
             const int at_half = aosoa_5d_spinor_idx(c, sp, ri, s_5th, Ls, half_site);
             const int at_full = aosoa_5d_spinor_idx(c, sp, ri, s_5th, Ls, site);
             if (to_half) {

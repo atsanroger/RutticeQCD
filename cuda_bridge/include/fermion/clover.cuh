@@ -75,6 +75,7 @@ __device__ __forceinline__ void clover_site(
     Float p[NCloverBlockRows][NComplex], m[NCloverBlockRows][NComplex];
     hermitian6_mul<Float>(p, d_clover, 0, site, plus);
     hermitian6_mul<Float>(m, d_clover, 1, site, minus);
+
     // Back to spin components; the two 1/sqrt(2) make 1/2.
     #pragma unroll
     for (int s = 0; s < NSpinHalf; ++s) {
@@ -109,6 +110,7 @@ __global__ void clover_term_kernel(
     const int at = blockIdx.x * blockDim.x + threadIdx.x;
     const int v = blockIdx.y * blockDim.y + threadIdx.y;
     if (at >= sites || v >= vectors) return;
+
     const Float* __restrict__ in = d_in + v * floats_per_vector(sites, 1);
     Float* __restrict__ out = d_out + v * floats_per_vector(sites, 1);
     int site = at;
@@ -118,6 +120,7 @@ __global__ void clover_term_kernel(
         half_site_to_coords(at, even_odd, xc, dims);
         site = coords_to_site(xc, dims);
     }
+
     Float site_out[NSpin][NColor][NComplex];
     clover_site<Float>(site_out, in, d_clover, at, site);
     #pragma unroll

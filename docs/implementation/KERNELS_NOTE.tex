@@ -562,7 +562,9 @@ coarse site, with a thread for each row of P of a fine site, which reads P coale
 memory. Where $2n>256$ the $2n$ rows split into $\lceil 2n/256\rceil$ chunks of an even number of
 rows, a block for each (coarse site, chunk). Each row is summed in the same order in every
 layout, so the result does not depend on the chunks. Where the shared memory exceeds the
-device's limit, the kernel above runs.
+device's limit, the kernel above runs. In that kernel a thread reads its own row of P one number
+at a time, 192 bytes from the row of the next thread; on the GPU it reaches 11\% of the memory
+bandwidth, held up by the load units.
 
 \subsection{\code{fold\_prolong\_kernel}: fine $=P$coarse}
 
@@ -570,7 +572,14 @@ device's limit, the kernel above runs.
 f_s(x) &= \sum_{c,i} P(x,i,c)_s\,\text{coarse}(X,cn+i),\\
 f_{L_s-1-s}(x) &= \sum_{c,i}(-1)^c\gamma_5P(x,i,c)_s\,\text{coarse}(X,cn+i),
 \end{align}
-a thread for each (fine site, $s<L_s/2$, spin, color), writing $s$ and its mirror.
+a thread for each (fine site, $s<L_s/2$, spin, color), writing $s$ and its mirror. That kernel
+reads P 4 bytes at a time and writes the field 32 reals apart; it takes 15.9~ms for 20 test
+vectors on $24^4$, $L_s=8$, about 175~GB/s. \code{fold\_prolong\_tiled\_kernel} computes the same sums in the
+same order for one vector. A block takes 32 fine sites, and a thread reads its 8 entries of P for
+every $(i,c)$ as two 16-byte words of half precision. The results go into shared memory in the
+order of the field, and the block writes them as one stretch. The threads of one site are next
+to each other. With a site for each lane, a warp would read 32 places 7.7~kB apart, and the
+kernel was slower than \code{fold\_prolong\_kernel}.
 
 \subsection{Orthonormalizing P}
 
@@ -579,7 +588,10 @@ $W=[w_1\dots w_n]$:
 \begin{equation}
 G = W\dg W = LL\dg\ (\text{Cholesky}),\qquad Q = W\,(L\dg)^{-1}\ \Rightarrow\ Q\dg Q = L^{-1}GL^{-\dg} = 1 .
 \end{equation}
-\code{fold\_orthonormalize\_cholesky\_kernel} does this in double precision. Cholesky squares the
+\code{fold\_orthonormalize\_cholesky\_kernel} does this in double precision, twice (CholeskyQR2),
+so it reads $W$ twice per pass. Modified Gram–Schmidt reads $W$ once for every pair of vectors;
+on $24^4$ with 20 test vectors it takes 46~ms per launch of 34 coarse sites, about 2~s for P.
+Cholesky squares the
 condition number, so where a pivot is below $10^{-12}$ of its diagonal the kernel gives up on that
 site and \code{fold\_orthonormalize\_kernel} redoes it by modified Gram–Schmidt. The folded P holds
 half of every inner product, so the result is scaled by $1/\sqrt2$.
@@ -705,6 +717,12 @@ columns $(2\ell,2\ell+1),(2\ell+64,\dots)$, so a warp reads a row of a matrix as
 16-byte words. The fields at $X$ and its 8 neighbors are read once into shared memory. The sum of
 a row is the lanes' parts added by a fixed butterfly, so the result does not depend on timing.
 
+\textbf{Registers.} The pass without hops is a kernel of its own. Carrying the registers of the
+eight unrolled links (128 against about 80) lowers its occupancy from 35 to 24\%, and it takes
+18\% longer. With hops, \code{\_\_launch\_bounds\_\_} caps the kernel at 85 registers, three blocks
+per multiprocessor. Without the cap CUDA~13 gives it 128 registers for sm\_80, two blocks and
+24\% of warps active; CUDA~12.5 gives 62 under the cap, without spills.
+
 \subsection{\code{blocks\_inverse\_kernel}: Gauss–Jordan}
 
 For each site, $[A\,|\,1]\to[1\,|\,A^{-1}]$. A block has $T=\min(\text{dim},256)$ threads, and
@@ -737,6 +755,13 @@ repeated until the off-diagonal part vanishes, accumulating $V$. Then
 with eigenvalues below a cutoff times the largest left out (they come from dependent vectors).
 The threads take the rows and columns as in Gauss–Jordan. The sums over the rows go in row
 order for any $T$, so the result does not depend on $T$.
+
+This kernel goes through the pairs one at a time with $H$ and $V$ in global memory. It takes
+3.8~s per launch for 2592 sites of dim 64, with 1.15~TB of DRAM traffic.
+\code{blocks\_abs\_inverse\_gamma5\_rounds\_kernel} instead rotates the $n/2$ disjoint pairs of a
+round of the round-robin order at once, with $H$ in shared memory. $V$ goes there too where the
+shared memory of a block holds it; in global memory the warps wait on it (6\% of warps active,
+long scoreboard).
 
 \subsection{The exact adjoint: \code{coarse\_adjoint\_assemble\_kernel}}
 
@@ -816,6 +841,10 @@ The response at $t$ comes from one source only, and which one tells whether it i
 $B_d(t)$. The dense inverse (LU) and $|H|^{-1}$ of the last level are done by cuSOLVER
 (\code{dense.cu}), on the caller's stream with scratch from the stream-ordered pool. Each of the
 two waits once, at its end, because the caller needs the info of cuSOLVER on the host.
+
+\code{level\_restrict} takes a warp per output because the last level has fewer outputs than a
+block of threads. With a thread per output the launch is one block on one multiprocessor,
+1.2~ms.
 
 %======================================================================
 \section{Linear algebra: \code{blas.cuh}}

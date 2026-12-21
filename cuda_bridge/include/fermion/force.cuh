@@ -30,12 +30,14 @@ __global__ void hop_force_kernel(
     // A copy in registers: a pointer into lattice would put it in local memory.
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     const int Ls = lattice.Ls, sites = dims[0] * dims[1] * dims[2] * dims[3];
+
     // The forward hop alone, with coefficient +1: kappa -1, b 1, c 0.
     const HopCoefficients<double> forward{false, -1.0, 0.0, 1.0, 0.0};
     for (const size_t index : GridStride(sites)) {
         const int site = static_cast<int>(index);
         int xc[NDim];
         site_to_coords(site, xc, dims);
+
         auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int s_5th) {
             #pragma unroll
             for (int s = 0; s < NSpin; ++s)
@@ -44,6 +46,7 @@ __global__ void hop_force_kernel(
                     #pragma unroll
                     for (int ri = 0; ri < NComplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)];
         };
+
         for (int mu = 0; mu < NDim; ++mu) {
             double m_r[NColor][NColor] = {{0}}, m_i[NColor][NColor] = {{0}};
             for (int s_5th = 0; s_5th < Ls; ++s_5th) {
@@ -52,6 +55,7 @@ __global__ void hop_force_kernel(
                 double h1[NSpin][NColor][NComplex] = {{{0}}}, h2[NSpin][NColor][NComplex] = {{{0}}};
                 hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &h_eta);
                 hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &h_g5zeta);
+
                 double z[NSpin][NColor][NComplex], e[NSpin][NColor][NComplex];
                 load(z, d_zeta, s_5th);
                 load(e, d_g5eta, s_5th);
@@ -68,6 +72,7 @@ __global__ void hop_force_kernel(
                                        + 2.0 * coef * (e[s][i][1] * h2[s][j][0] - e[s][i][0] * h2[s][j][1]);
                         }
             }
+
             #pragma unroll
             for (int i = 0; i < NColor; ++i)
                 #pragma unroll

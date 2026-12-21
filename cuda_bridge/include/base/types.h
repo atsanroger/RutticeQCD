@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 // Gamma matrix representation - aligned with Ruttice GammaRepre
-// Chirla represtation not supported yet(wlchen, 2026,Dec17th)
+// Chiral representation not supported yet(wlchen, 2026,Dec17th)
 typedef enum {
     BRIDGE_CUDA_GAMMA_DIRAC  = 0,  // Standard Dirac-Pauli basis
     BRIDGE_CUDA_GAMMA_CHIRAL = 1   // Chiral / Weyl basis
@@ -23,12 +23,12 @@ typedef struct {
     int32_t bc[bridge_cuda::NDim];    // Boundary conditions: +1 for periodic, -1 for anti-periodic, 0 for open
     int32_t vol;      // Local 4D volume = dims[0] * dims[1] * dims[2] * dims[3]
     int32_t vol5d;    // Local 5D volume = vol * Ls
-    int32_t vol_pad;  // Volume padded to multiple of BRIDGE_CUDA_WARP_SIZE (W=32)
+    int32_t vol_pad;  // Volume padded to multiple of WarpSize (32)
     int32_t gamma_rep;// BridgeCudaGammaRep (Dirac or Chiral)
     int32_t link_rows;// Rows of a link the operators read: 2 (the third rebuilt, links in SU(3)), else all 3
 } BridgeCudaGeometry;
 
-// For communication between distributed system(MPI and multiGPU though MPI), 
+// For communication between distributed system(MPI and multiGPU through MPI), 
 // mu: face mu, backward: 4 + mu, of the precision of the fields; the boundary factor of each
 // face; the directions cut between processes; the sites of the boundary of the output.
 typedef struct {

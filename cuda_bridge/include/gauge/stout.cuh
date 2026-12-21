@@ -201,8 +201,11 @@ __device__ __forceinline__ double xi0(double w) { return (w == 0.0) ? 1.0 : sin(
 __device__ __forceinline__ double xi1(double w) {
     if (w < 0.25) {
         const double w2 = w * w;
-        const double c0 = -1.0 / 3.0, c1 = 1.0 / 30.0, c2 = -1.0 / 840.0, c3 = 1.0 / 45360.0,
-                     c4 = -1.0 / 3991680.0;
+        const double c0 = -1.0 / 3.0;
+        const double c1 = 1.0 / 30.0;
+        const double c2 = -1.0 / 840.0;
+        const double c3 = 1.0 / 45360.0;
+        const double c4 = -1.0 / 3991680.0;
         return c0 + w2 * (c1 + w2 * (c2 + w2 * (c3 + w2 * c4)));
     }
     return (w * cos(w) - sin(w)) / (w * w * w);
@@ -239,7 +242,8 @@ struct StoutExp {
         u = c13r * cos(theta / 3.0);
         w = sqrt(c1) * sin(theta / 3.0);
         const double u2 = u * u, w2 = w * w;
-        const double cos_w = cos(w), cos_u = cos(u), sin_u = sin(u);
+        const double cos_w = cos(w);
+        const double cos_u = cos(u), sin_u = sin(u);
         const double x0 = xi0(w);
         const C emiu{cos_u, -sin_u};
         const C e2iu{cos_u * cos_u - sin_u * sin_u, 2.0 * sin_u * cos_u};
@@ -336,7 +340,9 @@ __device__ __forceinline__ M3 staples(const double* u, int mu, size_t x, const S
         if (nu == mu) continue;
         const double r = g.rho[mu][nu];
         if (r == 0.0) continue;
-        const size_t xn = shift(x, nu, 1, g), xm = shift(x, mu, 1, g), y = shift(x, nu, -1, g);
+        const size_t xn = shift(x, nu, 1, g);
+        const size_t xm = shift(x, mu, 1, g);
+        const size_t y = shift(x, nu, -1, g);
         const size_t ym = shift(y, mu, 1, g);
         const M3 upper = mul(mul(load(u, nu, x), load(u, mu, xn)), adj(load(u, nu, xm)));
         const M3 lower = mul(mul(adj(load(u, nu, y)), load(u, mu, y)), load(u, nu, ym));
@@ -388,7 +394,9 @@ __global__ void stout_chain_staples_kernel(
             if (nu == mu) continue;
             const double r = g.rho[mu][nu];
             if (r == 0.0) continue;
-            const size_t xm = shift(x, mu, 1, g), xn = shift(x, nu, 1, g), y = shift(x, nu, -1, g);
+            const size_t xm = shift(x, mu, 1, g);
+            const size_t xn = shift(x, nu, 1, g);
+            const size_t y = shift(x, nu, -1, g);
             const size_t ym = shift(y, mu, 1, g);
             const M3 vnu_xm = load(u, nu, xm);
             const M3 vmu_xn_d = adj(load(u, mu, xn));

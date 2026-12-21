@@ -27,9 +27,8 @@ constexpr int LevelThreads = 256;
 // -------------------------------------------------------------------------
 // out = Q^dag v: a warp for each (super-block, local vector), blockIdx.y the vector. The lanes
 // take every WarpSize-th of the block_volume pd terms, so that a warp reads consecutive entries of Q and
-// of v, and the sums are added across the warp. (A thread for each output summed its block_volume pd
-// terms alone: on the last level, with fewer outputs than a block, that was one block on one
-// SM, 1.2 ms a launch on the GPU.)
+// of v, and the sums are added across the warp. A warp per output keeps the multiprocessors busy
+// on the last level, which has fewer outputs than a block of threads.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void level_restrict_kernel(
@@ -45,6 +44,7 @@ __global__ void level_restrict_kernel(
     const int S = block_vector / nq;
     const Float* v = d_v + blockIdx.y * complex_field_reals(n_parent, pd);
     const Float* q = d_q + 2 * static_cast<size_t>(block_vector) * block_volume * pd;
+
     Float re = 0, im = 0;
     for (int e = lane; e < block_volume * pd; e += WarpSize) {
         const int k = e / pd, i = e % pd;
@@ -55,11 +55,13 @@ __global__ void level_restrict_kernel(
         re += a * xr + b * xi;
         im += a * xi - b * xr;
     }
+
     #pragma unroll
     for (int step = WarpSize / 2; step > 0; step >>= 1) {
         re += __shfl_down_sync(0xffffffffu, re, step);
         im += __shfl_down_sync(0xffffffffu, im, step);
     }
+
     if (lane == 0) {
         const size_t at = blockIdx.y * complex_field_reals(n_blocks, nq) + real_part_index(block_vector);
         d_out[at] = re;
@@ -84,6 +86,7 @@ __global__ void level_prolong_kernel(
     const int x = p / pd, i = p % pd;
     const unsigned o = d_owner[x];
     const int S = o / block_volume, k = o % block_volume;
+
     const Float* y = d_y + blockIdx.y * complex_field_reals(n_blocks, nq);
     Float re = 0, im = 0;
     for (int b = 0; b < nq; ++b) {
@@ -93,6 +96,7 @@ __global__ void level_prolong_kernel(
         re += q[0] * yr - q[1] * yi;
         im += q[0] * yi + q[1] * yr;
     }
+
     const size_t at = blockIdx.y * complex_field_reals(n_parent, pd) + real_part_index(p);
     if (add) {
         d_out[at] += re;
@@ -123,6 +127,7 @@ __global__ void level_basis_kernel(
     const int S = blockIdx.x / 2, h = blockIdx.x % 2;
     const int nq = 2 * test_vectors, len = block_volume * pd;
     auto column = [&](int b) { return d_q + 2 * (static_cast<size_t>(S) * nq + b) * len; };
+
     auto total = [&](double& re, double& im) {
         sum_r[tid] = re;
         sum_i[tid] = im;
@@ -139,6 +144,7 @@ __global__ void level_basis_kernel(
         im = sum_i[0];
         __syncthreads();
     };
+
     for (int j = 0; j < test_vectors; ++j) {
         double* c = column(h * test_vectors + j);
         const Float* test = d_tests + j * complex_field_reals(n_parent, pd);
@@ -154,6 +160,7 @@ __global__ void level_basis_kernel(
             c[2 * e + 1] = im;
         }
         __syncthreads();
+
         for (int pass = 0; pass < 2; ++pass) {
             for (int b = 0; b < j; ++b) {
                 const double* w = column(h * test_vectors + b);
@@ -170,6 +177,7 @@ __global__ void level_basis_kernel(
                 __syncthreads();
             }
         }
+
         double nn = 0, unused = 0;
         for (int e = tid; e < len; e += LevelThreads) nn += c[2 * e] * c[2 * e] + c[2 * e + 1] * c[2 * e + 1];
         total(nn, unused);
@@ -216,11 +224,15 @@ __global__ void level_probe_kernel(
 {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_sites * nq) return;
-    const int site = q / nq, i = q % nq, j = blockIdx.y;
+    const int site = q / nq;
+    const int i = q % nq;
+    const int j = blockIdx.y;
+
     const size_t at = j * complex_field_reals(n_sites, nq) + real_part_index(q);
     const double re = d_r[at], im = d_r[at + WarpSize];
     const size_t entry = (static_cast<size_t>(i) * nq + j) * 2;
     const size_t matrix = static_cast<size_t>(nq) * nq * 2;
+
     if (d_color[site] == color) {
         d_diag[matrix * site + entry] = re;
         d_diag[matrix * site + entry + 1] = im;
@@ -281,7 +293,8 @@ __global__ void dense_apply_kernel(
     Float re = 0, im = 0;
     for (int c = 0; c < n; ++c) {
         const size_t at = real_part_index(c);
-        const Float a = m[2 * c], b = m[2 * c + 1], xr = r[at], xi = r[at + WarpSize];
+        const Float a = m[2 * c], b = m[2 * c + 1];
+        const Float xr = r[at], xi = r[at + WarpSize];
         re += a * xr - b * xi;
         im += a * xi + b * xr;
     }

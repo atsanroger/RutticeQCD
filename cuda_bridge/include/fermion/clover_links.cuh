@@ -47,7 +47,8 @@ __device__ __forceinline__ void gamma_pair(int mu, int nu, int col[NSpin], doubl
     for (int r = 0; r < NSpin; ++r) {
         const int k = dirac_col(mu, r);
         col[r] = dirac_col(nu, k);
-        const double a = dirac_re(mu, r), b = dirac_im(mu, r), c = dirac_re(nu, k), d = dirac_im(nu, k);
+        const double a = dirac_re(mu, r), b = dirac_im(mu, r);
+        const double c = dirac_re(nu, k), d = dirac_im(nu, k);
         re[r] = a * c - b * d;
         im[r] = a * d + b * c;
     }
@@ -258,7 +259,8 @@ __global__ void clover_insertion_kernel(
 {
     for (const size_t index : GridStride(vol)) {
         const int here = static_cast<int>(index);
-        double er[NSpin][NColor], ei[NSpin][NColor], zr[NSpin][NColor], zi[NSpin][NColor];
+        double er[NSpin][NColor], ei[NSpin][NColor];
+        double zr[NSpin][NColor], zi[NSpin][NColor];
         #pragma unroll
         for (int s = 0; s < NSpin; ++s)
             #pragma unroll
@@ -307,7 +309,9 @@ __global__ void clover_log_det_insertion_kernel(
 {
     for (const size_t index : GridStride(g.vol)) {
         const int here = static_cast<int>(index);
-        int c[NDim], r = here, sum = 0;
+        int c[NDim];
+        int r = here;
+        int sum = 0;
         #pragma unroll
         for (int mu = 0; mu < NDim; ++mu) {
             c[mu] = r % g.local[mu];

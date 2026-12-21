@@ -116,6 +116,7 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaS
     int result = 0;
     int lwork = 0;
     cusolverStatus_t status;
+
     auto* inverse = reinterpret_cast<cuDoubleComplex*>(d_inverse);
     const cusolverDnHandle_t handle = solver(stream);
     if (handle == nullptr) return -100 - static_cast<int>(CUSOLVER_STATUS_NOT_INITIALIZED);
@@ -129,6 +130,7 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaS
         result = -1;
         goto done;
     }
+
     identity_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(inverse, n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZgetrf_bufferSize(handle, n, n, lu, n, &lwork);
@@ -142,6 +144,7 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaS
     status = cusolverDnZgetrs(handle, CUBLAS_OP_N, n, n, lu, n, pivots, inverse, n, d_info + 1);
     if (status != CUSOLVER_STATUS_SUCCESS) { result = -100 - static_cast<int>(status); goto done; }
     if (cudaMemcpyAsync(infos, d_info, 2 * sizeof(int), cudaMemcpyDeviceToHost, stream) != cudaSuccess) result = -1;
+
 done:
     if (work != nullptr) cudaFreeAsync(work, stream);
     if (d_info != nullptr) cudaFreeAsync(d_info, stream);
@@ -169,6 +172,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
     cusolverStatus_t status;
     cublasStatus_t blas_status;
     const cuDoubleComplex one = make_cuDoubleComplex(1.0, 0.0), zero = make_cuDoubleComplex(0.0, 0.0);
+
     const cusolverDnHandle_t eig = solver(stream);
     if (eig == nullptr) return -100 - static_cast<int>(CUSOLVER_STATUS_NOT_INITIALIZED);
     const cublasHandle_t gemm = blas(stream);
@@ -181,6 +185,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
         result = -1;
         goto done;
     }
+
     hermitian_part_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(h, reinterpret_cast<const cuDoubleComplex*>(d_a), n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZheevd_bufferSize(eig, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
@@ -193,6 +198,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
     status = cusolverDnZheevd(eig, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, h, n,
                               lambda, work, lwork, d_info);
     if (status != CUSOLVER_STATUS_SUCCESS) { result = -100 - static_cast<int>(status); goto done; }
+
     // h now holds the eigenvectors V (columns): out = (V w) V^dag. If heevd failed (its info
     // not zero), this runs on what it left; the status reports the failure.
     weights_kernel<<<1, 1, 0, stream>>>(weights, lambda, n, cutoff);

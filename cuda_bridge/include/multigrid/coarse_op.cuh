@@ -71,10 +71,8 @@ __device__ __forceinline__ Float coarse_apply_sum(Float x) {
 }
 
 // Hops: whether d_hops_of is given. A pass without the hops is a kernel of its own, so that it
-// does not carry the registers of the eight links unrolled (128 against about 80: on the GPU
-// its occupancy fell from 35 to 24% and the passes without hops took 18% longer).
-// With the hops at most 85 registers, three blocks an SM: CUDA 13 gave it 128 for sm_80 (two
-// blocks, 24% warps active on the GPU); CUDA 12.5 gives 62 under this bound, without spills.
+// does not carry the registers of the eight links unrolled.
+// With the hops at most 85 registers, so that three blocks fit on a multiprocessor.
 template <typename Float, bool Hops>
 __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_apply_kernel(
     Float* __restrict__ d_out,
@@ -92,13 +90,17 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_apply_kernel(
 {
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     Float* sum = reinterpret_cast<Float*>(dynamic_shmem);
+
     // Site s (0: X, 1 + dir: the neighbor of hop dir): re at fields[2 s dim + col], im dim further.
     Float* fields = sum + 2 * dim;
     const int X = blockIdx.x;
-    const int lane = threadIdx.x % WarpSize, warp = threadIdx.x / WarpSize, warps = blockDim.x / WarpSize;
+    const int lane = threadIdx.x % WarpSize;
+    const int warp = threadIdx.x / WarpSize;
+    const int warps = blockDim.x / WarpSize;
     const size_t first = blockIdx.y * complex_field_reals(n_coarse, dim);
     const size_t matrix = static_cast<size_t>(dim) * dim;
     auto at_row = [&](int row) { return first + real_part_index(static_cast<size_t>(X) * dim + row); };
+
     // The whole block of threads leaves, or none of it.
     if (even_odd != WholeLattice && static_cast<int>(d_odd[X]) != even_odd) {
         for (int row = threadIdx.x; row < dim; row += blockDim.x) {
@@ -135,7 +137,8 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_apply_kernel(
         const Float* xr = fields + 2 * s * dim;
         const Float* xi = xr + dim;
         for (int col = 2 * lane; col < dim; col += 2 * WarpSize) {
-            Float a0, b0, a1, b1;
+            Float a0, b0;
+            Float a1, b1;
             coarse_apply_pair(m_row + 2 * col, a0, b0, a1, b1);
             re += a0 * xr[col] - b0 * xi[col];
             im += a0 * xi[col] + b0 * xr[col];
@@ -155,6 +158,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_apply_kernel(
         if (d_diag_of != nullptr) {
             times(d_diag + 2 * matrix * X, 0, row, re, im);
         }
+
         if constexpr (Hops) {
             Float hr = 0, hi = 0;
             #pragma unroll
@@ -165,6 +169,7 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_apply_kernel(
             re += sign * hr;
             im += sign * hi;
         }
+
         re = coarse_apply_sum(re);
         im = coarse_apply_sum(im);
         if (d_base != nullptr) {
@@ -180,13 +185,15 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_apply_kernel(
             store(row, re, im);
         }
     }
+
     if (d_inverse == nullptr) return;
     __syncthreads();
     for (int row = warp; row < dim; row += warps) {
         Float re = 0, im = 0;
         const Float* m_row = d_inverse + 2 * (matrix * X + static_cast<size_t>(dim) * row);
         for (int col = 2 * lane; col < dim; col += 2 * WarpSize) {
-            Float a0, b0, a1, b1;
+            Float a0, b0;
+            Float a1, b1;
             coarse_apply_pair(m_row + 2 * col, a0, b0, a1, b1);
             re += a0 * sum[col] - b0 * sum[dim + col];
             im += a0 * sum[dim + col] + b0 * sum[col];
@@ -231,7 +238,9 @@ __global__ void __launch_bounds__(256) coarse_adjoint_apply_kernel(
     Float* fields = reinterpret_cast<Float*>(dynamic_shmem);
     Float* part = fields + 18 * dim;
     const int X = blockIdx.x;
-    const int lane = threadIdx.x % WarpSize, warp = threadIdx.x / WarpSize, warps = blockDim.x / WarpSize;
+    const int lane = threadIdx.x % WarpSize;
+    const int warp = threadIdx.x / WarpSize;
+    const int warps = blockDim.x / WarpSize;
     const size_t first = blockIdx.y * complex_field_reals(n_coarse, dim);
     const size_t matrix = static_cast<size_t>(dim) * dim;
 
@@ -261,8 +270,10 @@ __global__ void __launch_bounds__(256) coarse_adjoint_apply_kernel(
             for (int i = 0; i < CoarseAdjointChunks; ++i) {
                 const int col = 2 * lane + 2 * WarpSize * i;
                 if (col < dim) {
-                    Float a0, b0, a1, b1;
+                    Float a0, b0;
+                    Float a1, b1;
                     coarse_apply_pair(m_row + 2 * col, a0, b0, a1, b1);
+
                     // conj(a + i b) (xr + i xi) = (a xr + b xi) + i (a xi - b xr)
                     re[2 * i] += a0 * xr + b0 * xi;
                     im[2 * i] += a0 * xi - b0 * xr;

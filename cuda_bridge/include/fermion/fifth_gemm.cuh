@@ -66,8 +66,10 @@ __global__ void fifth_gemm_mma_kernel(
 {
     extern __shared__ double m_shared[];
     const int rows = 2 * Ls;
+
     // Reals in a row of M: 2 Ls padded to the 4 columns an mma takes.
     const int m_row_stride = (rows + 3) / 4 * 4;
+
     // Reals in a row of the copy of M in shared memory: padded to 16, so that the swizzle
     // k ^ (4 (row % 4)), which adds up to 12 to k, stays in the row.
     const int m_shared_row_stride = (rows + 15) / 16 * 16;
@@ -320,16 +322,20 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     CommInfo<Float> info)
 {
     const int Ls = lattice.Ls;
+
     // A copy in registers: a pointer into lattice would put it in local memory.
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
     extern __shared__ unsigned char dynamic_shmem[];
     Float* tile = reinterpret_cast<Float*>(dynamic_shmem);
+
     // blockDim.x, as a constant when the launcher knows it (SitesInBlock), which turns the
     // index arithmetic of the tile and of the fields into immediates.
     const int sites_in_block = (SitesInBlock > 0) ? SitesInBlock : static_cast<int>(blockDim.x);
     const int rows = 2 * Ls, width = NSpinorHalf * sites_in_block;
+
     // Reals in a row of M: 2 Ls padded to the 4 columns an mma takes.
     const int m_row_stride = (rows + 3) / 4 * 4;
+
     // Reals in a row of the copy of M in shared memory: padded to 16, so that the swizzle
     // k ^ (4 (row % 4)), which adds up to 12 to k, stays in the row.
     const int m_shared_row_stride = (rows + 15) / 16 * 16;
@@ -422,6 +428,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
                 for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) {
                     const int row = row_tile * 8 + lane / 4;
                     const double m_fragment = m_shared[row * m_shared_row_stride + (k ^ (4 * (row % 4)))];
+
                     // D = A B + C with C and D both the partial sum: "+d", read and written.
                     asm volatile(
                         "mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64 {%0, %1}, {%2}, {%3}, {%0, %1};"
@@ -429,6 +436,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
                         : "d"(m_fragment), "d"(x_fragment));
                 }
             }
+
             #pragma unroll
             for (int row_tile = 0; row_tile < EightRowTiles; ++row_tile) {
                 const int row = row_tile * 8 + lane / 4;
@@ -456,11 +464,13 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
                 from_lower[comp] = d_from[in_field(2 * s_5th + 1, comp, site)];
             }
         }
+
         Float upper[NSpinorHalf], lower[NSpinorHalf];
         #pragma unroll
         for (int comp = 0; comp < NSpinorHalf; ++comp) { upper[comp] = 0; lower[comp] = 0; }
         for (int k = 0; k < rows; ++k) {
             const Float m_upper = m_shared[(2 * s_5th) * m_row_stride + k], m_lower = m_shared[(2 * s_5th + 1) * m_row_stride + k];
+
             // With sites_in_block a multiple of 16 the swizzle flips bit 3 of site_in_block only:
             // (comp * sites_in_block + site_in_block) ^ 8 = comp * sites_in_block + (site_in_block ^ 8).
             // A fixed SitesInBlock then makes comp * sites_in_block an immediate offset of the load.

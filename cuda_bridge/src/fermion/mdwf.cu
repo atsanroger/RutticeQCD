@@ -216,6 +216,7 @@ namespace {
         dim3 block(sites_in_block, Ls);
         dim3 grid((computed + sites_in_block - 1) / sites_in_block, vectors);
         const auto lattice = hop_lattice<Float>(geom, (out_even_odd == WholeLattice) ? EvenSites : out_even_odd);
+
         // kappa 1/2, the hop coefficient of the domain-wall operator; the rest is in the matrix.
         const HopCoefficients<Float> coefficients{dagger != 0, static_cast<Float>(0.5),
                                                   static_cast<Float>(mass), static_cast<Float>(b5), static_cast<Float>(c5)};

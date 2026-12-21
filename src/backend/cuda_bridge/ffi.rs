@@ -42,7 +42,6 @@ pub(super) const STREAM: *mut c_void = std::ptr::null_mut();
 pub(super) const MEMORY_POOLS_SUPPORTED: i32 = 115;
 /// 115: gpu supports memory pool or not
 pub(super) const POOL_RELEASE_THRESHOLD: i32 = 4;
-///
 
 extern "C" {
     pub(super) fn cudaMalloc(ptr: *mut *mut c_void, bytes: usize) -> i32;
