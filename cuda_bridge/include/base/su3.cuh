@@ -6,6 +6,9 @@
 
 namespace bridge_cuda {
 
+// The matrices of the paths of links are in gauge/link_matrix.cuh, in double only and with the
+// CPU's a * b + c in place of the fixed fma below.
+
 // A product rounded on its own: nvcc never contracts it into an fma. With -fmad (the default)
 // the compiler chooses per kernel which a * b + c become fused, so the same sum could round
 // differently in two kernels; the sums below fix the choice, so the kernels of several

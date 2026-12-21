@@ -1,27 +1,30 @@
 #ifndef BRIDGE_CUDA_GAUGE_LINKS_CUH
 #define BRIDGE_CUDA_GAUGE_LINKS_CUH
 
-#include "stout.cuh"
+#include "link_matrix.cuh"
 
 // What HMC does with the links and the momenta on the device, in double precision, on the
-// fields of matrices of stout.cuh (one 3 x 3 complex matrix per link): the momentum update,
+// fields of matrices of link_matrix.cuh (one 3 x 3 complex matrix per link): the momentum update,
 // U <- exp(eps iP) U with the reunitarization of Bridge++, the traceless anti-Hermitian part,
 // products link by link, the force and the energy density of the plaquette and rectangle
 // gauge actions, and |P|^2 by site. As hmc/mod.rs and hmc/gauge_action.rs on the CPU.
 
 namespace bridge_cuda {
 
+// The kernels below use the matrices of link_matrix.cuh unqualified.
+using namespace link_math;
+
 // y += a x for n reals.
-__global__ void links_axpy_kernel(double* __restrict__ y, double a, const double* __restrict__ x, size_t n)
+__global__ void links_axpy_kernel(double* __restrict__ d_y, double a, const double* __restrict__ d_x, size_t n)
 {
-    for (const size_t i : GridStride(n)) y[i] += a * x[i];
+    for (const size_t i : GridStride(n)) d_y[i] += a * d_x[i];
 }
 
 // reunitarize of hmc/mod.rs: the first row normalized, the second made orthogonal to it and
 // normalized, the third the complex conjugate of their cross product.
-__device__ __forceinline__ M3 reunitarize(const M3& m)
+__device__ __forceinline__ LinkMatrix reunitarize(const LinkMatrix& m)
 {
-    M3 r;
+    LinkMatrix r;
     double n0 = 0;
     #pragma unroll
     for (int k = 0; k < NColor; ++k) n0 += m.re[0][k] * m.re[0][k] + m.im[0][k] * m.im[0][k];
@@ -31,6 +34,7 @@ __device__ __forceinline__ M3 reunitarize(const M3& m)
         r.re[0][k] = m.re[0][k] * n0;
         r.im[0][k] = m.im[0][k] * n0;
     }
+
     // dot = conj(r0) . r1
     double dr = 0, di = 0;
     #pragma unroll
@@ -38,6 +42,7 @@ __device__ __forceinline__ M3 reunitarize(const M3& m)
         dr += r.re[0][k] * m.re[1][k] + r.im[0][k] * m.im[1][k];
         di += r.re[0][k] * m.im[1][k] - r.im[0][k] * m.re[1][k];
     }
+
     double n1 = 0;
     #pragma unroll
     for (int k = 0; k < NColor; ++k) {
@@ -51,6 +56,7 @@ __device__ __forceinline__ M3 reunitarize(const M3& m)
         r.re[1][k] *= n1;
         r.im[1][k] *= n1;
     }
+
     // r2 = conj(r0 x r1)
     #pragma unroll
     for (int k = 0; k < NColor; ++k) {
@@ -66,73 +72,55 @@ __device__ __forceinline__ M3 reunitarize(const M3& m)
 }
 
 // U <- exp(eps iP) U by the nested Taylor series to order n, then reunitarized.
-__global__ void links_exp_update_kernel(double* __restrict__ u, const double* __restrict__ p, double eps, int n, int vol)
+__global__ void links_exp_update_kernel(double* __restrict__ d_u, const double* __restrict__ d_p, double eps, int n, int vol)
 {
     for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
         const int mu = static_cast<int>(link_index / vol);
         const size_t x = link_index % vol;
-        const M3 u0 = load(u, mu, x), h = load(p, mu, x);
-        M3 u1 = u0;
+        const LinkMatrix u0 = load(d_u, mu, x), h = load(d_p, mu, x);
+        LinkMatrix u1 = u0;
         for (int k = 0; k < n; ++k) u1 = add(scale(mul(h, u1), eps / (n - k)), u0);
-        store(u, mu, x, reunitarize(u1));
+        store(d_u, mu, x, reunitarize(u1));
     }
 }
 
 // out = s TA(m) for every link.
-__global__ void links_ta_kernel(double* __restrict__ out, const double* __restrict__ m, double s, int vol)
+__global__ void links_ta_kernel(double* __restrict__ d_out, const double* __restrict__ d_m, double s, int vol)
 {
     for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
         const int mu = static_cast<int>(link_index / vol);
         const size_t x = link_index % vol;
-        store(out, mu, x, scale(traceless_antihermitian(load(m, mu, x)), s));
+        store(d_out, mu, x, scale(traceless_antihermitian(load(d_m, mu, x)), s));
     }
 }
 
 // out = a b, or a^dag b, link by link.
-__global__ void links_mul_kernel(double* __restrict__ out, const double* __restrict__ a, const double* __restrict__ b, int adjoint_a, int vol)
+__global__ void links_mul_kernel(double* __restrict__ d_out, const double* __restrict__ d_a, const double* __restrict__ d_b, int adjoint_a, int vol)
 {
     for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
         const int mu = static_cast<int>(link_index / vol);
         const size_t x = link_index % vol;
-        const M3 ma = load(a, mu, x);
-        store(out, mu, x, mul(adjoint_a ? adj(ma) : ma, load(b, mu, x)));
+        const LinkMatrix ma = load(d_a, mu, x);
+        store(d_out, mu, x, mul(adjoint_a ? adj(ma) : ma, load(d_b, mu, x)));
     }
-}
-
-// The product of the links along a path from x: steps (d, forward), returning where it ends.
-__device__ __forceinline__ M3 walk(const double* u, size_t x, const int* dirs, const int* fwd, int len, const StoutGeometry& g, size_t* end = nullptr)
-{
-    M3 m = m3_identity();
-    size_t y = x;
-    for (int k = 0; k < len; ++k) {
-        if (fwd[k]) {
-            m = mul(m, load(u, dirs[k], y));
-            y = shift(y, dirs[k], 1, g);
-        } else {
-            y = shift(y, dirs[k], -1, g);
-            m = mul(m, adj(load(u, dirs[k], y)));
-        }
-    }
-    if (end != nullptr) *end = y;
-    return m;
 }
 
 // F_mu(x) = -(beta/3) TA[U_mu(x) Sigma_mu(x)^dag], Sigma the staples of the plaquettes (weight
 // c_plaq) and of the 1 x 2 rectangles (c_rect), the paths of staple_paths of gauge_action.rs.
-__global__ void gauge_force_kernel(double* __restrict__ f, const double* __restrict__ u, double beta, double c_plaq, double c_rect, StoutGeometry g)
+__global__ void gauge_force_kernel(double* __restrict__ d_f, const double* __restrict__ d_u, double beta, double c_plaq, double c_rect, StoutGeometry g)
 {
     for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
         const int mu = static_cast<int>(link_index / g.vol);
         const size_t here = link_index % g.vol, x = extended(here, g);
-        M3 sigma = m3_zero();
+        LinkMatrix sigma = zero_matrix();
         for (int nu = 0; nu < 4; ++nu) {
             if (nu == mu) continue;
             // (nu, f), (mu, f), (nu, b) | (nu, b), (mu, f), (nu, f)
             const int p1d[3] = {nu, mu, nu}, p1f[3] = {1, 1, 0};
             const int p2d[3] = {nu, mu, nu}, p2f[3] = {0, 1, 1};
             if (c_plaq != 0.0) {
-                sigma = add(sigma, scale(walk(u, x, p1d, p1f, 3, g), c_plaq));
-                sigma = add(sigma, scale(walk(u, x, p2d, p2f, 3, g), c_plaq));
+                sigma = add(sigma, scale(walk(d_u, x, p1d, p1f, 3, g), c_plaq));
+                sigma = add(sigma, scale(walk(d_u, x, p2d, p2f, 3, g), c_plaq));
             }
             if (c_rect != 0.0) {
                 const int r[6][5] = {{nu, mu, mu, nu, mu}, {mu, nu, mu, mu, nu}, {nu, nu, mu, nu, nu},
@@ -140,17 +128,17 @@ __global__ void gauge_force_kernel(double* __restrict__ f, const double* __restr
                 const int rf[6][5] = {{1, 1, 1, 0, 0}, {0, 1, 1, 1, 0}, {1, 1, 1, 0, 0},
                                       {0, 1, 1, 1, 0}, {0, 0, 1, 1, 1}, {0, 0, 1, 1, 1}};
                 #pragma unroll
-                for (int k = 0; k < 6; ++k) sigma = add(sigma, scale(walk(u, x, r[k], rf[k], 5, g), c_rect));
+                for (int k = 0; k < 6; ++k) sigma = add(sigma, scale(walk(d_u, x, r[k], rf[k], 5, g), c_rect));
             }
         }
-        const M3 m = mul(load(u, mu, x), adj(sigma));
-        store(f, mu, here, scale(traceless_antihermitian(m), -beta / 3.0));
+        const LinkMatrix m = mul(load(d_u, mu, x), adj(sigma));
+        store(d_f, mu, here, scale(traceless_antihermitian(m), -beta / 3.0));
     }
 }
 
 // Per site: the sum of Re tr of the six plaquettes (mu < nu) and of the twelve rectangles
 // (2 mu x nu for every ordered pair), as RectangleAction::action walks them.
-__global__ void gauge_traces_kernel(double* __restrict__ plaq, double* __restrict__ rect, const double* __restrict__ u, int with_rect, StoutGeometry g)
+__global__ void gauge_traces_kernel(double* __restrict__ d_plaq, double* __restrict__ d_rect, const double* __restrict__ d_u, int with_rect, StoutGeometry g)
 {
     for (const size_t here : GridStride(static_cast<size_t>(g.vol))) {
         const size_t x = extended(here, g);
@@ -160,26 +148,26 @@ __global__ void gauge_traces_kernel(double* __restrict__ plaq, double* __restric
                 if (nu == mu) continue;
                 if (mu < nu) {
                     const int d[4] = {mu, nu, mu, nu}, f[4] = {1, 1, 0, 0};
-                    p += trace(walk(u, x, d, f, 4, g)).re;
+                    p += trace(walk(d_u, x, d, f, 4, g)).re;
                 }
                 if (with_rect) {
                     const int d[6] = {mu, mu, nu, mu, mu, nu}, f[6] = {1, 1, 1, 0, 0, 0};
-                    r += trace(walk(u, x, d, f, 6, g)).re;
+                    r += trace(walk(d_u, x, d, f, 6, g)).re;
                 }
             }
         }
-        plaq[here] = p;
-        rect[here] = r;
+        d_plaq[here] = p;
+        d_rect[here] = r;
     }
 }
 
-// The local field `local` into the interior of the extended one (see stout.cuh).
-__global__ void links_extend_kernel(double* __restrict__ ext, const double* __restrict__ local, StoutGeometry g)
+// The local field d_local into the interior of the extended one (link_matrix.cuh).
+__global__ void links_extend_kernel(double* __restrict__ d_ext, const double* __restrict__ d_local, StoutGeometry g)
 {
     for (const size_t here : GridStride(static_cast<size_t>(g.vol))) {
         const size_t x = extended(here, g);
         #pragma unroll 4
-        for (int c = 0; c < 72; ++c) ext[link_at(c, x)] = local[link_at(c, here)];
+        for (int c = 0; c < 72; ++c) d_ext[link_at(c, x)] = d_local[link_at(c, here)];
     }
 }
 
@@ -187,7 +175,7 @@ __global__ void links_extend_kernel(double* __restrict__ ext, const double* __re
 // extent in the other directions (the extensions filled so far with them), to the buffer (`pack`) or
 // from it. In the buffer site after site, numbered lexically over the layers, 72 reals each,
 // real fastest across a warp of sites: (c / 72 ...) as link_at with the layer's sites.
-__global__ void links_layers_kernel(double* __restrict__ buf, double* __restrict__ ext, int mu, int first, int pack, StoutGeometry g)
+__global__ void links_layers_kernel(double* __restrict__ d_buf, double* __restrict__ d_ext, int mu, int first, int pack, StoutGeometry g)
 {
     int extent[NDim] = {g.dims[0], g.dims[1], g.dims[2], g.dims[3]};
     extent[mu] = g.depth[mu];
@@ -205,24 +193,24 @@ __global__ void links_layers_kernel(double* __restrict__ buf, double* __restrict
         #pragma unroll 4
         for (int k = 0; k < 72; ++k) {
             if (pack) {
-                buf[link_at(k, s)] = ext[link_at(k, x)];
+                d_buf[link_at(k, s)] = d_ext[link_at(k, x)];
             } else {
-                ext[link_at(k, x)] = buf[link_at(k, s)];
+                d_ext[link_at(k, x)] = d_buf[link_at(k, s)];
             }
         }
     }
 }
 
 // Per site: the sum of the squares of the reals of its four matrices.
-__global__ void links_norm2_kernel(double* __restrict__ out, const double* __restrict__ m, int vol)
+__global__ void links_norm2_kernel(double* __restrict__ d_out, const double* __restrict__ d_m, int vol)
 {
     for (const size_t x : GridStride(static_cast<size_t>(vol))) {
         double s = 0;
         for (int c = 0; c < 72; ++c) {
-            const double v = m[link_at(c, x)];
+            const double v = d_m[link_at(c, x)];
             s += v * v;
         }
-        out[x] = s;
+        d_out[x] = s;
     }
 }
 

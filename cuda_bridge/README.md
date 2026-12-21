@@ -31,7 +31,8 @@ cuda_bridge/
 │   │   ├── fifth_gemm.cuh        # What acts within a site of the DWF operator, as a matrix product (mma)
 │   │   └── force.cuh             # The derivative of the hops by the links
 │   ├── gauge/
-│   │   ├── stout.cuh             # Stout smearing and its chain rule, extended fields
+│   │   ├── link_matrix.cuh       # 3 x 3 matrices of the paths of links, the extended lattice
+│   │   ├── stout.cuh             # Stout smearing and its chain rule
 │   │   └── links.cuh             # HMC's operations on the links, the gauge force and action
 │   ├── multigrid/
 │   │   ├── interpolation.cuh     # P (folded in s, or in spin for Ls = 1), restriction and prolongation
@@ -43,8 +44,8 @@ cuda_bridge/
 │       ├── blas.cuh              # The linear algebra of sets of vectors, deterministic reductions
 │       └── cast.cuh              # f64 <-> f32
 ├── src/                          # The launchers, extern "C", one per precision
-│   ├── fermion/                  # clover.cu, force.cu, mdwf.cu (the hops of all three operators)
-│   ├── gauge/stout.cu            # every kernel that walks paths of links (clover term included)
+│   ├── fermion/                  # clover.cu, clover_links.cu, force.cu, mdwf.cu (the hops of all three operators)
+│   ├── gauge/                    # stout.cu, links.cu
 │   ├── multigrid/                # interpolation.cu, coarse_op.cu, block_linalg.cu, levels.cu, sap.cu, dense.cu
 │   └── linalg/blas.cu
 └── tests/test_mdwf_1pass.cu

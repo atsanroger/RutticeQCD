@@ -14,6 +14,7 @@ set(BRIDGE_CUDA_SOURCES
     src/fermion/clover.cu
     src/fermion/mdwf.cu
     src/fermion/force.cu
+    src/fermion/clover_links.cu
     src/multigrid/interpolation.cu
     src/multigrid/coarse_op.cu
     src/multigrid/block_linalg.cu
@@ -21,6 +22,7 @@ set(BRIDGE_CUDA_SOURCES
     src/multigrid/sap.cu
     src/multigrid/dense.cu
     src/gauge/stout.cu
+    src/gauge/links.cu
     src/linalg/blas.cu
 )
 

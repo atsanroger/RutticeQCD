@@ -10,7 +10,7 @@
 //            + 2 c sum_s sum_spin [gamma5 eta(x, s)] [U_mu(x) (1 - gamma_mu) gamma5 zeta(x + mu, s)]^dag,
 //
 // a color matrix (dS = Re tr X M for dU = X U), with eta the field the hops act on and the
-// boundary signs of the hops. In double precision; M in the layout of gauge/stout.cuh's
+// boundary signs of the hops. In double precision; M in the layout of gauge/link_matrix.cuh's
 // fields of matrices (real c of direction mu at site x at ((x / WarpSize) 72 + 18 mu + c) WarpSize + x % WarpSize).
 //
 // On several processes (`Comm`), eta and gamma5 zeta at x + mu across a cut come from the

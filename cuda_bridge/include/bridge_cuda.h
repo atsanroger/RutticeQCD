@@ -481,7 +481,8 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaS
 int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, double cutoff, cudaStream_t stream);
 
 // =========================================================================
-// Gauge field: stout smearing, links, gauge force (gauge/stout.cuh, gauge/links.cuh)
+// Gauge field: stout smearing, links, gauge force (gauge/stout.cuh, gauge/links.cuh; launchers in
+// gauge/stout.cu, gauge/links.cu)
 // =========================================================================
 
 // Links in double precision, a 3 x 3 complex matrix each; `dims` holds the local extents, then the
@@ -518,7 +519,8 @@ void bridge_cuda_gauge_traces(
     double* d_plaq, double* d_rect, const double* d_u, int with_rect, const int* dims, cudaStream_t stream);
 
 // =========================================================================
-// HMC fermion forces (fermion/force.cuh, fermion/clover_links.cuh)
+// HMC fermion forces (fermion/force.cuh, fermion/clover_links.cuh; launchers in fermion/force.cu,
+// fermion/clover_links.cu)
 // =========================================================================
 
 // The derivative of a fermion action by the links through the hops.

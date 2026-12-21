@@ -85,7 +85,7 @@ extern "C" {
     );
 }
 
-/// A field of matrices as the kernels of `gauge/stout.cuh` read it at the neighbors of a site:
+/// A field of matrices as the kernels of `gauge/link_matrix.cuh` read it at the neighbors of a site:
 /// on one process the field itself; on several the extended field, the local lattice extended
 /// by `depth` sites on both sides of every direction cut between processes, corners included
 /// (`gauge::paths::Extended` of the CPU). `dims` is what the kernels take: the local extents and

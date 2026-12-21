@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The kernels that walk paths of links share `gauge/link_matrix.cuh` (namespace
+  `bridge_cuda::link_math`): the 3 x 3 matrix `LinkMatrix` (was `M3`), `Complex` (was `C`), the
+  extended lattice (`StoutGeometry`, `extended`, `shift`), `walk`, `traceless_antihermitian` and
+  the launchers' `geometry`. `gauge/stout.cuh`, `gauge/links.cuh` and
+  `fermion/clover_links.cuh` include only it, and `gauge/stout.cu` is split into
+  `gauge/stout.cu`, `gauge/links.cu` and `fermion/clover_links.cu`. Their pointer arguments
+  carry the prefix `d_`, `StoutExp::lambda` is split into its stages, and the long kernels have
+  blank lines between stages. `base/su3.cuh` stays apart, with the reason in the header. The
+  machine code is the same up to the order of the factors of eight products in
+  `clover_blocks_kernel`.
+
 - Twelve multigrid kernels that took one element per thread and returned past the end use
   `GridStride` with a grid from `grid_size_for`, `blockIdx.y` still the vector: the restriction,
   prolongation and filling of P (`fold_restrict`, `fold_prolong`, `fold_fill`), the coarse
@@ -14,8 +25,7 @@
   `multigrid/` blank lines between the stages of long kernels, and the timings that stood in comments
   moved into `KERNELS_NOTE` (P restriction and prolongation, CholeskyQR2, the Jacobi rounds,
   the registers of `coarse_apply_kernel`, `level_restrict`). Spelling in `base/types.h`. The
-  machine code of every kernel is the same. `gauge/` and `fermion/clover_links.cuh` follow
-  with the gauge step.
+  machine code of every kernel is the same.
 
 - `multigrid/fold.cuh` and `fold.cu` split by what they compute, each header compiled by the
   `.cu` of its name: `interpolation` (P, its restriction and prolongation, filling and
