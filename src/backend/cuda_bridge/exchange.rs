@@ -139,13 +139,13 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         vectors: i32,
         info: *const CommInfo,
     );
-    /// `bridge_cuda_coarse_pass_ghost`.
+    /// `bridge_cuda_coarse_apply_ghost`.
     ///
     /// # Safety
-    /// As `DeviceReal::coarse_pass`; `ghost` a coarse field of `ghosts` sites and as many
+    /// As `DeviceReal::coarse_apply`; `ghost` a coarse field of `ghosts` sites and as many
     /// vectors, which the neighbors `>= sites` index.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn coarse_pass_ghost(
+    unsafe fn coarse_apply_ghost(
         out: *mut Self,
         base: *const Self,
         diag_of: *const Self,
@@ -325,7 +325,7 @@ macro_rules! comm_real {
                     STREAM,
                 )
             }
-            unsafe fn coarse_pass_ghost(
+            unsafe fn coarse_apply_ghost(
                 out: *mut $t,
                 base: *const $t,
                 diag_of: *const $t,
@@ -514,11 +514,11 @@ macro_rules! comm_real {
 comm_real!(f32: bridge_cuda_hop_part_f32, bridge_cuda_hop_gemm_part_f32, bridge_cuda_hop_gemm_fits_f32,
     bridge_cuda_mdwf_dslash_part_f32,
     bridge_cuda_hop_pack_f32, comm_buffers_f32, 7, bridge_cuda_hop_faces_comm_f32,
-    bridge_cuda_coarse_pass_ghost_f32, bridge_cuda_coarse_gather_f32, bridge_cuda_coarse_place_f32);
+    bridge_cuda_coarse_apply_ghost_f32, bridge_cuda_coarse_gather_f32, bridge_cuda_coarse_place_f32);
 comm_real!(f64: bridge_cuda_hop_part_f64, bridge_cuda_hop_gemm_part_f64, bridge_cuda_hop_gemm_fits_f64,
     bridge_cuda_mdwf_dslash_part_f64,
     bridge_cuda_hop_pack_f64, comm_buffers_f64, 8, bridge_cuda_hop_faces_comm_f64,
-    bridge_cuda_coarse_pass_ghost_f64, bridge_cuda_coarse_gather_f64, bridge_cuda_coarse_place_f64);
+    bridge_cuda_coarse_apply_ghost_f64, bridge_cuda_coarse_gather_f64, bridge_cuda_coarse_place_f64);
 
 /// NCCL between the devices of the processes.
 #[cfg(feature = "nccl")]

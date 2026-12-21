@@ -10,7 +10,7 @@
 // sites of the level above, with nq local vectors on each, two per test vector, one for each
 // half of the components of a site (its chirality).
 //
-// The fields of every level are coarse fields (fold.cuh): complex number q = X dim + k at
+// The fields of every level are coarse fields (interpolation.cuh): complex number q = X dim + k at
 // real_part_index(q) (real_part_index there) and that + WarpSize of its vector. The local vectors, Q, are complex numbers
 // (re, im) one after the other:
 //
@@ -203,7 +203,7 @@ __global__ void level_sources_kernel(
 // -------------------------------------------------------------------------
 // The blocks of a level's operator from the response d_r (nq vectors, vector j that to the
 // sources of `color`, level_sources_kernel), in double precision, in the layout of
-// coarse_pass_kernel: the block of a site if it has the color, and its link in direction dir
+// coarse_apply_kernel: the block of a site if it has the color, and its link in direction dir
 // (bit dir of `used`) if the site it comes from (d_neighbor_sites[dir n + site]) has it. A thread for
 // each (site, row), blockIdx.y the column.
 // -------------------------------------------------------------------------
@@ -239,7 +239,7 @@ __global__ void level_probe_kernel(
 // The operator of the last level as one dense n x n matrix, n = n_sites nq, row-major
 // (re, im), in double precision: the rows by GridStride.
 // -------------------------------------------------------------------------
-__global__ void level_dense_kernel(
+__global__ void dense_assemble_kernel(
     double* __restrict__ d_dense, const double* __restrict__ d_diag,
     const double* __restrict__ d_links, const unsigned* __restrict__ d_neighbor_sites,
     unsigned used, int n_sites, int nq)
@@ -263,28 +263,6 @@ __global__ void level_dense_kernel(
             const size_t link = static_cast<size_t>(dir) * n_sites + site;
             add(d_links + matrix * link, d_neighbor_sites[link]);
         }
-    }
-}
-
-// -------------------------------------------------------------------------
-// The blocks of the exact adjoint of a coarse operator (coarse_pass_kernel's layout):
-// out[d][X] = m[d][Y]^dag with Y = d_from[d n + X] (Y = X without d_from), for `dirs`
-// directions of n_coarse matrices of dim x dim. The entries by GridStride.
-// -------------------------------------------------------------------------
-template <typename Float>
-__global__ void coarse_adjoint_kernel(
-    Float* __restrict__ d_out, const Float* __restrict__ d_m, const unsigned* __restrict__ d_from,
-    int dirs, int n_coarse, int dim)
-{
-    const size_t matrix = static_cast<size_t>(dim) * dim;
-    for (const size_t e : GridStride(matrix * n_coarse * dirs)) {
-        const size_t block = e / matrix, at = e % matrix;
-        const size_t d = block / n_coarse, X = block % n_coarse;
-        const size_t Y = (d_from != nullptr) ? d_from[d * n_coarse + X] : X;
-        const size_t i = at / dim, j = at % dim;
-        const Float* m = d_m + 2 * ((d * n_coarse + Y) * matrix + j * dim + i);
-        d_out[2 * e] = m[0];
-        d_out[2 * e + 1] = -m[1];
     }
 }
 

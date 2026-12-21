@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- `multigrid/fold.cuh` and `fold.cu` split by what they compute, each header compiled by the
+  `.cu` of its name: `interpolation` (P, its restriction and prolongation, filling and
+  orthonormalizing it), `coarse_op` (the coarse operator applied, assembled, its adjoint and
+  its ghosts; `coarse_adjoint_kernel` moved in from `levels.cuh`), `block_linalg` (the inverses
+  of the matrices of the coarse sites). The kernels keep the prefix `fold_`, which says how P
+  is stored. The checks of shared memory per device (`shared_optin`, `allow_shared`) are in
+  `base/alloc.cuh`, one copy for the three files. `clover_site` and `hermitian6_mul` moved
+  from `fermion/hops.cuh` to `fermion/clover.cuh`, which `hops.cuh` now includes.
+- Names: a function that builds a stored matrix ends in `_assemble`, one that multiplies by it in
+  `_apply`, where an operator has both. `coarse_pass` is `coarse_apply` (and `_ghost`, and its
+  helpers), `coarse_adjoint_pass` is `coarse_adjoint_apply`, `coarse_adjoint` is
+  `coarse_adjoint_assemble`, `level_dense` is `dense_assemble`; on the Rust side
+  `DeviceCoarseOp::adjoint_pass` is `matrix_free_adjoint` and `AdjointPass` is
+  `MatrixFreeAdjoint`. The machine code of every kernel is the same.
+
 - `base/aosoa.cuh` is now `base/field_layout.cuh`, and holds what every field shares:
   `floats_per_vector` (was in `fermion/hops.cuh`), `real_part_index` and `complex_field_reals`
   (one copy instead of `blas_real_index`, `coarse_index` / `coarse_reals` and `level_at` /

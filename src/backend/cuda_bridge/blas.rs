@@ -53,7 +53,7 @@ pub trait DeviceBlas: Sized {
         vectors: i32,
     ) -> i32;
     /// The coarse unit vectors of the components `first ..`, `vectors` of them, into a zero
-    /// coarse field (`multigrid/fold.cuh`).
+    /// coarse field (`multigrid/interpolation.cuh`).
     unsafe fn coarse_units(v: *mut Self, n_coarse: i32, dim: i32, first: i32, vectors: i32);
     /// Column `first + v` of every coarse site's matrix (`f32` with `target_single`, else `f64`)
     /// from vector `v` of the coarse field `c`.

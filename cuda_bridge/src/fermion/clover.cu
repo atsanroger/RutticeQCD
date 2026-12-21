@@ -1,4 +1,4 @@
-#include "fermion/clover.cuh"
+#include "fermion/hops.cuh"
 #include "bridge_cuda.h"
 
 extern "C" {

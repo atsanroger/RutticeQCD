@@ -54,7 +54,7 @@ pub trait LevelReal: DeviceReal {
     );
     unsafe fn level_sources(e: *mut Self, color_of: *const u32, color: u32, sites: i32, nq: i32);
     unsafe fn dense_apply(out: *mut Self, r: *const Self, m: *const Self, n: i32, vectors: i32);
-    unsafe fn coarse_adjoint(
+    unsafe fn coarse_adjoint_assemble(
         out: *mut Self,
         m: *const Self,
         from: *const u32,
@@ -62,7 +62,7 @@ pub trait LevelReal: DeviceReal {
         n_coarse: i32,
         dim: i32,
     );
-    unsafe fn coarse_adjoint_pass(
+    unsafe fn coarse_adjoint_apply(
         out: *mut Self,
         v: *const Self,
         diag: *const Self,
@@ -108,7 +108,7 @@ extern "C" {
         cutoff: f64,
         stream: *mut c_void,
     );
-    fn bridge_cuda_level_dense(
+    fn bridge_cuda_dense_assemble(
         dense: *mut f64,
         diag: *const f64,
         links: *const f64,
@@ -122,9 +122,9 @@ extern "C" {
 
 macro_rules! level_real {
     ($t:ty: $restrict:ident, $prolong:ident, $basis:ident, $sources:ident, $probe:ident,
-     $dense_apply:ident, $adjoint:ident, $adjoint_pass:ident) => {
+     $dense_apply:ident, $adjoint:ident, $matrix_free_adjoint:ident) => {
         extern "C" {
-            fn $adjoint_pass(
+            fn $matrix_free_adjoint(
                 out: *mut $t,
                 v: *const $t,
                 diag: *const $t,
@@ -290,7 +290,7 @@ macro_rules! level_real {
                     STREAM,
                 )
             }
-            unsafe fn coarse_adjoint(
+            unsafe fn coarse_adjoint_assemble(
                 out: *mut Self,
                 m: *const Self,
                 from: *const u32,
@@ -300,7 +300,7 @@ macro_rules! level_real {
             ) {
                 $adjoint(out, m, from, dirs, n_coarse, dim, STREAM)
             }
-            unsafe fn coarse_adjoint_pass(
+            unsafe fn coarse_adjoint_apply(
                 out: *mut Self,
                 v: *const Self,
                 diag: *const Self,
@@ -310,7 +310,7 @@ macro_rules! level_real {
                 dim: i32,
                 vectors: i32,
             ) {
-                $adjoint_pass(out, v, diag, links, from, n_coarse, dim, vectors, STREAM)
+                $matrix_free_adjoint(out, v, diag, links, from, n_coarse, dim, vectors, STREAM)
             }
             unsafe fn dense_apply(
                 out: *mut Self,
@@ -351,10 +351,10 @@ macro_rules! level_real {
 
 level_real!(f32: bridge_cuda_level_restrict_f32, bridge_cuda_level_prolong_f32,
     bridge_cuda_level_basis_f32, bridge_cuda_level_sources_f32, bridge_cuda_level_probe_f32,
-    bridge_cuda_dense_apply_f32, bridge_cuda_coarse_adjoint_f32, bridge_cuda_coarse_adjoint_pass_f32);
+    bridge_cuda_dense_apply_f32, bridge_cuda_coarse_adjoint_assemble_f32, bridge_cuda_coarse_adjoint_apply_f32);
 level_real!(f64: bridge_cuda_level_restrict_f64, bridge_cuda_level_prolong_f64,
     bridge_cuda_level_basis_f64, bridge_cuda_level_sources_f64, bridge_cuda_level_probe_f64,
-    bridge_cuda_dense_apply_f64, bridge_cuda_coarse_adjoint_f64, bridge_cuda_coarse_adjoint_pass_f64);
+    bridge_cuda_dense_apply_f64, bridge_cuda_coarse_adjoint_assemble_f64, bridge_cuda_coarse_adjoint_apply_f64);
 
 /// The dense matrix of the operator of the last level (`last`, with the links `probed`, on the
 /// lattice `lat`), in double precision, n × n for n = its sites times its components. On
@@ -376,7 +376,7 @@ fn dense_of<T: LevelReal>(
         crate::solver::preconditioner::multigrid::count::copy(2 * n * n, 8);
         // SAFETY: an n × n matrix, and the blocks, links and table of `sites` sites.
         unsafe {
-            bridge_cuda_level_dense(
+            bridge_cuda_dense_assemble(
                 dense.ptr,
                 diag.ptr,
                 links.ptr,
@@ -1151,7 +1151,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         // SAFETY: the blocks and links of this lattice, as many places for those of the
         // adjoint, and the table of the sites they come from.
         unsafe {
-            f64::coarse_adjoint(
+            f64::coarse_adjoint_assemble(
                 diag.ptr,
                 self.diag_f64().ptr,
                 std::ptr::null(),
@@ -1159,7 +1159,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
                 sites as i32,
                 dim as i32,
             );
-            T::coarse_adjoint(
+            T::coarse_adjoint_assemble(
                 links.ptr,
                 self.links().ptr,
                 from_table.ptr,
@@ -1172,17 +1172,19 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
     }
 
     /// The exact adjoint A† applied from the blocks and links of this operator, with no second
-    /// operator stored (`coarse_adjoint_pass_kernel`): the table of the sites every hop comes
+    /// operator stored (`coarse_adjoint_apply_kernel`): the table of the sites every hop comes
     /// from is the only thing made. On one process; `None` on a lattice cut between processes,
     /// whose adjoint needs the links of the ghosts (`adjoint`), and above the dimension 256
     /// (128 test vectors) the kernel takes, where the copy serves.
-    pub fn adjoint_pass(self: &Rc<Self>) -> Result<Option<AdjointPass<T>>, Box<dyn Error>> {
+    pub fn matrix_free_adjoint(
+        self: &Rc<Self>,
+    ) -> Result<Option<MatrixFreeAdjoint<T>>, Box<dyn Error>> {
         if self.ghosts().is_some() || self.dim() > 256 {
             return Ok(None);
         }
         assert!(
             self.dim().is_multiple_of(2),
-            "coarse_adjoint_pass_kernel takes an even dimension"
+            "coarse_adjoint_apply_kernel takes an even dimension"
         );
         let (sites, (neighbors, _)) = (self.sites(), self.tables());
         let mut from = vec![0u32; 2 * ND * sites];
@@ -1191,7 +1193,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
                 from[d * sites + neighbors[d * sites + y] as usize] = y as u32;
             }
         }
-        Ok(Some(AdjointPass {
+        Ok(Some(MatrixFreeAdjoint {
             op: self.clone(),
             from: DeviceTable::from_host(&from)?,
         }))
@@ -1246,7 +1248,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         let diag = DeviceBuffer::<f64>::uninitialized(self.diag_f64().len)?;
         // SAFETY: the blocks of this lattice and as many places for those of the adjoint.
         unsafe {
-            f64::coarse_adjoint(
+            f64::coarse_adjoint_assemble(
                 diag.ptr,
                 self.diag_f64().ptr,
                 std::ptr::null(),
@@ -1266,15 +1268,15 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
 }
 
 /// The exact adjoint of a coarse operator of the device applied from its own blocks and links
-/// (`DeviceCoarseOp::adjoint_pass`): `out = A† inp`, the numbers of `adjoint().apply(out, inp)`
+/// (`DeviceCoarseOp::matrix_free_adjoint`): `out = A† inp`, the numbers of `adjoint().apply(out, inp)`
 /// added in another order.
-pub struct AdjointPass<T: LevelReal> {
+pub struct MatrixFreeAdjoint<T: LevelReal> {
     op: Rc<DeviceCoarseOp<T>>,
     /// The site every hop of every site comes from in A†: `[direction][site]`.
     from: DeviceTable,
 }
 
-impl<T: LevelReal> AdjointPass<T> {
+impl<T: LevelReal> MatrixFreeAdjoint<T> {
     /// `out = A† inp`.
     pub fn apply(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
         let op = &self.op;
@@ -1290,7 +1292,7 @@ impl<T: LevelReal> AdjointPass<T> {
         // SAFETY: fields of this lattice, `out` not `inp` (it is borrowed mutably); the blocks,
         // links and table of the operator.
         unsafe {
-            T::coarse_adjoint_pass(
+            T::coarse_adjoint_apply(
                 out.data.ptr,
                 inp.data.ptr.cast_const(),
                 op.diag_in_precision().ptr.cast_const(),

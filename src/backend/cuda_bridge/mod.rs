@@ -43,7 +43,7 @@ pub(crate) use field::Stashed;
 pub use field::{DeviceParities, DeviceSpinor};
 pub use gauge::DeviceLinks;
 pub use levels::LevelReal;
-pub use levels::{AdjointPass, DeviceAbsMultilevel, DeviceMultilevel};
+pub use levels::{DeviceAbsMultilevel, DeviceMultilevel, MatrixFreeAdjoint};
 pub use mdwf::CudaMdwf;
 pub use sap::{device_sap, BlockOperator, DeviceBlocks, SapReal};
 pub use wilson::{CudaClover, CudaWilson};

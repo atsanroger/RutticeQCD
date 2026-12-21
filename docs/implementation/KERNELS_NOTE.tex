@@ -689,7 +689,7 @@ On several processes a block lies within a process, so $D_b$ and the block sums 
 exchange; only $r=b-Dx$ does, through the operator's face exchanges. The device SAP agrees with the CPU's
 to $10^{-15}$ (Wilson, clover, one vector and three).
 
-\subsection{\code{coarse\_pass\_kernel}}
+\subsection{\code{coarse\_apply\_kernel}}
 
 One kernel for every part of the coarse operator:
 \begin{equation}
@@ -738,7 +738,7 @@ with eigenvalues below a cutoff times the largest left out (they come from depen
 The threads take the rows and columns as in Gauss–Jordan. The sums over the rows go in row
 order for any $T$, so the result does not depend on $T$.
 
-\subsection{The exact adjoint: \code{coarse\_adjoint\_kernel}}
+\subsection{The exact adjoint: \code{coarse\_adjoint\_assemble\_kernel}}
 
 \begin{equation}
 (A\dg u)(Y) = A(Y)\dg u(Y) + \sum_d B_d\big(N[\bar d][Y]\big)\dg\,u\big(N[\bar d][Y]\big)
@@ -746,7 +746,7 @@ order for any $T$, so the result does not depend on $T$.
 (derived in the other note); the kernel writes $B_d(X)\dg$ at the place of $Y$, entry by entry:
 $(m\dg)_{ij} = \overline{m_{ji}}$.
 
-\subsection{The adjoint without a copy: \code{coarse\_adjoint\_pass\_kernel}}
+\subsection{The adjoint without a copy: \code{coarse\_adjoint\_apply\_kernel}}
 
 On one GPU the regularized solve of the Pauli-Villars factor applies $A\dg$ from the blocks of
 $A$, so that no second coarse operator is stored. Let $N[d][Y]$ be the neighbor of $Y$ in
@@ -762,7 +762,7 @@ adjoint therefore couples the output at $X$ to the input at $Y$, with the matrix
 \end{equation}
 $F[d][X]$ is the site whose hop $d$ reaches $X$. On one process every site has exactly one such
 site for each $d$, so the table $F$ is $N$ inverted, one direction at a time; it is the only
-thing made for the pass (\code{adjoint\_pass}). On a lattice cut between processes $F[d][X]$ can
+thing \code{matrix\_free\_adjoint} makes. On a lattice cut between processes $F[d][X]$ can
 be a ghost whose links live on the neighboring process, and the copy of the previous subsection
 is used.
 
@@ -771,7 +771,7 @@ is used.
 (m\dg u)_c = \sum_k \overline{m_{kc}}\,u_k ,\qquad
 \overline{(a+ib)}\,(x_r+ix_i) = (a x_r + b x_i) + i\,(a x_i - b x_r),
 \end{equation}
-a sum over the rows $k$ of $m$. The kernel reads $m$ as \code{coarse\_pass\_kernel} does, a row
+a sum over the rows $k$ of $m$. The kernel reads $m$ as \code{coarse\_apply\_kernel} does, a row
 at a time, which keeps the reads coalesced; only what is added changes: row $k$ times the one
 number $u_k$ goes into every column $c$.
 
@@ -785,7 +785,7 @@ shared memory, a broadcast. After the nine matrices each warp writes its partial
 columns to shared memory ($W\times2\,\text{dim}$ reals), and thread $c$ adds the $W$ parts in
 the order $w = 0,1,\dots,W-1$. No atomics are used, so the result repeats bit for bit.
 
-\textbf{Order of the sum.} The copy (\code{coarse\_pass\_kernel} on the stored $A\dg$) adds the
+\textbf{Order of the sum.} The copy (\code{coarse\_apply\_kernel} on the stored $A\dg$) adds the
 terms of a row across the lanes by a butterfly; the pass adds them along the rows of a warp and
 then over the warps. The two give $A\dg$ to rounding but not bit for bit, so a run on one GPU and
 one on several (which uses the copy) differ by rounding in the coarse solve of the
@@ -805,7 +805,7 @@ double, once per block.
 \code{level\_prolong}:&\quad v = Qy\ \text{or}\ v\mathrel{+}=Qy,\\
 \code{level\_sources}:&\quad e_j = 1\ \text{at component }j\text{ of the sites of one color},\\
 \code{level\_probe}:&\quad A(t)_{\cdot j} = r_j(t)\ \text{if }t\text{ has the color},\quad B_d(t)_{\cdot j} = r_j(t)\ \text{if }N[d][t]\text{ has it},\\
-\code{level\_dense}:&\quad \text{the last level as one }n\times n\text{ matrix},\ n=\text{sites}\times\text{components},\\
+\code{dense\_assemble}:&\quad \text{the last level as one }n\times n\text{ matrix},\ n=\text{sites}\times\text{components},\\
 \code{dense\_apply}:&\quad \text{out} = M\,r .
 \end{align}
 Probing works because the sources of one color are at least 3 apart in every direction, so

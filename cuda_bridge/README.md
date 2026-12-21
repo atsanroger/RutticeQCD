@@ -34,7 +34,9 @@ cuda_bridge/
 │   │   ├── stout.cuh             # Stout smearing and its chain rule, extended fields
 │   │   └── links.cuh             # HMC's operations on the links, the gauge force and action
 │   ├── multigrid/
-│   │   ├── fold.cuh              # P (folded in s, or in spin for Ls = 1), restriction and prolongation, the coarse operator
+│   │   ├── interpolation.cuh     # P (folded in s, or in spin for Ls = 1), restriction and prolongation
+│   │   ├── coarse_op.cuh         # The coarse operator: applied, assembled, its adjoint, its ghosts
+│   │   ├── block_linalg.cuh      # The inverses of the dense matrices of the coarse sites
 │   │   ├── levels.cuh            # The levels below the coarse lattice
 │   │   └── sap.cuh               # The Schwarz smoother: block minimal-residual steps
 │   └── linalg/
@@ -43,7 +45,7 @@ cuda_bridge/
 ├── src/                          # The launchers, extern "C", one per precision
 │   ├── fermion/                  # clover.cu, force.cu, mdwf.cu (the hops of all three operators)
 │   ├── gauge/stout.cu            # every kernel that walks paths of links (clover term included)
-│   ├── multigrid/                # fold.cu, levels.cu, sap.cu, dense.cu (cuSOLVER for the last level)
+│   ├── multigrid/                # interpolation.cu, coarse_op.cu, block_linalg.cu, levels.cu, sap.cu, dense.cu
 │   └── linalg/blas.cu
 └── tests/test_mdwf_1pass.cu
 ```
@@ -73,13 +75,13 @@ for periodic, antiperiodic and Dirichlet boundaries:
   and 6 × 6 vectors) against the inner products of the pairs.
 - `bridge_cuda_fifth_gemm_tf32_f32`: the product in the fifth dimension in TF32, to what TF32
   allows.
-- The domain-wall multigrid (`multigrid/fold.cuh`): P folded on the fifth dimension, made from
+- The domain-wall multigrid (`multigrid/interpolation.cuh`): P folded on the fifth dimension, made from
   test vectors and orthonormalized on the device (`bridge_cuda_fold_fill_*`,
   `bridge_cuda_fold_orthonormalize`), the restriction and prolongation
   (`bridge_cuda_fold_restrict_*`, `bridge_cuda_fold_prolong_*`), with P in single or half
   precision; the coarse operators built on the device (`bridge_cuda_hop_faces_*`, put together
   there by `bridge_cuda_coarse_units_*` and `bridge_cuda_coarse_columns_*`), applied
-  (`bridge_cuda_coarse_pass_*`, `bridge_cuda_coarse_gamma5_*`), the inverses of their blocks
+  (`bridge_cuda_coarse_apply_*`, `bridge_cuda_coarse_gamma5_*`), the inverses of their blocks
   and |H_xx|^-1 (`bridge_cuda_blocks_inverse`, `bridge_cuda_blocks_abs_inverse_gamma5`); the
   four-dimensional fields of a five-dimensional one (`bridge_cuda_walls_*`). The coarse
   correction on the device agrees with that of the CPU to 1e-9.
@@ -87,9 +89,9 @@ for periodic, antiperiodic and Dirichlet boundaries:
   orthonormal on the device (`bridge_cuda_level_basis_*`), the restriction and prolongation
   between levels (`bridge_cuda_level_restrict_*`, `bridge_cuda_level_prolong_*`), the operators
   of the levels by probing (`bridge_cuda_level_sources_*`, `bridge_cuda_level_probe_*`), then
-  applied by `bridge_cuda_coarse_pass_*`, |B|^-1 of their blocks for the Pauli-Villars factor
+  applied by `bridge_cuda_coarse_apply_*`, |B|^-1 of their blocks for the Pauli-Villars factor
   (`bridge_cuda_blocks_abs_inverse`), and the last level as a dense matrix
-  (`bridge_cuda_level_dense`) inverted, or |H|^-1 of it, by cuSOLVER and cuBLAS
+  (`bridge_cuda_dense_assemble`) inverted, or |H|^-1 of it, by cuSOLVER and cuBLAS
   (`multigrid/dense.cu`: `bridge_cuda_dense_inverse`, `bridge_cuda_dense_abs_inverse`, of any
   size) and applied by `bridge_cuda_dense_apply_*`. Their test vectors, the V-cycle of the
   quark factor with the bootstrap of a level and the preconditioner of the Pauli-Villars
@@ -119,13 +121,13 @@ Conventions:
   `scale_axpy2_norm_sqr`) are one pass each.
 - On the GPU the domain-wall multigrid on 28^4 and 24^3x48 gave different last digits from run
   to run, from the first round of the bootstrap on. A data race is the likely cause, fixed on
-  2026-10-19: in the Jacobi kernel of `|H_xx|^-1` (`multigrid/fold.cuh`,
+  2026-10-19: in the Jacobi kernel of `|H_xx|^-1` (`multigrid/block_linalg.cuh`,
   `blocks_abs_inverse_gamma5_kernel`) thread p overwrote a_pq while the other warps of the
   block (dim > 32) could still be reading it. It never showed in the runs on an RTX 3080 (12^4,
   81 coarse sites: the same bit for bit with and without the fix), but it does there on 2592
   random blocks of dim 64 (up to 6e-2 apart, 2026-10-20). With the fix (cbe655b) two runs of
   24^3x48 on the GPU gave the same 29 checksums, for both domain-wall setups (2026-10-19).
-- The coarse operator (`coarse_pass_kernel`, `multigrid/fold.cuh`) has a warp for each row of
+- The coarse operator (`coarse_apply_kernel`, `multigrid/coarse_op.cuh`) has a warp for each row of
   a site's matrices, its lanes the columns, so that a warp reads a row as one stretch of
   memory; the matrices stay row-major. A thread for each row (until 2026-10-20) read the rows
   of a warp 2 dim reals apart: on an RTX 3080, 2592 sites of dim 64 (24^3x48 in blocks of 4^4),
@@ -134,9 +136,9 @@ Conventions:
   in a fixed order, so runs still agree bit for bit with each other, but not with runs before
   that change from the first bootstrap vector on (the coarse sums are added in another order);
   12^4 then needed 14 outer iterations instead of 15.
-- The exact adjoint of a coarse operator for the regularized solve (`coarse_adjoint_pass_kernel`,
-  `multigrid/fold.cuh`) is applied from the operator's own blocks and links: a warp reads rows as
-  `coarse_pass_kernel` does and adds conj(M[k][c]) v_k into column c, and the warps' sums are
+- The exact adjoint of a coarse operator for the regularized solve (`coarse_adjoint_apply_kernel`,
+  `multigrid/coarse_op.cuh`) is applied from the operator's own blocks and links: a warp reads rows as
+  `coarse_apply_kernel` does and adds conj(M[k][c]) v_k into column c, and the warps' sums are
   added in the order of the warps (no atomics). Against the copy of the adjoint it agrees to
   2e-16 to 6e-16 in double and 1e-7 to 3e-7 in single precision, three runs are the same bit for
   bit, and on 24^3x48 (configuration 1, setup S, m = 0.001) the device peak of the run falls from

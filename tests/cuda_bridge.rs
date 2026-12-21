@@ -1818,7 +1818,7 @@ fn test_mg_multigrid_transfers_on_the_device() {
 
 /// The coarse correction of the domain-wall multigrid on the device is that of the CPU, for
 /// both forms of the operator and the second factor by the regularized CG (the default, with
-/// the adjoint applied by `coarse_adjoint_pass_kernel`), by MINRES on its Hermitian form or by
+/// the adjoint applied by `coarse_adjoint_apply_kernel`), by MINRES on its Hermitian form or by
 /// BiCGStab on its exact adjoint: with the coarse systems solved to rounding in double
 /// precision the two agree to that.
 #[test]
@@ -3819,11 +3819,11 @@ fn test_meter_the_work_of_a_multigrid_solve_is_counted_alike_on_both() {
 }
 
 /// The exact adjoint of a coarse operator applied from its own blocks and links
-/// (`AdjointPass`, `coarse_adjoint_pass_kernel`) gives what the explicit adjoint
+/// (`MatrixFreeAdjoint`, `coarse_adjoint_apply_kernel`) gives what the explicit adjoint
 /// (`DeviceCoarseOp::adjoint`) gives up to the order of the sums, in double and single precision,
 /// for P made of 1 to 64 vectors (4 to 256 components per coarse site: fewer rows than warps,
 /// and one to four column chunks of a lane), on two vectors at once; ⟨c, A A† c⟩ = |A† c|² with
-/// the forward operator; the same numbers on every run; and above 256 components no pass (the
+/// the forward operator; the same numbers on every run; and above 256 components no matrix-free adjoint (the
 /// copy serves).
 #[test]
 fn test_mg_coarse_adjoint_from_the_blocks_matches_the_explicit_adjoint() {
@@ -3862,7 +3862,7 @@ fn test_mg_coarse_adjoint_from_the_blocks_matches_the_explicit_adjoint() {
     ) {
         let coarse = Rc::new(d.coarse_operator_on_device::<T>(basis, true).unwrap());
         let copy = coarse.adjoint().unwrap();
-        let pass = coarse.adjoint_pass().unwrap().expect("one process");
+        let adjoint = coarse.matrix_free_adjoint().unwrap().expect("one process");
         let mut c64 = basis.coarse_field::<f64>(x_e.num_vectors());
         basis.restrict(&mut c64, x_e);
         let mut c = basis.coarse_field::<T>(x_e.num_vectors());
@@ -3872,7 +3872,7 @@ fn test_mg_coarse_adjoint_from_the_blocks_matches_the_explicit_adjoint() {
         let runs: Vec<DeviceCoarse<T>> = (0..3)
             .map(|_| {
                 let mut out = c.zeros_like();
-                pass.apply(&mut out, &c);
+                adjoint.apply(&mut out, &c);
                 out
             })
             .collect();
@@ -3938,7 +3938,7 @@ fn test_mg_coarse_adjoint_from_the_blocks_matches_the_explicit_adjoint() {
         if n > 64 {
             // A coarse dimension above 256: the kernel's limit; the solve takes the copy.
             let coarse = Rc::new(d.coarse_operator_on_device::<f64>(&basis, true).unwrap());
-            assert!(coarse.dim() > 256 && coarse.adjoint_pass().unwrap().is_none());
+            assert!(coarse.dim() > 256 && coarse.matrix_free_adjoint().unwrap().is_none());
             continue;
         }
         check::<f64>(&d, &basis, &x_e, 1e-13, &format!("{n} vectors, double"));

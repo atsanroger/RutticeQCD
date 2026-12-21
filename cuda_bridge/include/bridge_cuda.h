@@ -302,7 +302,7 @@ void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, con
                                 const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
 
 // =========================================================================
-// Multigrid: interpolation P (multigrid/fold.cuh)
+// Multigrid: interpolation P (multigrid/interpolation.cuh)
 // =========================================================================
 
 // P keeps the chirality parts of the test vectors on half of the fifth dimension; `fold` holds
@@ -345,29 +345,32 @@ void bridge_cuda_fold_orthonormalize_cholesky(
     int first_site, int count, int block_volume, int n, int kept, double scale, cudaStream_t stream);
 
 // =========================================================================
-// Multigrid: coarse operator (multigrid/fold.cuh)
+// Multigrid: coarse operator (multigrid/coarse_op.cuh)
 // =========================================================================
 
+// A function that builds a stored matrix is named _assemble, one that multiplies by it _apply,
+// where both exist for the same operator.
+
 // out(X) = M(X) [base(X) + A(X) d(X) +- sum_dir B_dir(X) h(N[dir][X])], every term optional.
-void bridge_cuda_coarse_pass_f32(
+void bridge_cuda_coarse_apply_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
     const float* d_diag, const float* d_links, const float* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors, cudaStream_t stream);
-void bridge_cuda_coarse_pass_f64(
+void bridge_cuda_coarse_apply_f64(
     double* d_out, const double* d_base, const double* d_diag_of, const double* d_hops_of,
     const double* d_diag, const double* d_links, const double* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors, cudaStream_t stream);
 
 // The same on several processes, with the neighbors beyond n_coarse read from d_ghost.
-void bridge_cuda_coarse_pass_ghost_f32(
+void bridge_cuda_coarse_apply_ghost_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
     const float* d_diag, const float* d_links, const float* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
     const float* d_ghost, int n_ghost, cudaStream_t stream);
-void bridge_cuda_coarse_pass_ghost_f64(
+void bridge_cuda_coarse_apply_ghost_f64(
     double* d_out, const double* d_base, const double* d_diag_of, const double* d_hops_of,
     const double* d_diag, const double* d_links, const double* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
@@ -402,22 +405,22 @@ void bridge_cuda_coarse_columns_f64(
     void* d_target, int target_single, const double* d_c, int n_coarse, int dim, int first, int vectors,
     cudaStream_t stream);
 
-// out = A^dag v from the blocks of A, without building A^dag.
-void bridge_cuda_coarse_adjoint_pass_f32(
+// out = A^dag v from the blocks of A, without assembling A^dag.
+void bridge_cuda_coarse_adjoint_apply_f32(
     float* d_out, const float* d_v, const float* d_diag, const float* d_links, const unsigned* d_from,
     int n_coarse, int dim, int vectors, cudaStream_t stream);
-void bridge_cuda_coarse_adjoint_pass_f64(
+void bridge_cuda_coarse_adjoint_apply_f64(
     double* d_out, const double* d_v, const double* d_diag, const double* d_links, const unsigned* d_from,
     int n_coarse, int dim, int vectors, cudaStream_t stream);
 
 // The blocks of A^dag, out[d][X] = m[d][Y]^dag with Y = d_from[d n + X].
-void bridge_cuda_coarse_adjoint_f32(
+void bridge_cuda_coarse_adjoint_assemble_f32(
     float* d_out, const float* d_m, const unsigned* d_from, int dirs, int n_coarse, int dim, cudaStream_t stream);
-void bridge_cuda_coarse_adjoint_f64(
+void bridge_cuda_coarse_adjoint_assemble_f64(
     double* d_out, const double* d_m, const unsigned* d_from, int dirs, int n_coarse, int dim, cudaStream_t stream);
 
 // =========================================================================
-// Multigrid: block linear algebra (multigrid/fold.cuh)
+// Multigrid: block linear algebra (multigrid/block_linalg.cuh)
 // =========================================================================
 
 // The inverse of the matrix of every coarse site, and |H|^-1 for the Hermitian part H of A Gamma_5 or of A.
@@ -465,7 +468,7 @@ void bridge_cuda_level_probe_f64(
     const unsigned* d_neighbor_sites, unsigned color, unsigned used, int n_sites, int nq, cudaStream_t stream);
 
 // The last level's operator as one dense matrix, n = n_sites nq, and out = M r with it.
-void bridge_cuda_level_dense(
+void bridge_cuda_dense_assemble(
     double* d_dense, const double* d_diag, const double* d_links, const unsigned* d_neighbor_sites,
     unsigned used, int n_sites, int nq, cudaStream_t stream);
 void bridge_cuda_dense_apply_f32(float* d_out, const float* d_r, const float* d_m, int n, int vectors, cudaStream_t stream);

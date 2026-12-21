@@ -68,6 +68,12 @@ same data uses `site_block`.
 
 New `.cu` files go into `BRIDGE_CUDA_SOURCES` in `cuda_bridge/CMakeLists.txt`.
 
+A kernel header and its launchers share a name (`multigrid/coarse_op.cuh`, `multigrid/coarse_op.cu`),
+and only that `.cu` includes a header that defines a kernel outside a template: with `-rdc` a
+second one would define the kernel twice. Where one operator has a function that builds its
+stored matrix and one that multiplies by it, they end in `_assemble` and `_apply`
+(`coarse_adjoint_assemble`, `coarse_adjoint_apply`; `dense_assemble`, `dense_apply`).
+
 ## 4. Memory and streams
 
 - Allocate with `DeviceBuffer` (`mod.rs`): it takes memory from a stream-ordered pool and frees it

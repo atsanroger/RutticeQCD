@@ -2,7 +2,7 @@
 //! `Correction` of the multigrid with the fields, P and the coarse operators of the device,
 //! which are made here.
 
-use super::levels::AdjointPass;
+use super::levels::MatrixFreeAdjoint;
 use super::*;
 use crate::fermion::EoForm;
 use crate::solver::preconditioner::multigrid::{
@@ -894,17 +894,17 @@ impl<F: DeviceReal, CT: LevelReal> DeviceCorrection<'_, F, CT> {
 }
 
 /// The adjoint A† of a coarse factor A of the device for its regularized solve: applied from the
-/// blocks of A by `coarse_adjoint_pass_kernel` (one process, unless `RUTTICE_COARSE_ADJOINT=copy`),
+/// blocks of A by `coarse_adjoint_apply_kernel` (one process, unless `RUTTICE_COARSE_ADJOINT=copy`),
 /// or a copy of it, a second coarse operator.
 pub(crate) enum DeviceAdjoint<CT: LevelReal> {
-    Pass(Rc<AdjointPass<CT>>),
+    MatrixFree(Rc<MatrixFreeAdjoint<CT>>),
     Copy(Rc<DeviceCoarseOp<CT>>),
 }
 
 impl<CT: LevelReal> Clone for DeviceAdjoint<CT> {
     fn clone(&self) -> Self {
         match self {
-            DeviceAdjoint::Pass(p) => DeviceAdjoint::Pass(p.clone()),
+            DeviceAdjoint::MatrixFree(p) => DeviceAdjoint::MatrixFree(p.clone()),
             DeviceAdjoint::Copy(c) => DeviceAdjoint::Copy(c.clone()),
         }
     }
@@ -931,8 +931,8 @@ impl<CT: LevelReal> DeviceAdjoint<CT> {
             copy
         });
         if !wants_copy {
-            if let Some(pass) = a.adjoint_pass()? {
-                return Ok(DeviceAdjoint::Pass(Rc::new(pass)));
+            if let Some(adjoint) = a.matrix_free_adjoint()? {
+                return Ok(DeviceAdjoint::MatrixFree(Rc::new(adjoint)));
             }
         }
         Ok(DeviceAdjoint::Copy(Rc::new(match copy {
@@ -946,16 +946,16 @@ impl<CT: LevelReal> DeviceAdjoint<CT> {
         CT: 'a,
     {
         match self {
-            DeviceAdjoint::Pass(p) => Box::new(SharedPass(p)),
+            DeviceAdjoint::MatrixFree(p) => Box::new(SharedMatrixFree(p)),
             DeviceAdjoint::Copy(c) => Box::new(c),
         }
     }
 }
 
-/// An `AdjointPass` shared by the corrections of the same parts.
-struct SharedPass<CT: LevelReal>(Rc<AdjointPass<CT>>);
+/// A `MatrixFreeAdjoint` shared by the corrections of the same parts.
+struct SharedMatrixFree<CT: LevelReal>(Rc<MatrixFreeAdjoint<CT>>);
 
-impl<CT: LevelReal> ApplyAdjoint<DeviceCoarse<CT>> for SharedPass<CT> {
+impl<CT: LevelReal> ApplyAdjoint<DeviceCoarse<CT>> for SharedMatrixFree<CT> {
     fn apply_adjoint(&self, out: &mut DeviceCoarse<CT>, inp: &DeviceCoarse<CT>) {
         self.0.apply(out, inp);
     }

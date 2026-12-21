@@ -275,7 +275,7 @@ vectors (the CPU already loops over the vectors inside a site).
 
 ### 9. Device: the coarse operator kernel (done 2026-10-20)
 
-`coarse_pass_kernel` had a thread for each row of a site's matrices and read the rows of a warp
+`coarse_apply_kernel` had a thread for each row of a site's matrices and read the rows of a warp
 2 dim reals apart; it now has a warp for each row (`cuda_bridge/README.md`): 3.59 ms against
 1.13 ms per application on 2592 sites of dim 64 in single precision on an RTX 3080. Setup of
 16⁴ with Level2 + Level3 of 2: 45 s against 35 s; 12⁴: 18 s against 17 s, the solve 1.2 s
@@ -514,11 +514,11 @@ End to end, the 12 columns: multigrid 584 s (setup 311, solves 251, the rest 22)
 ms; ours 14.5), sloppy half 11074 96.6 s (8.7 ms).
 
 Where the multigrid's time goes (nsys, one solve at m = 0.001, 85fea29). The solve, 18.4 s
-busy of 18.7: the coarse operator `coarse_pass_kernel` 30% (370 launches a GCR iteration,
+busy of 18.7: the coarse operator `coarse_apply_kernel` 30% (370 launches a GCR iteration,
 558 µs each), restriction and prolongation 26% (`fold_restrict<float,half>` only 2 launches an
 iteration but 32.5 ms each, `fold_prolong` 15 ms, `level_restrict` 11%), the fine hops 25%
 (`hop_gemm` float 22%, double 3%), BLAS 12%. The setup, 314 s: `fold_restrict` about 82 s
-(3800 launches of 21.7 ms; 1280 in each bootstrap round), `hop_split` 29 s, `coarse_pass`
+(3800 launches of 21.7 ms; 1280 in each bootstrap round), `hop_split` 29 s, `coarse_apply`
 28 s, the unfused `hop_kernel<float, many>` 15.8 s of the filter's 46 s (34%),
 `fold_orthonormalize` about 12 s; about 19 s of host work before the first kernel and about
 40 s of the GPU idle between the phases.
@@ -531,7 +531,7 @@ The multigrid, in this order:
    of the solve. A launch takes 21–32 ms where reading P once in half precision should take a
    few: why is in the ncu asked of the GPU. Then the bootstrap's 1280 restrictions a round one
    vector at a time (item 11): several vectors for one read of P.
-2. *The coarse operator* (`coarse_pass_kernel`): 30% of the solve, 370 launches a GCR
+2. *The coarse operator* (`coarse_apply_kernel`): 30% of the solve, 370 launches a GCR
    iteration (about 107 coarse applications), 558 µs each; how far from the bandwidth, and
    whether fewer, larger launches (several vectors) are possible.
 3. *The setup's host time and idle GPU*: 19 s before the first kernel and about 40 s between
@@ -667,7 +667,7 @@ the GPU: 24³×48, m = 0.001, point source, 12 columns, setup included; 584 s at
 | | now | near the bandwidth (estimate) | saved |
 |---|---|---|---|
 | `fold_restrict` (setup 3800 launches, solve 2 an iteration) | 32.5 ms, DRAM 11% | about 5 ms (done: P read coalesced through shared memory; RTX 3080 16⁴ 4.64 → 1.31 ms, DRAM 31% with 256 blocks for 68 SMs; GPU to measure) | setup −65 s, solves −17 s |
-| `coarse_pass` (30% of a solve, 28 s of the setup) | DRAM 22–37% | DRAM 60–70% (done: fields in shared memory, 16-byte matrix loads; RTX 3080 16⁴ 82.5 → 62.6 µs, DRAM 62 → 82%; GPU to measure) | solves −38 s, setup −14 s |
+| `coarse_apply` (30% of a solve, 28 s of the setup) | DRAM 22–37% | DRAM 60–70% (done: fields in shared memory, 16-byte matrix loads; RTX 3080 16⁴ 82.5 → 62.6 µs, DRAM 62 → 82%; GPU to measure) | solves −38 s, setup −14 s |
 | setup host time and idle GPU | 19 + 40 s under nsys; the 19 s before the first kernel is nsys's own (plain run: smearing done at 1.9 s) | to be measured in a plain run | unknown |
 | `level_restrict` (11% of a solve) | 47 single-block launches an iteration, 1.2 ms each (8.4%) | a warp an output (done; RTX 3080: 187 → 11 µs, 16⁴ setup 32 → 25 s) | GPU, 6269f81: solves 251.2 → 215.5 s with 7b2c1fc's hop, setup unchanged |
 
@@ -677,17 +677,17 @@ bandwidth: done.
 
 Measured on the GPU (12 columns, one run): 85fea29 584 s; 6269f81 535.9 s (setup 298 s,
 solves 215.5 s, the rest 22 s; 362 GCR iterations as before, PS within 7.3e-9); f63b8ad
-(`fold_restrict` coalesced, `coarse_pass` fields in shared memory) **460.9 s** (setup 244 s:
+(`fold_restrict` coalesced, `coarse_apply` fields in shared memory) **460.9 s** (setup 244 s:
 bootstrap rounds 83 → 67 and 94 → 75 s; solves 191.6 s; the rest 25 s; 365 GCR iterations;
 worst |Dx−b|² 2e-18 in one column, the others ≤ 1e-18; PS within 1.85e-8 of 6269f81); 68b76e7
-(|H|⁻¹ by rounds, `hop_split` two blocks an SM, `coarse_pass` without hops apart) **433.8 s**
+(|H|⁻¹ by rounds, `hop_split` two blocks an SM, `coarse_apply` without hops apart) **433.8 s**
 (filter 61 s, bootstrap rounds 59 and 68 s, setup 225 s; solves 186.5 s; the rest 22 s; 364
 GCR iterations; one column at 2e-18; PS within 1.17e-8 of f63b8ad). 34 s from the aim.
-6ccca76 (`coarse_pass` with hops ≤ 85 registers — 62 with CUDA 13, no spill —, `fold_restrict`
+6ccca76 (`coarse_apply` with hops ≤ 85 registers — 62 with CUDA 13, no spill —, `fold_restrict`
 by `cp.async`, |H|⁻¹ with V in shared memory) **404.6 s** (filter 60 s, bootstrap rounds 56 and
 63 s, levels 6 s, setup 212 s; solves 171.1 s; the rest 21 s; every column's iterations,
 coarse applications and residual as at 68b76e7, the PS bit for bit the same). 4.6 s from the
-aim. Its ncu: `coarse_pass` with hops 810/884–916 → 540/590–603 µs (DRAM 68–70%, warps 47%:
+aim. Its ncu: `coarse_apply` with hops 810/884–916 → 540/590–603 µs (DRAM 68–70%, warps 47%:
 done), without 140/242 → 129/223 µs; `fold_restrict` −15% everywhere (long scoreboard 2.6 →
 0.7, DRAM 34%; a 96-byte stack frame, 0.5 GB of local loads a solve launch, mostly L1 hits);
 |H|⁻¹ 1.2 → 0.37 s a launch.
@@ -703,7 +703,7 @@ bandwidth, the filter (58 s, its cost the number of operator applications).
 The ncu of 68b76e7 (ncu times): `hop_split` 13.5 → 7.9–8.6 ms (DRAM 39–41%, warps 24%,
 long scoreboard); |H|⁻¹ 4.8 → 1.2 s a launch, now latency-bound (2 blocks of 64 an SM, 6% warps,
 waiting on V in global memory: V in shared memory too fits the GPU's 164 kB, not the RTX
-3080's); `coarse_pass` without hops 219/397 → 140/242 µs, with hops unchanged at 810–916 µs:
+3080's); `coarse_apply` without hops 219/397 → 140/242 µs, with hops unchanged at 810–916 µs:
 128 registers there with CUDA 13 (96 with 12.5), warps 24% — `__launch_bounds__(256, 3)` gives
 62 registers without spills.
 | `fold_prolong` | DRAM 31% | | −6 s |
@@ -718,7 +718,7 @@ kept: four loads of a thread issued before their stores (72 registers instead of
 slower); P read straight into registers, no tiles (31% warps active, but the half-used sectors
 are fetched again from DRAM: 307 → 510 MB a launch, the heavy shape 5.0 → 5.4 ms). Left:
 copies to shared memory that do not go through registers (`cp.async`, sm_80), double-buffered.
-`coarse_pass_kernel` on the GPU (f63b8ad): the passes with the hops 19–21% faster (DRAM 37 →
+`coarse_apply_kernel` on the GPU (f63b8ad): the passes with the hops 19–21% faster (DRAM 37 →
 46%), those without 18% slower (128 registers for the unrolled links, warps 35 → 24%); now a
 kernel of its own without the hops (RTX 3080: 70 → 44 registers, 19 → 16 µs).
 
@@ -796,16 +796,16 @@ and the PS correlator as before, to rounding; the commit and the numbers in this
 One short trajectory on 24⁴ (stout, m 0.001, 20 test vectors, levels below), nsys and ncu
 (`ruttice_20261016/prof/`). 242 s wall, 211 s of it in kernels
 (87%): not launch latency, the kernels themselves. By GPU time: the fine hops 41%
-(`hop_gemm<float>` alone 27%), the coarse operator 29% (`coarse_pass<float,1>` 24%), P
+(`hop_gemm<float>` alone 27%), the coarse operator 29% (`coarse_apply<float,1>` 24%), P
 (restrict 12%, prolong 8%, orthonormalize 5%) 24%.
 
 | kernel | DRAM of peak | occupancy | what limits it |
 |---|---|---|---|
 | `hop_gemm<float>` | 28–44% | 25% (128 registers) | the FMA pipe (70%), issue; 5900 instructions a thread |
-| `coarse_pass<float,1>` | 55–62% | 47–50% | near enough to bandwidth |
+| `coarse_apply<float,1>` | 55–62% | 47–50% | near enough to bandwidth |
 | `fold_prolong` | 27% | 49% | the access pattern, 10–20 ms a call |
 | `fold_restrict_tiled` | 35% | 34% | the same |
-| `coarse_pass` of the levels below | 13–25% | 18% | 81 blocks: too little to fill the device; small in total |
+| `coarse_apply` of the levels below | 13–25% | 18% | 81 blocks: too little to fill the device; small in total |
 
 **`hop_gemm<float>`: tried and reverted** (`examples/hop_gemm_bench`, 24⁴ Ls 8, D 1.53 ms, D†
 1.15 ms; the gap is c Y applied at the neighbors, three spinors read for each):
@@ -831,8 +831,8 @@ bootstrap 101 s (two rounds: making the correction 18 s each — P 3.9, P†DP 6
 bootstrap from its second round (45 → 26 s; in the first they gained nothing for 7 s of making),
 the probing of the coarse operators four columns at a time (6.5 → 4.4 s each). Batching the
 bootstrap's vectors (four at a time through FGMRES) gained nothing (136 → 138 s, +3.6 GB):
-`coarse_pass` reads the matrices again for every vector. Setup 141 → 117 s. Left: making the
-levels (7 s a round), P (4 s), the filter (35 s), and a `coarse_pass` that applies its matrices
+`coarse_apply` reads the matrices again for every vector. Setup 141 → 117 s. Left: making the
+levels (7 s a round), P (4 s), the filter (35 s), and a `coarse_apply` that applies its matrices
 to several vectors in one pass (then batching pays, and the tensor cores fit). The filter cannot
 lose its second round: with one, HMC on 24⁴ at m 0.001 did not finish in 1500 s (the vectors too
 poor). P by CholeskyQR2 instead of Gram-Schmidt (800 sweeps over W for 40 columns): 4.0 → 1.8 s,
@@ -840,10 +840,10 @@ P bitwise the same; HMC 210 → 203 s.
 
 **Next, by the profile:** P (`fold_prolong`/`fold_restrict` at 27–35% of the bandwidth: read
 it in the order it is stored, several columns a block; 2–2.5× on 20% of the time); the coarse
-matrices in half precision for `coarse_pass` (bytes halved, about 1.6×); the bootstrap in
-batches of 4–5 vectors, which makes `coarse_pass` a block product (the tensor cores) and saves
+matrices in half precision for `coarse_apply` (bytes halved, about 1.6×); the bootstrap in
+batches of 4–5 vectors, which makes `coarse_apply` a block product (the tensor cores) and saves
 about a third of the setup (item 11).
-Reference for the several-vector `coarse_pass`: Grebe, arXiv:2610.35526 (Lattice 2026, Wilson-clover
+Reference for the several-vector `coarse_apply`: Grebe, arXiv:2610.35526 (Lattice 2026, Wilson-clover
 multi-RHS multigrid on CPUs, the `qc` library): a coarse link applied to one vector is about
 1 flop/byte, to N vectors 2MN/(2M + N) (12.8 at M 32, N 16), and the same for P. Here the meter
 already gives Coarse single 0.98 Flop/byte; the 12 columns of a point source would give about 10
@@ -978,18 +978,18 @@ Fixed (CHANGELOG, Unreleased): the regularized coarse CG that panicked once it d
 vectors (`cycle_on_vectors_that_converge_apart`, which panicked before the fix); HMC keys that
 gave another action than the file states (the Fopr checks of the propagator files, the
 Pauli-Villars mass, `c_plaq`/`c_rect` with the plaquette action, a domain-wall boundary of 0, a
-denominator of another L_s or boundary or with `neff_alpha`, L_s out of range); `adjoint_pass`
+denominator of another L_s or boundary or with `neff_alpha`, L_s out of range); `matrix_free_adjoint`
 above 128 test vectors (the copy instead); `tikhonov_epsilon` not finite; a breakdown of the HMC
 inner solver (CG instead); the stall retry with 0 rounds; ranges of `trajectory_length`, the
 stops, the flow, `beta`, `lambda_Omelyan`, `Rational.upper_bound`, `maximum_number_of_restart`;
 the refresh tick of a retried solve; the FGMRES step limit; the test named `minres` (now the
-regularized solve, MINRES and BiCGStab); KERNELS_NOTE on `coarse_adjoint_pass_kernel`; USAGE on
+regularized solve, MINRES and BiCGStab); KERNELS_NOTE on `coarse_adjoint_apply_kernel`; USAGE on
 the stop of the coarse CG; the "exp:" labels.
 
 Fixed afterwards: a `MultiGrid_HMC` block without the multigrid, start keys of another start,
 multigrid keys of the other fermion kind (refused for domain-wall fermions, noted for Wilson and
 clover where they differ from their defaults), the Chebyshev default of HMC (8 steps with the
-block or without), and the device test of `adjoint_pass` (⟨c, A A† c⟩ = |A† c|² with the forward
+block or without), and the device test of `matrix_free_adjoint` (⟨c, A A† c⟩ = |A† c|² with the forward
 operator; 2 to 128 test vectors).
 
 Left:
@@ -1007,7 +1007,7 @@ Left:
   singular PV block stops the setup for nothing). Removing them changes `CoarseParts` on both
   backends; measure the setup time first.
 - (Fixed 2026-11-13 on exp/small-fixes.) The launchers of `fold.cu` did not check
-  `cudaFuncSetAttribute` (`coarse_pass_launch_as` neither); all six now go through
+  `cudaFuncSetAttribute` (`coarse_apply_launch_as` neither); all six now go through
   `allow_shared`. The static limit is per process, which is per device (one device per process).
 - A regression test of HMC by CG, Gamma5_cycle and Through_D on 4³×8 (about 4 minutes on the
   CPU; the reviewer's runs gave the same plaquette to 15 digits).
@@ -1058,7 +1058,7 @@ stage (`filterscanA/checksum_hostfast_*`), and the setup of T_ms_S m 0.001 v2 ta
 (262 s with `RAYON_NUM_THREADS=2`): the filter 50 s, the rounds 48, 65 and 62 s, the probe 31 s.
 
 The kernels of that setup by device time: the fine hops (`hop_gemm`) 73 s, the coarse
-operator in the cycles (`coarse_pass`) 36 s, the restriction (`fold_restrict_tiled`) 34 s,
+operator in the cycles (`coarse_apply`) 36 s, the restriction (`fold_restrict_tiled`) 34 s,
 the probing of the coarse operators (`hop_split`) 26 s, the prolongation 8 s. The restriction
 reads all of P per call (4 GB in half precision, 6.7 ms); each coarse operator is made with
 about 1000 of them.
@@ -1278,7 +1278,7 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   Review: multiconf/ARCH_REVIEW_20261101.md on the GPU.
 
 - **Adjoint coarse kernel for the regularized Pauli-Villars solve: done (2026-11-01, 0bced8a).**
-  `coarse_adjoint_pass_kernel` applies A† from A's blocks on one GPU (`RUTTICE_COARSE_ADJOINT=copy`
+  `coarse_adjoint_apply_kernel` applies A† from A's blocks on one GPU (`RUTTICE_COARSE_ADJOINT=copy`
   keeps the copy, as several processes do); 24³×48 conf 1 S: device peak of the run 21.06 → 20.11 GB. Left: the
   CPU path still stores a copy (`CoarseOp::mult_adjoint` could replace it); the MG note's memory
   numbers (20.3–21.1 GB) are from before the kernel.

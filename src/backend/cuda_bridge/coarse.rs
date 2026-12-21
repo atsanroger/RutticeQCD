@@ -1,5 +1,5 @@
 //! The coarse lattice of the multigrid of domain-wall fermions on the device: its fields, the
-//! prolongation P and the coarse operators (`multigrid/fold.cuh`).
+//! prolongation P and the coarse operators (`multigrid/interpolation.cuh`, `multigrid/coarse_op.cuh`).
 
 use super::exchange::{CommExchange, Faces};
 use super::*;
@@ -549,7 +549,7 @@ impl DeviceBasis {
 
     /// The P of the CPU, `basis`, kept as it is there: in half (`F16`) or single precision. A
     /// four-dimensional one (the Wilson and clover multigrid) is folded in spin for the device
-    /// (`multigrid/fold.cuh`): `four_d`.
+    /// (`multigrid/interpolation.cuh`): `four_d`.
     pub fn new<T: Storage, S: Storage>(basis: &Basis<T, S>) -> Result<Self, CudaError> {
         let Some(g) = basis.reflection() else {
             return Self::four_d(basis);
@@ -1254,7 +1254,7 @@ impl<T: DeviceReal> AggregateFaces<T> {
 }
 
 /// The blocks (double precision) and the links (in the precision `L` they are kept in) of the
-/// coarse operator P† D P on the device, in the layout of `coarse_pass_kernel`, for an operator
+/// coarse operator P† D P on the device, in the layout of `coarse_apply_kernel`, for an operator
 /// D = (its part within a site, `site`) + (the hops of `gauge`, `[κ, mass, b, c]` as the hop
 /// kernel takes them): for every component of a coarse site, P of the unit vectors of that
 /// component, the part within a site and each of the eight hops, sorted by whether the hop stays
@@ -1462,7 +1462,7 @@ type KeptKey = (std::any::TypeId, usize);
 
 /// The ghosts of a coarse lattice cut between processes: for the hops of its sites on a face,
 /// the sites of the neighboring process across it, numbered from `sites` on in the tables of
-/// the operator (`coarse_pass_kernel` reads them from a field of their own). A face's sites
+/// the operator (`coarse_apply_kernel` reads them from a field of their own). A face's sites
 /// are numbered by their three other coordinates (as the faces of the fine lattice), the same
 /// on both sides: what arrives on face f is placed from `first[f]` on in that order.
 pub(super) struct CoarseGhosts {
@@ -1705,7 +1705,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
     }
 
     /// The operator of the blocks (double precision) and links (in the precision `T`), on the
-    /// device in the layout of `coarse_pass_kernel`, of the coarse lattice `lat`, with its
+    /// device in the layout of `coarse_apply_kernel`, of the coarse lattice `lat`, with its
     /// tables: the site every hop comes from and the parity of every site. `even_odd` as in
     /// `new`.
     pub(super) fn on_lattice(
@@ -1744,7 +1744,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
     }
 
     /// The operator of the blocks `diag_f64` and the links `links_f64` on the device, in the
-    /// layout of `coarse_pass_kernel` (`multigrid/fold.cuh`), with the site every hop comes
+    /// layout of `coarse_apply_kernel` (`multigrid/coarse_op.cuh`), with the site every hop comes
     /// from (`[direction][site]`) and the parity of every site (1 odd), which is used if
     /// `even_odd`.
     pub(super) fn from_parts(
@@ -1842,7 +1842,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         &self.links
     }
 
-    /// The blocks in the precision `T`, as `coarse_pass_kernel` reads them.
+    /// The blocks in the precision `T`, as `coarse_apply_kernel` reads them.
     pub(super) fn diag_in_precision(&self) -> &DeviceBuffer<T> {
         &self.diag
     }
@@ -1933,7 +1933,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         DeviceBuffer::from_host(&reals)
     }
 
-    /// One pass (`coarse_pass_kernel`): on the sites of `parity`,
+    /// One pass (`coarse_apply_kernel`): on the sites of `parity`,
     /// `out = [M] (base + A d ± Σ B h)`, the other sites zero.
     #[allow(clippy::too_many_arguments)]
     fn pass(
@@ -1950,7 +1950,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         // The kernel reads the matrices two columns at a time.
         assert!(
             self.dim.is_multiple_of(2),
-            "coarse_pass needs an even dimension"
+            "coarse_apply needs an even dimension"
         );
         let field = |f: Option<&DeviceCoarse<T>>| match f {
             Some(f) => {
@@ -1998,7 +1998,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             // SAFETY: as below; the ghosts a coarse field of `ghosts` sites with the vectors of
             // `h`, which the tables index from `sites` on.
             unsafe {
-                T::coarse_pass_ghost(
+                T::coarse_apply_ghost(
                     out.data.ptr,
                     field(base),
                     field(diag_of),
@@ -2018,7 +2018,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         // SAFETY: fields of the shape of `out`, which is none of them (it is borrowed
         // mutably), the matrices and tables of this lattice; null pointers are not read.
         unsafe {
-            T::coarse_pass(
+            T::coarse_apply(
                 out.data.ptr,
                 field(base),
                 field(diag_of),

@@ -6,6 +6,7 @@
 #include "../base/field_layout.cuh"
 #include "../base/su3.cuh"
 #include "../base/gamma.cuh"
+#include "clover.cuh"
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <type_traits>
@@ -504,85 +505,6 @@ __device__ __forceinline__ void hops(
                 // `neighbors`: bit mu for the forward hop in direction mu, bit NDim + mu for the backward one.
                 if (neighbors & (1 << mu)) hop_neighbor<Float>(site_out, spinor_forward, u_forward_r, u_forward_i, false, mu, dagger, -kappa * bc_forward);
                 if (neighbors & (1 << (NDim + mu))) hop_neighbor<Float>(site_out, spinor_backward, u_backward_r, u_backward_i, true, mu, !dagger, -kappa * bc_backward);
-            }
-        }
-    }
-}
-
-// -------------------------------------------------------------------------
-// The clover term T = 1 - kappa c_SW sigma F (clover.cuh): it commutes with gamma_5 and is kept
-// as RutticeQCD keeps it, 72 reals per site, the block on gamma_5 = +1 and then the one on
-// gamma_5 = -1, each a packed Hermitian 6 x 6 matrix (index color + 3 spin): the six real
-// diagonal entries, then the upper triangle row by row as (re, im). In the Dirac representation
-// gamma_5 = [[0, 1], [1, 0]], with eigenvectors (e_a +- e_(a+2)) / sqrt(2). Here because the
-// hops of the clover operator start from it (hop_kernel with Clover).
-// -------------------------------------------------------------------------
-// y = M x for the packed Hermitian 6 x 6 matrix `which` (0 or 1) of `site`.
-template <typename Float>
-__device__ __forceinline__ void hermitian6_mul(
-    Float y[NCloverBlockRows][NComplex],
-    const Float* __restrict__ d_clover,
-    int which, int site,
-    const Float x[NCloverBlockRows][NComplex])
-{
-    const int base = (NClover / 2) * which;
-    #pragma unroll
-    for (int r = 0; r < NCloverBlockRows; ++r) {
-        const Float d = d_clover[aosoa_idx(base + r, site, NClover)];
-        y[r][0] = mul_rn(d, x[r][0]);
-        y[r][1] = mul_rn(d, x[r][1]);
-    }
-    int k = NCloverBlockRows;
-    #pragma unroll
-    for (int r = 0; r < NCloverBlockRows; ++r) {
-        #pragma unroll
-        for (int c = r + 1; c < NCloverBlockRows; ++c) {
-            const Float zr = d_clover[aosoa_idx(base + k, site, NClover)];
-            const Float zi = d_clover[aosoa_idx(base + k + 1, site, NClover)];
-            // y_r += z x_c,  y_c += conj(z) x_r, fused in a fixed order (su3.cuh, mul_rn)
-            c_macc(y[r][0], y[r][1], zr, zi, x[c][0], x[c][1]);
-            c_conj_macc(y[c][0], y[c][1], zr, zi, x[r][0], x[r][1]);
-            k += NComplex;
-        }
-    }
-}
-
-// out = T psi: psi at `at` of d_in, T that of the site `site` of the lattice.
-template <typename Float>
-__device__ __forceinline__ void clover_site(
-    Float out[NSpin][NColor][NComplex],
-    const Float* __restrict__ d_in,
-    const Float* __restrict__ d_clover,
-    int at, int site)
-{
-    // The components along e_a + e_(a+2) and e_a - e_(a+2), without the 1/sqrt(2).
-    Float plus[NCloverBlockRows][NComplex], minus[NCloverBlockRows][NComplex];
-    #pragma unroll
-    for (int s = 0; s < NSpinHalf; ++s) {
-        #pragma unroll
-        for (int c = 0; c < NColor; ++c) {
-            #pragma unroll
-            for (int ri = 0; ri < NComplex; ++ri) {
-                const Float upper = d_in[aosoa_spinor_idx(c, s, ri, at)];
-                const Float lower = d_in[aosoa_spinor_idx(c, s + NSpinHalf, ri, at)];
-                plus[c + NColor * s][ri]  = upper + lower;
-                minus[c + NColor * s][ri] = upper - lower;
-            }
-        }
-    }
-    Float p[NCloverBlockRows][NComplex], m[NCloverBlockRows][NComplex];
-    hermitian6_mul<Float>(p, d_clover, 0, site, plus);
-    hermitian6_mul<Float>(m, d_clover, 1, site, minus);
-    // Back to spin components; the two 1/sqrt(2) make 1/2.
-    #pragma unroll
-    for (int s = 0; s < NSpinHalf; ++s) {
-        #pragma unroll
-        for (int c = 0; c < NColor; ++c) {
-            #pragma unroll
-            for (int ri = 0; ri < NComplex; ++ri) {
-                const int k = c + NColor * s;
-                out[s][c][ri]     = static_cast<Float>(0.5) * (p[k][ri] + m[k][ri]);
-                out[s + NSpinHalf][c][ri] = static_cast<Float>(0.5) * (p[k][ri] - m[k][ri]);
             }
         }
     }

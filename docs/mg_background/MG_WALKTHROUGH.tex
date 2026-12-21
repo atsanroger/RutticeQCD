@@ -2095,7 +2095,7 @@ GCR, FGMRES, BiCGStab, MINRES, CG & \code{src/solver/}\\
 Chebyshev smoother & \code{src/solver/preconditioner/chebyshev.rs}\\
 cycle & \code{src/solver/preconditioner/multigrid/mdwf\_cycle.rs};\newline \code{src/backend/cuda\_bridge/multigrid.rs}\\
 factorized correction & \code{src/solver/preconditioner/multigrid/correction.rs};\newline \code{src/backend/cuda\_bridge/correction.rs}\\
-$\Pro$: fold, restrict, prolong, CholeskyQR2 & \code{src/backend/cuda\_bridge/coarse.rs};\newline \code{cuda\_bridge/include/multigrid/fold.cuh}\\
+$\Pro$: fold, restrict, prolong, CholeskyQR2 & \code{src/backend/cuda\_bridge/coarse.rs};\newline \code{cuda\_bridge/include/multigrid/interpolation.cuh}\\
 coarse operators by probing & \code{CudaMdwf::coarse\_blocks} in\newline \code{src/backend/cuda\_bridge/mdwf.rs}\\
 levels below & \code{src/backend/cuda\_bridge/levels.rs}\\
 filter, bootstrap & \code{low\_modes}, \code{bootstrap\_rounds} in\newline \code{src/solver/preconditioner/multigrid/mdwf\_vectors.rs};\newline \code{bootstrap} in \code{src/backend/cuda\_bridge/multigrid.rs}\\
