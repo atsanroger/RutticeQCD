@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- The C library for callers outside RutticeQCD. The head of `bridge_cuda.h` says what the
+  library needs (compute capability 8.0, cuSOLVER and cuBLAS), which functions synchronize
+  (the BLAS reductions, `dense_inverse`, `dense_abs_inverse`), what is kept between calls for
+  each host thread and device (the reduction scratch, the cuSOLVER and cuBLAS handles), that
+  arrays without a prefix are host memory, and the shapes `hop_gemm` takes. The device pointers
+  of `BridgeCudaCommInfo` are `d_recv` and `d_boundary`. The BLAS reductions and the Gram
+  matrix return zeros for no complex numbers and nothing for no vectors, without launching a
+  grid of no blocks (the Gram matrix divided by zero). CMake compiles the sources once for both
+  libraries (an object library), gives them their include directory, installs them with the
+  public header (`cmake --install`), and adds sm 89 to the default architectures; the
+  `args` warning of `fifth_gemm.cu` is gone. `cuda_bridge/README.md` keeps the conventions; the
+  history of the device code with its measurements is `cuda_bridge/HISTORY.md`; the library
+  has the license of RutticeQCD (`cuda_bridge/LICENSE`). KERNELS_NOTE and MULTI_GPU_NOTE rebuilt.
+
 - The experiments of the domain-wall multigrid that the note does not use are removed: the
   damped coarse step (`RUTTICE_COARSE_OMEGA`), GCR with single-precision directions
   (`RUTTICE_GCR_F32`), the coarse operators `RUTTICE_DSYM_PV`, `RUTTICE_DSYM_T`,

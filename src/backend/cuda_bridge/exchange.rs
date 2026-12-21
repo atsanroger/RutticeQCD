@@ -32,10 +32,10 @@ use std::rc::Rc;
 /// What the kernels take of an exchange (`BridgeCudaCommInfo`).
 #[repr(C)]
 pub struct CommInfo {
-    recv: [*const c_void; FACES],
+    d_recv: [*const c_void; FACES],
     bc: [f64; FACES],
     do_comm: [i32; ND],
-    boundary: *const i32,
+    d_boundary: *const i32,
     boundary_sites: i32,
 }
 
@@ -1341,15 +1341,15 @@ impl<T: DeviceReal> CommExchange<T> {
             }
         }
         let mut args = CommInfo {
-            recv: [std::ptr::null(); FACES],
+            d_recv: [std::ptr::null(); FACES],
             bc: self.bc,
             do_comm: self.do_comm.map(i32::from),
-            boundary: ex.boundary.ptr,
+            d_boundary: ex.boundary.ptr,
             boundary_sites: ex.boundary.len as i32,
         };
         for face in 0..FACES {
             if let Some(recv) = &ex.recv[face] {
-                args.recv[face] = recv.ptr.cast_const().cast();
+                args.d_recv[face] = recv.ptr.cast_const().cast();
             }
         }
         args

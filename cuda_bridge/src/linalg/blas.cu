@@ -75,6 +75,14 @@ namespace {
         const int per = bridge_cuda::grid_size_for(pairs, BLOCK_SIZE);
         const size_t count_all = static_cast<size_t>(NQ) * vectors;
         Reduction* reduction = nullptr;
+        if (pairs <= 0 || vectors <= 0) {
+            // Every sum is zero; no kernel is launched (a grid of no blocks is an error).
+            int e = reserve(count_all + 1, count_all + 1, &reduction);
+            if (e != cudaSuccess) return e;
+            std::fill(reduction->host, reduction->host + count_all, 0.0);
+            *results = reduction->host;
+            return cudaSuccess;
+        }
         int e = reserve(count_all * per, count_all, &reduction);
         if (e != cudaSuccess) return e;
         for (int first = 0; first < vectors; first += bridge_cuda::BlasVectors) {
@@ -98,6 +106,7 @@ namespace {
     // An operation without a result on `vectors` vectors, BlasVectors at a time.
     template <typename Make>
     void map(int pairs, int vectors, cudaStream_t stream, Make make) {
+        if (pairs <= 0) return;
         for (int first = 0; first < vectors; first += bridge_cuda::BlasVectors) {
             const int count = std::min(bridge_cuda::BlasVectors, vectors - first);
             bridge_cuda::blas_map_kernel<<<bridge_cuda::grid_size_for(static_cast<size_t>(pairs) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
@@ -170,6 +179,13 @@ namespace {
     template <typename Float>
     int gram(double* h_re, double* h_im, const Float* d_x, const Float* d_y, int n, int nx, int ny, cudaStream_t stream) {
         constexpr int T = bridge_cuda::GramTile, NQ = 2 * T * T;
+        if (nx <= 0 || ny <= 0) return cudaSuccess;
+        if (n / 2 <= 0) {
+            // Every product is zero; no kernel is launched.
+            std::fill(h_re, h_re + static_cast<size_t>(nx) * ny, 0.0);
+            std::fill(h_im, h_im + static_cast<size_t>(nx) * ny, 0.0);
+            return cudaSuccess;
+        }
         const int pairs = n / 2, tiles_y = (ny + T - 1) / T;
         const int tiles = ((nx + T - 1) / T) * tiles_y;
 

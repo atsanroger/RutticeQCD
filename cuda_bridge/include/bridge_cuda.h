@@ -10,19 +10,30 @@ extern "C" {
 
 // How to call these functions.
 //
-// Pointers named d_... are device memory, h_... host memory; the structures (geom, params,
-// info, cut, fold, dims) are host memory read during the call. A field is laid out in blocks
-// of 32 sites (base/field_layout.cuh); several vectors of a field follow one another.
+// Pointers named d_... are device memory, h_... host memory. The structures (geom, params,
+// info, cut, fold, dims) and the arrays without a prefix (rho, block, ...) are host memory
+// read during the call. A field is laid out in blocks of 32 sites (base/field_layout.cuh);
+// several vectors of a field follow one another, each padded to whole blocks.
+//
+// The library needs a GPU of compute capability 8.0 or above (the TF32 tensor cores of
+// fifth_gemm and hop_gemm) and links cuSOLVER and cuBLAS (the dense_* functions). One process
+// uses one device; call cudaSetDevice before the first call.
 //
 // The functions are queued on `stream` and return before the device has finished, except
-// where a comment says that results come back to the host (the BLAS reductions). One process
-// uses one device; call cudaSetDevice before the first call.
+// the BLAS reductions (bridge_cuda_blas_*) and bridge_cuda_dense_inverse and
+// _dense_abs_inverse, which synchronize `stream` and return their results on the host.
+// Kept between calls, for each host thread and device: the scratch of the BLAS reductions
+// (pinned host and device memory) and the handles of cuSOLVER and cuBLAS. Other scratch is
+// taken from the stream-ordered pool (cudaMallocAsync) and given back on the same stream.
+//
+// A field on one parity numbers its sites by x/2, so the functions on one parity need an even
+// Lx. bridge_cuda_hop_gemm* and fifth_gemm_tf32 take Ls <= 32; hop_gemm also needs the spinors
+// of a block of threads to fit in shared memory, which bridge_cuda_hop_gemm_fits tells.
 //
 // What they return:
 //   void                     errors of a launch show in cudaGetLastError afterwards;
 //   bridge_cuda_blas_* (int) a cudaError_t, cudaSuccess when the results are in h_...;
-//   bridge_cuda_hop_gemm*    1 when done, 0 when the shape does not fit and nothing was done
-//                            (bridge_cuda_hop_gemm_fits tells beforehand);
+//   bridge_cuda_hop_gemm*    1 when done, 0 when the shape does not fit and nothing was done;
 //   bridge_cuda_dense_*      0, the info of cuSOLVER (> 0: singular), or a negative status.
 
 // =========================================================================
@@ -185,8 +196,8 @@ int bridge_cuda_hop_gemm_f64(
 );
 
 // Several processes (fermion/hops.cuh, CommInfo). The hops of bridge_cuda_hop and D of
-// bridge_cuda_mdwf_dslash on the bulk of the output (BulkSites) or on its boundary
-// (BoundarySites, the neighbor terms from other processes from the buffers of `info`); and the buffer of one
+// bridge_cuda_mdwf_dslash on the bulk of the output (BRIDGE_CUDA_BULK_SITES) or on its boundary
+// (BRIDGE_CUDA_BOUNDARY_SITES, the neighbor terms from other processes from the buffers of `info`); and the buffer of one
 // face out of the input field (on the whole lattice for in_even_odd < 0).
 void bridge_cuda_hop_comm_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
@@ -214,7 +225,7 @@ void bridge_cuda_hop_pack_f32(
 void bridge_cuda_hop_pack_f64(
     double* d_send, const double* d_in, const double* d_gauge, const BridgeCudaGeometry* geom,
     double mass, double b5, double c5, int dagger, int in_even_odd, int face, int vectors, cudaStream_t stream);
-// The same on the bulk (BulkSites) or the boundary (BoundarySites) of the output on several
+// The same on the bulk (BRIDGE_CUDA_BULK_SITES) or the boundary (BRIDGE_CUDA_BOUNDARY_SITES) of the output on several
 // processes, as bridge_cuda_hop_comm: the neighbor terms across a cut from the buffers of `info`.
 int bridge_cuda_hop_gemm_comm_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_m,
@@ -570,7 +581,7 @@ void bridge_cuda_links_comm_layers(
 // y += a x, U <- exp(eps iP) U, out = s TA(m), out = a b or a^dag b, and the sum of squares per site.
 void bridge_cuda_links_axpy(double* d_y, double a, const double* d_x, size_t n, cudaStream_t stream);
 void bridge_cuda_links_exp_update(double* d_u, const double* d_p, double eps, int order, int vol, cudaStream_t stream);
-void bridge_cuda_links_traceless_antihermitian(double* d_out, const double* d_m, double s, int vol, cudaStream_t stream);
+void bridge_cuda_links_traceless_antihermitian(double* d_out, const double* d_m, double coef, int vol, cudaStream_t stream);
 void bridge_cuda_links_mul(
     double* d_out, const double* d_a, const double* d_b, int adjoint_a, int vol, cudaStream_t stream);
 void bridge_cuda_links_norm2(double* d_out, const double* d_m, int vol, cudaStream_t stream);

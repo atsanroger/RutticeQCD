@@ -30,7 +30,7 @@ typedef enum {
 
 // The sites of the output a kernel of several processes computes, the values of its argument
 // computed_sites: all of them, the bulk (none of whose neighbors is on another process), or
-// the boundary (the sites BridgeCudaCommInfo.boundary lists).
+// the boundary (the sites BridgeCudaCommInfo.d_boundary lists).
 typedef enum {
     BRIDGE_CUDA_ALL_SITES      = 0,
     BRIDGE_CUDA_BULK_SITES     = 1,
@@ -50,10 +50,10 @@ typedef struct {
 // mu: face mu, backward: 4 + mu, of the precision of the fields; the boundary factor of each
 // face; the directions cut between processes; the sites of the boundary of the output.
 typedef struct {
-    const void* recv[2 * BRIDGE_CUDA_NDIM];
+    const void* d_recv[2 * BRIDGE_CUDA_NDIM];
     double bc[2 * BRIDGE_CUDA_NDIM];
     int32_t do_comm[BRIDGE_CUDA_NDIM];
-    const int32_t* boundary;
+    const int32_t* d_boundary;
     int32_t boundary_sites;
 } BridgeCudaCommInfo;
 

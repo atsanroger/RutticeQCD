@@ -19,11 +19,11 @@ template <typename Float>
 CommInfo<Float> comm_info_of(const BridgeCudaCommInfo* h) {
     CommInfo<Float> info{};
     for (int f = 0; f < 2 * NDim; ++f) {
-        info.recv[f] = static_cast<const Float*>(h->recv[f]);
+        info.recv[f] = static_cast<const Float*>(h->d_recv[f]);
         info.bc[f] = static_cast<Float>(h->bc[f]);
     }
     for (int mu = 0; mu < NDim; ++mu) info.do_comm[mu] = h->do_comm[mu];
-    info.boundary = h->boundary;
+    info.boundary = h->d_boundary;
     info.boundary_sites = h->boundary_sites;
     return info;
 }

@@ -31,9 +31,9 @@ void bridge_cuda_links_exp_update(double* d_u, const double* d_p, double eps, in
     bridge_cuda::gauge::links_exp_update_kernel<<<bridge_cuda::grid_size_for(4 * static_cast<size_t>(vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_u, d_p, eps, order, vol);
 }
 
-void bridge_cuda_links_traceless_antihermitian(double* d_out, const double* d_m, double s, int vol, cudaStream_t stream)
+void bridge_cuda_links_traceless_antihermitian(double* d_out, const double* d_m, double coef, int vol, cudaStream_t stream)
 {
-    bridge_cuda::gauge::links_traceless_antihermitian_kernel<<<bridge_cuda::grid_size_for(4 * static_cast<size_t>(vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_m, s, vol);
+    bridge_cuda::gauge::links_traceless_antihermitian_kernel<<<bridge_cuda::grid_size_for(4 * static_cast<size_t>(vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_m, coef, vol);
 }
 
 void bridge_cuda_links_mul(double* d_out, const double* d_a, const double* d_b, int adjoint_a, int vol, cudaStream_t stream)

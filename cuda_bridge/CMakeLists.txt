@@ -5,10 +5,8 @@ set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CXX_STANDARD 17)
 
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-    set(CMAKE_CUDA_ARCHITECTURES 80 86 90)
+    set(CMAKE_CUDA_ARCHITECTURES 80 86 89 90)
 endif()
-
-include_directories(include)
 
 set(BRIDGE_CUDA_SOURCES
     src/fermion/clover.cu
@@ -28,20 +26,39 @@ set(BRIDGE_CUDA_SOURCES
     src/linalg/blas.cu
 )
 
-add_library(bridge_cuda_static STATIC ${BRIDGE_CUDA_SOURCES})
-add_library(bridge_cuda SHARED ${BRIDGE_CUDA_SOURCES})
+# The sources are compiled once (relocatable device code, position independent) for both
+# libraries.
+add_library(bridge_cuda_objects OBJECT ${BRIDGE_CUDA_SOURCES})
+target_include_directories(bridge_cuda_objects PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>)
+set_target_properties(bridge_cuda_objects PROPERTIES
+    CUDA_SEPARABLE_COMPILATION ON
+    POSITION_INDEPENDENT_CODE ON)
+
+add_library(bridge_cuda_static STATIC $<TARGET_OBJECTS:bridge_cuda_objects>)
+add_library(bridge_cuda SHARED $<TARGET_OBJECTS:bridge_cuda_objects>)
 
 # The dense matrices of the last level below the coarse lattice (multigrid/dense.cu).
 find_package(CUDAToolkit REQUIRED)
-target_link_libraries(bridge_cuda_static PUBLIC CUDA::cusolver CUDA::cublas)
-target_link_libraries(bridge_cuda PUBLIC CUDA::cusolver CUDA::cublas)
-
-set_target_properties(bridge_cuda PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+foreach(library bridge_cuda_static bridge_cuda)
+    target_include_directories(${library} PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>)
+    target_link_libraries(${library} PUBLIC CUDA::cusolver CUDA::cublas)
+    set_target_properties(${library} PROPERTIES
+        CUDA_SEPARABLE_COMPILATION ON
+        POSITION_INDEPENDENT_CODE ON)
+endforeach()
 # The device link is done in the archive, so that a linker other than nvcc (cargo's) can use it.
-set_target_properties(bridge_cuda_static PROPERTIES
-    CUDA_SEPARABLE_COMPILATION ON
-    CUDA_RESOLVE_DEVICE_SYMBOLS ON
-    POSITION_INDEPENDENT_CODE ON)
+set_target_properties(bridge_cuda_static PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+
+# The libraries and the public header (bridge_cuda.h and the base/ headers it includes).
+install(TARGETS bridge_cuda bridge_cuda_static
+    LIBRARY DESTINATION lib
+    ARCHIVE DESTINATION lib)
+install(FILES include/bridge_cuda.h DESTINATION include)
+install(FILES include/base/types.h include/base/constant.h DESTINATION include/base)
 
 add_executable(test_mdwf_dslash tests/test_mdwf_dslash.cu)
 target_link_libraries(test_mdwf_dslash PRIVATE bridge_cuda_static)

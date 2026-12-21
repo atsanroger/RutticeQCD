@@ -276,7 +276,7 @@ vectors (the CPU already loops over the vectors inside a site).
 ### 9. Device: the coarse operator kernel (done 2026-10-20)
 
 `coarse_apply_kernel` had a thread for each row of a site's matrices and read the rows of a warp
-2 dim reals apart; it now has a warp for each row (`cuda_bridge/README.md`): 3.59 ms against
+2 dim reals apart; it now has a warp for each row (`cuda_bridge/HISTORY.md`): 3.59 ms against
 1.13 ms per application on 2592 sites of dim 64 in single precision on an RTX 3080. Setup of
 16⁴ with Level2 + Level3 of 2: 45 s against 35 s; 12⁴: 18 s against 17 s, the solve 1.2 s
 (15 iterations) against 0.9 s (14). The checksums differ from earlier runs from the first
@@ -1301,7 +1301,7 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   7376a0f, 0c13b18, 192657f, 1371927 and cbe655b all 509–512 s (+118 s, all in the two
   bootstrap rounds). The barrier of 0c13b18 costs nothing measurable (2592 blocks of dim 64:
   12 s either way on the RTX 3080). The run-to-run differences are gone: two runs at cbe655b
-  gave the same checksums (`cuda_bridge/README.md`).
+  gave the same checksums (`cuda_bridge/HISTORY.md`).
 - **Running out of device memory panics inside the library** (readable since 2026-11-09).
   `Vector` has no `Result`, so `zeros_like`, `zeros_with` and `select` of the device fields
   panic (`must`) when the device refuses. The message says how much was asked for, held and

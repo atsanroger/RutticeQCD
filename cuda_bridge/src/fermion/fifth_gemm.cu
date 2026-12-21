@@ -50,7 +50,8 @@ namespace {
     // the fields, SitesInBlock (block.x if it is fixed at compile time, 0 if not) and the sites
     // computed.
     template <typename Float, bridge_cuda::SiteIndex Index, int SitesInBlock, int ComputedSites, typename... Args>
-    void hop_gemm_launch_sites(int eight_row_tiles, dim3 grid, dim3 block, size_t shared, cudaStream_t stream, Args... args)
+    void hop_gemm_launch_sites(int eight_row_tiles, dim3 grid, dim3 block, size_t shared, cudaStream_t stream,
+                               [[maybe_unused]] Args... args)
     {
         using namespace bridge_cuda;
         switch (eight_row_tiles) {
@@ -69,7 +70,8 @@ namespace {
     // In single precision the common block of 32 sites (Ls <= 8) has its own instance, so that
     // the indices of the tile and of the fields are computed at compile time.
     template <typename Float, bridge_cuda::SiteIndex Index, int ComputedSites, typename... Args>
-    void hop_gemm_launch(int eight_row_tiles, dim3 grid, dim3 block, size_t shared, cudaStream_t stream, Args... args)
+    void hop_gemm_launch(int eight_row_tiles, dim3 grid, dim3 block, size_t shared, cudaStream_t stream,
+                         [[maybe_unused]] Args... args)
     {
         if (sizeof(Float) == 4 && block.x == bridge_cuda::WarpSize) {
             hop_gemm_launch_sites<Float, Index, bridge_cuda::WarpSize, ComputedSites>(eight_row_tiles, grid, block, shared, stream, args...);
