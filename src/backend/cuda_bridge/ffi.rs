@@ -11,9 +11,6 @@ pub struct Geometry {
     pub(super) ls: i32,
     pub(super) bc: [i32; 4],
     pub(super) vol: i32,
-    pub(super) vol5d: i32,
-    pub(super) vol_pad: i32,
-    pub(super) gamma_rep: i32,
     /// Rows of a link the operators read (`DeviceGauge`).
     pub(super) link_rows: i32,
 }
@@ -22,10 +19,45 @@ pub struct Geometry {
 pub struct MdwfKernelParams {
     pub(super) m5: f64,
     pub(super) mass: f64,
-    pub(super) alpha: f64,
     pub(super) b5: f64,
     pub(super) c5: f64,
 }
+
+/// `BridgeCudaSapBlockCut`: the blocks of the Schwarz smoother, their extent, the checkerboard
+/// acted on and the shift of the blocks.
+#[repr(C)]
+pub struct SapBlockCut {
+    pub(super) extent: [i32; 4],
+    pub(super) checkerboard: i32,
+    pub(super) shift: i32,
+}
+
+/// `BridgeCudaFoldSpec`: γ5 of the folded P (the column and the sign of the entry of every
+/// row), and whether P is in half precision.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FoldSpec {
+    pub(super) gamma5_col: [i32; 4],
+    pub(super) gamma5_sign: [i32; 4],
+    pub(super) half_precision: i32,
+}
+
+/// `BridgeCudaGaugeLinkDims`: the local lattice of the kernels on links and the depth of
+/// the copies of the neighbors' links around it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct GaugeLinkDims {
+    pub(super) local: [i32; 4],
+    pub(super) depth: [i32; 4],
+}
+
+// The sizes of the C structures (base/types.h), so that a field added on one side only does
+// not compile.
+const _: () = assert!(std::mem::size_of::<Geometry>() == 11 * 4);
+const _: () = assert!(std::mem::size_of::<MdwfKernelParams>() == 4 * 8);
+const _: () = assert!(std::mem::size_of::<SapBlockCut>() == 6 * 4);
+const _: () = assert!(std::mem::size_of::<FoldSpec>() == 9 * 4);
+const _: () = assert!(std::mem::size_of::<GaugeLinkDims>() == 8 * 4);
 
 /// Largest fifth dimension is limited by hop_gemm kerenl.
 /// The maximum is limted from its tile number of fp32 tensorcore.
@@ -86,13 +118,13 @@ extern "C" {
     pub(super) fn bridge_cuda_cast_f64_to_f32(
         dst: *mut f32,
         src: *const f64,
-        n: i32,
+        n: usize,
         stream: *mut c_void,
     );
     pub(super) fn bridge_cuda_cast_f32_to_f64(
         dst: *mut f64,
         src: *const f32,
-        n: i32,
+        n: usize,
         stream: *mut c_void,
     );
     pub(super) fn bridge_cuda_blocks_inverse(
@@ -256,7 +288,7 @@ pub trait DeviceReal:
         dims: *const i32,
         ls: i32,
         even_odd: i32,
-        gamma: *const i32,
+        fold: *const FoldSpec,
         neighbor: i32,
         block: *const i32,
         vectors: i32,
@@ -271,7 +303,7 @@ pub trait DeviceReal:
         dims: *const i32,
         ls: i32,
         even_odd: i32,
-        gamma: *const i32,
+        fold: *const FoldSpec,
         vectors: i32,
     );
     unsafe fn coarse_apply(
@@ -314,7 +346,7 @@ pub trait DeviceReal:
         first: i32,
         dims: *const i32,
         ls: i32,
-        gamma: *const i32,
+        fold: *const FoldSpec,
         vectors: i32,
     );
     unsafe fn rotate(x: *mut Self, c: *const f64, n: i32, vectors: i32);
@@ -442,7 +474,7 @@ macro_rules! device_real {
                 dims: *const i32,
                 ls: i32,
                 even_odd: i32,
-                gamma: *const i32,
+                fold: *const FoldSpec,
                 neighbor: i32,
                 block: *const i32,
                 vectors: i32,
@@ -458,7 +490,7 @@ macro_rules! device_real {
                 dims: *const i32,
                 ls: i32,
                 even_odd: i32,
-                gamma: *const i32,
+                fold: *const FoldSpec,
                 vectors: i32,
                 stream: *mut c_void,
             );
@@ -508,7 +540,7 @@ macro_rules! device_real {
                 first: i32,
                 dims: *const i32,
                 ls: i32,
-                gamma: *const i32,
+                fold: *const FoldSpec,
                 vectors: i32,
                 stream: *mut c_void,
             );
@@ -682,7 +714,7 @@ macro_rules! device_real {
                 dims: *const i32,
                 ls: i32,
                 even_odd: i32,
-                gamma: *const i32,
+                fold: *const FoldSpec,
                 neighbor: i32,
                 block: *const i32,
                 vectors: i32,
@@ -698,7 +730,7 @@ macro_rules! device_real {
                     dims,
                     ls,
                     even_odd,
-                    gamma,
+                    fold,
                     neighbor,
                     block,
                     vectors,
@@ -715,11 +747,11 @@ macro_rules! device_real {
                 dims: *const i32,
                 ls: i32,
                 even_odd: i32,
-                gamma: *const i32,
+                fold: *const FoldSpec,
                 vectors: i32,
             ) {
                 $prolong(
-                    fine, coarse, p, coarse_of, n_coarse, n, dims, ls, even_odd, gamma, vectors,
+                    fine, coarse, p, coarse_of, n_coarse, n, dims, ls, even_odd, fold, vectors,
                     STREAM,
                 )
             }
@@ -787,10 +819,10 @@ macro_rules! device_real {
                 first: i32,
                 dims: *const i32,
                 ls: i32,
-                gamma: *const i32,
+                fold: *const FoldSpec,
                 vectors: i32,
             ) {
-                $fill(p, fine, n, first, dims, ls, gamma, vectors, STREAM)
+                $fill(p, fine, n, first, dims, ls, fold, vectors, STREAM)
             }
             unsafe fn rotate(x: *mut Self, c: *const f64, n: i32, vectors: i32) {
                 $rotate(x, c, n, vectors, STREAM)

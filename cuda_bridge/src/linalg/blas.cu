@@ -1,8 +1,8 @@
-#include "../../include/bridge_cuda.h"
-#include "../../include/linalg/blas.cuh"
-#include "../../include/linalg/cast.cuh"
-#include "../../include/base/gamma.cuh"
-#include "../../include/base/alloc.cuh"
+#include "bridge_cuda.h"
+#include "linalg/blas.cuh"
+#include "linalg/cast.cuh"
+#include "base/gamma.cuh"
+#include "base/alloc.cuh"
 #include <algorithm>
 
 namespace {
@@ -10,7 +10,8 @@ namespace {
 
     // Device memory for the sums of the CUDA blocks of a reduction and for its results, and
     // page-locked host memory the results are copied to, kept between calls and grown as
-    // needed: one set for each thread, so that threads may reduce at the same time.
+    // needed: one set for each thread and device, so that threads may reduce at the same time
+    // and a thread may change its device.
     struct Reduction {
         double* sums = nullptr;
         size_t sums_held = 0;
@@ -18,11 +19,14 @@ namespace {
         double* host = nullptr;
         size_t results_held = 0;
     };
-    thread_local Reduction reduction;
+    thread_local Reduction reductions[bridge_cuda::MaxDevices];
 
-    // Room for `sums` and `results` doubles; a cudaError_t.
-    int reserve(size_t sums, size_t results) {
-        Reduction& r = reduction;
+    // Room for `sums` and `results` doubles in *held, the set of the current device; a cudaError_t.
+    int reserve(size_t sums, size_t results, Reduction** held) {
+        const int device = bridge_cuda::current_device();
+        if (device < 0 || device >= bridge_cuda::MaxDevices) return cudaErrorInvalidDevice;
+        Reduction& r = reductions[device];
+        *held = &r;
         if (sums > r.sums_held) {
             if (r.sums != nullptr) cudaFree(r.sums);
             r.sums = nullptr;
@@ -70,23 +74,24 @@ namespace {
     int reduce(int pairs, int vectors, cudaStream_t stream, Make make, const double** results) {
         const int per = bridge_cuda::grid_size_for(pairs, BLOCK_SIZE);
         const size_t count_all = static_cast<size_t>(NQ) * vectors;
-        int e = reserve(count_all * per, count_all);
+        Reduction* reduction = nullptr;
+        int e = reserve(count_all * per, count_all, &reduction);
         if (e != cudaSuccess) return e;
         for (int first = 0; first < vectors; first += bridge_cuda::BlasVectors) {
             const int count = std::min(bridge_cuda::BlasVectors, vectors - first);
             bridge_cuda::blas_reduce_kernel<NQ><<<count * per, BLOCK_SIZE, 0, stream>>>(
-                make(first, count), reduction.sums, pairs, count, first, vectors);
+                make(first, count), reduction->sums, pairs, count, first, vectors);
         }
         bridge_cuda::blas_finish_kernel<<<static_cast<int>(count_all), BLOCK_SIZE, 0, stream>>>(
-            reduction.results, reduction.sums, per);
+            reduction->results, reduction->sums, per);
         e = cudaGetLastError();
         if (e != cudaSuccess) return e;
-        e = cudaMemcpyAsync(reduction.host, reduction.results, count_all * sizeof(double),
+        e = cudaMemcpyAsync(reduction->host, reduction->results, count_all * sizeof(double),
                             cudaMemcpyDeviceToHost, stream);
         if (e != cudaSuccess) return e;
         e = cudaStreamSynchronize(stream);
         if (e != cudaSuccess) return e;
-        *results = reduction.host;
+        *results = reduction->host;
         return cudaSuccess;
     }
 
@@ -171,15 +176,16 @@ namespace {
         // Enough CUDA blocks over all the tiles to fill the device, at least one for each.
         const int per = std::max(1, std::min(bridge_cuda::grid_size_for(pairs, BLOCK_SIZE), 2048 / tiles));
         const size_t count_all = static_cast<size_t>(tiles) * NQ;
-        int e = reserve(count_all * per, count_all);
+        Reduction* reduction = nullptr;
+        int e = reserve(count_all * per, count_all, &reduction);
         if (e != cudaSuccess) return e;
         bridge_cuda::blas_gram_kernel<Float><<<dim3(per, tiles), BLOCK_SIZE, 0, stream>>>(
-            reduction.sums, d_x, d_y, pairs, nx, ny);
+            reduction->sums, d_x, d_y, pairs, nx, ny);
         bridge_cuda::blas_finish_kernel<<<static_cast<int>(count_all), BLOCK_SIZE, 0, stream>>>(
-            reduction.results, reduction.sums, per);
+            reduction->results, reduction->sums, per);
         e = cudaGetLastError();
         if (e != cudaSuccess) return e;
-        e = cudaMemcpyAsync(reduction.host, reduction.results, count_all * sizeof(double),
+        e = cudaMemcpyAsync(reduction->host, reduction->results, count_all * sizeof(double),
                             cudaMemcpyDeviceToHost, stream);
         if (e != cudaSuccess) return e;
         e = cudaStreamSynchronize(stream);
@@ -190,8 +196,8 @@ namespace {
                 for (int c = 0; c < T && j0 + c < ny; ++c) {
                     const size_t q = static_cast<size_t>(tile) * NQ + 2 * (a * T + c);
                     const size_t at = static_cast<size_t>(i0 + a) * ny + j0 + c;
-                    h_re[at] = reduction.host[q];
-                    h_im[at] = reduction.host[q + 1];
+                    h_re[at] = reduction->host[q];
+                    h_im[at] = reduction->host[q + 1];
                 }
             }
         }
@@ -450,12 +456,12 @@ void bridge_cuda_blas_combine_f64(double* d_out, const double* d_x, const double
     }
 }
 
-void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, int total_elements, cudaStream_t stream) {
+void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, size_t total_elements, cudaStream_t stream) {
     int grid = bridge_cuda::grid_size_for(total_elements, BLOCK_SIZE);
     bridge_cuda::cast_f64_to_f32_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(d_dst, d_src, total_elements);
 }
 
-void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, int total_elements, cudaStream_t stream) {
+void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, size_t total_elements, cudaStream_t stream) {
     int grid = bridge_cuda::grid_size_for(total_elements, BLOCK_SIZE);
     bridge_cuda::cast_f32_to_f64_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(d_dst, d_src, total_elements);
 }

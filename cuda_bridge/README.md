@@ -104,8 +104,9 @@ for periodic, antiperiodic and Dirichlet boundaries:
   coarse correction with the Pauli-Villars factor solved on it agrees with that of the CPU to
   1e-9.
 
-The operators are in the Dirac representation (gamma_4 diagonal). `alpha` of
-`BridgeCudaMdwfParams` is not used: Neff's Q is one of the matrices of `bridge_cuda_fifth_gemm`.
+The operators are in the Dirac representation (gamma_4 diagonal). The domain-wall kernels
+compute the plain operator, Neff's alpha = 1, with b5 and c5 the same at every s; Neff's Q, or
+b and c that vary with s, are a matrix of `bridge_cuda_fifth_gemm` applied before them.
 
 Each kernel is derived in `docs/implementation/KERNELS_NOTE.pdf` of RutticeQCD.
 

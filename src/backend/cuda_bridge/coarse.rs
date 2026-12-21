@@ -527,9 +527,8 @@ pub struct DeviceBasis {
     /// The coarse lattice.
     pub(super) coarse: Arc<Lattice>,
     dims: [i32; ND],
-    /// γ5 of the fold: the column and the sign of the entry of every row; then whether P is
-    /// in half precision.
-    gamma: [i32; 9],
+    /// γ5 of the fold and whether P is in half precision.
+    fold: FoldSpec,
     /// exp/ls16-diag (RUTTICE_SPLIT): P_v, the basis of the Pauli-Villars factor; this one
     /// is then P_q. Restrict and prolong use P_v while `env::PV_TRANSFER` is set.
     pub(super) pv: Option<Box<DeviceBasis>>,
@@ -638,16 +637,15 @@ impl DeviceBasis {
     ) -> Result<Self, CudaError> {
         let lat = agg.fine_lattice().clone();
         let coarse_sites = agg.coarse_lattice().num_sites();
-        let mut gamma = [0; 9];
-        gamma[8] = i32::from(p.half);
-        for a in 0..4 {
-            gamma[a] = g.col[a] as i32;
-            gamma[4 + a] = match g.val[a] {
+        let fold = FoldSpec {
+            gamma5_col: g.col.map(|c| c as i32),
+            gamma5_sign: g.val.map(|v| match v {
                 Unit::One => 1,
                 Unit::MinusOne => -1,
                 _ => panic!("a γ5 with real entries"),
-            };
-        }
+            }),
+            half_precision: i32::from(p.half),
+        };
         let fine_sites: Vec<u32> = (0..coarse_sites)
             .flat_map(|c| agg.fine_sites(c).iter().copied())
             .collect();
@@ -666,7 +664,7 @@ impl DeviceBasis {
             coarse: agg.coarse_lattice().clone(),
             dims: lat.local.map(|l| l as i32),
             lat,
-            gamma,
+            fold,
             pv: None,
         })
     }
@@ -691,7 +689,7 @@ impl DeviceBasis {
                 first as i32,
                 self.dims.as_ptr(),
                 self.ls as i32,
-                self.gamma.as_ptr(),
+                &self.fold,
                 v.vectors as i32,
             );
         }
@@ -1151,7 +1149,7 @@ impl DeviceBasis {
             self.dims.as_ptr(),
             self.ls as i32,
             parity,
-            self.gamma.as_ptr(),
+            &self.fold,
             neighbor,
             self.block.as_ptr(),
             coarse.vectors as i32,
@@ -1196,7 +1194,7 @@ impl DeviceBasis {
                 self.dims.as_ptr(),
                 self.ls as i32,
                 parity_number(fine.parity),
-                self.gamma.as_ptr(),
+                &self.fold,
                 fine.vectors as i32,
             );
         }

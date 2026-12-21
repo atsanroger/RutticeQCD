@@ -9,7 +9,7 @@ extern "C" {
 
 void bridge_cuda_clover_blocks(
     double* d_t, double* d_t_inv, double* d_ln_det, double* d_singular, const double* d_u,
-    double kappa_csw, const int* dims, cudaStream_t stream)
+    double kappa_csw, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream)
 {
     const auto g = bridge_cuda::gauge::geometry(dims);
     bridge_cuda::clover_links::clover_blocks_kernel<<<bridge_cuda::grid_size_for(bridge_cuda::clover_links::Chiralities * static_cast<size_t>(g.vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
@@ -25,7 +25,7 @@ void bridge_cuda_clover_insertion(
 }
 
 void bridge_cuda_clover_log_det_insertion(
-    double* d_b_lo, double* d_b_hi, const double* d_t_inv, double coef, int even_odd, const int* dims,
+    double* d_b_lo, double* d_b_hi, const double* d_t_inv, double coef, int even_odd, const BridgeCudaGaugeLinkDims* dims,
     cudaStream_t stream)
 {
     const auto g = bridge_cuda::gauge::geometry(dims);
@@ -34,7 +34,7 @@ void bridge_cuda_clover_log_det_insertion(
 }
 
 void bridge_cuda_clover_leaves(
-    double* d_m, const double* d_u, const double* d_b_lo, const double* d_b_hi, const int* dims,
+    double* d_m, const double* d_u, const double* d_b_lo, const double* d_b_hi, const BridgeCudaGaugeLinkDims* dims,
     cudaStream_t stream)
 {
     const auto g = bridge_cuda::gauge::geometry(dims);

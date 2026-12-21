@@ -526,9 +526,6 @@ fn geometry(lat: &Lattice, boundary: [Boundary; ND], ls: usize) -> Geometry {
         ls: ls as i32,
         bc,
         vol: sites as i32,
-        vol5d: (sites * ls) as i32,
-        vol_pad: padded(sites) as i32,
-        gamma_rep: 0,
         link_rows: 3,
     }
 }
@@ -777,7 +774,7 @@ fn convert<T: DeviceReal, U: DeviceReal>(dst: &mut DeviceBuffer<T>, src: &Device
 fn cast<T: DeviceReal, U: DeviceReal>(dst: &mut DeviceBuffer<T>, src: &DeviceBuffer<U>) {
     use std::any::TypeId;
     assert_eq!(dst.len, src.len);
-    let n = dst.len as i32;
+    let n = dst.len;
     let (t, u) = (TypeId::of::<T>(), TypeId::of::<U>());
     // SAFETY: two device buffers of `len` reals, of the types the checks say.
     unsafe {

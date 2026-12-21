@@ -1,6 +1,7 @@
 #ifndef BRIDGE_CUDA_GAUGE_LINK_MATRIX_CUH
 #define BRIDGE_CUDA_GAUGE_LINK_MATRIX_CUH
 
+#include "../base/types.h"
 #include "../base/field_layout.cuh"
 #include "../base/constant.h"
 #include <cuda_runtime.h>
@@ -41,23 +42,23 @@ struct GaugeLinkGeometry {
     int depth[NDim];
 };
 
-// The geometry the launchers pass; dims holds the local extents, then the depths of the extension.
-inline GaugeLinkGeometry geometry(const int* dims, const double* rho)
+// The geometry of the local lattice and the depths of its extension, with the weights rho.
+inline GaugeLinkGeometry geometry(const BridgeCudaGaugeLinkDims* dims, const double* rho)
 {
     GaugeLinkGeometry g;
     g.vol = 1;
     for (int mu = 0; mu < NDim; ++mu) {
-        g.local[mu] = dims[mu];
-        g.depth[mu] = dims[4 + mu];
-        g.dims[mu] = dims[mu] + 2 * dims[4 + mu];
-        g.vol *= dims[mu];
-        for (int nu = 0; nu < NDim; ++nu) g.rho[mu][nu] = rho[4 * mu + nu];
+        g.local[mu] = dims->local[mu];
+        g.depth[mu] = dims->depth[mu];
+        g.dims[mu] = dims->local[mu] + 2 * dims->depth[mu];
+        g.vol *= dims->local[mu];
+        for (int nu = 0; nu < NDim; ++nu) g.rho[mu][nu] = rho[NDim * mu + nu];
     }
     return g;
 }
 
 // The same for the kernels that do not smear, with unit weights off the diagonal.
-inline GaugeLinkGeometry geometry(const int* dims)
+inline GaugeLinkGeometry geometry(const BridgeCudaGaugeLinkDims* dims)
 {
     static const double ones[16] = {0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0};
     return geometry(dims, ones);

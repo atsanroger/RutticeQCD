@@ -293,6 +293,10 @@ struct CommInfo {
 
 // The sites a launch computes.
 enum Sites { AllSites = 0, BulkSites = 1, BoundarySites = 2 };
+static_assert(static_cast<int>(AllSites) == static_cast<int>(BRIDGE_CUDA_ALL_SITES) &&
+              static_cast<int>(BulkSites) == static_cast<int>(BRIDGE_CUDA_BULK_SITES) &&
+              static_cast<int>(BoundarySites) == static_cast<int>(BRIDGE_CUDA_BOUNDARY_SITES),
+              "the values of BridgeCudaSites (base/types.h)");
 
 // The number of site xc on the face orthogonal to mu; with half_lattice the fastest axis of the
 // face is halved.

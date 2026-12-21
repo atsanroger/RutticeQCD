@@ -38,7 +38,7 @@ extern "C" {
         beta: f64,
         c_plaq: f64,
         c_rect: f64,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         stream: *mut c_void,
     );
     fn bridge_cuda_gauge_traces(
@@ -46,14 +46,14 @@ extern "C" {
         rect: *mut f64,
         u: *const f64,
         with_rect: i32,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         stream: *mut c_void,
     );
     fn bridge_cuda_links_norm2(out: *mut f64, m: *const f64, vol: i32, stream: *mut c_void);
     fn bridge_cuda_stout_step(
         v: *mut f64,
         u: *const f64,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         rho: *const f64,
         stream: *mut c_void,
     );
@@ -62,7 +62,7 @@ extern "C" {
         itheta: *mut f64,
         sigma_prime: *const f64,
         u: *const f64,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         rho: *const f64,
         stream: *mut c_void,
     );
@@ -70,14 +70,14 @@ extern "C" {
         sigma: *mut f64,
         u: *const f64,
         itheta: *const f64,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         rho: *const f64,
         stream: *mut c_void,
     );
     fn bridge_cuda_links_extend(
         ext: *mut f64,
         local: *const f64,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         stream: *mut c_void,
     );
     fn bridge_cuda_links_comm_layers(
@@ -86,7 +86,7 @@ extern "C" {
         mu: i32,
         first: i32,
         pack: i32,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         stream: *mut c_void,
     );
 }
@@ -99,7 +99,7 @@ extern "C" {
 pub(super) struct Neighborhood<'a> {
     field: &'a DeviceLinks,
     extended: Option<DeviceBuffer<f64>>,
-    pub(super) dims: [i32; 8],
+    pub(super) dims: GaugeLinkDims,
 }
 
 impl Neighborhood<'_> {
@@ -166,16 +166,11 @@ impl DeviceLinks {
 
     /// The local extents and the depth of an extended field: `depth` in the
     /// directions cut between processes, 0 in the others (and everywhere on one process).
-    fn dims_with(&self, depth: usize) -> [i32; 8] {
-        core::array::from_fn(|k| {
-            if k < ND {
-                self.lat.local[k] as i32
-            } else if self.lat.grid[k - ND] > 1 {
-                depth as i32
-            } else {
-                0
-            }
-        })
+    fn dims_with(&self, depth: usize) -> GaugeLinkDims {
+        GaugeLinkDims {
+            local: self.lat.local.map(|l| l as i32),
+            depth: self.lat.grid.map(|g| if g > 1 { depth as i32 } else { 0 }),
+        }
     }
 
     /// The field extended by `depth` sites, for the kernels that walk paths from a site (a
@@ -193,7 +188,7 @@ impl DeviceLinks {
             };
         }
         let local = self.lat.local;
-        let d: [usize; ND] = core::array::from_fn(|mu| dims[ND + mu] as usize);
+        let d: [usize; ND] = dims.depth.map(|x| x as usize);
         assert!(
             (0..ND).all(|mu| local[mu] >= d[mu]),
             "a local extent {local:?} smaller than the depth of the extension {depth}"
@@ -203,7 +198,7 @@ impl DeviceLinks {
             padded(ext.iter().product()) * SITE_REALS,
         ));
         // SAFETY: the local field and the extended one of these extents.
-        unsafe { bridge_cuda_links_extend(extended.ptr, self.data.ptr, dims.as_ptr(), STREAM) };
+        unsafe { bridge_cuda_links_extend(extended.ptr, self.data.ptr, &dims, STREAM) };
         for mu in 0..ND {
             if d[mu] == 0 {
                 continue;
@@ -234,7 +229,7 @@ impl DeviceLinks {
                         mu as i32,
                         first as i32,
                         i32::from(pack),
-                        dims.as_ptr(),
+                        &dims,
                         STREAM,
                     )
                 };
@@ -265,7 +260,7 @@ impl Stout {
         let (n, rho) = (u.extended_by(1), flat(&self.rho));
         // SAFETY: the links of this lattice, `n` extended as its dims say.
         unsafe {
-            bridge_cuda_stout_step(v.data.ptr, n.ptr(), n.dims.as_ptr(), rho.as_ptr(), STREAM);
+            bridge_cuda_stout_step(v.data.ptr, n.ptr(), &n.dims, rho.as_ptr(), STREAM);
         }
         Ok(v)
     }
@@ -286,7 +281,7 @@ impl Stout {
                 itheta.data.ptr,
                 sigma_prime.data.ptr,
                 n.ptr(),
-                n.dims.as_ptr(),
+                &n.dims,
                 rho.as_ptr(),
                 STREAM,
             );
@@ -299,7 +294,7 @@ impl Stout {
                 sigma.data.ptr,
                 n.ptr(),
                 t.ptr(),
-                n.dims.as_ptr(),
+                &n.dims,
                 rho.as_ptr(),
                 STREAM,
             );
@@ -456,9 +451,7 @@ impl crate::hmc::LinkField for DeviceLinks {
         crate::gauge::count::plaquettes(sites);
         // SAFETY: the links of this lattice, extended as `n` says, and a real for each site,
         // twice.
-        unsafe {
-            bridge_cuda_gauge_traces(plaq.ptr, rect.ptr, n.ptr(), 0, n.dims.as_ptr(), STREAM)
-        };
+        unsafe { bridge_cuda_gauge_traces(plaq.ptr, rect.ptr, n.ptr(), 0, &n.dims, STREAM) };
         self.site_sum(&plaq) / (3.0 * 6.0 * self.global_sites())
     }
     fn draw_momenta(lat: &Arc<Lattice>, rng: &mut crate::hmc::Mseries) -> Self {
@@ -498,14 +491,7 @@ impl crate::hmc::LinkField for DeviceLinks {
         // SAFETY: the links of this lattice, extended as `n` says, and a real for each site,
         // twice.
         unsafe {
-            bridge_cuda_gauge_traces(
-                plaq.ptr,
-                rect.ptr,
-                n.ptr(),
-                with_rect,
-                n.dims.as_ptr(),
-                STREAM,
-            )
+            bridge_cuda_gauge_traces(plaq.ptr, rect.ptr, n.ptr(), with_rect, &n.dims, STREAM)
         };
         let v = self.global_sites();
         let (p, r) = (self.site_sum(&plaq), self.site_sum(&rect));
@@ -522,15 +508,7 @@ impl crate::hmc::LinkField for DeviceLinks {
         let n = self.extended_by(if c_rect != 0.0 { 2 } else { 1 });
         // SAFETY: the links (extended as `n` says) and the force of this lattice.
         unsafe {
-            bridge_cuda_gauge_force(
-                f.data.ptr,
-                n.ptr(),
-                beta,
-                c_plaq,
-                c_rect,
-                n.dims.as_ptr(),
-                STREAM,
-            );
+            bridge_cuda_gauge_force(f.data.ptr, n.ptr(), beta, c_plaq, c_rect, &n.dims, STREAM);
         }
         f
     }

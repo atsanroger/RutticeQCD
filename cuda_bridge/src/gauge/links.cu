@@ -7,17 +7,17 @@ namespace {
 
 extern "C" {
 
-void bridge_cuda_links_extend(double* d_ext, const double* d_local, const int* dims, cudaStream_t stream)
+void bridge_cuda_links_extend(double* d_ext, const double* d_local, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream)
 {
     const auto g = bridge_cuda::gauge::geometry(dims);
     bridge_cuda::gauge::links_extend_kernel<<<bridge_cuda::grid_size_for(static_cast<size_t>(g.vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_ext, d_local, g);
 }
 
-void bridge_cuda_links_comm_layers(double* d_buf, double* d_ext, int mu, int first, int pack, const int* dims, cudaStream_t stream)
+void bridge_cuda_links_comm_layers(double* d_buf, double* d_ext, int mu, int first, int pack, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream)
 {
     const auto g = bridge_cuda::gauge::geometry(dims);
     size_t sites = static_cast<size_t>(g.depth[mu]);
-    for (int nu = 0; nu < 4; ++nu) if (nu != mu) sites *= g.dims[nu];
+    for (int nu = 0; nu < bridge_cuda::NDim; ++nu) if (nu != mu) sites *= g.dims[nu];
     bridge_cuda::gauge::links_comm_layers_kernel<<<bridge_cuda::grid_size_for(sites, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_buf, d_ext, mu, first, pack, g);
 }
 
@@ -41,13 +41,13 @@ void bridge_cuda_links_mul(double* d_out, const double* d_a, const double* d_b, 
     bridge_cuda::gauge::links_mul_kernel<<<bridge_cuda::grid_size_for(4 * static_cast<size_t>(vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_a, d_b, adjoint_a, vol);
 }
 
-void bridge_cuda_gauge_force(double* d_f, const double* d_u, double beta, double c_plaq, double c_rect, const int* dims, cudaStream_t stream)
+void bridge_cuda_gauge_force(double* d_f, const double* d_u, double beta, double c_plaq, double c_rect, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream)
 {
     const auto g = bridge_cuda::gauge::geometry(dims);
     bridge_cuda::gauge::gauge_force_kernel<<<bridge_cuda::grid_size_for(4 * static_cast<size_t>(g.vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_f, d_u, beta, c_plaq, c_rect, g);
 }
 
-void bridge_cuda_gauge_traces(double* d_plaq, double* d_rect, const double* d_u, int with_rect, const int* dims, cudaStream_t stream)
+void bridge_cuda_gauge_traces(double* d_plaq, double* d_rect, const double* d_u, int with_rect, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream)
 {
     const auto g = bridge_cuda::gauge::geometry(dims);
     bridge_cuda::gauge::gauge_traces_kernel<<<bridge_cuda::grid_size_for(static_cast<size_t>(g.vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_plaq, d_rect, d_u, with_rect, g);

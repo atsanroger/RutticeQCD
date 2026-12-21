@@ -28,7 +28,7 @@ extern "C" {
         singular: *mut f64,
         u: *const f64,
         kappa_csw: f64,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         stream: *mut c_void,
     );
     fn bridge_cuda_clover_insertion(
@@ -46,7 +46,7 @@ extern "C" {
         t_inv: *const f64,
         coef: f64,
         parity: i32,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         stream: *mut c_void,
     );
     fn bridge_cuda_clover_leaves(
@@ -54,7 +54,7 @@ extern "C" {
         u: *const f64,
         b_lo: *const f64,
         b_hi: *const f64,
-        dims: *const i32,
+        dims: *const GaugeLinkDims,
         stream: *mut c_void,
     );
 }
@@ -118,10 +118,7 @@ fn hop_derivative_kernel(
             g5zeta.data.ptr,
             g5eta.data.ptr,
             gauge.links.ptr,
-            geometry.link_rows,
-            geometry.dims.as_ptr(),
-            geometry.bc.as_ptr(),
-            1,
+            geometry,
             -kappa,
             comm_eta,
             comm_g5zeta,
@@ -449,7 +446,7 @@ impl<T: DeviceReal> CudaClover<T> {
                 singular.ptr,
                 n.ptr(),
                 self.params.kappa * self.params.csw,
-                n.dims.as_ptr(),
+                &n.dims,
                 STREAM,
             );
         }
@@ -632,8 +629,10 @@ impl CudaClover<f64> {
             // The parity of a local site from its local coordinates: that of the origin added.
             let origin = lat.global_coords(0).iter().sum::<usize>();
             let local = (parity.index() + origin) % 2;
-            let dims: [i32; 8] =
-                core::array::from_fn(|k| if k < 4 { lat.local[k] as i32 } else { 0 });
+            let dims = GaugeLinkDims {
+                local: lat.local.map(|l| l as i32),
+                depth: [0; 4],
+            };
             crate::hmc::count::log_det_insertion(sites / 2);
             // SAFETY: two fields of matrices on `lat` and the blocks of T⁻¹ of its sites.
             unsafe {
@@ -643,7 +642,7 @@ impl CudaClover<f64> {
                     self.inverse.ptr,
                     kappa_csw / 4.0,
                     local as i32,
-                    dims.as_ptr(),
+                    &dims,
                     STREAM,
                 );
             }
@@ -654,14 +653,7 @@ impl CudaClover<f64> {
         // SAFETY: the matrices of `lat`, and the links and the two insertions extended one site
         // deep alike (`nv.dims`).
         unsafe {
-            bridge_cuda_clover_leaves(
-                m.data.ptr,
-                nv.ptr(),
-                nlo.ptr(),
-                nhi.ptr(),
-                nv.dims.as_ptr(),
-                STREAM,
-            );
+            bridge_cuda_clover_leaves(m.data.ptr, nv.ptr(), nlo.ptr(), nhi.ptr(), &nv.dims, STREAM);
         }
         m
     }
@@ -670,7 +662,7 @@ impl CudaClover<f64> {
 /// The Wilson operator on the blocks of one color, for SAP: `inp − H inp` at −κ with the neighbor terms
 /// inside the blocks.
 impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
-    fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]) {
+    fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &SapBlockCut) {
         assert!(inp.is(out, 1, None) && out.same_shape(inp));
         out.parity = None;
         let links = hop_link_reals(&self.geometry);
@@ -686,7 +678,7 @@ impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
                 &self.geometry,
                 -self.params.kappa,
                 inp.vectors as i32,
-                cut.as_ptr(),
+                cut,
             );
         }
     }
@@ -695,7 +687,7 @@ impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaWilson<T> {
 /// The clover operator on the blocks of one color, for SAP: `T inp + H inp` with the neighbor terms
 /// inside the blocks.
 impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaClover<T> {
-    fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]) {
+    fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &SapBlockCut) {
         assert!(inp.is(out, 1, None) && out.same_shape(inp));
         out.parity = None;
         let site_reals = hop_link_reals(&self.geometry) + CLOVER as f64;
@@ -717,7 +709,7 @@ impl<T: DeviceReal> super::sap::BlockOperator<T> for CudaClover<T> {
                 &self.geometry,
                 self.params.kappa,
                 inp.vectors as i32,
-                cut.as_ptr(),
+                cut,
             );
         }
     }

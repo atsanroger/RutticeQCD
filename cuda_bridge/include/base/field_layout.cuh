@@ -77,6 +77,10 @@ __host__ __device__ __forceinline__ int coords_to_site(const int xc[NDim], const
 
 // Which sites a field holds, or a kernel writes: (x + y + z + t) % 2 = 0 or 1, or all of them.
 enum EvenOdd { EvenSites = 0, OddSites = 1, WholeLattice = -1 };
+static_assert(static_cast<int>(EvenSites) == static_cast<int>(BRIDGE_CUDA_EVEN_SITES) &&
+              static_cast<int>(OddSites) == static_cast<int>(BRIDGE_CUDA_ODD_SITES) &&
+              static_cast<int>(WholeLattice) == static_cast<int>(BRIDGE_CUDA_WHOLE_LATTICE),
+              "the values of BridgeCudaEvenOdd (base/types.h)");
 
 // How a field numbers its sites, as Bridge++'s Index_lex and Index_eo: all sites in lexical
 // order, or the even or the odd sites alone, numbered x/2. A template parameter of the hop

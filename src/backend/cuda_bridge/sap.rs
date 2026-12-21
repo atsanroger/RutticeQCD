@@ -14,7 +14,7 @@ pub trait SapReal: Sized + Copy + 'static {
     ///
     /// # Safety
     /// Fields of one spinor a site on the whole lattice of `geometry`, `vectors` of them; `out`
-    /// none of the others; `clover` null or the blocks of every site; `cut` six numbers.
+    /// none of the others; `clover` null or the blocks of every site; `cut` the blocks.
     #[allow(clippy::too_many_arguments)]
     unsafe fn hop_sap_blocks(
         out: *mut Self,
@@ -25,7 +25,7 @@ pub trait SapReal: Sized + Copy + 'static {
         geometry: *const Geometry,
         kappa: f64,
         vectors: i32,
-        cut: *const i32,
+        cut: *const SapBlockCut,
     );
     /// `bridge_cuda_sap_keep_checkerboard`.
     ///
@@ -85,7 +85,7 @@ macro_rules! sap_real {
                 kappa: f64,
                 dagger: i32,
                 vectors: i32,
-                cut: *const i32,
+                cut: *const SapBlockCut,
                 stream: *mut c_void,
             );
             fn $keep(
@@ -132,7 +132,7 @@ macro_rules! sap_real {
                 geometry: *const Geometry,
                 kappa: f64,
                 vectors: i32,
-                cut: *const i32,
+                cut: *const SapBlockCut,
             ) {
                 $block(
                     out, inp, gauge, from, clover, geometry, kappa, 0, vectors, cut, STREAM,
@@ -206,7 +206,7 @@ sap_real!(f64: bridge_cuda_hop_sap_blocks_f64, bridge_cuda_sap_keep_checkerboard
 pub trait BlockOperator<T: DeviceReal>: FermionOp<DeviceSpinor<T>> {
     /// `out = D_b inp`: D without the hops that leave a block, on the blocks `cut` keeps
     /// (extent[4], checkerboard, shift: `SAPBlockCut` of `fermion/hops.cuh`), zero on the others.
-    fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]);
+    fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &SapBlockCut);
 }
 
 /// The parts of SAP on the device for the operator `op` and the blocks of `agg`.
@@ -269,7 +269,11 @@ impl<O: BlockOperator<T>, T: DeviceReal> SapBlocks<DeviceSpinor<T>> for DeviceBl
         self.op.block_mult(
             out,
             inp,
-            &[e[0], e[1], e[2], e[3], i32::from(checkerboard), self.shift],
+            &SapBlockCut {
+                extent: e,
+                checkerboard: i32::from(checkerboard),
+                shift: self.shift,
+            },
         );
     }
 

@@ -60,17 +60,17 @@ namespace {
     }
 
     // The four-dimensional operator restricted to the blocks of one checkerboard (hop_kernel with
-    // a SAPBlockCut; cut: extent[NDim], checkerboard, shift): out = from - H in, or T from + H in
+    // a SAPBlockCut): out = from - H in, or T from + H in
     // with the clover blocks, on the blocks of that checkerboard, zero elsewhere. The block operator of the
     // Schwarz smoother.
     template <typename Float>
     void hop_sap_blocks(
         Float* d_out, const Float* d_in, const Float* d_gauge, const Float* d_from,
         const Float* d_clover, const BridgeCudaGeometry* geom, double kappa, int dagger,
-        int vectors, const int* cut, cudaStream_t stream)
+        int vectors, const BridgeCudaSapBlockCut* cut, cudaStream_t stream)
     {
         using namespace bridge_cuda;
-        const SAPBlockCut blocks{{cut[0], cut[1], cut[2], cut[3]}, cut[NDim], cut[5]};
+        const SAPBlockCut blocks{{cut->extent[0], cut->extent[1], cut->extent[2], cut->extent[3]}, cut->checkerboard, cut->shift};
         auto kernel = (d_clover != nullptr)
             ? ((vectors == 1) ? hop_kernel<Float, false, AllSites, true, true, true> : hop_kernel<Float, true, AllSites, true, true, true>)
             : ((vectors == 1) ? hop_kernel<Float, false, AllSites, false, true, true> : hop_kernel<Float, true, AllSites, false, true, true>);
@@ -108,7 +108,7 @@ extern "C" {
 
 void bridge_cuda_hop_sap_blocks_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
-    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const int* cut,
+    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
     cudaStream_t stream)
 {
     hop_sap_blocks<float>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, dagger, vectors, cut, stream);
@@ -116,7 +116,7 @@ void bridge_cuda_hop_sap_blocks_f32(
 
 void bridge_cuda_hop_sap_blocks_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
-    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const int* cut,
+    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
     cudaStream_t stream)
 {
     hop_sap_blocks<double>(d_out, d_in, d_gauge, d_from, d_clover, geom, kappa, dagger, vectors, cut, stream);

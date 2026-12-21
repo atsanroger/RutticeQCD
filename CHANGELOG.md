@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The C interface stands alone for a C or C++ caller. `base/types.h` compiles as C
+  (`BRIDGE_CUDA_NDIM` in place of `bridge_cuda::NDim`, checked equal); the values of
+  `even_odd` and `computed_sites` are public enums (`BridgeCudaEvenOdd`, `BridgeCudaSites`),
+  checked equal to the kernels' own; the fields no kernel read are gone (`vol5d`, `vol_pad`,
+  `gamma_rep` of `BridgeCudaGeometry`, `alpha` of `BridgeCudaMdwfParams`: the kernels compute
+  the plain operator, Neff's alpha = 1, in the Dirac representation). Arrays of ints became
+  structures: `BridgeCudaSapBlockCut` (hop_sap_blocks), `BridgeCudaFoldSpec` (fold_*),
+  `BridgeCudaGaugeLinkDims` (the kernels on links); `bridge_cuda_hop_force` takes the
+  geometry. The head of `bridge_cuda.h` says how to call the functions and what they return.
+  The casts take `size_t` counts (a 5D field of 48^3 x 96, Ls 16 has more than 2^31 reals), and
+  the BLAS reductions keep their scratch for each thread and device. The Rust structures are
+  `#[repr(C)]` with their sizes checked when compiling.
+
 - CUDA style. The launchers of `fermion/` are split by header: `hops.cu` (hop, hop_comm,
   hop_sap_blocks, hop_pack, hop_aggregate_faces, even_odd_copy), `mdwf.cu` (mdwf_dslash,
   mdwf_walls, mdwf_fifth, gamma5) and `fifth_gemm.cu` (fifth_gemm, hop_gemm), sharing

@@ -8,6 +8,23 @@
 extern "C" {
 #endif
 
+// How to call these functions.
+//
+// Pointers named d_... are device memory, h_... host memory; the structures (geom, params,
+// info, cut, fold, dims) are host memory read during the call. A field is laid out in blocks
+// of 32 sites (base/field_layout.cuh); several vectors of a field follow one another.
+//
+// The functions are queued on `stream` and return before the device has finished, except
+// where a comment says that results come back to the host (the BLAS reductions). One process
+// uses one device; call cudaSetDevice before the first call.
+//
+// What they return:
+//   void                     errors of a launch show in cudaGetLastError afterwards;
+//   bridge_cuda_blas_* (int) a cudaError_t, cudaSuccess when the results are in h_...;
+//   bridge_cuda_hop_gemm*    1 when done, 0 when the shape does not fit and nothing was done
+//                            (bridge_cuda_hop_gemm_fits tells beforehand);
+//   bridge_cuda_dense_*      0, the info of cuSOLVER (> 0: singular), or a negative status.
+
 // =========================================================================
 // Clover Operator
 // =========================================================================
@@ -245,8 +262,8 @@ void bridge_cuda_blas_axpy_aypx_f64(double* d_s, const double* h_a, const double
 void bridge_cuda_blas_chebyshev_step_f32(float* d_out, float* d_d, float* d_r, const float* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream);
 void bridge_cuda_blas_chebyshev_step_f64(double* d_out, double* d_d, double* d_r, const double* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream);
 
-void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, int total_elements, cudaStream_t stream);
-void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, int total_elements, cudaStream_t stream);
+void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, size_t total_elements, cudaStream_t stream);
+void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, size_t total_elements, cudaStream_t stream);
 
 // =========================================================================
 // Multigrid: Schwarz smoother (multigrid/sap.cuh)
@@ -258,11 +275,11 @@ void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, int total_el
 // block operator of the Schwarz smoother (multigrid/sap.cuh).
 void bridge_cuda_hop_sap_blocks_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
-    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const int* cut,
+    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
     cudaStream_t stream);
 void bridge_cuda_hop_sap_blocks_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
-    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const int* cut,
+    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
     cudaStream_t stream);
 
 // The Schwarz smoother (multigrid/sap.cuh), four-dimensional fields of `vectors` vectors on
@@ -295,29 +312,29 @@ void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, con
 // coarse = P^dag fine; with neighbor >= 0, fine is the face of that neighbor term.
 void bridge_cuda_fold_restrict_f32(
     float* d_coarse, const float* d_fine, const void* d_p, const unsigned* d_sites,
-    int n_coarse, int block_volume, int test_vectors, const int* dims, int Ls, int even_odd, const int* fold,
+    int n_coarse, int block_volume, int test_vectors, const int* dims, int Ls, int even_odd, const BridgeCudaFoldSpec* fold,
     int neighbor, const int* block, int vectors, cudaStream_t stream);
 void bridge_cuda_fold_restrict_f64(
     double* d_coarse, const double* d_fine, const void* d_p, const unsigned* d_sites,
-    int n_coarse, int block_volume, int test_vectors, const int* dims, int Ls, int even_odd, const int* fold,
+    int n_coarse, int block_volume, int test_vectors, const int* dims, int Ls, int even_odd, const BridgeCudaFoldSpec* fold,
     int neighbor, const int* block, int vectors, cudaStream_t stream);
 
 // fine = P coarse.
 void bridge_cuda_fold_prolong_f32(
     float* d_fine, const float* d_coarse, const void* d_p, const unsigned* d_coarse_of,
-    int n_coarse, int test_vectors, const int* dims, int Ls, int even_odd, const int* fold, int vectors,
+    int n_coarse, int test_vectors, const int* dims, int Ls, int even_odd, const BridgeCudaFoldSpec* fold, int vectors,
     cudaStream_t stream);
 void bridge_cuda_fold_prolong_f64(
     double* d_fine, const double* d_coarse, const void* d_p, const unsigned* d_coarse_of,
-    int n_coarse, int test_vectors, const int* dims, int Ls, int even_odd, const int* fold, int vectors,
+    int n_coarse, int test_vectors, const int* dims, int Ls, int even_odd, const BridgeCudaFoldSpec* fold, int vectors,
     cudaStream_t stream);
 
 // P from test vectors first .. first + vectors, as their chirality parts (1 +- Gamma_5) v / 2.
 void bridge_cuda_fold_fill_f32(
-    void* d_p, const float* d_fine, int test_vectors, int first, const int* dims, int Ls, const int* fold, int vectors,
+    void* d_p, const float* d_fine, int test_vectors, int first, const int* dims, int Ls, const BridgeCudaFoldSpec* fold, int vectors,
     cudaStream_t stream);
 void bridge_cuda_fold_fill_f64(
-    void* d_p, const double* d_fine, int test_vectors, int first, const int* dims, int Ls, const int* fold, int vectors,
+    void* d_p, const double* d_fine, int test_vectors, int first, const int* dims, int Ls, const BridgeCudaFoldSpec* fold, int vectors,
     cudaStream_t stream);
 
 // The columns of P made orthonormal on `count` coarse sites, by modified Gram-Schmidt or by CholeskyQR2.
@@ -497,23 +514,23 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
 // gauge/stout.cu, gauge/links.cu)
 // =========================================================================
 
-// Links in double precision, a 3 x 3 complex matrix each; `dims` holds the local extents, then the
-// depths of the extension.
+// Links in double precision, a 3 x 3 complex matrix each; `dims` the local extents and the
+// depths of the extension (BridgeCudaGaugeLinkDims).
 
 // v = exp(iQ) U for every link.
-void bridge_cuda_stout_step(double* d_v, const double* d_u, const int* dims, const double* rho, cudaStream_t stream);
+void bridge_cuda_stout_step(double* d_v, const double* d_u, const BridgeCudaGaugeLinkDims* dims, const double* rho, cudaStream_t stream);
 // A step of the chain rule of stout smearing, the local terms and then those from the staples.
 void bridge_cuda_stout_chain_local(
     double* d_sigma, double* d_itheta, const double* d_sigma_prime, const double* d_u,
-    const int* dims, const double* rho, cudaStream_t stream);
+    const BridgeCudaGaugeLinkDims* dims, const double* rho, cudaStream_t stream);
 void bridge_cuda_stout_chain_staples(
-    double* d_sigma, const double* d_u, const double* d_itheta, const int* dims, const double* rho,
+    double* d_sigma, const double* d_u, const double* d_itheta, const BridgeCudaGaugeLinkDims* dims, const double* rho,
     cudaStream_t stream);
 
 // The local links into the extended field, and its layers to or from a buffer.
-void bridge_cuda_links_extend(double* d_ext, const double* d_local, const int* dims, cudaStream_t stream);
+void bridge_cuda_links_extend(double* d_ext, const double* d_local, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream);
 void bridge_cuda_links_comm_layers(
-    double* d_buf, double* d_ext, int mu, int first, int pack, const int* dims, cudaStream_t stream);
+    double* d_buf, double* d_ext, int mu, int first, int pack, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream);
 
 // y += a x, U <- exp(eps iP) U, out = s TA(m), out = a b or a^dag b, and the sum of squares per site.
 void bridge_cuda_links_axpy(double* d_y, double a, const double* d_x, size_t n, cudaStream_t stream);
@@ -525,10 +542,10 @@ void bridge_cuda_links_norm2(double* d_out, const double* d_m, int vol, cudaStre
 
 // The gauge force of the plaquette and rectangle action, and the per-site traces of its loops.
 void bridge_cuda_gauge_force(
-    double* d_f, const double* d_u, double beta, double c_plaq, double c_rect, const int* dims,
+    double* d_f, const double* d_u, double beta, double c_plaq, double c_rect, const BridgeCudaGaugeLinkDims* dims,
     cudaStream_t stream);
 void bridge_cuda_gauge_traces(
-    double* d_plaq, double* d_rect, const double* d_u, int with_rect, const int* dims, cudaStream_t stream);
+    double* d_plaq, double* d_rect, const double* d_u, int with_rect, const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream);
 
 // =========================================================================
 // HMC fermion forces (fermion/force.cuh, fermion/clover_links.cuh; launchers in fermion/force.cu,
@@ -538,22 +555,22 @@ void bridge_cuda_gauge_traces(
 // The derivative of a fermion action by the links through the hops.
 void bridge_cuda_hop_force(
     double* d_m, const double* d_zeta, const double* d_eta, const double* d_g5zeta, const double* d_g5eta,
-    const double* d_gauge, int link_rows, const int* dims, const int* bc, int Ls, double coef,
+    const double* d_gauge, const BridgeCudaGeometry* geom, double coef,
     const BridgeCudaCommInfo* comm_eta, const BridgeCudaCommInfo* comm_g5zeta, cudaStream_t stream);
 
 // The clover blocks T, T^-1 and ln |det| from the links, the insertions B of the force, and the force from B.
 // d_singular (one double, zero before the call) is set to 1 + a site whose block is singular.
 void bridge_cuda_clover_blocks(
     double* d_t, double* d_t_inv, double* d_ln_det, double* d_singular, const double* d_u, double kappa_csw,
-    const int* dims, cudaStream_t stream);
+    const BridgeCudaGaugeLinkDims* dims, cudaStream_t stream);
 void bridge_cuda_clover_insertion(
     double* d_b_lo, double* d_b_hi, const double* d_zeta, const double* d_eta, double coef, int vol,
     cudaStream_t stream);
 void bridge_cuda_clover_log_det_insertion(
-    double* d_b_lo, double* d_b_hi, const double* d_t_inv, double coef, int even_odd, const int* dims,
+    double* d_b_lo, double* d_b_hi, const double* d_t_inv, double coef, int even_odd, const BridgeCudaGaugeLinkDims* dims,
     cudaStream_t stream);
 void bridge_cuda_clover_leaves(
-    double* d_m, const double* d_u, const double* d_b_lo, const double* d_b_hi, const int* dims,
+    double* d_m, const double* d_u, const double* d_b_lo, const double* d_b_hi, const BridgeCudaGaugeLinkDims* dims,
     cudaStream_t stream);
 
 #ifdef __cplusplus

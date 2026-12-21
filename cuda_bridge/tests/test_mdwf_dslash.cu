@@ -33,16 +33,13 @@ int main() {
     geom.dims[2] = nz;
     geom.dims[3] = nt;
     geom.Ls = Ls;
+    for (int mu = 0; mu < BRIDGE_CUDA_NDIM; ++mu) geom.bc[mu] = 1;
     geom.vol = vol4d;
-    geom.vol5d = vol5d;
-    geom.vol_pad = ((vol4d + 31) / 32) * 32;
-    geom.gamma_rep = BRIDGE_CUDA_GAMMA_CHIRAL;
     geom.link_rows = 3;
 
     BridgeCudaMdwfParams params;
     params.M5 = 1.6;
     params.mass = 0.05;
-    params.alpha = 1.0;
     params.b5 = 1.5;
     params.c5 = 0.5;
 
