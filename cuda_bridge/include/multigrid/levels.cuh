@@ -1,7 +1,7 @@
 #ifndef BRIDGE_CUDA_MULTIGRID_LEVELS_CUH
 #define BRIDGE_CUDA_MULTIGRID_LEVELS_CUH
 
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include "../base/constant.h"
 #include <cuda_runtime.h>
 
@@ -11,7 +11,7 @@
 // half of the components of a site (its chirality).
 //
 // The fields of every level are coarse fields (fold.cuh): complex number q = X dim + k at
-// level_at(q) (coarse_index there) and that + WarpSize of its vector. The local vectors, Q, are complex numbers
+// real_part_index(q) (real_part_index there) and that + WarpSize of its vector. The local vectors, Q, are complex numbers
 // (re, im) one after the other:
 //
 //   d_q[((S nq + b) block_volume + k) pd + i],
@@ -21,16 +21,6 @@
 // above; d_owner[x] = S block_volume + k for the site x above.
 
 namespace bridge_cuda {
-
-// coarse_index and coarse_reals of fold.cuh, which is not included here: its kernels are
-// defined in fold.cu.
-__host__ __device__ __forceinline__ size_t level_at(size_t q) {
-    return (q / WarpSize) * 2 * WarpSize + q % WarpSize;
-}
-
-__host__ __device__ __forceinline__ size_t level_reals(int n_sites, int dim) {
-    return (static_cast<size_t>(n_sites) * dim + WarpSize - 1) / WarpSize * 2 * WarpSize;
-}
 
 constexpr int LevelThreads = 256;
 
@@ -53,14 +43,14 @@ __global__ void level_restrict_kernel(
     const int lane = threadIdx.x % WarpSize;
     if (block_vector >= n_blocks * nq) return;
     const int S = block_vector / nq;
-    const Float* v = d_v + blockIdx.y * level_reals(n_parent, pd);
+    const Float* v = d_v + blockIdx.y * complex_field_reals(n_parent, pd);
     const Float* q = d_q + 2 * static_cast<size_t>(block_vector) * block_volume * pd;
     Float re = 0, im = 0;
     for (int e = lane; e < block_volume * pd; e += WarpSize) {
         const int k = e / pd, i = e % pd;
         const size_t x = d_members[static_cast<size_t>(S) * block_volume + k];
         const Float a = q[2 * e], b = q[2 * e + 1];
-        const size_t at = level_at(x * pd + i);
+        const size_t at = real_part_index(x * pd + i);
         const Float xr = v[at], xi = v[at + WarpSize];
         re += a * xr + b * xi;
         im += a * xi - b * xr;
@@ -71,7 +61,7 @@ __global__ void level_restrict_kernel(
         im += __shfl_down_sync(0xffffffffu, im, step);
     }
     if (lane == 0) {
-        const size_t at = blockIdx.y * level_reals(n_blocks, nq) + level_at(block_vector);
+        const size_t at = blockIdx.y * complex_field_reals(n_blocks, nq) + real_part_index(block_vector);
         d_out[at] = re;
         d_out[at + WarpSize] = im;
     }
@@ -94,16 +84,16 @@ __global__ void level_prolong_kernel(
     const int x = p / pd, i = p % pd;
     const unsigned o = d_owner[x];
     const int S = o / block_volume, k = o % block_volume;
-    const Float* y = d_y + blockIdx.y * level_reals(n_blocks, nq);
+    const Float* y = d_y + blockIdx.y * complex_field_reals(n_blocks, nq);
     Float re = 0, im = 0;
     for (int b = 0; b < nq; ++b) {
         const Float* q = d_q + 2 * ((static_cast<size_t>(S) * nq + b) * block_volume * pd + k * pd + i);
-        const size_t at = level_at(static_cast<size_t>(S) * nq + b);
+        const size_t at = real_part_index(static_cast<size_t>(S) * nq + b);
         const Float yr = y[at], yi = y[at + WarpSize];
         re += q[0] * yr - q[1] * yi;
         im += q[0] * yi + q[1] * yr;
     }
-    const size_t at = blockIdx.y * level_reals(n_parent, pd) + level_at(p);
+    const size_t at = blockIdx.y * complex_field_reals(n_parent, pd) + real_part_index(p);
     if (add) {
         d_out[at] += re;
         d_out[at + WarpSize] += im;
@@ -151,12 +141,12 @@ __global__ void level_basis_kernel(
     };
     for (int j = 0; j < test_vectors; ++j) {
         double* c = column(h * test_vectors + j);
-        const Float* test = d_tests + j * level_reals(n_parent, pd);
+        const Float* test = d_tests + j * complex_field_reals(n_parent, pd);
         for (int e = tid; e < len; e += LevelThreads) {
             const int k = e / pd, i = e % pd;
             double re = 0, im = 0;
             if ((i >= pd / 2) == (h == 1)) {
-                const size_t at = level_at(static_cast<size_t>(d_members[static_cast<size_t>(S) * block_volume + k]) * pd + i);
+                const size_t at = real_part_index(static_cast<size_t>(d_members[static_cast<size_t>(S) * block_volume + k]) * pd + i);
                 re = test[at];
                 im = test[at + WarpSize];
             }
@@ -204,7 +194,7 @@ __global__ void level_sources_kernel(
 {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_sites * nq) return;
-    const size_t at = blockIdx.y * level_reals(n_sites, nq) + level_at(q);
+    const size_t at = blockIdx.y * complex_field_reals(n_sites, nq) + real_part_index(q);
     const int site = q / nq, i = q % nq;
     d_e[at] = (d_color[site] == color && i == static_cast<int>(blockIdx.y)) ? 1 : 0;
     d_e[at + WarpSize] = 0;
@@ -227,7 +217,7 @@ __global__ void level_probe_kernel(
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_sites * nq) return;
     const int site = q / nq, i = q % nq, j = blockIdx.y;
-    const size_t at = j * level_reals(n_sites, nq) + level_at(q);
+    const size_t at = j * complex_field_reals(n_sites, nq) + real_part_index(q);
     const double re = d_r[at], im = d_r[at + WarpSize];
     const size_t entry = (static_cast<size_t>(i) * nq + j) * 2;
     const size_t matrix = static_cast<size_t>(nq) * nq * 2;
@@ -308,16 +298,16 @@ __global__ void dense_apply_kernel(
 {
     const int row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= n) return;
-    const Float* r = d_r + blockIdx.y * level_reals(1, n);
+    const Float* r = d_r + blockIdx.y * complex_field_reals(1, n);
     const Float* m = d_m + 2 * static_cast<size_t>(row) * n;
     Float re = 0, im = 0;
     for (int c = 0; c < n; ++c) {
-        const size_t at = level_at(c);
+        const size_t at = real_part_index(c);
         const Float a = m[2 * c], b = m[2 * c + 1], xr = r[at], xi = r[at + WarpSize];
         re += a * xr - b * xi;
         im += a * xi + b * xr;
     }
-    const size_t at = blockIdx.y * level_reals(1, n) + level_at(row);
+    const size_t at = blockIdx.y * complex_field_reals(1, n) + real_part_index(row);
     d_out[at] = re;
     d_out[at + WarpSize] = im;
 }

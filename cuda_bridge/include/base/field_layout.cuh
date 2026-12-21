@@ -1,5 +1,5 @@
-#ifndef BRIDGE_CUDA_BASE_AOSOA_CUH
-#define BRIDGE_CUDA_BASE_AOSOA_CUH
+#ifndef BRIDGE_CUDA_BASE_FIELD_LAYOUT_CUH
+#define BRIDGE_CUDA_BASE_FIELD_LAYOUT_CUH
 
 #include "types.h"
 #include <cuda_runtime.h>
@@ -35,6 +35,24 @@ __host__ __device__ __forceinline__ int aosoa_5d_idx(int float_in_spinor, int s_
 // The same by color, spin and ri, as in aosoa_spinor_idx.
 __host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int color, int spin, int ri, int s_5th, int Ls, int site) {
     return aosoa_5d_idx(ri + NComplex * (color + NColor * spin), s_5th, Ls, site);
+}
+
+// Floats of one vector (one field) of `sites` sites with Ls spinors each, the sites padded to a
+// multiple of WarpSize; vector v of a field begins at v * floats_per_vector(sites, Ls).
+__host__ __device__ __forceinline__ size_t floats_per_vector(int sites, int Ls) {
+    return static_cast<size_t>((sites + WarpSize - 1) / WarpSize) * WarpSize * Ls * NSpinor;
+}
+
+// Fields of complex numbers (coarse fields, and every field as BLAS sees it) hold them in blocks
+// of WarpSize, the real parts of a block before its imaginary parts. The real part of number q
+// is here; its imaginary part is WarpSize further.
+__host__ __device__ __forceinline__ size_t real_part_index(size_t q) {
+    return (q / WarpSize) * 2 * WarpSize + q % WarpSize;
+}
+
+// Reals of such a field of n sites with dim complex numbers each, padded to whole blocks.
+__host__ __device__ __forceinline__ size_t complex_field_reals(int n, int dim) {
+    return (static_cast<size_t>(n) * dim + WarpSize - 1) / WarpSize * 2 * WarpSize;
 }
 
 // -------------------------------------------------------------------------
@@ -129,6 +147,13 @@ struct GridStride {
     __device__ __forceinline__ Iterator end() const { return {total, stride}; }
 };
 
+// Blocks of block_size threads for a GridStride launch over n elements, at most 2^18 threads in all.
+inline int grid_size_for(size_t n, int block_size) {
+    const size_t blocks = (n + block_size - 1) / block_size;
+    const size_t most = (1u << 18) / block_size;
+    return static_cast<int>(blocks < most ? blocks : most);
+}
+
 } // namespace bridge_cuda
 
-#endif // BRIDGE_CUDA_BASE_AOSOA_CUH
+#endif // BRIDGE_CUDA_BASE_FIELD_LAYOUT_CUH

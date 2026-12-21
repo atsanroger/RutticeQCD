@@ -8,19 +8,6 @@
 namespace {
     constexpr int BLOCK_SIZE = 256;
 
-    constexpr int MAX_GRID = 1024;
-
-    inline int get_grid_size(int total_elems) {
-        int grid = (total_elems + BLOCK_SIZE - 1) / BLOCK_SIZE;
-        return std::min(grid, MAX_GRID);
-    }
-
-    // For `vectors` vectors of n elements each.
-    inline int get_grid_size(int n, int vectors) {
-        size_t grid = (static_cast<size_t>(n) * vectors + BLOCK_SIZE - 1) / BLOCK_SIZE;
-        return static_cast<int>(std::min<size_t>(grid, MAX_GRID));
-    }
-
     // Device memory for the sums of the CUDA blocks of a reduction and for its results, and
     // page-locked host memory the results are copied to, kept between calls and grown as
     // needed: one set for each thread, so that threads may reduce at the same time.
@@ -81,7 +68,7 @@ namespace {
     // with quantity q of vector v at q * vectors + v, until the next reduction of the thread.
     template <int NQ, typename Make>
     int reduce(int pairs, int vectors, cudaStream_t stream, Make make, const double** results) {
-        const int per = get_grid_size(pairs);
+        const int per = bridge_cuda::grid_size_for(pairs, BLOCK_SIZE);
         const size_t count_all = static_cast<size_t>(NQ) * vectors;
         int e = reserve(count_all * per, count_all);
         if (e != cudaSuccess) return e;
@@ -108,7 +95,7 @@ namespace {
     void map(int pairs, int vectors, cudaStream_t stream, Make make) {
         for (int first = 0; first < vectors; first += bridge_cuda::BlasVectors) {
             const int count = std::min(bridge_cuda::BlasVectors, vectors - first);
-            bridge_cuda::blas_map_kernel<<<get_grid_size(pairs, count), BLOCK_SIZE, 0, stream>>>(
+            bridge_cuda::blas_map_kernel<<<bridge_cuda::grid_size_for(static_cast<size_t>(pairs) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
                 make(first, count), pairs, count);
         }
     }
@@ -181,7 +168,7 @@ namespace {
         const int pairs = n / 2, tiles_y = (ny + T - 1) / T;
         const int tiles = ((nx + T - 1) / T) * tiles_y;
         // Enough CUDA blocks over all the tiles to fill the device, at least one for each.
-        const int per = std::max(1, std::min(get_grid_size(pairs), 2048 / tiles));
+        const int per = std::max(1, std::min(bridge_cuda::grid_size_for(pairs, BLOCK_SIZE), 2048 / tiles));
         const size_t count_all = static_cast<size_t>(tiles) * NQ;
         int e = reserve(count_all * per, count_all);
         if (e != cudaSuccess) return e;
@@ -363,7 +350,7 @@ void bridge_cuda_blas_scal_f32(float* x, const double* a, int n, int vectors, cu
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<float> c{};
         for (int k = 0; k < count; ++k) c.re[k] = static_cast<float>(a[v + k]);
-        bridge_cuda::blas_scal_kernel<float><<<get_grid_size(n, count), BLOCK_SIZE, 0, stream>>>(
+        bridge_cuda::blas_scal_kernel<float><<<bridge_cuda::grid_size_for(static_cast<size_t>(n) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
             x + static_cast<size_t>(v) * n, c, n, count);
     }
 }
@@ -376,7 +363,7 @@ void bridge_cuda_blas_caxpy_f32(float* y, const float* x, const double* a, int n
             c.re[k] = static_cast<float>(a[2 * (v + k)]);
             c.im[k] = static_cast<float>(a[2 * (v + k) + 1]);
         }
-        bridge_cuda::blas_caxpy_kernel<float><<<get_grid_size(n / 2, count), BLOCK_SIZE, 0, stream>>>(
+        bridge_cuda::blas_caxpy_kernel<float><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
             y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
@@ -389,7 +376,7 @@ void bridge_cuda_blas_caypx_f32(float* y, const float* x, const double* a, int n
             c.re[k] = static_cast<float>(a[2 * (v + k)]);
             c.im[k] = static_cast<float>(a[2 * (v + k) + 1]);
         }
-        bridge_cuda::blas_caypx_kernel<float><<<get_grid_size(n / 2, count), BLOCK_SIZE, 0, stream>>>(
+        bridge_cuda::blas_caypx_kernel<float><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
             y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
@@ -399,7 +386,7 @@ void bridge_cuda_blas_scal_f64(double* x, const double* a, int n, int vectors, c
         const int count = std::min(bridge_cuda::BlasVectors, vectors - v);
         bridge_cuda::BlasCoefficients<double> c{};
         for (int k = 0; k < count; ++k) c.re[k] = static_cast<double>(a[v + k]);
-        bridge_cuda::blas_scal_kernel<double><<<get_grid_size(n, count), BLOCK_SIZE, 0, stream>>>(
+        bridge_cuda::blas_scal_kernel<double><<<bridge_cuda::grid_size_for(static_cast<size_t>(n) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
             x + static_cast<size_t>(v) * n, c, n, count);
     }
 }
@@ -412,7 +399,7 @@ void bridge_cuda_blas_caxpy_f64(double* y, const double* x, const double* a, int
             c.re[k] = static_cast<double>(a[2 * (v + k)]);
             c.im[k] = static_cast<double>(a[2 * (v + k) + 1]);
         }
-        bridge_cuda::blas_caxpy_kernel<double><<<get_grid_size(n / 2, count), BLOCK_SIZE, 0, stream>>>(
+        bridge_cuda::blas_caxpy_kernel<double><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
             y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
@@ -425,40 +412,40 @@ void bridge_cuda_blas_caypx_f64(double* y, const double* x, const double* a, int
             c.re[k] = static_cast<double>(a[2 * (v + k)]);
             c.im[k] = static_cast<double>(a[2 * (v + k) + 1]);
         }
-        bridge_cuda::blas_caypx_kernel<double><<<get_grid_size(n / 2, count), BLOCK_SIZE, 0, stream>>>(
+        bridge_cuda::blas_caypx_kernel<double><<<bridge_cuda::grid_size_for(static_cast<size_t>(n / 2) * count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
             y + static_cast<size_t>(v) * n, x + static_cast<size_t>(v) * n, c, n / 2, count);
     }
 }
 
 void bridge_cuda_blas_rotate_f32(float* x, const double* c, int n, int vectors, cudaStream_t stream) {
-    bridge_cuda::blas_rotate_kernel<float><<<get_grid_size(n / 2), BLOCK_SIZE, 0, stream>>>(x, c, n / 2, vectors);
+    bridge_cuda::blas_rotate_kernel<float><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(x, c, n / 2, vectors);
 }
 
 void bridge_cuda_blas_rotate_f64(double* x, const double* c, int n, int vectors, cudaStream_t stream) {
-    bridge_cuda::blas_rotate_kernel<double><<<get_grid_size(n / 2), BLOCK_SIZE, 0, stream>>>(x, c, n / 2, vectors);
+    bridge_cuda::blas_rotate_kernel<double><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(x, c, n / 2, vectors);
 }
 
 void bridge_cuda_blas_combine_f32(float* out, const float* x, const double* c, int n, int n_in, int n_out, cudaStream_t stream) {
     for (int j0 = 0; j0 < n_out; j0 += bridge_cuda::RotateVectors) {
         const int count = std::min(bridge_cuda::RotateVectors, n_out - j0);
-        bridge_cuda::blas_combine_kernel<float><<<get_grid_size(n / 2), BLOCK_SIZE, 0, stream>>>(out, x, c, n / 2, n_in, n_out, j0, count);
+        bridge_cuda::blas_combine_kernel<float><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(out, x, c, n / 2, n_in, n_out, j0, count);
     }
 }
 
 void bridge_cuda_blas_combine_f64(double* out, const double* x, const double* c, int n, int n_in, int n_out, cudaStream_t stream) {
     for (int j0 = 0; j0 < n_out; j0 += bridge_cuda::RotateVectors) {
         const int count = std::min(bridge_cuda::RotateVectors, n_out - j0);
-        bridge_cuda::blas_combine_kernel<double><<<get_grid_size(n / 2), BLOCK_SIZE, 0, stream>>>(out, x, c, n / 2, n_in, n_out, j0, count);
+        bridge_cuda::blas_combine_kernel<double><<<bridge_cuda::grid_size_for(n / 2, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(out, x, c, n / 2, n_in, n_out, j0, count);
     }
 }
 
 void bridge_cuda_cast_f64_to_f32(float* dst, const double* src, int total_elements, cudaStream_t stream) {
-    int grid = get_grid_size(total_elements);
+    int grid = bridge_cuda::grid_size_for(total_elements, BLOCK_SIZE);
     bridge_cuda::cast_f64_to_f32_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(dst, src, total_elements);
 }
 
 void bridge_cuda_cast_f32_to_f64(double* dst, const float* src, int total_elements, cudaStream_t stream) {
-    int grid = get_grid_size(total_elements);
+    int grid = bridge_cuda::grid_size_for(total_elements, BLOCK_SIZE);
     bridge_cuda::cast_f32_to_f64_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(dst, src, total_elements);
 }
 

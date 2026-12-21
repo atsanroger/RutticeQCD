@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `base/aosoa.cuh` is now `base/field_layout.cuh`, and holds what every field shares:
+  `floats_per_vector` (was in `fermion/hops.cuh`), `real_part_index` and `complex_field_reals`
+  (one copy instead of `blas_real_index`, `coarse_index` / `coarse_reals` and `level_at` /
+  `level_reals`), and `grid_size_for`, the grid of a `GridStride` launch, instead of a
+  `get_grid_size` in each of six launch files. Every grid is the same as before (at most 2^18
+  threads); the count of blocks is computed in `size_t`, where two of the copies used `int`.
+
 - `bridge_cuda.h` declares every C entry point of the CUDA library (70 were defined but not
   declared), in sections that follow the kernel headers: MDWF and hops, linear algebra, the
   Schwarz smoother, interpolation, the coarse operator, block linear algebra, the levels below

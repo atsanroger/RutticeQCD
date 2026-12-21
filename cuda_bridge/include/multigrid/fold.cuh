@@ -3,7 +3,7 @@
 
 #include "../base/types.h"
 #include "../base/constant.h"
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include "../fermion/hops.cuh"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
@@ -28,9 +28,9 @@
 // the correction stays the Galerkin one. gamma_5 has one entry in a row:
 // (gamma_5 w)_a = sign[a] w_(col[a]).
 //
-// A coarse field has complex number q = X dim + k of coarse site X at coarse_index(q) (real
+// A coarse field has complex number q = X dim + k of coarse site X at real_part_index(q) (real
 // part) and that + WarpSize (imaginary part) of its vector: blocks of WarpSize real parts and WarpSize imaginary
-// parts, as linalg/blas.cuh takes them; coarse_reals reals to a vector, the vectors one after
+// parts, as linalg/blas.cuh takes them; complex_field_reals reals to a vector, the vectors one after
 // the other. The fine fields are those of fermion/hops.cuh, on the whole lattice (even_odd < 0)
 // or on the even or the odd sites: then only those sites of an aggregate take part.
 
@@ -125,14 +125,6 @@ __device__ __forceinline__ void fold_load_eight(const float* p, Float (&re)[8], 
     }
 }
 
-__host__ __device__ __forceinline__ size_t coarse_index(size_t q) {
-    return (q / WarpSize) * 2 * WarpSize + q % WarpSize;
-}
-
-__host__ __device__ __forceinline__ size_t coarse_reals(int n_coarse, int dim) {
-    return (static_cast<size_t>(n_coarse) * dim + WarpSize - 1) / WarpSize * 2 * WarpSize;
-}
-
 // Reading P is most of what the two kernels below cost: a thread reads its part of P once
 // for up to FoldVectors vectors of the fields, blockIdx.y the group of vectors.
 constexpr int FoldVectors = 8;
@@ -205,9 +197,9 @@ __global__ void fold_restrict_kernel(
             }
         }
     }
-    const size_t q = coarse_index(static_cast<size_t>(X) * dim + k);
+    const size_t q = real_part_index(static_cast<size_t>(X) * dim + k);
     for (int v = 0; v < count; ++v) {
-        Float* coarse = d_coarse + (first + v) * coarse_reals(n_coarse, dim);
+        Float* coarse = d_coarse + (first + v) * complex_field_reals(n_coarse, dim);
         coarse[q] = zr[v];
         coarse[q + WarpSize] = zi[v];
     }
@@ -403,14 +395,14 @@ __global__ void fold_restrict_tiled_kernel(
     }
     __syncthreads();
     if (slot == 0 && r < rows_here) {
-        const size_t q = coarse_index(static_cast<size_t>(X) * dim + k);
+        const size_t q = real_part_index(static_cast<size_t>(X) * dim + k);
         for (int v = 0; v < count; ++v) {
             Float re = 0, im = 0;
             for (int s_slot = 0; s_slot < groups; ++s_slot) {
                 re += part[((static_cast<size_t>(s_slot) * chunk + r) * FoldVectors + v) * 2];
                 im += part[((static_cast<size_t>(s_slot) * chunk + r) * FoldVectors + v) * 2 + 1];
             }
-            Float* coarse = d_coarse + (first + v) * coarse_reals(n_coarse, dim);
+            Float* coarse = d_coarse + (first + v) * complex_field_reals(n_coarse, dim);
             coarse[q] = re;
             coarse[q + WarpSize] = im;
         }
@@ -447,7 +439,7 @@ __global__ void fold_prolong_kernel(
     }
     const int first_vector = blockIdx.y * FoldVectors;
     const int count = (vectors - first_vector < FoldVectors) ? vectors - first_vector : FoldVectors;
-    const size_t reals = coarse_reals(n_coarse, dim);
+    const size_t reals = complex_field_reals(n_coarse, dim);
     const Float* coarse = d_coarse + first_vector * reals;
     const size_t first = static_cast<size_t>(d_coarse_of[x]) * dim;
 
@@ -461,7 +453,7 @@ __global__ void fold_prolong_kernel(
             ai[c][v] = 0;
         }
         for (int i = 0; i < n; ++i) {
-            const size_t q = coarse_index(first + c * n + i);
+            const size_t q = real_part_index(first + c * n + i);
             Float br, bi;
             fold_load_pair(d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept + 2 * e, br, bi);
             for (int v = 0; v < count; ++v) {
@@ -491,7 +483,7 @@ __global__ void fold_prolong_kernel(
 // -------------------------------------------------------------------------
 // fine = P coarse as fold_prolong_kernel, for one vector, with P read in 32-byte sectors and
 // the fine field written whole: a block for each 32 sites of the fine field (one block of its
-// layout, base/aosoa.cuh), thread (lane, k) for site lane and the FoldPerThread entries
+// layout, base/field_layout.cuh), thread (lane, k) for site lane and the FoldPerThread entries
 // k FoldPerThread ... of its 6 Ls (s < Ls/2, spin, color). A thread reads its entries of P for
 // every (i, c) at once, two 16-byte words of half precision; the results go into the shared
 // memory in the order of the field, which the block then writes as one stretch in 16-byte
@@ -546,7 +538,7 @@ __global__ void fold_prolong_tiled_kernel(
         for (int c = 0; c < 2; ++c) {
             #pragma unroll 4
             for (int i = 0; i < n; ++i) {
-                const size_t q = coarse_index(first + c * n + i);
+                const size_t q = real_part_index(first + c * n + i);
                 const Float cr = d_coarse[q], ci = d_coarse[q + WarpSize];
                 const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept + 2 * e0;
                 Float br[FoldPerThread], bi[FoldPerThread];
@@ -992,9 +984,9 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
     Float* fields = sum + 2 * dim;
     const int X = blockIdx.x;
     const int lane = threadIdx.x % WarpSize, warp = threadIdx.x / WarpSize, warps = blockDim.x / WarpSize;
-    const size_t first = blockIdx.y * coarse_reals(n_coarse, dim);
+    const size_t first = blockIdx.y * complex_field_reals(n_coarse, dim);
     const size_t matrix = static_cast<size_t>(dim) * dim;
-    auto at_row = [&](int row) { return first + coarse_index(static_cast<size_t>(X) * dim + row); };
+    auto at_row = [&](int row) { return first + real_part_index(static_cast<size_t>(X) * dim + row); };
     // The whole block of threads leaves, or none of it.
     if (even_odd != WholeLattice && static_cast<int>(d_odd[X]) != even_odd) {
         for (int row = threadIdx.x; row < dim; row += blockDim.x) {
@@ -1015,9 +1007,9 @@ __global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_pass_kernel(
         if (Y >= static_cast<size_t>(n_coarse)) {
             Y -= n_coarse;
             v = d_ghost;
-            q = blockIdx.y * coarse_reals(n_ghost, dim) + coarse_index(Y * dim + col);
+            q = blockIdx.y * complex_field_reals(n_ghost, dim) + real_part_index(Y * dim + col);
         } else {
-            q = first + coarse_index(Y * dim + col);
+            q = first + real_part_index(Y * dim + col);
         }
         const Float flip = (gamma5 && col >= dim / 2) ? static_cast<Float>(-1.0) : static_cast<Float>(1.0);
         fields[2 * s * dim + col] = flip * v[q];
@@ -1128,13 +1120,13 @@ __global__ void __launch_bounds__(256) coarse_adjoint_pass_kernel(
     Float* part = fields + 18 * dim;
     const int X = blockIdx.x;
     const int lane = threadIdx.x % WarpSize, warp = threadIdx.x / WarpSize, warps = blockDim.x / WarpSize;
-    const size_t first = blockIdx.y * coarse_reals(n_coarse, dim);
+    const size_t first = blockIdx.y * complex_field_reals(n_coarse, dim);
     const size_t matrix = static_cast<size_t>(dim) * dim;
 
     for (int e = threadIdx.x; e < 9 * dim; e += blockDim.x) {
         const int s = e / dim, k = e % dim;
         const size_t Y = (s == 0) ? X : d_from[static_cast<size_t>(s - 1) * n_coarse + X];
-        const size_t q = first + coarse_index(Y * dim + k);
+        const size_t q = first + real_part_index(Y * dim + k);
         fields[2 * s * dim + k] = d_v[q];
         fields[(2 * s + 1) * dim + k] = d_v[q + WarpSize];
     }
@@ -1186,7 +1178,7 @@ __global__ void __launch_bounds__(256) coarse_adjoint_pass_kernel(
             r += part[2 * static_cast<size_t>(dim) * w + c];
             i += part[2 * static_cast<size_t>(dim) * w + dim + c];
         }
-        const size_t at = first + coarse_index(static_cast<size_t>(X) * dim + c);
+        const size_t at = first + real_part_index(static_cast<size_t>(X) * dim + c);
         d_out[at] = r;
         d_out[at + WarpSize] = i;
     }
@@ -1203,8 +1195,8 @@ __global__ void coarse_gather_kernel(Float* __restrict__ d_buf, const Float* __r
     const size_t q = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (q >= static_cast<size_t>(n) * dim) return;
     const size_t site = d_sites[q / dim], k = q % dim;
-    const size_t to = blockIdx.y * coarse_reals(n, dim) + coarse_index(q);
-    const size_t from = blockIdx.y * coarse_reals(n_coarse, dim) + coarse_index(site * dim + k);
+    const size_t to = blockIdx.y * complex_field_reals(n, dim) + real_part_index(q);
+    const size_t from = blockIdx.y * complex_field_reals(n_coarse, dim) + real_part_index(site * dim + k);
     d_buf[to] = d_field[from];
     d_buf[to + WarpSize] = d_field[from + WarpSize];
 }
@@ -1215,8 +1207,8 @@ __global__ void coarse_place_kernel(Float* __restrict__ d_ghost, const Float* __
 {
     const size_t q = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (q >= static_cast<size_t>(n) * dim) return;
-    const size_t from = blockIdx.y * coarse_reals(n, dim) + coarse_index(q);
-    const size_t to = blockIdx.y * coarse_reals(n_ghost, dim) + coarse_index(static_cast<size_t>(first) * dim + q);
+    const size_t from = blockIdx.y * complex_field_reals(n, dim) + real_part_index(q);
+    const size_t to = blockIdx.y * complex_field_reals(n_ghost, dim) + real_part_index(static_cast<size_t>(first) * dim + q);
     d_ghost[to] = d_buf[from];
     d_ghost[to + WarpSize] = d_buf[from + WarpSize];
 }
@@ -1227,7 +1219,7 @@ __global__ void coarse_gamma5_kernel(Float* __restrict__ d_v, int n_coarse, int 
 {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_coarse * dim || q % dim < dim / 2) return;
-    const size_t at = blockIdx.y * coarse_reals(n_coarse, dim) + coarse_index(q);
+    const size_t at = blockIdx.y * complex_field_reals(n_coarse, dim) + real_part_index(q);
     d_v[at] = -d_v[at];
     d_v[at + WarpSize] = -d_v[at + WarpSize];
 }
@@ -1241,7 +1233,7 @@ __global__ void coarse_units_kernel(Float* __restrict__ d_v, int n_coarse, int d
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_coarse * dim) return;
     const int v = blockIdx.y;
-    const size_t at = static_cast<size_t>(v) * coarse_reals(n_coarse, dim) + coarse_index(q);
+    const size_t at = static_cast<size_t>(v) * complex_field_reals(n_coarse, dim) + real_part_index(q);
     d_v[at] = (q % dim == first + v) ? static_cast<Float>(1) : static_cast<Float>(0);
     d_v[at + WarpSize] = 0;
 }
@@ -1258,7 +1250,7 @@ __global__ void coarse_columns_kernel(Target* __restrict__ d_target, const Float
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_coarse * dim) return;
     const int v = blockIdx.y;
-    const size_t at = static_cast<size_t>(v) * coarse_reals(n_coarse, dim) + coarse_index(q);
+    const size_t at = static_cast<size_t>(v) * complex_field_reals(n_coarse, dim) + real_part_index(q);
     const size_t k = 2 * (static_cast<size_t>(q) * dim + first + v);
     // Through double, as the matrices made on the host and converted on the device were.
     d_target[k] = static_cast<Target>(static_cast<double>(d_c[at]));

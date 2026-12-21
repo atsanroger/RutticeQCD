@@ -3,7 +3,7 @@
 
 #include "../base/types.h"
 #include "../base/constant.h"
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include "../base/su3.cuh"
 #include "../base/gamma.cuh"
 #include <cuda_runtime.h>
@@ -35,12 +35,6 @@
 
 namespace bridge_cuda {
 
-// Floats of one vector (one field) of `sites` sites with Ls spinors each, the sites padded to a
-// multiple of WarpSize; vector v of a field begins at v * floats_per_vector(sites, Ls).
-__host__ __device__ __forceinline__ size_t floats_per_vector(int sites, int Ls) {
-    return static_cast<size_t>((sites + WarpSize - 1) / WarpSize) * WarpSize * Ls * NSpinor;
-}
-
 // スレッドあたりのレジスト上限は255
 constexpr int MaxThreads = 256;
 // MAX_LS = 32 に合わせるだけ、どんな数字が一番いいのかまたわからない, wlchen 2026 Dec17
@@ -52,7 +46,7 @@ constexpr int MaxSiteSpinorsInBlock = 32;
 // - in five the Ls spinors of one vector. More vectors in the block would leave it fewer
 //   sites, and a warp fewer neighboring reals of a field to read at once: that costs more
 //   than the links read again.
-// For kernels where the spinors of a site share its links; independent elements use GridStride (aosoa.cuh).
+// For kernels where the spinors of a site share its links; independent elements use GridStride (field_layout.cuh).
 inline dim3 site_block(int Ls, int vectors) {
     // 5D: the Ls spinors of one vector (other vectors in other blocks); 4D: all vectors.
     const int spinors_in_block = std::min((Ls > 1) ? Ls : vectors, MaxSiteSpinorsInBlock);
@@ -118,7 +112,7 @@ __device__ __forceinline__ void a_plus_y_Y(
 }
 
 // The link in direction mu at `site`. The operators keep `rows` rows of every link: all three
-// (18 reals, the links of base/aosoa.cuh), or the first two (12 reals), for links in SU(3),
+// (18 reals, the links of base/field_layout.cuh), or the first two (12 reals), for links in SU(3),
 // whose third row is the conjugate of the cross product of the first two. A third less to read
 // for a link, which is most of what a four-dimensional operator reads.
 template <typename Float>

@@ -6,7 +6,7 @@ follow and why. What each existing kernel computes is in [KERNELS_NOTE.pdf](KERN
 ## 1. The layout decides everything
 
 Every device field is stored in blocks of 32 sites, the same component of the 32 sites
-consecutive (`base/aosoa.cuh`):
+consecutive (`base/field_layout.cuh`):
 
 ```
 a(c, n) = (⌊n/32⌋ · N_c + c) · 32 + (n mod 32)
@@ -35,12 +35,12 @@ The spinors of a site read the same links, which come from the cache after the f
 threads a block: a thread may use 255 registers and a block has 65536.
 
 Kernels over independent elements (BLAS, casts, the gauge and multigrid kernels that act on
-each link or site alone) use the 1D grid-stride loop `GridStride` (`base/aosoa.cuh`) instead.
+each link or site alone) use the 1D grid-stride loop `GridStride` (`base/field_layout.cuh`) instead.
 The two layouts suit different kernels.
 
 | | `GridStride` | `site_block` / `site_grid` |
 |---|---|---|
-| Grid | 1D, capped (`get_grid_size`) | 2D, one thread per (site, spinor of the site) |
+| Grid | 1D, capped (`grid_size_for`) | 2D, one thread per (site, spinor of the site) |
 | Elements per thread | several, by the loop | one, with an early return past the end |
 | Threads that share data | cannot be chosen | the spinors of a site are in one block and share its links |
 | Registers | the loop keeps an index and a stride | none spent on a loop, which the hops (near 255 registers) need |

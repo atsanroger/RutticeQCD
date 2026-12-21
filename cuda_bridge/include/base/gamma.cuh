@@ -2,7 +2,7 @@
 #define BRIDGE_CUDA_BASE_GAMMA_CUH
 
 #include "types.h"
-#include "aosoa.cuh"
+#include "field_layout.cuh"
 #include <cuda_runtime.h>
 
 namespace bridge_cuda {

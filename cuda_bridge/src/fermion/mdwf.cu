@@ -1,16 +1,10 @@
 #include "fermion/mdwf.cuh"
 #include "fermion/fifth_gemm.cuh"
 #include "bridge_cuda.h"
-#include <algorithm>
 #include <type_traits>
 
 namespace {
     constexpr int BLOCK_SIZE = 256;
-
-    inline int get_grid_size(int total_elems) {
-        int grid = (total_elems + BLOCK_SIZE - 1) / BLOCK_SIZE;
-        return std::min(grid, 1024);
-    }
 
     inline int volume(const BridgeCudaGeometry* geom) {
         return geom->dims[0] * geom->dims[1] * geom->dims[2] * geom->dims[3];
@@ -346,7 +340,7 @@ void bridge_cuda_mdwf_fifth_f32(
     const float* d_z, double a2, double y2,
     int sites, int Ls, double mass, int dagger, cudaStream_t stream)
 {
-    bridge_cuda::mdwf_fifth_kernel<float><<<get_grid_size(sites), BLOCK_SIZE, 0, stream>>>(
+    bridge_cuda::mdwf_fifth_kernel<float><<<bridge_cuda::grid_size_for(sites, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
         d_out, d_x, d_z, sites, Ls, static_cast<float>(mass),
         static_cast<float>(a1), static_cast<float>(y1), static_cast<float>(a2), static_cast<float>(y2), dagger
     );
@@ -366,7 +360,7 @@ void bridge_cuda_even_odd_copy_f32(
 void bridge_cuda_gamma5_f32(
     float* d_out, const float* d_in, int sites, int Ls, int reflect, cudaStream_t stream)
 {
-    bridge_cuda::gamma5_kernel<float><<<get_grid_size(sites), BLOCK_SIZE, 0, stream>>>(
+    bridge_cuda::gamma5_kernel<float><<<bridge_cuda::grid_size_for(sites, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
         d_out, d_in, sites, Ls, reflect
     );
 }
@@ -402,7 +396,7 @@ void bridge_cuda_mdwf_fifth_f64(
     const double* d_z, double a2, double y2,
     int sites, int Ls, double mass, int dagger, cudaStream_t stream)
 {
-    bridge_cuda::mdwf_fifth_kernel<double><<<get_grid_size(sites), BLOCK_SIZE, 0, stream>>>(
+    bridge_cuda::mdwf_fifth_kernel<double><<<bridge_cuda::grid_size_for(sites, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
         d_out, d_x, d_z, sites, Ls, static_cast<double>(mass),
         static_cast<double>(a1), static_cast<double>(y1), static_cast<double>(a2), static_cast<double>(y2), dagger
     );
@@ -422,7 +416,7 @@ void bridge_cuda_even_odd_copy_f64(
 void bridge_cuda_gamma5_f64(
     double* d_out, const double* d_in, int sites, int Ls, int reflect, cudaStream_t stream)
 {
-    bridge_cuda::gamma5_kernel<double><<<get_grid_size(sites), BLOCK_SIZE, 0, stream>>>(
+    bridge_cuda::gamma5_kernel<double><<<bridge_cuda::grid_size_for(sites, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
         d_out, d_in, sites, Ls, reflect
     );
 }
@@ -432,7 +426,7 @@ void bridge_cuda_fifth_gemm_f32(
     int sites, int Ls, cudaStream_t stream)
 {
     int blocks = (sites + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize;
-    int grid = get_grid_size(blocks * bridge_cuda::FifthColumns);
+    int grid = bridge_cuda::grid_size_for(blocks * bridge_cuda::FifthColumns, BLOCK_SIZE);
     // The padded matrix: 8 EightRowTiles rows of m_row_stride reals.
     int eight_row_tiles = (2 * Ls + 7) / 8, m_row_stride = (2 * Ls + 3) / 4 * 4;
     size_t shared = static_cast<size_t>(8 * eight_row_tiles * m_row_stride) * sizeof(float);

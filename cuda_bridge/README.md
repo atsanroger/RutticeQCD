@@ -20,7 +20,7 @@ cuda_bridge/
 │   │   ├── alloc.cuh             # Allocations that give back what the memory pool keeps if refused; the current device
 │   │   ├── constant.h            # NColor, Nd, the warp size
 │   │   ├── types.h               # Geometry, CommInfo (several processes), parameter structs
-│   │   ├── aosoa.cuh             # Blocks of 32 sites; GridStride
+│   │   ├── field_layout.cuh      # Blocks of 32 sites; GridStride
 │   │   ├── su3.cuh               # SU(3) products and the third row from the first two
 │   │   └── gamma.cuh             # gamma matrices, chiral projections
 │   ├── fermion/
@@ -109,7 +109,7 @@ Conventions:
 
 - All public symbols are `extern "C"` with the prefix `bridge_cuda_*` (`include/bridge_cuda.h`);
   the kernels are templates in `namespace bridge_cuda`.
-- Fields are in blocks of 32 sites (`base/aosoa.cuh`); a field on one parity has site
+- Fields are in blocks of 32 sites (`base/field_layout.cuh`); a field on one parity has site
   (x, y, z, t) at x/2 + (nx/2)(y + ny (z + nz t)).
 - Reductions (plaquette, norms, dot products) are deterministic tree reductions, and no kernel
   uses atomics. The linear algebra of sets of vectors (`linalg/blas.cu`) reduces in two stages

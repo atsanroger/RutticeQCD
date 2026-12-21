@@ -1310,7 +1310,7 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   mask of neighbor terms. SAP masks the terms that leave a block at run time, so on 4⁴ blocks
   about a quarter of the loads go unused (estimate). Loading under the test may also lose the
   overlap of the four loads; measure the SAP time both ways before changing it.
-- **The kernels index a vector with an int** (`aosoa.cuh`), so one vector holds at most 2^31
+- **The kernels index a vector with an int** (`field_layout.cuh`), so one vector holds at most 2^31
   reals: 8.9e7 five-dimensional sites, e.g. less than 48³×96 at Ls 12 on the whole lattice.
   `DeviceSpinor::new` refuses a larger field. Indexing with `size_t` lifts it at the cost of
   registers; measure `hop_gemm_kernel` (168 in double) before changing it.

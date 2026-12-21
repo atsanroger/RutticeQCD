@@ -11,7 +11,7 @@
 //
 // A field with Ls spinors per site is, in every block of 32 sites, 2 Ls rows of 384 reals,
 // one after the other: row 2 s + h holds the upper (h = 0) or lower (h = 1) two spin
-// components of the spinors at s of the 32 sites (base/aosoa.cuh). In the Dirac
+// components of the spinors at s of the 32 sites (base/field_layout.cuh). In the Dirac
 // representation gamma_5 exchanges the upper and the lower components, so P+ and P- are
 // combinations of the two rows of an s, and every operator of the form
 //

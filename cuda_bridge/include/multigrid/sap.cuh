@@ -3,7 +3,7 @@
 
 #include "../base/types.h"
 #include "../base/constant.h"
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include "../fermion/hops.cuh"
 #include <cuda_runtime.h>
 

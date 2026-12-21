@@ -2,7 +2,7 @@
 #define BRIDGE_CUDA_FERMION_CLOVER_CUH
 
 #include "../base/types.h"
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include "../base/su3.cuh"
 #include "../base/gamma.cuh"
 #include "hops.cuh"

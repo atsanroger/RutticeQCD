@@ -1,7 +1,7 @@
 #ifndef BRIDGE_CUDA_FERMION_CLOVER_LINKS_CUH
 #define BRIDGE_CUDA_FERMION_CLOVER_LINKS_CUH
 
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include "../base/gamma.cuh"
 #include "../gauge/links.cuh"
 

@@ -416,7 +416,7 @@ Links and fields of matrices (staples, $\Sigma$, forces) are whole $3\times3$ co
 The kernels of this section, the clover kernels of Sec.~3 (\code{clover\_blocks},
 \code{clover\_insertion}, \code{clover\_leaves}) and \code{hop\_force} of Sec.~4 treat their
 elements (a link, a site, or a pair of a site and a sign) independently. Each walks them by the
-grid-stride loop \code{GridStride} of \code{base/aosoa.cuh}: thread $t$ of a grid of $T$ threads
+grid-stride loop \code{GridStride} of \code{base/field\_layout.cuh}: thread $t$ of a grid of $T$ threads
 takes elements $t, t+T, t+2T,\dots$. The grid is capped at $2^{18}$ threads (1024 blocks of 256,
 the cap of the BLAS kernels), so on a large lattice one thread takes several elements;
 consecutive threads still take consecutive elements, so the reads of a warp stay coalesced.

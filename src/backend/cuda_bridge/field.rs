@@ -74,7 +74,7 @@ impl<T: DeviceReal> DeviceSpinor<T> {
                 lat.num_sites() / 2
             }
         };
-        // The kernels index a vector with an int (aosoa.cuh).
+        // The kernels index a vector with an int (field_layout.cuh).
         let floats = padded(sites) * ls * SPINOR;
         assert!(
             floats <= i32::MAX as usize,

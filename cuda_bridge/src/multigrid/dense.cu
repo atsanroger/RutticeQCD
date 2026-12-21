@@ -4,11 +4,10 @@
 
 #include "bridge_cuda.h"
 #include "base/alloc.cuh"
-#include "base/aosoa.cuh"
+#include "base/field_layout.cuh"
 #include <cublas_v2.h>
 #include <cuComplex.h>
 #include <cusolverDn.h>
-#include <algorithm>
 
 namespace {
 
@@ -48,9 +47,6 @@ cublasHandle_t blas(cudaStream_t stream)
 }
 
 constexpr int THREADS = 256;
-
-// The blocks of a launch over n elements by GridStride, capped (a thread may take several).
-inline int get_grid_size(size_t n) { return static_cast<int>(std::min<size_t>((n + THREADS - 1) / THREADS, 1024)); }
 
 __global__ void identity_kernel(cuDoubleComplex* b, int n)
 {
@@ -133,7 +129,7 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaS
         result = -1;
         goto done;
     }
-    identity_kernel<<<get_grid_size(count), THREADS, 0, stream>>>(inverse, n);
+    identity_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(inverse, n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZgetrf_bufferSize(handle, n, n, lu, n, &lwork);
     if (status != CUSOLVER_STATUS_SUCCESS) { result = -100 - static_cast<int>(status); goto done; }
@@ -185,7 +181,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
         result = -1;
         goto done;
     }
-    hermitian_part_kernel<<<get_grid_size(count), THREADS, 0, stream>>>(h, reinterpret_cast<const cuDoubleComplex*>(d_a), n);
+    hermitian_part_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(h, reinterpret_cast<const cuDoubleComplex*>(d_a), n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZheevd_bufferSize(eig, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
                                          n, h, n, lambda, &lwork);
@@ -200,7 +196,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
     // h now holds the eigenvectors V (columns): out = (V w) V^dag. If heevd failed (its info
     // not zero), this runs on what it left; the status reports the failure.
     weights_kernel<<<1, 1, 0, stream>>>(weights, lambda, n, cutoff);
-    scale_columns_kernel<<<get_grid_size(count), THREADS, 0, stream>>>(scaled, h, weights, n);
+    scale_columns_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(scaled, h, weights, n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     blas_status = cublasZgemm(gemm, CUBLAS_OP_N, CUBLAS_OP_C, n, n, n, &one, scaled, n, h, n, &zero,
                               reinterpret_cast<cuDoubleComplex*>(d_out), n);

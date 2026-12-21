@@ -1,7 +1,7 @@
 #ifndef BRIDGE_CUDA_GAUGE_STOUT_CUH
 #define BRIDGE_CUDA_GAUGE_STOUT_CUH
 
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include "../base/constant.h"
 #include <cuda_runtime.h>
 

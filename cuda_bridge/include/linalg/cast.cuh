@@ -2,7 +2,7 @@
 #define BRIDGE_CUDA_LINALG_CAST_CUH
 
 #include "../base/types.h"
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include <cuda_runtime.h>
 
 namespace bridge_cuda {

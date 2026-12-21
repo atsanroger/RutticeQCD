@@ -2,7 +2,7 @@
 #define BRIDGE_CUDA_LINALG_BLAS_CUH
 
 #include "../base/types.h"
-#include "../base/aosoa.cuh"
+#include "../base/field_layout.cuh"
 #include <cuda_runtime.h>
 
 namespace bridge_cuda {
@@ -27,19 +27,15 @@ __global__ void blas_scal_kernel(Float* __restrict__ x, BlasCoefficients<Float> 
     }
 }
 
-// The kernels below take fields of complex numbers in blocks of WarpSize: the real parts of WarpSize
-// numbers, then their imaginary parts (every field of base/aosoa.cuh is such). `pairs` is
-// the number of complex numbers of a vector, a multiple of WarpSize.
-__device__ __forceinline__ size_t blas_real_index(size_t pair) {
-    return (pair / WarpSize) * 2 * WarpSize + pair % WarpSize;
-}
+// The kernels below see every field as complex numbers (real_part_index). `pairs` is the number
+// of complex numbers of a vector, a multiple of WarpSize.
 
 // y_v += a_v x_v, a complex
 template <typename Float>
 __global__ void blas_caxpy_kernel(Float* __restrict__ y, const Float* __restrict__ x, BlasCoefficients<Float> a, int pairs, int vectors) {
     const size_t all = static_cast<size_t>(pairs) * vectors;
     for (size_t p : GridStride(all)) {
-        const size_t kr = blas_real_index(p), ki = kr + WarpSize;
+        const size_t kr = real_part_index(p), ki = kr + WarpSize;
         const Float ar = a.re[p / pairs], ai = a.im[p / pairs];
         const Float xr = x[kr], xi = x[ki];
         y[kr] += ar * xr - ai * xi;
@@ -52,7 +48,7 @@ template <typename Float>
 __global__ void blas_caypx_kernel(Float* __restrict__ y, const Float* __restrict__ x, BlasCoefficients<Float> a, int pairs, int vectors) {
     const size_t all = static_cast<size_t>(pairs) * vectors;
     for (size_t p : GridStride(all)) {
-        const size_t kr = blas_real_index(p), ki = kr + WarpSize;
+        const size_t kr = real_part_index(p), ki = kr + WarpSize;
         const Float ar = a.re[p / pairs], ai = a.im[p / pairs];
         const Float yr = y[kr], yi = y[ki];
         y[kr] = ar * yr - ai * yi + x[kr];
@@ -73,7 +69,7 @@ template <typename Op>
 __global__ void blas_map_kernel(Op op, int pairs, int vectors) {
     const size_t all = static_cast<size_t>(pairs) * vectors;
     for (size_t p : GridStride(all)) {
-        const size_t kr = blas_real_index(p);
+        const size_t kr = real_part_index(p);
         op(static_cast<int>(p / pairs), kr, kr + WarpSize);
     }
 }
@@ -90,7 +86,7 @@ __global__ void blas_reduce_kernel(Op op, double* __restrict__ block_sums, int p
     #pragma unroll
     for (int q = 0; q < NQ; ++q) acc[q] = 0.0;
     for (int p = b * blockDim.x + tid; p < pairs; p += blockDim.x * per) {
-        const size_t kr = static_cast<size_t>(v) * 2 * pairs + blas_real_index(p);
+        const size_t kr = static_cast<size_t>(v) * 2 * pairs + real_part_index(p);
         op(v, kr, kr + WarpSize, acc);
     }
     #pragma unroll
@@ -153,7 +149,7 @@ __global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* _
     #pragma unroll
     for (int q = 0; q < NQ; ++q) acc[q] = 0.0;
     for (int p = b * BLOCK_SIZE + threadIdx.x; p < pairs; p += BLOCK_SIZE * per) {
-        const size_t kr = blas_real_index(p), ki = kr + WarpSize;
+        const size_t kr = real_part_index(p), ki = kr + WarpSize;
         double xr[GramTile], xi[GramTile];
         #pragma unroll
         for (int a = 0; a < GramTile; ++a) {
@@ -358,7 +354,7 @@ constexpr int RotateVectors = 32;
 template <typename Float>
 __global__ void blas_rotate_kernel(Float* __restrict__ x, const double* __restrict__ c, int pairs, int n) {
     for (size_t p : GridStride(pairs)) {
-        const size_t kr = blas_real_index(p), ki = kr + WarpSize;
+        const size_t kr = real_part_index(p), ki = kr + WarpSize;
         Float re[RotateVectors], im[RotateVectors];
         for (int i = 0; i < n; ++i) {
             re[i] = x[static_cast<size_t>(i) * 2 * pairs + kr];
@@ -384,7 +380,7 @@ template <typename Float>
 __global__ void blas_combine_kernel(Float* __restrict__ out, const Float* __restrict__ x, const double* __restrict__ c,
                                     int pairs, int n_in, int n_out, int j0, int count) {
     for (size_t p : GridStride(pairs)) {
-        const size_t kr = blas_real_index(p), ki = kr + WarpSize;
+        const size_t kr = real_part_index(p), ki = kr + WarpSize;
         Float zr[RotateVectors], zi[RotateVectors];
         for (int j = 0; j < count; ++j) zr[j] = zi[j] = 0;
         for (int i = 0; i < n_in; ++i) {

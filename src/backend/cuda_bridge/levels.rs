@@ -551,7 +551,7 @@ fn dense_apply_here<T: LevelReal>(
     );
     let out = r.zeros_like();
     // SAFETY: the fields of the last level have the layout of one site of all their complex
-    // numbers (`coarse_index` of q = X dim + k), and m is n × n.
+    // numbers (`real_part_index` of q = X dim + k), and m is n × n.
     unsafe { T::dense_apply(out.data.ptr, r.data.ptr, m.ptr, n as i32, r.vectors as i32) };
     out
 }
