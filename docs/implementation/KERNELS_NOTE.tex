@@ -717,6 +717,12 @@ columns $(2\ell,2\ell+1),(2\ell+64,\dots)$, so a warp reads a row of a matrix as
 16-byte words. The fields at $X$ and its 8 neighbors are read once into shared memory. The sum of
 a row is the lanes' parts added by a fixed butterfly, so the result does not depend on timing.
 
+\textbf{A list of sites.} On several processes the pass with hops may take a list of sites; block
+$b$ then computes site $\text{list}[b]$. The sites whose neighbors are all local are computed while
+the neighbor copies travel, the others after them (MULTI\_GPU\_NOTE). The pass without hops never
+reads the list. In double precision that pass runs at its register cap of 48, and with the list
+ptxas reports 16 bytes of spill stores in place of 4.
+
 \textbf{Registers.} The pass without hops is a kernel of its own. Carrying the registers of the
 eight unrolled links (128 against about 80) lowers its occupancy from 35 to 24\%, and it takes
 18\% longer. With hops, \code{\_\_launch\_bounds\_\_} caps the kernel at 85 registers, three blocks

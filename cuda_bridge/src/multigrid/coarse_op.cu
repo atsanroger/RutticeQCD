@@ -12,16 +12,21 @@ namespace {
                                const Float* d_diag, const Float* d_links, const Float* d_inverse,
                                const unsigned* d_neighbor_sites, const unsigned* d_odd,
                                int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
-                               const Float* d_neighbor_copies, int n_neighbor_copies, cudaStream_t stream)
+                               const Float* d_neighbor_copies, int n_neighbor_copies,
+                               const unsigned* d_sites, int n_sites, cudaStream_t stream)
     {
+        // A list of no sites launches nothing (a grid of no blocks is an error). Only the pass
+        // with the hops reads the list.
+        const int blocks = (Hops && d_sites != nullptr) ? n_sites : n_coarse;
+        if (blocks == 0) return;
         const size_t shared = bridge_cuda::coarse_apply_shared<Float>(dim, Hops);
         static bridge_cuda::Allowed allowed;
         bridge_cuda::allow_shared(bridge_cuda::coarse_apply_kernel<Float, Hops>, shared, allowed);
-        dim3 grid(n_coarse, vectors);
+        dim3 grid(blocks, vectors);
         const int threads = bridge_cuda::WarpSize * bridge_cuda::coarse_apply_warps(dim);
         bridge_cuda::coarse_apply_kernel<Float, Hops><<<grid, threads, shared, stream>>>(
             d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse, d_neighbor_sites, d_odd,
-            n_coarse, dim, even_odd, minus ? -1 : 1, gamma5, d_neighbor_copies, n_neighbor_copies);
+            n_coarse, dim, even_odd, minus ? -1 : 1, gamma5, d_neighbor_copies, n_neighbor_copies, d_sites);
     }
 
     // The exact adjoint of a coarse operator applied from its own blocks (coarse_adjoint_apply_kernel),
@@ -45,16 +50,17 @@ namespace {
                             const Float* d_diag, const Float* d_links, const Float* d_inverse,
                             const unsigned* d_neighbor_sites, const unsigned* d_odd,
                             int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
-                            cudaStream_t stream, const Float* d_neighbor_copies = nullptr, int n_neighbor_copies = 0)
+                            cudaStream_t stream, const Float* d_neighbor_copies = nullptr, int n_neighbor_copies = 0,
+                            const unsigned* d_sites = nullptr, int n_sites = 0)
     {
         if (d_hops_of != nullptr) {
             coarse_apply_launch_as<Float, true>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
                                                d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors,
-                                               d_neighbor_copies, n_neighbor_copies, stream);
+                                               d_neighbor_copies, n_neighbor_copies, d_sites, n_sites, stream);
         } else {
             coarse_apply_launch_as<Float, false>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
                                                 d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors,
-                                                d_neighbor_copies, n_neighbor_copies, stream);
+                                                d_neighbor_copies, n_neighbor_copies, d_sites, n_sites, stream);
         }
     }
 }
@@ -76,11 +82,12 @@ void bridge_cuda_coarse_apply_comm_f32(
     const float* d_diag, const float* d_links, const float* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
-    const float* d_neighbor_copies, int n_neighbor_copies, cudaStream_t stream)
+    const float* d_neighbor_copies, int n_neighbor_copies, const unsigned* d_sites, int n_sites,
+    cudaStream_t stream)
 {
     coarse_apply_launch<float>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
                               d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream,
-                              d_neighbor_copies, n_neighbor_copies);
+                              d_neighbor_copies, n_neighbor_copies, d_sites, n_sites);
 }
 
 void bridge_cuda_coarse_gather_f32(float* d_buf, const float* d_field, const unsigned* d_sites, int n, int n_coarse,
@@ -120,11 +127,12 @@ void bridge_cuda_coarse_apply_comm_f64(
     const double* d_diag, const double* d_links, const double* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
     int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
-    const double* d_neighbor_copies, int n_neighbor_copies, cudaStream_t stream)
+    const double* d_neighbor_copies, int n_neighbor_copies, const unsigned* d_sites, int n_sites,
+    cudaStream_t stream)
 {
     coarse_apply_launch<double>(d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse,
                               d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream,
-                              d_neighbor_copies, n_neighbor_copies);
+                              d_neighbor_copies, n_neighbor_copies, d_sites, n_sites);
 }
 
 void bridge_cuda_coarse_gather_f64(double* d_buf, const double* d_field, const unsigned* d_sites, int n, int n_coarse,

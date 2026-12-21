@@ -37,6 +37,10 @@ namespace bridge_cuda {
 // (Gamma_5 applied); the eight links of a row are read before they are used. The sum of a row
 // is the lanes' parts added in a fixed order (the butterfly of coarse_apply_sum), so the result
 // does not depend on timing. out must be none of the fields. dim is even.
+// With the hops and d_sites the blocks take the sites d_sites[blockIdx.x] in place of blockIdx.x
+// (a pass without the hops reads no neighbor copy and takes every site): a list of
+// some of the sites, so that the sites whose hops read no neighbor copy are computed while the
+// copies travel and the others after (each site by one block, the same sums in the same order).
 // Shared memory: coarse_apply_shared(dim, hops) bytes.
 // -------------------------------------------------------------------------
 
@@ -89,14 +93,16 @@ __global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps, Hops ? 3 : 5) 
     const unsigned* __restrict__ d_odd,
     int n_coarse, int dim,
     int even_odd, Float sign, int gamma5,
-    const Float* __restrict__ d_neighbor_copies = nullptr, int n_neighbor_copies = 0)
+    const Float* __restrict__ d_neighbor_copies = nullptr, int n_neighbor_copies = 0,
+    const unsigned* __restrict__ d_sites = nullptr)
 {
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     Float* sum = reinterpret_cast<Float*>(dynamic_shmem);
 
     // Site s (0: X, 1 + dir: the neighbor of hop dir): re at fields[2 s dim + col], im dim further.
     Float* fields = sum + 2 * dim;
-    const int X = blockIdx.x;
+    // Without the hops the list is not read: that kernel runs at its register cap.
+    const int X = (Hops && d_sites != nullptr) ? static_cast<int>(d_sites[blockIdx.x]) : blockIdx.x;
     const int lane = threadIdx.x % WarpSize;
     const int warp = threadIdx.x / WarpSize;
     const int warps = blockDim.x / WarpSize;

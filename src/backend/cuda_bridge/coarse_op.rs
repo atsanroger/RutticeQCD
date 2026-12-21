@@ -499,9 +499,9 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         let flops = 8.0 * d * d * n_matrices * sites * v;
         let bytes = (2.0 * d * d * n_matrices + 2.0 * d * (read + 1.0) * v) * sites * size as f64;
         crate::meter::add(crate::meter::Work::Coarse, size, flops, bytes);
-        // On several processes the hops read the neighbor copies of the field they act on.
+        // On several processes the hops read the neighbor copies of the field they act on: the
+        // sites whose hops read none are computed while the copies travel, the others after.
         if let (Some(copies), Some((h, minus))) = (&self.neighbor_copies, hops_of) {
-            let received = copies.of(h);
             let sizes = [
                 self.sites as i32,
                 self.dim as i32,
@@ -510,24 +510,40 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
                 i32::from(gamma5),
                 out.vectors as i32,
             ];
-            // SAFETY: as below; the neighbor copies a coarse field of `neighbor_copy_sites` sites with the vectors of
-            // `h`, which the tables index from `sites` on.
-            unsafe {
-                T::coarse_apply_comm(
-                    out.data.ptr,
-                    field(base),
-                    field(diag_of),
-                    h.data.ptr.cast_const(),
-                    self.diag.ptr,
-                    self.links.ptr,
-                    matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
-                    self.neighbor_sites.ptr,
-                    self.odd.ptr,
-                    sizes,
-                    received.ptr.cast_const(),
-                    copies.neighbor_copy_sites as i32,
-                );
-            }
+            let out_ptr = out.data.ptr;
+            let launch = |(table, n): &super::coarse_neighbor_copies::SiteList,
+                          received: *const T,
+                          received_sites: usize| {
+                let Some(table) = table else { return };
+                // SAFETY: as below; `table` holds `n` sites below `sites`. The neighbor copies
+                // are a coarse field of `received_sites` sites with the vectors of `h`, which
+                // the tables index from `sites` on; null for the inside, whose hops read none.
+                unsafe {
+                    T::coarse_apply_comm(
+                        out_ptr,
+                        field(base),
+                        field(diag_of),
+                        h.data.ptr.cast_const(),
+                        self.diag.ptr,
+                        self.links.ptr,
+                        matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
+                        self.neighbor_sites.ptr,
+                        self.odd.ptr,
+                        sizes,
+                        received,
+                        received_sites as i32,
+                        table.ptr.cast_const(),
+                        *n as i32,
+                    );
+                }
+            };
+            let sites = copies.sites_of(parity);
+            let received = copies.of(h, || launch(&sites.inside, std::ptr::null(), 0));
+            launch(
+                &sites.edge,
+                received.ptr.cast_const(),
+                copies.neighbor_copy_sites,
+            );
             return;
         }
         // SAFETY: fields of the shape of `out`, which is none of them (it is borrowed

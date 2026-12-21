@@ -10,6 +10,16 @@ use super::coarse::DeviceTable;
 /// The precision and the number of vectors of the fields whose exchanges `CoarseNeighborCopies` keeps.
 type KeptKey = (std::any::TypeId, usize);
 
+/// Site numbers on the device and how many; none for an empty list.
+pub(super) type SiteList = (Option<DeviceTable>, usize);
+
+/// The sites of a pass of the coarse operator, split by whether their hops read a neighbor
+/// copy: `inside` (computed while the copies travel) and `edge` (after they arrived).
+pub(super) struct PassSites {
+    pub(super) inside: SiteList,
+    pub(super) edge: SiteList,
+}
+
 /// The neighbor copies of a coarse lattice cut between processes: for the hops of its sites on a face,
 /// the sites of the neighboring process across it, numbered from `sites` on in the tables of
 /// the operator (`coarse_apply_kernel` reads them from a field of their own). A face's sites
@@ -28,6 +38,8 @@ pub(super) struct CoarseNeighborCopies {
     pub(super) neighbor_copy_coords: Vec<[usize; ND]>,
     /// The buffers of the exchanges and the neighbor copies, for each precision and number of vectors.
     kept: RefCell<Vec<(KeptKey, Box<dyn std::any::Any>)>>,
+    /// The sites of the passes over all sites, the even and the odd ones (`sites_of`).
+    passes: [PassSites; 3],
 }
 
 impl CoarseNeighborCopies {
@@ -94,6 +106,26 @@ impl CoarseNeighborCopies {
         if lat.comm.size() == 1 {
             return Ok((neighbor_sites, None));
         }
+        // A pass over one parity computes the sites of the other one too (it sets them to
+        // zero, coarse_apply_kernel): they read nothing and go with the inside.
+        let reads_copy =
+            |x: usize| (0..2 * ND).any(|f| neighbor_sites[f * sites + x] as usize >= sites);
+        let odd = |x: usize| lat.global_coords(x).iter().sum::<usize>() % 2 == 1;
+        let list = |keep: &dyn Fn(usize) -> bool| -> Result<SiteList, CudaError> {
+            let s: Vec<u32> = (0..sites).filter(|&x| keep(x)).map(|x| x as u32).collect();
+            let table = (!s.is_empty())
+                .then(|| DeviceTable::from_host(&s))
+                .transpose()?;
+            Ok((table, s.len()))
+        };
+        let pass = |parity: Option<bool>| -> Result<PassSites, CudaError> {
+            let on = |x: usize| parity.is_none_or(|p| odd(x) == p);
+            Ok(PassSites {
+                inside: list(&|x| !on(x) || !reads_copy(x))?,
+                edge: list(&|x| on(x) && reads_copy(x))?,
+            })
+        };
+        let passes = [pass(None)?, pass(Some(false))?, pass(Some(true))?];
         let send_host = send.clone();
         let send = send
             .iter()
@@ -114,6 +146,7 @@ impl CoarseNeighborCopies {
                 neighbor_copy_sites: count.iter().sum(),
                 neighbor_copy_coords,
                 kept: RefCell::new(Vec::new()),
+                passes,
             }),
         ))
     }
@@ -146,12 +179,19 @@ impl CoarseNeighborCopies {
         copies
     }
 
+    /// The sites of a pass over `parity` (-1 all, 0 even, 1 odd).
+    pub(super) fn sites_of(&self, parity: i32) -> &PassSites {
+        &self.passes[(parity + 1) as usize]
+    }
+
     /// The neighbor copies of `field`: its faces gathered, exchanged with the neighboring processes,
-    /// and placed, a coarse field of `neighbor_copy_sites` sites. The buffers are kept for each number of
-    /// vectors and precision (a coarse solve exchanges hundreds of times).
+    /// and placed, a coarse field of `neighbor_copy_sites` sites; `between` is launched while the
+    /// faces travel. The buffers are kept for each number of vectors and precision (a coarse
+    /// solve exchanges hundreds of times).
     pub(super) fn of<T: DeviceReal>(
         &self,
         field: &DeviceCoarse<T>,
+        between: impl FnOnce(),
     ) -> std::cell::RefMut<'_, DeviceBuffer<T>> {
         let (dim, vectors) = (field.dim, field.vectors);
         let reals = |n: usize| vectors * DeviceCoarse::<T>::reals_of(n.max(1), dim);
@@ -190,7 +230,7 @@ impl CoarseNeighborCopies {
                 }
             }
         }
-        faces.exchange();
+        faces.exchange(between);
         for (f, buf) in faces.recv.iter().enumerate() {
             if let Some(buf) = buf {
                 // SAFETY: what arrived is a coarse field of `count[f]` sites; the neighbor copies one of

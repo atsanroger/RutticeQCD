@@ -391,6 +391,15 @@ faces of the input are gathered, exchanged and placed at those indices of a sepa
 The vectors keep only local sites, so an inner product is a local sum followed by a sum over
 processes.
 
+As for the fine hops, a site whose eight neighbors are local is computed while the copies travel.
+The table splits the sites of each pass (all sites, the even ones, the odd ones) into two lists:
+\emph{inside}, the sites with $N[d][X]<n_{\text{sites}}$ for every $d$, and \emph{edge}, the others.
+The kernel takes a list and computes site $\text{list}[b]$ in block $b$. A pass over one parity
+sets the sites of the other parity to zero; these sites read nothing, so they go with the inside.
+Each site is computed by one block of one kernel, with the sums of the kernel over the whole
+lattice, so the result is that of one launch bit for bit. On a small coarse lattice every site may
+be on the edge; an empty list launches nothing.
+
 \subsection{The exact adjoint}
 
 For $(Av)(X)=A(X)v(X)+\sum_d B_d(X)\,v(N[d][X])$:

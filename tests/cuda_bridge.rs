@@ -3476,7 +3476,11 @@ fn coarse_results(
             1 => coarse.apply(&mut out, &c, true),
             2 => adjoint.apply(&mut out, &c, false),
             _ => {
+                // `out` and the scratch hold values before: a pass over one parity sets the
+                // sites of the other to zero, on several processes as on one.
                 let mut odd = c.zeros_like();
+                odd.copy_from(&c);
+                out.copy_from(&c);
                 coarse.schur(&mut out, &c, &mut odd);
             }
         }

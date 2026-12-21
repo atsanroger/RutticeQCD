@@ -143,7 +143,8 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
     ///
     /// # Safety
     /// As `DeviceReal::coarse_apply`; `neighbor_copies` a coarse field of `neighbor_copy_sites` sites and as many
-    /// vectors, which the neighbors `>= sites` index.
+    /// vectors, which the neighbors `>= sites` index (null if no site of the list reads one);
+    /// `sites` null (every site) or `n_sites` site numbers below `n_coarse`.
     #[allow(clippy::too_many_arguments)]
     unsafe fn coarse_apply_comm(
         out: *mut Self,
@@ -158,6 +159,8 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         sizes: [i32; 6],
         neighbor_copies: *const Self,
         neighbor_copy_sites: i32,
+        sites: *const u32,
+        n_sites: i32,
     );
     /// `bridge_cuda_coarse_gather` and `bridge_cuda_coarse_place`.
     ///
@@ -222,6 +225,8 @@ macro_rules! comm_real {
                 vectors: i32,
                 neighbor_copies: *const $t,
                 neighbor_copy_sites: i32,
+                sites: *const u32,
+                n_sites: i32,
                 stream: *mut c_void,
             );
             fn $gather(
@@ -338,6 +343,8 @@ macro_rules! comm_real {
                 [n_coarse, dim, parity, minus, gamma5, vectors]: [i32; 6],
                 neighbor_copies: *const $t,
                 neighbor_copy_sites: i32,
+                sites: *const u32,
+                n_sites: i32,
             ) {
                 $pass(
                     out,
@@ -357,6 +364,8 @@ macro_rules! comm_real {
                     vectors,
                     neighbor_copies,
                     neighbor_copy_sites,
+                    sites,
+                    n_sites,
                     STREAM,
                 )
             }
@@ -1123,14 +1132,15 @@ impl<T: DeviceReal> Faces<T> {
         }
     }
 
-    /// What is in `send` to the neighbors, into `recv` from them.
-    pub(super) fn exchange(&mut self) {
+    /// What is in `send` to the neighbors, into `recv` from them; `between` launches the work
+    /// that needs neither while the faces travel.
+    pub(super) fn exchange(&mut self, between: impl FnOnce()) {
         travel(
             &mut self.transport,
             &self.send,
             &self.recv,
             &self.neighbor_ranks,
-            || {},
+            between,
         );
     }
 }

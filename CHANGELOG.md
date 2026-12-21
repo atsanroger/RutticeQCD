@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The coarse operator on several processes computes the sites whose hops read no neighbor copy
+  while the copies travel, and the others after them, as the fine hops do: the table of the
+  copies splits the sites of each pass (all, even, odd) into an inside and an edge list
+  (`PassSites`), the sites of the other parity of an even-odd pass with the inside (they are set
+  to zero), and `bridge_cuda_coarse_apply_comm` takes a list of sites (`d_sites`, `n_sites`; an
+  empty list launches nothing). Each site is still computed by one block of one kernel, so the
+  results are those of one launch bit for bit. The pass without hops does not read the list
+  (it runs at its register cap); ptxas reports the same registers and spills for every kernel.
+  The test of the coarse lattice on several processes starts the Schur complement from fields
+  that hold values, so that a site left out of both lists fails it.
 - The split basis of the domain-wall multigrid is chosen in the parameter file,
   `MultiGrid.basis : Split` (default `Shared`), on the CPU and the device, in propagator runs and
   HMC; `RUTTICE_DSYM` and `RUTTICE_SPLIT`, which chose it before, stop a run with the key to
