@@ -108,8 +108,6 @@ extern "C" {
         kind: i32,
         stream: *mut c_void,
     ) -> i32;
-    pub(super) fn cudaHostRegister(ptr: *mut c_void, bytes: usize, flags: u32) -> i32;
-    pub(super) fn cudaHostUnregister(ptr: *mut c_void) -> i32;
     pub(super) fn cudaEventSynchronize(event: *mut c_void) -> i32;
     pub(super) fn cudaStreamSynchronize(stream: *mut c_void) -> i32;
     pub(super) fn cudaMemset(ptr: *mut c_void, value: i32, bytes: usize) -> i32;

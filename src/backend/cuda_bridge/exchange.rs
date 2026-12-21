@@ -636,6 +636,12 @@ mod nccl {
         static MADE: RefCell<Made> = const { RefCell::new(None) };
     }
 
+    /// Drops this thread's communicator (`release_exchanges`).
+    #[cfg(feature = "mpi")]
+    pub(in super::super) fn release() {
+        MADE.with(|made| made.borrow_mut().take());
+    }
+
     impl Nccl {
         /// The communicator of the processes of `comm` (every one of them calls this), none if
         /// NCCL fails on any of them (several processes on one device, or several ranks of a
@@ -797,9 +803,9 @@ enum Transport<T> {
 ///
 /// The host waits once, for the copies off the device, and only after the caller has launched
 /// the bulk on the default stream; the copies back are waited for by the default stream, not
-/// by the host. The host buffers of a transport kept for many exchanges are pinned in place,
-/// so that the copies run at the speed of the bus; where the driver refuses (a buffer that
-/// shares a page with one pinned already) the copies are slower and still right.
+/// by the host. The copies over the bus go through pinned buffers of the transport
+/// (`PinnedHost`), so that they run at the speed of the bus; the faces move between those and
+/// the buffers of `Comm` by a copy on the host.
 struct HostTransport<T> {
     buffers: Box<dyn CommBuffers<T>>,
     /// The stream of the copies, which does not wait for the default stream by itself
@@ -810,14 +816,14 @@ struct HostTransport<T> {
     packed: *mut c_void,
     copied_off: *mut c_void,
     copied_back: *mut c_void,
-    /// The host ranges pinned by `cudaHostRegister`, unpinned on drop.
-    pinned: Vec<*mut c_void>,
+    /// Pinned buffers of the faces sent and received, one of each per face.
+    send_pinned: Vec<PinnedHost<T>>,
+    recv_pinned: Vec<PinnedHost<T>>,
 }
 
 impl<T: DeviceReal> HostTransport<T> {
-    /// The copies of `buffers`, whose faces have `len` reals; `pin` for a transport kept for
-    /// many exchanges.
-    fn new(mut buffers: Box<dyn CommBuffers<T>>, len: &[usize; FACES], pin: bool) -> Self {
+    /// The copies of `buffers`, whose faces have `len` reals.
+    fn new(buffers: Box<dyn CommBuffers<T>>, len: &[usize; FACES]) -> Self {
         let (mut stream, mut packed, mut copied_off, mut copied_back) = (
             std::ptr::null_mut(),
             std::ptr::null_mut(),
@@ -832,41 +838,16 @@ impl<T: DeviceReal> HostTransport<T> {
             must(check(cudaEventCreateWithFlags(&mut copied_off, 2)));
             must(check(cudaEventCreateWithFlags(&mut copied_back, 2)));
         }
-        let mut pinned = Vec::new();
-        if pin {
-            let size = std::mem::size_of::<T>();
-            let mut ranges: Vec<(*mut c_void, usize)> = Vec::new();
-            for face in 0..FACES {
-                if len[face] > 0 {
-                    ranges.push((
-                        buffers.send_buffer(face).as_mut_ptr().cast(),
-                        len[face] * size,
-                    ));
-                    // Pinning does not write the buffer.
-                    ranges.push((
-                        buffers.recv_buffer(face).as_ptr().cast_mut().cast(),
-                        len[face] * size,
-                    ));
-                }
-            }
-            for (ptr, bytes) in ranges {
-                // SAFETY: a host range of `bytes` bytes owned by `buffers`, which keeps it in
-                // place until it is dropped (`CommBuffers`), after `drop` below has unpinned it.
-                if unsafe { cudaHostRegister(ptr, bytes, 0) } == 0 {
-                    pinned.push(ptr);
-                } else {
-                    // SAFETY: no arguments; the refusal is not an error of the kernels.
-                    unsafe { cudaGetLastError() };
-                }
-            }
-        }
+        let pinned =
+            || -> Vec<PinnedHost<T>> { len.iter().map(|&n| must(PinnedHost::new(n))).collect() };
         Self {
             buffers,
             stream,
             packed,
             copied_off,
             copied_back,
-            pinned,
+            send_pinned: pinned(),
+            recv_pinned: pinned(),
         }
     }
 
@@ -886,7 +867,7 @@ impl<T: DeviceReal> HostTransport<T> {
         }
         for (face, buf) in send.iter().enumerate() {
             if let Some(send) = buf {
-                let to = self.buffers.send_buffer(face);
+                let to = &mut self.send_pinned[face];
                 assert_eq!(to.len(), send.len);
                 // SAFETY: both ranges hold `len` reals of T. The host buffer is not touched
                 // again before `copied_off` has been waited for below; the device buffer is
@@ -909,13 +890,21 @@ impl<T: DeviceReal> HostTransport<T> {
         between();
         // SAFETY: as above. After the wait the copies off the device are complete, and so is
         // everything before them on the stream, the copies back of the last exchange too: MPI
-        // may write the receive buffers from now on.
+        // may write the receive buffers, and the pinned buffers may be written, from now on.
         must(check(unsafe { cudaEventSynchronize(self.copied_off) }));
+        for (face, buf) in send.iter().enumerate() {
+            if buf.is_some() {
+                self.buffers
+                    .send_buffer(face)
+                    .copy_from_slice(&self.send_pinned[face]);
+            }
+        }
         self.buffers.start();
         self.buffers.wait();
         for (face, buf) in recv.iter().enumerate() {
             if let Some(recv) = buf {
-                let from = self.buffers.recv_buffer(face);
+                let from = &mut self.recv_pinned[face];
+                from.copy_from_slice(self.buffers.recv_buffer(face));
                 assert_eq!(from.len(), recv.len);
                 // SAFETY: as above, the other way. The host buffer is next written in the
                 // next exchange, after its wait for `copied_off`, which comes after this copy
@@ -942,13 +931,10 @@ impl<T: DeviceReal> HostTransport<T> {
 
 impl<T> Drop for HostTransport<T> {
     fn drop(&mut self) {
-        // SAFETY: the handles are this transport's. The copies are complete before the ranges
-        // are unpinned, and the ranges are unpinned before `buffers` frees them.
+        // SAFETY: the handles are this transport's. The copies are complete before the pinned
+        // buffers go back to their cache (after this function, with the fields).
         unsafe {
             cudaStreamSynchronize(self.stream);
-            for &ptr in &self.pinned {
-                cudaHostUnregister(ptr);
-            }
             cudaStreamDestroy(self.stream);
             cudaEventDestroy(self.packed);
             cudaEventDestroy(self.copied_off);
@@ -967,31 +953,18 @@ fn report_transport(lat: &Lattice, how: &str) {
 
 /// The transport of the exchanges `spec` describes on the processes of `lat`: NCCL where every
 /// process can have it (feature `nccl`), the host otherwise; `RUTTICE_EXCHANGE=host` or `nccl`
-/// chooses. `kept` for a transport kept for many exchanges. Every process calls it at the
-/// same point.
-fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec, kept: bool) -> Transport<T> {
+/// chooses. The transport is kept for many exchanges. Every process calls it at the same point.
+fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport<T> {
     let choices = ["", "host", "nccl"];
-    // RUTTICE_HALO is the old name: still read when the new one is unset, with a note.
-    let name = if std::env::var_os("RUTTICE_EXCHANGE").is_none()
-        && std::env::var_os("RUTTICE_HALO").is_some()
-    {
-        eprintln!("RUTTICE_HALO is now RUTTICE_EXCHANGE; the old name will be removed");
-        "RUTTICE_HALO"
-    } else {
-        "RUTTICE_EXCHANGE"
-    };
-    let choice = crate::env::choice(name, &choices[1..]).map_or(0, |c| c + 1);
+    let choice = VOTED.with(|voted| match voted.get() {
+        Some(choice) => choice,
+        None => {
+            let choice = vote(lat, &choices);
+            voted.set(Some(choice));
+            choice
+        }
+    });
     let wanted = choices[choice];
-    // Every process must choose alike, or those that try NCCL wait in its collective calls
-    // for those that do not.
-    let mut votes = [0.0; 3];
-    votes[choice] = 1.0;
-    lat.comm.sum(&mut votes);
-    assert_eq!(
-        votes[choice],
-        lat.comm.size() as f64,
-        "RUTTICE_EXCHANGE differs between the processes (unset, host, nccl: {votes:?}); set it alike on all"
-    );
     #[cfg(feature = "nccl")]
     {
         let nccl = match wanted {
@@ -1024,8 +997,42 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec, kept: bool) 
     Transport::Host(HostTransport::new(
         T::host_exchange(lat.comm.as_ref(), spec),
         &spec.len,
-        kept,
     ))
+}
+
+thread_local! {
+    /// The transport this thread's process chose (an index into the choices of
+    /// `transport_for`), voted on once: every process makes its transports at the same points,
+    /// so all of them vote the first time together.
+    static VOTED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    /// The transports of `exchange_now`, one for each length of the faces.
+    static KEPT: RefCell<Vec<([usize; FACES], Transport<f64>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The index into `choices` (unset, then the values of `RUTTICE_EXCHANGE`) that every process
+/// of `lat` has chosen alike; panics if they differ.
+fn vote(lat: &Lattice, choices: &[&str]) -> usize {
+    // RUTTICE_HALO is the old name: still read when the new one is unset, with a note.
+    let name = if std::env::var_os("RUTTICE_EXCHANGE").is_none()
+        && std::env::var_os("RUTTICE_HALO").is_some()
+    {
+        eprintln!("RUTTICE_HALO is now RUTTICE_EXCHANGE; the old name will be removed");
+        "RUTTICE_HALO"
+    } else {
+        "RUTTICE_EXCHANGE"
+    };
+    let choice = crate::env::choice(name, &choices[1..]).map_or(0, |c| c + 1);
+    // Every process must choose alike, or those that try NCCL wait in its collective calls
+    // for those that do not.
+    let mut votes = [0.0; 3];
+    votes[choice] = 1.0;
+    lat.comm.sum(&mut votes);
+    assert_eq!(
+        votes[choice],
+        lat.comm.size() as f64,
+        "RUTTICE_EXCHANGE differs between the processes (unset, host, nccl: {votes:?}); set it alike on all"
+    );
+    choice
 }
 
 /// The faces `send` to the neighbors and `recv` from them, `between` launched while they
@@ -1057,19 +1064,40 @@ pub(super) fn neighbor_ranks(lat: &Lattice) -> [usize; FACES] {
 
 /// One exchange of buffers of the device between the processes of `lat`, as `travel`, with
 /// nothing between (for what is exchanged once in a while: the layers of an extended field of
-/// links). A face with no buffer is not exchanged.
-pub(super) fn exchange_now<T: DeviceReal>(
+/// links). A face with no buffer is not exchanged. The transport is kept for the next exchange
+/// of faces of the same lengths (`KEPT`).
+pub(super) fn exchange_now(
     lat: &Lattice,
-    send: &[Option<DeviceBuffer<T>>],
-    recv: &[Option<DeviceBuffer<T>>],
+    send: &[Option<DeviceBuffer<f64>>],
+    recv: &[Option<DeviceBuffer<f64>>],
 ) {
     let neighbor_ranks = neighbor_ranks(lat);
-    let spec = ExchangeSpec {
-        neighbor_ranks,
-        len: core::array::from_fn(|face| send[face].as_ref().map_or(0, |b| b.len)),
-    };
-    let mut transport = transport_for::<T>(lat, &spec, false);
-    travel(&mut transport, send, recv, &neighbor_ranks, || {});
+    let len: [usize; FACES] = core::array::from_fn(|face| send[face].as_ref().map_or(0, |b| b.len));
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        let at = match kept.iter().position(|(l, _)| *l == len) {
+            Some(at) => at,
+            None => {
+                let spec = ExchangeSpec {
+                    neighbor_ranks,
+                    len,
+                };
+                kept.push((len, transport_for::<f64>(lat, &spec)));
+                kept.len() - 1
+            }
+        };
+        travel(&mut kept[at].1, send, recv, &neighbor_ranks, || {});
+    });
+}
+
+/// Drops the transports this thread keeps (`KEPT`, and NCCL's communicator), so that they are
+/// destroyed while MPI still runs: thread-local values are dropped only when their thread
+/// ends, after `MPI_Finalize`.
+#[cfg(feature = "mpi")]
+pub(crate) fn release_exchanges() {
+    KEPT.with(|kept| kept.borrow_mut().clear());
+    #[cfg(feature = "nccl")]
+    nccl::release();
 }
 
 /// Buffers of the device kept for the exchanges of fields of one shape (the faces of a coarse
@@ -1099,7 +1127,6 @@ impl<T: DeviceReal> Faces<T> {
                     neighbor_ranks,
                     len,
                 },
-                true,
             ),
             neighbor_ranks,
         }
@@ -1284,7 +1311,7 @@ impl<T: DeviceReal> CommExchange<T> {
             send: buffers(),
             recv: buffers(),
             boundary: must(DeviceSites::upload(&self.boundary(to))),
-            transport: transport_for(&self.lat, &spec, true),
+            transport: transport_for(&self.lat, &spec),
         });
         exchanges.len() - 1
     }

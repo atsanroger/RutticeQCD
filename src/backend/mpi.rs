@@ -73,6 +73,10 @@ pub fn run<R>(f: impl FnOnce(Arc<MpiComm>) -> R) -> R {
                 "something still holds the communicator at finalization"
             );
             drop(comm);
+            // The device backend keeps transports of the exchanges (NCCL's communicator too)
+            // in caches of the thread, dropped only when it ends; they must go while MPI runs.
+            #[cfg(feature = "cuda-bridge")]
+            crate::backend::cuda_bridge::release_exchanges();
             drop(universe);
             result
         }
@@ -95,7 +99,8 @@ impl Comm for MpiComm {
     /// `LocalComm` does: the result has the same bits on every process and on `LocalComm`.
     /// `MPI_Allreduce` adds in an order of the library's choosing (Open MPI 5 on 4 processes:
     /// not rank order), which the MPI standard does not even require to be the same on
-    /// every process. The cost is `size` times the data of a reduction: a few dozen numbers.
+    /// every process. The cost is `size` times the data of a reduction: a few numbers for a norm,
+    /// 2n² for the Gram matrix of n complex vectors.
     fn sum(&self, x: &mut [f64]) {
         let n = x.len();
         let mut all = vec![0.0f64; n * self.size];

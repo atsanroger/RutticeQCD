@@ -36,6 +36,8 @@ mod wilson_multigrid;
 
 pub use coarse::{DeviceBasis, DeviceCoarse, DeviceCoarseOp};
 pub use correction::{DeviceCorrection, DeviceParts};
+#[cfg(feature = "mpi")]
+pub(crate) use exchange::release_exchanges;
 pub use exchange::CommReal;
 pub use ffi::DeviceReal;
 pub use ffi::{Geometry, MdwfKernelParams};
@@ -183,9 +185,12 @@ pub(crate) fn live_buffers() -> String {
 /// of a preconditioner): a `cudaMalloc` and a `cudaDeviceSynchronize` with `cudaFree` for each
 /// cost about 0.65 ms for a coarse field of 24³×48 on an RTX 3080 under WSL, against about
 /// 17 µs from the pool, and every free stopped the queue of kernels.
+///
+/// The pool is that of the device current at the first allocation; the process must use that
+/// one device only (`select_device`), which is checked on every allocation.
 fn pool() -> *mut c_void {
-    static POOL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let pool = *POOL.get_or_init(|| {
+    static POOL: std::sync::OnceLock<(i32, usize)> = std::sync::OnceLock::new();
+    let (pool_device, pool) = *POOL.get_or_init(|| {
         let (mut device, mut supported) = (0, 0);
         let mut pool: *mut c_void = std::ptr::null_mut();
         // SAFETY: places for the results.
@@ -198,7 +203,7 @@ fn pool() -> *mut c_void {
         if !usable {
             // SAFETY: no arguments; the failed query is not an error of the kernels.
             unsafe { cudaGetLastError() };
-            return 0;
+            return (device, 0);
         }
         let mut keep = u64::MAX;
         let value: *mut c_void = (&mut keep as *mut u64).cast();
@@ -207,8 +212,15 @@ fn pool() -> *mut c_void {
             // SAFETY: as above.
             unsafe { cudaGetLastError() };
         }
-        pool as usize
+        (device, pool as usize)
     });
+    let mut device = pool_device;
+    // SAFETY: a place for the number.
+    must(check(unsafe { cudaGetDevice(&mut device) }));
+    assert_eq!(
+        device, pool_device,
+        "the memory pool belongs to device {pool_device}, but this thread uses device {device}: one device per process"
+    );
     pool as *mut c_void
 }
 
@@ -331,6 +343,8 @@ unsafe fn device_free(ptr: *mut c_void, bytes: usize) {
     if bytes == 0 {
         return;
     }
+    // A field may be dropped on a thread that has not allocated yet.
+    select_device();
     if pool().is_null() {
         cudaDeviceSynchronize();
         cudaFree(ptr);

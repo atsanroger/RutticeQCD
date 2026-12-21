@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Exchanges between processes: the NCCL communicator and the kept transports are destroyed
+  before `MPI_Finalize` (they lived in thread-local caches dropped after it); the host transport
+  copies through pinned buffers of its own (`PinnedHost`) in place of `cudaHostRegister` on the
+  buffers of `Comm`, which the driver refused for buffers sharing a page; the vote on the
+  transport is taken once per process, and `exchange_now` (the layers of an extended field of
+  links) keeps its transports; `bridge_cuda_hop_pack` launches no idle warps when a site has fewer
+  than 8 spinors; the memory pool checks that the process uses one device.
+
 - The copies of the neighbors' sites a cut coarse lattice reads (the coarse operator on several
   processes) are called neighbor copies, no longer ghosts, which the multigrid papers use for
   spurious low modes: `CoarseNeighborCopies` (was `CoarseGhosts`), `neighbor_copy_sites`,

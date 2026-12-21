@@ -1,6 +1,7 @@
 #include "fermion/hops.cuh"
 #include "fermion/launch.cuh"
 #include "bridge_cuda.h"
+#include <algorithm>
 #include <type_traits>
 
 namespace {
@@ -93,7 +94,8 @@ namespace {
         using namespace bridge_cuda;
         const int sites = sites_in_face(face % 4, geom->dims, in_even_odd != bridge_cuda::WholeLattice);
         const int site_spinors = geom->Ls * vectors;
-        const dim3 block(WarpSize, 8);
+        // At most 8 spinors of a site per block, fewer when a site has fewer (no idle warps).
+        const dim3 block(WarpSize, std::min(8, site_spinors));
         const dim3 grid((sites + block.x - 1) / block.x, (site_spinors + block.y - 1) / block.y);
         hop_pack_kernel<Float><<<grid, block, 0, stream>>>(
             d_send, d_in, d_gauge, geom->link_rows,
