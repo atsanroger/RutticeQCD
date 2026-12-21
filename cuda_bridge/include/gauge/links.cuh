@@ -10,9 +10,7 @@
 // gauge actions, and |P|^2 by site. As hmc/mod.rs and hmc/gauge_action.rs on the CPU.
 
 namespace bridge_cuda {
-
-// The kernels below use the matrices of link_matrix.cuh unqualified.
-using namespace link_math;
+namespace gauge {
 
 // y += a x for n reals.
 __global__ void links_axpy_kernel(double* __restrict__ d_y, double a, const double* __restrict__ d_x, size_t n)
@@ -74,7 +72,7 @@ __device__ __forceinline__ LinkMatrix reunitarize(const LinkMatrix& m)
 // U <- exp(eps iP) U by the nested Taylor series to order n, then reunitarized.
 __global__ void links_exp_update_kernel(double* __restrict__ d_u, const double* __restrict__ d_p, double eps, int n, int vol)
 {
-    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
+    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * NDim)) {
         const int mu = static_cast<int>(link_index / vol);
         const size_t x = link_index % vol;
         const LinkMatrix u0 = load(d_u, mu, x), h = load(d_p, mu, x);
@@ -84,20 +82,20 @@ __global__ void links_exp_update_kernel(double* __restrict__ d_u, const double* 
     }
 }
 
-// out = s TA(m) for every link.
-__global__ void links_ta_kernel(double* __restrict__ d_out, const double* __restrict__ d_m, double s, int vol)
+// out = coef TA(m) for every link.
+__global__ void links_traceless_antihermitian_kernel(double* __restrict__ d_out, const double* __restrict__ d_m, double coef, int vol)
 {
-    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
+    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * NDim)) {
         const int mu = static_cast<int>(link_index / vol);
         const size_t x = link_index % vol;
-        store(d_out, mu, x, scale(traceless_antihermitian(load(d_m, mu, x)), s));
+        store(d_out, mu, x, scale(traceless_antihermitian(load(d_m, mu, x)), coef));
     }
 }
 
 // out = a b, or a^dag b, link by link.
 __global__ void links_mul_kernel(double* __restrict__ d_out, const double* __restrict__ d_a, const double* __restrict__ d_b, int adjoint_a, int vol)
 {
-    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
+    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * NDim)) {
         const int mu = static_cast<int>(link_index / vol);
         const size_t x = link_index % vol;
         const LinkMatrix ma = load(d_a, mu, x);
@@ -107,13 +105,13 @@ __global__ void links_mul_kernel(double* __restrict__ d_out, const double* __res
 
 // F_mu(x) = -(beta/3) TA[U_mu(x) Sigma_mu(x)^dag], Sigma the staples of the plaquettes (weight
 // c_plaq) and of the 1 x 2 rectangles (c_rect), the paths of staple_paths of gauge_action.rs.
-__global__ void gauge_force_kernel(double* __restrict__ d_f, const double* __restrict__ d_u, double beta, double c_plaq, double c_rect, StoutGeometry g)
+__global__ void gauge_force_kernel(double* __restrict__ d_f, const double* __restrict__ d_u, double beta, double c_plaq, double c_rect, GaugeLinkGeometry g)
 {
-    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * NDim)) {
         const int mu = static_cast<int>(link_index / g.vol);
         const size_t here = link_index % g.vol, x = extended(here, g);
         LinkMatrix sigma = zero_matrix();
-        for (int nu = 0; nu < 4; ++nu) {
+        for (int nu = 0; nu < NDim; ++nu) {
             if (nu == mu) continue;
             // (nu, f), (mu, f), (nu, b) | (nu, b), (mu, f), (nu, f)
             const int p1d[3] = {nu, mu, nu}, p1f[3] = {1, 1, 0};
@@ -138,13 +136,13 @@ __global__ void gauge_force_kernel(double* __restrict__ d_f, const double* __res
 
 // Per site: the sum of Re tr of the six plaquettes (mu < nu) and of the twelve rectangles
 // (2 mu x nu for every ordered pair), as RectangleAction::action walks them.
-__global__ void gauge_traces_kernel(double* __restrict__ d_plaq, double* __restrict__ d_rect, const double* __restrict__ d_u, int with_rect, StoutGeometry g)
+__global__ void gauge_traces_kernel(double* __restrict__ d_plaq, double* __restrict__ d_rect, const double* __restrict__ d_u, int with_rect, GaugeLinkGeometry g)
 {
     for (const size_t here : GridStride(static_cast<size_t>(g.vol))) {
         const size_t x = extended(here, g);
         double p = 0, r = 0;
-        for (int mu = 0; mu < 4; ++mu) {
-            for (int nu = 0; nu < 4; ++nu) {
+        for (int mu = 0; mu < NDim; ++mu) {
+            for (int nu = 0; nu < NDim; ++nu) {
                 if (nu == mu) continue;
                 if (mu < nu) {
                     const int d[4] = {mu, nu, mu, nu}, f[4] = {1, 1, 0, 0};
@@ -162,20 +160,20 @@ __global__ void gauge_traces_kernel(double* __restrict__ d_plaq, double* __restr
 }
 
 // The local field d_local into the interior of the extended one (link_matrix.cuh).
-__global__ void links_extend_kernel(double* __restrict__ d_ext, const double* __restrict__ d_local, StoutGeometry g)
+__global__ void links_extend_kernel(double* __restrict__ d_ext, const double* __restrict__ d_local, GaugeLinkGeometry g)
 {
     for (const size_t here : GridStride(static_cast<size_t>(g.vol))) {
         const size_t x = extended(here, g);
         #pragma unroll 4
-        for (int c = 0; c < 72; ++c) d_ext[link_at(c, x)] = d_local[link_at(c, here)];
+        for (int c = 0; c < NDim * NLinkMatrix; ++c) d_ext[link_at(c, x)] = d_local[link_at(c, here)];
     }
 }
 
 // The layers first .. first + depth[mu] - 1 of direction mu of the extended field, all of their
 // extent in the other directions (the extensions filled so far with them), to the buffer (`pack`) or
-// from it. In the buffer site after site, numbered lexically over the layers, 72 reals each,
-// real fastest across a warp of sites: (c / 72 ...) as link_at with the layer's sites.
-__global__ void links_layers_kernel(double* __restrict__ d_buf, double* __restrict__ d_ext, int mu, int first, int pack, StoutGeometry g)
+// from it. In the buffer site after site, numbered lexically over the layers, NDim * NLinkMatrix reals each,
+// real fastest across a warp of sites: (c / (NDim * NLinkMatrix) ...) as link_at with the layer's sites.
+__global__ void links_comm_layers_kernel(double* __restrict__ d_buf, double* __restrict__ d_ext, int mu, int first, int pack, GaugeLinkGeometry g)
 {
     int extent[NDim] = {g.dims[0], g.dims[1], g.dims[2], g.dims[3]};
     extent[mu] = g.depth[mu];
@@ -184,14 +182,14 @@ __global__ void links_layers_kernel(double* __restrict__ d_buf, double* __restri
         int c[NDim];
         size_t r = s;
         #pragma unroll
-        for (int nu = 0; nu < 4; ++nu) {
+        for (int nu = 0; nu < NDim; ++nu) {
             c[nu] = static_cast<int>(r % extent[nu]);
             r /= extent[nu];
         }
         c[mu] += first;
         const size_t x = c[0] + static_cast<size_t>(g.dims[0]) * (c[1] + static_cast<size_t>(g.dims[1]) * (c[2] + static_cast<size_t>(g.dims[2]) * c[3]));
         #pragma unroll 4
-        for (int k = 0; k < 72; ++k) {
+        for (int k = 0; k < NDim * NLinkMatrix; ++k) {
             if (pack) {
                 d_buf[link_at(k, s)] = d_ext[link_at(k, x)];
             } else {
@@ -206,7 +204,7 @@ __global__ void links_norm2_kernel(double* __restrict__ d_out, const double* __r
 {
     for (const size_t x : GridStride(static_cast<size_t>(vol))) {
         double s = 0;
-        for (int c = 0; c < 72; ++c) {
+        for (int c = 0; c < NDim * NLinkMatrix; ++c) {
             const double v = d_m[link_at(c, x)];
             s += v * v;
         }
@@ -214,6 +212,7 @@ __global__ void links_norm2_kernel(double* __restrict__ d_out, const double* __r
     }
 }
 
+} // namespace gauge
 } // namespace bridge_cuda
 
 #endif

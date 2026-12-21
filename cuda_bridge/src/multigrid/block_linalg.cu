@@ -16,8 +16,8 @@ namespace {
                                int gamma5, double cutoff, size_t shared, cudaStream_t stream)
     {
         static bridge_cuda::Allowed allowed;
-        bridge_cuda::allow_shared(bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared, OneRow>, shared, allowed);
-        bridge_cuda::blocks_abs_inverse_gamma5_rounds_kernel<VShared, OneRow><<<n_sites, block_threads(dim), shared, stream>>>(
+        bridge_cuda::allow_shared(bridge_cuda::blocks_abs_inverse_rounds_kernel<VShared, OneRow>, shared, allowed);
+        bridge_cuda::blocks_abs_inverse_rounds_kernel<VShared, OneRow><<<n_sites, block_threads(dim), shared, stream>>>(
             d_out, d_a, d_scratch, dim, gamma5, cutoff);
     }
 
@@ -37,15 +37,15 @@ namespace {
         const size_t most = bridge_cuda::shared_optin();
         const size_t both = bridge_cuda::abs_inverse_shared(dim, true);
         const size_t h_only = bridge_cuda::abs_inverse_shared(dim, false);
-        if (dim <= 1024 && both <= most) {
+        if (dim <= bridge_cuda::BlockLinalgMaxDim && both <= most) {
             abs_inverse_rounds<true>(d_out, d_a, d_scratch, n_sites, dim, gamma5, cutoff, both, stream);
-        } else if (dim <= 1024 && h_only <= most) {
+        } else if (dim <= bridge_cuda::BlockLinalgMaxDim && h_only <= most) {
             abs_inverse_rounds<false>(d_out, d_a, d_scratch, n_sites, dim, gamma5, cutoff, h_only, stream);
         } else {
             if (dim <= MaxThreads)
-                bridge_cuda::blocks_abs_inverse_gamma5_kernel<true><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
+                bridge_cuda::blocks_abs_inverse_kernel<true><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
             else
-                bridge_cuda::blocks_abs_inverse_gamma5_kernel<false><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
+                bridge_cuda::blocks_abs_inverse_kernel<false><<<n_sites, block_threads(dim), 0, stream>>>(d_out, d_a, d_scratch, dim, gamma5, cutoff);
         }
     }
 }

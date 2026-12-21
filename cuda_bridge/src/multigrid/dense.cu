@@ -46,7 +46,7 @@ cublasHandle_t blas(cudaStream_t stream)
     return handle;
 }
 
-constexpr int THREADS = 256;
+constexpr int BLOCK_SIZE = 256;
 
 __global__ void identity_kernel(cuDoubleComplex* b, int n)
 {
@@ -131,7 +131,7 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaS
         goto done;
     }
 
-    identity_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(inverse, n);
+    identity_kernel<<<bridge_cuda::grid_size_for(count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(inverse, n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZgetrf_bufferSize(handle, n, n, lu, n, &lwork);
     if (status != CUSOLVER_STATUS_SUCCESS) { result = -100 - static_cast<int>(status); goto done; }
@@ -186,7 +186,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
         goto done;
     }
 
-    hermitian_part_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(h, reinterpret_cast<const cuDoubleComplex*>(d_a), n);
+    hermitian_part_kernel<<<bridge_cuda::grid_size_for(count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(h, reinterpret_cast<const cuDoubleComplex*>(d_a), n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     status = cusolverDnZheevd_bufferSize(eig, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
                                          n, h, n, lambda, &lwork);
@@ -202,7 +202,7 @@ int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, doubl
     // h now holds the eigenvectors V (columns): out = (V w) V^dag. If heevd failed (its info
     // not zero), this runs on what it left; the status reports the failure.
     weights_kernel<<<1, 1, 0, stream>>>(weights, lambda, n, cutoff);
-    scale_columns_kernel<<<bridge_cuda::grid_size_for(count, THREADS), THREADS, 0, stream>>>(scaled, h, weights, n);
+    scale_columns_kernel<<<bridge_cuda::grid_size_for(count, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(scaled, h, weights, n);
     if (cudaGetLastError() != cudaSuccess) { result = -1; goto done; }
     blas_status = cublasZgemm(gemm, CUBLAS_OP_N, CUBLAS_OP_C, n, n, n, &one, scaled, n, h, n, &zero,
                               reinterpret_cast<cuDoubleComplex*>(d_out), n);

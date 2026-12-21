@@ -17,7 +17,13 @@ extern "C" {
         vol: i32,
         stream: *mut c_void,
     );
-    fn bridge_cuda_links_ta(out: *mut f64, m: *const f64, s: f64, vol: i32, stream: *mut c_void);
+    fn bridge_cuda_links_traceless_antihermitian(
+        out: *mut f64,
+        m: *const f64,
+        coef: f64,
+        vol: i32,
+        stream: *mut c_void,
+    );
     fn bridge_cuda_links_mul(
         out: *mut f64,
         a: *const f64,
@@ -74,7 +80,7 @@ extern "C" {
         dims: *const i32,
         stream: *mut c_void,
     );
-    fn bridge_cuda_links_layers(
+    fn bridge_cuda_links_comm_layers(
         buf: *mut f64,
         ext: *mut f64,
         mu: i32,
@@ -222,7 +228,7 @@ impl DeviceLinks {
                 // SAFETY: the buffer holds the layers of this direction; the extended field
                 // has these extents.
                 unsafe {
-                    bridge_cuda_links_layers(
+                    bridge_cuda_links_comm_layers(
                         buf.ptr,
                         ext_buf.ptr,
                         mu as i32,
@@ -370,7 +376,15 @@ impl DeviceLinks {
         let out = must(Self::zeros(&self.lat));
         crate::gauge::count::projections(self.lat.num_sites());
         // SAFETY: two fields of matrices of this lattice.
-        unsafe { bridge_cuda_links_ta(out.data.ptr, self.data.ptr, s, self.vol(), STREAM) };
+        unsafe {
+            bridge_cuda_links_traceless_antihermitian(
+                out.data.ptr,
+                self.data.ptr,
+                s,
+                self.vol(),
+                STREAM,
+            )
+        };
         out
     }
 

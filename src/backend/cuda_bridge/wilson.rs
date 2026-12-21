@@ -103,7 +103,7 @@ fn hop_derivative_kernel(
             h.exchanged(geometry, links, &g5zeta, plain, 2),
         )
     });
-    let (h_eta, h_g5zeta) = faces
+    let (comm_eta, comm_g5zeta) = faces
         .as_ref()
         .map_or((std::ptr::null(), std::ptr::null()), |(a, b)| {
             (a as *const _, b as *const _)
@@ -123,8 +123,8 @@ fn hop_derivative_kernel(
             geometry.bc.as_ptr(),
             1,
             -kappa,
-            h_eta,
-            h_g5zeta,
+            comm_eta,
+            comm_g5zeta,
             STREAM,
         );
     }

@@ -30,7 +30,7 @@ namespace bridge_cuda {
 // hop_kernel; with several processes its bulk or its boundary (`ComputedSites`, as in hop_kernel).
 // -------------------------------------------------------------------------
 template <typename Float, bool MultiRHS, int ComputedSites = AllSites>
-__global__ void mdwf_dslash_1pass_kernel(
+__global__ void mdwf_dslash_kernel(
     Float* __restrict__ d_out,
     const Float* __restrict__ d_in,
     const Float* __restrict__ d_gauge, int link_rows,

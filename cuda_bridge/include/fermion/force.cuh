@@ -14,7 +14,7 @@
 // fields of matrices (real c of direction mu at site x at ((x / WarpSize) 72 + 18 mu + c) WarpSize + x % WarpSize).
 //
 // On several processes (`Comm`), eta and gamma5 zeta at x + mu across a cut come from the
-// buffers of h_eta and h_g5zeta (hops.cuh, CommInfo): the half spinors of the forward neighbor terms.
+// buffers of comm_eta and comm_g5zeta (hops.cuh, CommInfo): the half spinors of the forward neighbor terms.
 
 namespace bridge_cuda {
 
@@ -25,7 +25,7 @@ __global__ void hop_force_kernel(
     const double* __restrict__ d_g5zeta, const double* __restrict__ d_g5eta,
     const double* __restrict__ d_gauge, int link_rows,
     HopLattice<double> lattice, double coef,
-    CommInfo<double> h_eta = {}, CommInfo<double> h_g5zeta = {})
+    CommInfo<double> comm_eta = {}, CommInfo<double> comm_g5zeta = {})
 {
     // A copy in registers: a pointer into lattice would put it in local memory.
     const int dims[NDim] = {lattice.dims[0], lattice.dims[1], lattice.dims[2], lattice.dims[3]};
@@ -53,8 +53,8 @@ __global__ void hop_force_kernel(
                 // The forward hop of eta and of gamma5 zeta: U (1 - gamma_mu) w(x + mu), with the
                 // boundary sign (kappa = -1 makes the coefficient of hops +1).
                 double h1[NSpin][NColor][NComplex] = {{{0}}}, h2[NSpin][NColor][NComplex] = {{{0}}};
-                hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &h_eta);
-                hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &h_g5zeta);
+                hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &comm_eta);
+                hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &comm_g5zeta);
 
                 double z[NSpin][NColor][NComplex], e[NSpin][NColor][NComplex];
                 load(z, d_zeta, s_5th);

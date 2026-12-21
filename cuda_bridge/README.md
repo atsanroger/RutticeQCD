@@ -18,7 +18,7 @@ cuda_bridge/
 │   ├── bridge_cuda.h             # The C interface Rust binds (every entry commented)
 │   ├── base/
 │   │   ├── alloc.cuh             # Allocations that give back what the memory pool keeps if refused; the current device
-│   │   ├── constant.h            # NColor, Nd, the warp size
+│   │   ├── constant.h            # NColor, NDim, the warp size
 │   │   ├── types.h               # Geometry, CommInfo (several processes), parameter structs
 │   │   ├── field_layout.cuh      # Blocks of 32 sites; GridStride
 │   │   ├── su3.cuh               # SU(3) products and the third row from the first two
@@ -27,6 +27,7 @@ cuda_bridge/
 │   │   ├── hops.cuh              # The hops of all three operators (Wilson and clover D too), parts for several processes
 │   │   ├── clover.cuh            # T psi, the block of the clover operator within a site
 │   │   ├── clover_links.cuh      # The clover term and its force made of the links
+│   │   ├── launch.cuh            # What the fermion launchers share on the host: volume, comm_info_of
 │   │   ├── mdwf.cuh              # Möbius DWF: D in one pass, the fifth dimension
 │   │   ├── fifth_gemm.cuh        # What acts within a site of the DWF operator, as a matrix product (mma)
 │   │   └── force.cuh             # The derivative of the hops by the links
@@ -44,11 +45,11 @@ cuda_bridge/
 │       ├── blas.cuh              # The linear algebra of sets of vectors, deterministic reductions
 │       └── cast.cuh              # f64 <-> f32
 ├── src/                          # The launchers, extern "C", one per precision
-│   ├── fermion/                  # clover.cu, clover_links.cu, force.cu, mdwf.cu (the hops of all three operators)
+│   ├── fermion/                  # clover.cu, clover_links.cu, force.cu, hops.cu (the hops of all three operators), mdwf.cu, fifth_gemm.cu
 │   ├── gauge/                    # stout.cu, links.cu
 │   ├── multigrid/                # interpolation.cu, coarse_op.cu, block_linalg.cu, levels.cu, sap.cu, dense.cu
 │   └── linalg/blas.cu
-└── tests/test_mdwf_1pass.cu
+└── tests/test_mdwf_dslash.cu
 ```
 
 ---
@@ -63,7 +64,7 @@ for periodic, antiperiodic and Dirichlet boundaries:
   (`from` = in at -kappa), the clover operator (with its blocks), and the hops of all three.
 - `bridge_cuda_clover_term`, `bridge_cuda_clover_blocks`: the block of the clover operator within
   a site (or its inverse), and the blocks made of the links.
-- `bridge_cuda_mdwf_dslash_1pass`: the Möbius domain-wall operator D.
+- `bridge_cuda_mdwf_dslash`: the Möbius domain-wall operator D.
 - `bridge_cuda_hop`, `bridge_cuda_mdwf_fifth`, `bridge_cuda_fifth_gemm`: its parts, of which
   D^dag and the even-odd blocks D_pq, D_pq^dag, C, C^-1 and their adjoints are made, with
   Neff's alpha. `bridge_cuda_fifth_gemm` is a matrix product in the fifth dimension, in double
@@ -123,7 +124,7 @@ Conventions:
 - On the GPU the domain-wall multigrid on 28^4 and 24^3x48 gave different last digits from run
   to run, from the first round of the bootstrap on. A data race is the likely cause, fixed on
   2026-10-19: in the Jacobi kernel of `|H_xx|^-1` (`multigrid/block_linalg.cuh`,
-  `blocks_abs_inverse_gamma5_kernel`) thread p overwrote a_pq while the other warps of the
+  `blocks_abs_inverse_kernel`) thread p overwrote a_pq while the other warps of the
   block (dim > 32) could still be reading it. It never showed in the runs on an RTX 3080 (12^4,
   81 coarse sites: the same bit for bit with and without the fix), but it does there on 2592
   random blocks of dim 64 (up to 6e-2 apart, 2026-10-20). With the fix (cbe655b) two runs of

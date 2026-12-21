@@ -79,8 +79,8 @@ __global__ void fifth_gemm_mma_kernel(
     }
     __syncthreads();
 
-    const int warp = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
-    const int lane = threadIdx.x % 32;
+    const int warp = (blockIdx.x * blockDim.x + threadIdx.x) / WarpSize;
+    const int lane = threadIdx.x % WarpSize;
     // A whole warp leaves, or none of it: every thread of a warp takes part in an mma.
     if (warp >= blocks * FifthStrips) return;
     const size_t base = static_cast<size_t>(warp / FifthStrips) * rows * FifthColumns;
@@ -163,7 +163,7 @@ __global__ void fifth_gemm_tf32_kernel(
     const int m_rows = (rows + 7) / 8 * 8, m_row_stride = (rows + 3) / 4 * 4;
     // Reals in a row of the copy in shared memory: padded to 32, so that the swizzle
     // k ^ (4 (row % 8)), which adds up to 28 to k, stays in the row.
-    const int m_shared_row_stride = (rows + 31) / 32 * 32;
+    const int m_shared_row_stride = (rows + WarpSize - 1) / WarpSize * WarpSize;
     for (int i = threadIdx.x; i < 16 * SixteenRowTiles * m_rows; i += blockDim.x) {
         const int row = i / m_rows, k = i % m_rows;
         const float m = (row < m_rows && k < m_row_stride) ? d_m[row * m_row_stride + k] : 0.0f;
@@ -171,8 +171,8 @@ __global__ void fifth_gemm_tf32_kernel(
     }
     __syncthreads();
 
-    const int warp = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
-    const int lane = threadIdx.x % 32;
+    const int warp = (blockIdx.x * blockDim.x + threadIdx.x) / WarpSize;
+    const int lane = threadIdx.x % WarpSize;
     const int group = lane / 4, in_group = lane % 4;
     // A whole warp leaves, or none of it.
     if (warp >= blocks * FifthStrips) return;

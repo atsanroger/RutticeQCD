@@ -13,10 +13,12 @@
 //
 // The aggregates keep the whole fifth dimension and are split by the chirality of
 // Gamma_5 = gamma_5 R (R reverses the fifth dimension): with n test vectors a coarse site has
-// 2 n complex numbers, number c n + i for test vector i and chirality c (0 positive). P is
+// 2 n complex numbers, number c n + i for test vector i and chirality c (0 positive; in the
+// code test_vectors is n, chirality_part is c, s_5th the fifth coordinate and spin the spin). P is
 // stored folded: of test vector i and chirality c at a fine site the spinors at s < Ls/2 only
-// (12 Ls reals), those at Ls - 1 - s following from Gamma_5. A four-dimensional field (Ls = 1,
-// the Wilson and clover multigrid, Gamma_5 = gamma_5) is folded in spin instead: a vector of
+// (12 Ls reals, kept_reals in the code), those at Ls - 1 - s following from Gamma_5. A
+// four-dimensional field (Ls = 1, the Wilson and clover multigrid, Gamma_5 = gamma_5) is folded
+// in spin instead: a vector of
 // chirality c is (1 + c gamma_5) v, whose spins 2 and 3 are c times its spins 0 and 1
 // (gamma_5 = [[0, 1], [1, 0]]), so the 12 reals of spins 0 and 1 are kept, the same formula
 // with s = Ls - 1 - s = 0 and the kept entries those of spins 0 and 1:
@@ -142,23 +144,23 @@ __global__ void fold_restrict_kernel(
     const Float* __restrict__ d_fine,
     const Stored* __restrict__ d_p,
     const unsigned* __restrict__ d_sites,
-    int n_coarse, int block_volume, int n, int vectors,
+    int n_coarse, int block_volume, int test_vectors, int vectors,
     FoldGeometry g)
 {
-    const int dim = 2 * n;
+    const int dim = 2 * test_vectors;
     for (const size_t index : GridStride(static_cast<size_t>(n_coarse) * dim)) {
         const int X = index / dim;
         const int k = index % dim;
-        const int c = k / n;
-        const int i = k % n;
-        const int Ls = g.Ls, kept = 12 * Ls;
+        const int chirality_part = k / test_vectors;
+        const int i = k % test_vectors;
+        const int Ls = g.Ls, kept_reals = 12 * Ls;
         const bool half_lattice = (g.even_odd != WholeLattice);
         const int sites = fold_fine_sites(g);
         const int first = blockIdx.y * FoldVectors;
         const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
         const size_t fine_reals = floats_per_vector(sites, Ls);
         const Float* fine = d_fine + first * fine_reals;
-        const Float chirality = (c == 0) ? static_cast<Float>(1.0) : static_cast<Float>(-1.0);
+        const Float chirality = (chirality_part == 0) ? static_cast<Float>(1.0) : static_cast<Float>(-1.0);
 
         Float zr[FoldVectors], zi[FoldVectors];
         #pragma unroll
@@ -179,19 +181,19 @@ __global__ void fold_restrict_kernel(
                 }
                 if (g.neighbor >= 0 && !fold_face_site(xc, g, at)) continue;
             }
-            const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept;
+            const Stored* b = d_p + ((static_cast<size_t>(x) * test_vectors + i) * 2 + chirality_part) * kept_reals;
 
             // The kept numbers in order: s, spin, color (Ls = 1: the spins 0 and 1 of s = 0,
             // whose mirrors col[a] are 2 and 3 of the same s; see the top of the file).
-            for (int e = 0; e < kept; e += NComplex) {
-                const int s = e / NSpinor, a = (e % NSpinor) / (NComplex * NColor);
+            for (int e = 0; e < kept_reals; e += NComplex) {
+                const int s_5th = e / NSpinor, spin = (e % NSpinor) / (NComplex * NColor);
                 const int color = (e % NSpinor) / NComplex % NColor;
-                const Float sign = chirality * fold_pick(g.sign, a);
+                const Float sign = chirality * fold_pick(g.sign, spin);
                 const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
-                const int near_r = aosoa_5d_spinor_idx(color, a, 0, s, Ls, at);
-                const int near_i = aosoa_5d_spinor_idx(color, a, 1, s, Ls, at);
-                const int far_r = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 0, Ls - 1 - s, Ls, at);
-                const int far_i = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 1, Ls - 1 - s, Ls, at);
+                const int near_r = aosoa_5d_spinor_idx(color, spin, 0, s_5th, Ls, at);
+                const int near_i = aosoa_5d_spinor_idx(color, spin, 1, s_5th, Ls, at);
+                const int far_r = aosoa_5d_spinor_idx(color, fold_pick(g.col, spin), 0, Ls - 1 - s_5th, Ls, at);
+                const int far_i = aosoa_5d_spinor_idx(color, fold_pick(g.col, spin), 1, Ls - 1 - s_5th, Ls, at);
                 for (int v = 0; v < count; ++v) {
                     // f_s + or - gamma_5 f_(Ls-1-s)
                     const Float* f = fine + v * fine_reals;
@@ -219,7 +221,7 @@ __global__ void fold_restrict_kernel(
 // (group, k) takes output k, with several thread (group, r) row row0 + r (row0 = blockIdx.z
 // chunk). A row is summed in the same order whatever the chunk, so the result does not depend
 // on it. The block reads the P of those
-// sites (dim rows of `kept` numbers each, one after the other in d_p) in 16-byte words into
+// sites (dim rows of `kept_reals` numbers each, one after the other in d_p) in 16-byte words into
 // shared memory, its rows fold_row_stride apart so that the threads of a warp, one row each,
 // read different banks; and the fine spinors of the sites folded by chirality,
 // f_s +- gamma_5 f_(Ls-1-s), which every thread of a group reads alike. Thread (group, k) adds
@@ -231,28 +233,28 @@ __global__ void fold_restrict_kernel(
 // the field) of the coarse site: fold_restrict_shared.
 // -------------------------------------------------------------------------
 template <typename Stored>
-__host__ __device__ __forceinline__ int fold_row_stride(int kept)
+__host__ __device__ __forceinline__ int fold_row_stride(int kept_reals)
 {
     // An odd number of 4-byte words: kept is a multiple of 24.
-    return sizeof(Stored) == 2 ? kept + 2 : kept + 1;
+    return sizeof(Stored) == 2 ? kept_reals + 2 : kept_reals + 1;
 }
 
 __host__ __device__ __forceinline__ size_t fold_align(size_t bytes) { return (bytes + 15) / 16 * 16; }
 
 // The first part: P of `groups` sites, which at the end holds the sums of the groups.
 template <typename Float, typename Stored>
-__host__ __device__ __forceinline__ size_t fold_restrict_p_bytes(int groups, int dim, int kept)
+__host__ __device__ __forceinline__ size_t fold_restrict_p_bytes(int groups, int dim, int kept_reals)
 {
-    const size_t p = static_cast<size_t>(groups) * dim * fold_row_stride<Stored>(kept) * sizeof(Stored);
+    const size_t p = static_cast<size_t>(groups) * dim * fold_row_stride<Stored>(kept_reals) * sizeof(Stored);
     const size_t sums = static_cast<size_t>(groups) * dim * FoldVectors * 2 * sizeof(Float);
     return fold_align(p > sums ? p : sums);
 }
 
 template <typename Float, typename Stored>
-__host__ __device__ __forceinline__ size_t fold_restrict_shared(int groups, int dim, int kept, int per_site, int block_volume)
+__host__ __device__ __forceinline__ size_t fold_restrict_shared(int groups, int dim, int kept_reals, int per_site, int block_volume)
 {
-    return fold_restrict_p_bytes<Float, Stored>(groups, dim, kept) +
-           fold_align(static_cast<size_t>(groups) * per_site * 2 * kept * sizeof(Float)) +
+    return fold_restrict_p_bytes<Float, Stored>(groups, dim, kept_reals) +
+           fold_align(static_cast<size_t>(groups) * per_site * 2 * kept_reals * sizeof(Float)) +
            static_cast<size_t>(2) * block_volume * sizeof(int);
 }
 
@@ -262,19 +264,19 @@ __global__ void fold_restrict_tiled_kernel(
     const Float* __restrict__ d_fine,
     const Stored* __restrict__ d_p,
     const unsigned* __restrict__ d_sites,
-    int n_coarse, int block_volume, int n, int vectors, int per_site, int chunk_rows,
+    int n_coarse, int block_volume, int test_vectors, int vectors, int per_site, int chunk_rows,
     FoldGeometry g)
 {
     // The block's shared memory sized at launch. Bytes, because every extern shared array of a
     // file is one array whatever its type, and the templates use it as float or double.
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
-    const int dim = 2 * n;
+    const int dim = 2 * test_vectors;
     const int Ls = g.Ls;
-    const int kept = 12 * Ls;
+    const int kept_reals = 12 * Ls;
 
     // Without Chunked the chunk is all dim rows, known to the compiler as such.
     const int chunk = Chunked ? chunk_rows : dim;
-    const int groups = blockDim.x / chunk, stride = fold_row_stride<Stored>(kept);
+    const int groups = blockDim.x / chunk, stride = fold_row_stride<Stored>(kept_reals);
     const int tid = threadIdx.x;
     const int slot = tid / chunk;
     const int r = tid % chunk;
@@ -283,10 +285,10 @@ __global__ void fold_restrict_tiled_kernel(
 
     // One chunk: thread r gives output k = r (row 2 (r mod n) + r / n), which reads the rows of
     // P two apart; several chunks: the rows of the chunk in order.
-    const int row = Chunked ? row0 + r : 2 * (r % n) + r / n;
-    const int c = row % 2;
+    const int row = Chunked ? row0 + r : 2 * (r % test_vectors) + r / test_vectors;
+    const int chirality_part = row % 2;
     const int i = row / 2;
-    const int k = c * n + i;
+    const int k = chirality_part * test_vectors + i;
     const int local = row - row0;
     const int X = blockIdx.x;
     const bool half_lattice = (g.even_odd != WholeLattice);
@@ -297,9 +299,9 @@ __global__ void fold_restrict_tiled_kernel(
     const Float* fine = d_fine + first * fine_reals;
 
     Stored* p_sh = reinterpret_cast<Stored*>(dynamic_shmem);
-    const size_t p_bytes = fold_restrict_p_bytes<Float, Stored>(groups, chunk, kept);
+    const size_t p_bytes = fold_restrict_p_bytes<Float, Stored>(groups, chunk, kept_reals);
     Float* f_sh = reinterpret_cast<Float*>(dynamic_shmem + p_bytes);
-    const size_t f_bytes = fold_align(static_cast<size_t>(groups) * per_site * 2 * kept * sizeof(Float));
+    const size_t f_bytes = fold_align(static_cast<size_t>(groups) * per_site * 2 * kept_reals * sizeof(Float));
     int* active_x = reinterpret_cast<int*>(dynamic_shmem + p_bytes + f_bytes);
     int* active_at = active_x + block_volume;
     __shared__ int n_active;
@@ -345,7 +347,7 @@ __global__ void fold_restrict_tiled_kernel(
         zi[v] = 0;
     }
     constexpr int per_word = 16 / sizeof(Stored);
-    const int words = rows_here * kept / per_word;
+    const int words = rows_here * kept_reals / per_word;
     for (int a0 = 0; a0 < n_active; a0 += groups) {
         const int here = (n_active - a0 < groups) ? n_active - a0 : groups;
 
@@ -357,10 +359,10 @@ __global__ void fold_restrict_tiled_kernel(
             const int s_slot = w / words, word = w % words;
             const size_t x = active_x[a0 + s_slot];
             const unsigned* from = reinterpret_cast<const unsigned*>(
-                reinterpret_cast<const uint4*>(d_p + (x * dim + row0) * kept) + word);
+                reinterpret_cast<const uint4*>(d_p + (x * dim + row0) * kept_reals) + word);
             const int e0 = word * per_word;
-            const int rr = e0 / kept;
-            const int col = e0 % kept;
+            const int rr = e0 / kept_reals;
+            const int col = e0 % kept_reals;
             unsigned* to = reinterpret_cast<unsigned*>(p_sh + (static_cast<size_t>(s_slot) * chunk + rr) * stride + col);
             #pragma unroll
             for (int m = 0; m < 4; ++m) __pipeline_memcpy_async(to + m, from + m, sizeof(unsigned));
@@ -368,34 +370,34 @@ __global__ void fold_restrict_tiled_kernel(
         __pipeline_commit();
 
         // The fine fields folded by chirality.
-        for (int w = tid; w < here * count * kept; w += blockDim.x) {
-            const int s_slot = w / (count * kept), rest = w % (count * kept);
-            const int v = rest / kept, e = rest % kept;
+        for (int w = tid; w < here * count * kept_reals; w += blockDim.x) {
+            const int s_slot = w / (count * kept_reals), rest = w % (count * kept_reals);
+            const int v = rest / kept_reals, e = rest % kept_reals;
             const int at = active_at[a0 + s_slot];
-            const int s = e / 24;
+            const int s_5th = e / 24;
             const int q = (e % 24) / 2;
             const int ri = e % 2;
-            const int a = q / NColor;
+            const int spin = q / NColor;
             const int color = q % NColor;
             const Float* f = fine + v * fine_reals;
-            const Float near = f[aosoa_5d_spinor_idx(color, a, ri, s, Ls, at)];
-            const Float far = fold_pick(g.sign, a) * f[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, at)];
-            Float* to = f_sh + ((static_cast<size_t>(s_slot) * per_site + v) * 2) * kept + e;
+            const Float near = f[aosoa_5d_spinor_idx(color, spin, ri, s_5th, Ls, at)];
+            const Float far = fold_pick(g.sign, spin) * f[aosoa_5d_spinor_idx(color, fold_pick(g.col, spin), ri, Ls - 1 - s_5th, Ls, at)];
+            Float* to = f_sh + ((static_cast<size_t>(s_slot) * per_site + v) * 2) * kept_reals + e;
             to[0] = near + far;
-            to[kept] = near - far;
+            to[kept_reals] = near - far;
         }
 
         __pipeline_wait_prior(0);
         __syncthreads();
         if (slot < here && r < rows_here) {
             const Stored* b = p_sh + (static_cast<size_t>(slot) * chunk + local) * stride;
-            const Float* fs = f_sh + (static_cast<size_t>(slot) * per_site * 2 + c) * kept;
-            for (int e = 0; e < kept; e += 2) {
+            const Float* fs = f_sh + (static_cast<size_t>(slot) * per_site * 2 + chirality_part) * kept_reals;
+            for (int e = 0; e < kept_reals; e += 2) {
                 const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
                 #pragma unroll
                 for (int v = 0; v < FoldVectors; ++v) {
                     if (v < count) {
-                        const Float fr = fs[v * 2 * kept + e], fi = fs[v * 2 * kept + e + 1];
+                        const Float fr = fs[v * 2 * kept_reals + e], fi = fs[v * 2 * kept_reals + e + 1];
                         zr[v] += br * fr + bi * fi;
                         zi[v] += br * fi - bi * fr;
                     }
@@ -443,12 +445,12 @@ __global__ void fold_prolong_kernel(
     const Float* __restrict__ d_coarse,
     const Stored* __restrict__ d_p,
     const unsigned* __restrict__ d_coarse_of,
-    int n_coarse, int n, int vectors,
+    int n_coarse, int test_vectors, int vectors,
     FoldGeometry g)
 {
-    const int dim = 2 * n;
+    const int dim = 2 * test_vectors;
     const int Ls = g.Ls;
-    const int kept = 12 * Ls;
+    const int kept_reals = 12 * Ls;
     const int entries = 6 * Ls;
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
@@ -472,40 +474,40 @@ __global__ void fold_prolong_kernel(
         // a_c = sum_i coefficient(c, i) b(i, c), for the two chiralities.
         Float ar[2][FoldVectors], ai[2][FoldVectors];
         #pragma unroll
-        for (int c = 0; c < 2; ++c) {
+        for (int chirality_part = 0; chirality_part < 2; ++chirality_part) {
             #pragma unroll
             for (int v = 0; v < FoldVectors; ++v) {
-                ar[c][v] = 0;
-                ai[c][v] = 0;
+                ar[chirality_part][v] = 0;
+                ai[chirality_part][v] = 0;
             }
-            for (int i = 0; i < n; ++i) {
-                const size_t q = real_part_index(first + c * n + i);
+            for (int i = 0; i < test_vectors; ++i) {
+                const size_t q = real_part_index(first + chirality_part * test_vectors + i);
                 Float br, bi;
-                fold_load_pair(d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept + 2 * e, br, bi);
+                fold_load_pair(d_p + ((static_cast<size_t>(x) * test_vectors + i) * 2 + chirality_part) * kept_reals + 2 * e, br, bi);
                 for (int v = 0; v < count; ++v) {
                     const Float cr = coarse[v * reals + q], ci = coarse[v * reals + q + WarpSize];
-                    ar[c][v] += cr * br - ci * bi;
-                    ai[c][v] += cr * bi + ci * br;
+                    ar[chirality_part][v] += cr * br - ci * bi;
+                    ai[chirality_part][v] += cr * bi + ci * br;
                 }
             }
         }
-        const int s = e / 12;
-        const int a = (e % 12) / NColor;
+        const int s_5th = e / 12;
+        const int spin = (e % 12) / NColor;
         const int color = e % NColor;
 
         // The mirror: gamma_5 (a_+ - a_-), whose row `to` takes this spin.
         int to = 0;
         #pragma unroll
         for (int row = 0; row < NSpin; ++row) {
-            if (g.col[row] == a) to = row;
+            if (g.col[row] == spin) to = row;
         }
         const Float sign = fold_pick(g.sign, to);
         for (int v = 0; v < count; ++v) {
             Float* fine = d_fine + (first_vector + v) * floats_per_vector(sites, Ls);
-            fine[aosoa_5d_spinor_idx(color, a, 0, s, Ls, at)] = ar[0][v] + ar[1][v];
-            fine[aosoa_5d_spinor_idx(color, a, 1, s, Ls, at)] = ai[0][v] + ai[1][v];
-            fine[aosoa_5d_spinor_idx(color, to, 0, Ls - 1 - s, Ls, at)] = sign * (ar[0][v] - ar[1][v]);
-            fine[aosoa_5d_spinor_idx(color, to, 1, Ls - 1 - s, Ls, at)] = sign * (ai[0][v] - ai[1][v]);
+            fine[aosoa_5d_spinor_idx(color, spin, 0, s_5th, Ls, at)] = ar[0][v] + ar[1][v];
+            fine[aosoa_5d_spinor_idx(color, spin, 1, s_5th, Ls, at)] = ai[0][v] + ai[1][v];
+            fine[aosoa_5d_spinor_idx(color, to, 0, Ls - 1 - s_5th, Ls, at)] = sign * (ar[0][v] - ar[1][v]);
+            fine[aosoa_5d_spinor_idx(color, to, 1, Ls - 1 - s_5th, Ls, at)] = sign * (ai[0][v] - ai[1][v]);
         }
     }
 }
@@ -529,14 +531,14 @@ __global__ void fold_prolong_tiled_kernel(
     const Float* __restrict__ d_coarse,
     const Stored* __restrict__ d_p,
     const unsigned* __restrict__ d_coarse_of,
-    int n_coarse, int n,
+    int n_coarse, int test_vectors,
     FoldGeometry g)
 {
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     Float* tile = reinterpret_cast<Float*>(dynamic_shmem);
-    const int dim = 2 * n;
+    const int dim = 2 * test_vectors;
     const int Ls = g.Ls;
-    const int kept = 12 * Ls;
+    const int kept_reals = 12 * Ls;
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
     // The threads of a site next to each other, so that a warp reads P of a few sites, each as
@@ -548,11 +550,11 @@ __global__ void fold_prolong_tiled_kernel(
 
     Float ar[2][FoldPerThread], ai[2][FoldPerThread];
     #pragma unroll
-    for (int c = 0; c < 2; ++c) {
+    for (int chirality_part = 0; chirality_part < 2; ++chirality_part) {
         #pragma unroll
         for (int j = 0; j < FoldPerThread; ++j) {
-            ar[c][j] = 0;
-            ai[c][j] = 0;
+            ar[chirality_part][j] = 0;
+            ai[chirality_part][j] = 0;
         }
     }
 
@@ -566,18 +568,18 @@ __global__ void fold_prolong_tiled_kernel(
         }
         const size_t first = static_cast<size_t>(d_coarse_of[x]) * dim;
         #pragma unroll
-        for (int c = 0; c < 2; ++c) {
+        for (int chirality_part = 0; chirality_part < 2; ++chirality_part) {
             #pragma unroll 4
-            for (int i = 0; i < n; ++i) {
-                const size_t q = real_part_index(first + c * n + i);
+            for (int i = 0; i < test_vectors; ++i) {
+                const size_t q = real_part_index(first + chirality_part * test_vectors + i);
                 const Float cr = d_coarse[q], ci = d_coarse[q + WarpSize];
-                const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept + 2 * e0;
+                const Stored* b = d_p + ((static_cast<size_t>(x) * test_vectors + i) * 2 + chirality_part) * kept_reals + 2 * e0;
                 Float br[FoldPerThread], bi[FoldPerThread];
                 fold_load_eight(b, br, bi);
                 #pragma unroll
                 for (int j = 0; j < FoldPerThread; ++j) {
-                    ar[c][j] += cr * br[j] - ci * bi[j];
-                    ai[c][j] += cr * bi[j] + ci * br[j];
+                    ar[chirality_part][j] += cr * br[j] - ci * bi[j];
+                    ai[chirality_part][j] += cr * bi[j] + ci * br[j];
                 }
             }
         }
@@ -587,17 +589,17 @@ __global__ void fold_prolong_tiled_kernel(
     #pragma unroll
     for (int j = 0; j < FoldPerThread; ++j) {
         const int e = e0 + j;
-        const int s = e / 12;
-        const int a = (e % 12) / NColor;
+        const int s_5th = e / 12;
+        const int spin = (e % 12) / NColor;
         const int color = e % NColor;
         int to = 0;
         #pragma unroll
         for (int row = 0; row < NSpin; ++row) {
-            if (g.col[row] == a) to = row;
+            if (g.col[row] == spin) to = row;
         }
         const Float sign = fold_pick(g.sign, to);
-        const int near = (s * (NSpin * NColor * NComplex) + 2 * (color + NColor * a)) * WarpSize + lane;
-        const int far = ((Ls - 1 - s) * (NSpin * NColor * NComplex) + 2 * (color + NColor * to)) * WarpSize + lane;
+        const int near = (s_5th * (NSpin * NColor * NComplex) + 2 * (color + NColor * spin)) * WarpSize + lane;
+        const int far = ((Ls - 1 - s_5th) * (NSpin * NColor * NComplex) + 2 * (color + NColor * to)) * WarpSize + lane;
         tile[near] = ar[0][j] + ar[1][j];
         tile[near + WarpSize] = ai[0][j] + ai[1][j];
         tile[far] = sign * (ar[0][j] - ar[1][j]);
@@ -623,27 +625,27 @@ template <typename Float, typename Stored>
 __global__ void fold_fill_kernel(
     Stored* __restrict__ d_p,
     const Float* __restrict__ d_fine,
-    int n, int first,
+    int test_vectors, int first,
     FoldGeometry g)
 {
     const int Ls = g.Ls;
-    const int kept = 12 * Ls;
+    const int kept_reals = 12 * Ls;
     const int entries = 6 * Ls;
     const int sites = g.nx * g.ny * g.nz * g.nt;
     for (const size_t index : GridStride(static_cast<size_t>(sites) * entries)) {
         const int x = index / entries, e = index % entries;
-        const int s = e / 12;
-        const int a = (e % 12) / NColor;
+        const int s_5th = e / 12;
+        const int spin = (e % 12) / NColor;
         const int color = e % NColor;
         const Float* fine = d_fine + blockIdx.y * floats_per_vector(sites, Ls);
         #pragma unroll
         for (int ri = 0; ri < NComplex; ++ri) {
             // (Gamma_5 v)_s = gamma_5 v_(Ls-1-s)
-            const Float near = fine[aosoa_5d_spinor_idx(color, a, ri, s, Ls, x)];
-            const Float far = fold_pick(g.sign, a) * fine[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, x)];
-            Stored* b = d_p + (static_cast<size_t>(x) * n + first + blockIdx.y) * 2 * kept + 2 * e + ri;
+            const Float near = fine[aosoa_5d_spinor_idx(color, spin, ri, s_5th, Ls, x)];
+            const Float far = fold_pick(g.sign, spin) * fine[aosoa_5d_spinor_idx(color, fold_pick(g.col, spin), ri, Ls - 1 - s_5th, Ls, x)];
+            Stored* b = d_p + (static_cast<size_t>(x) * test_vectors + first + blockIdx.y) * 2 * kept_reals + 2 * e + ri;
             to_stored(b[0], static_cast<float>(static_cast<Float>(0.5) * (near + far)));
-            to_stored(b[kept], static_cast<float>(static_cast<Float>(0.5) * (near - far)));
+            to_stored(b[kept_reals], static_cast<float>(static_cast<Float>(0.5) * (near - far)));
         }
     }
 }
@@ -666,21 +668,21 @@ __global__ void fold_orthonormalize_kernel(
     double* __restrict__ d_w,
     const unsigned* __restrict__ d_sites,
     unsigned* __restrict__ d_fail,
-    int first_site, int block_volume, int n, int kept,
+    int first_site, int block_volume, int test_vectors, int kept_reals,
     double scale)
 {
     __shared__ double sum_r[FoldThreads];
     __shared__ double sum_i[FoldThreads];
     const int tid = threadIdx.x;
     const int X = first_site + blockIdx.x / 2, c = blockIdx.x % 2;
-    const int per_site = kept / 2;
+    const int per_site = kept_reals / 2;
     const int dim = block_volume * per_site;
-    double* w = d_w + static_cast<size_t>(blockIdx.x) * n * dim * 2;
+    double* w = d_w + static_cast<size_t>(blockIdx.x) * test_vectors * dim * 2;
 
     // Where complex number e of vector i of this block is in P.
     auto in_p = [&](int i, int e) {
         const size_t x = d_sites[static_cast<size_t>(X) * block_volume + e / per_site];
-        return ((x * n + i) * 2 + c) * kept + 2 * (e % per_site);
+        return ((x * test_vectors + i) * 2 + c) * kept_reals + 2 * (e % per_site);
     };
 
     // The sum over the threads of (re, im), for all of them.
@@ -707,7 +709,7 @@ __global__ void fold_orthonormalize_kernel(
         return re;
     };
 
-    for (int k = tid; k < n * dim; k += FoldThreads) {
+    for (int k = tid; k < test_vectors * dim; k += FoldThreads) {
         const size_t at = in_p(k / dim, k % dim);
         w[2 * k] = from_stored(d_p[at]);
         w[2 * k + 1] = from_stored(d_p[at + 1]);
@@ -715,7 +717,7 @@ __global__ void fold_orthonormalize_kernel(
     if (tid == 0) d_fail[blockIdx.x] = 0;
     __syncthreads();
 
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < test_vectors; ++i) {
         double* wi = w + static_cast<size_t>(i) * dim * 2;
         const double before = norm(wi);
         for (int j = 0; j < i; ++j) {
@@ -745,7 +747,7 @@ __global__ void fold_orthonormalize_kernel(
         __syncthreads();
     }
 
-    for (int k = tid; k < n * dim; k += FoldThreads) {
+    for (int k = tid; k < test_vectors * dim; k += FoldThreads) {
         const size_t at = in_p(k / dim, k % dim);
         to_stored(d_p[at], static_cast<float>(scale * w[2 * k]));
         to_stored(d_p[at + 1], static_cast<float>(scale * w[2 * k + 1]));
@@ -775,11 +777,11 @@ constexpr int FoldCholeskyTile = 32;
 // bank. With 65, row j starts 2 j banks further: 16 places, two threads each, the least for
 // 8 bytes a thread.
 constexpr int FoldCholeskyTileRow = 2 * FoldCholeskyTile + 1;
-__host__ __device__ __forceinline__ size_t fold_cholesky_shared(int n)
+__host__ __device__ __forceinline__ size_t fold_cholesky_shared(int test_vectors)
 {
     // G (then R in its upper triangle), R^-1 (n x n complex each), the tile (n rows of
     // FoldCholeskyTileRow doubles), and a flag.
-    return (static_cast<size_t>(4) * n * n + static_cast<size_t>(n) * FoldCholeskyTileRow) * sizeof(double) +
+    return (static_cast<size_t>(4) * test_vectors * test_vectors + static_cast<size_t>(test_vectors) * FoldCholeskyTileRow) * sizeof(double) +
            sizeof(double);
 }
 
@@ -789,35 +791,35 @@ __global__ void fold_orthonormalize_cholesky_kernel(
     double* __restrict__ d_w,
     const unsigned* __restrict__ d_sites,
     unsigned* __restrict__ d_fail,
-    int first_site, int block_volume, int n, int kept,
+    int first_site, int block_volume, int test_vectors, int kept_reals,
     double scale)
 {
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     constexpr int tile = FoldCholeskyTile, tile_row = FoldCholeskyTileRow;
     double* g = reinterpret_cast<double*>(dynamic_shmem);         // n x n complex
-    double* r_inv = g + 2 * n * n;                                // n x n complex
-    double* w_tile = r_inv + 2 * n * n;                                // n rows of tile_row doubles
-    int* flag = reinterpret_cast<int*>(w_tile + n * tile_row);
+    double* r_inv = g + 2 * test_vectors * test_vectors;                                // n x n complex
+    double* w_tile = r_inv + 2 * test_vectors * test_vectors;                                // n rows of tile_row doubles
+    int* flag = reinterpret_cast<int*>(w_tile + test_vectors * tile_row);
     const int tid = threadIdx.x, threads = blockDim.x;
     const int X = first_site + blockIdx.x / 2, c = blockIdx.x % 2;
-    const int per_site = kept / 2;
+    const int per_site = kept_reals / 2;
     const int dim = block_volume * per_site;
-    double* w = d_w + static_cast<size_t>(blockIdx.x) * n * dim * 2;
+    double* w = d_w + static_cast<size_t>(blockIdx.x) * test_vectors * dim * 2;
     auto in_p = [&](int i, int e) {
         const size_t x = d_sites[static_cast<size_t>(X) * block_volume + e / per_site];
-        return ((x * n + i) * 2 + c) * kept + 2 * (e % per_site);
+        return ((x * test_vectors + i) * 2 + c) * kept_reals + 2 * (e % per_site);
     };
     auto W = [&](int i, int e) { return w + 2 * (static_cast<size_t>(i) * dim + e); };
 
     // The tile of the elements from e0 on, `here` of them, of every vector.
     auto load_tile = [&](int e0, int here) {
-        for (int k = tid; k < n * tile; k += threads) {
+        for (int k = tid; k < test_vectors * tile; k += threads) {
             const int i = k / tile, e = k % tile;
             w_tile[i * tile_row + 2 * e] = (e < here) ? W(i, e0 + e)[0] : 0.0;
             w_tile[i * tile_row + 2 * e + 1] = (e < here) ? W(i, e0 + e)[1] : 0.0;
         }
     };
-    for (int k = tid; k < n * dim; k += threads) {
+    for (int k = tid; k < test_vectors * dim; k += threads) {
         const size_t at = in_p(k / dim, k % dim);
         w[2 * k] = from_stored(d_p[at]);
         w[2 * k + 1] = from_stored(d_p[at + 1]);
@@ -828,11 +830,11 @@ __global__ void fold_orthonormalize_cholesky_kernel(
     }
     __syncthreads();
 
-    const int pairs = n * (n + 1) / 2;
+    const int pairs = test_vectors * (test_vectors + 1) / 2;
     for (int pass = 0; pass < 2; ++pass) {
         // G_ij = sum_e conj(w_i(e)) w_j(e), i <= j: a thread for each pair, over tiles of
         // the elements in shared memory.
-        for (int p = tid; p < n * n; p += threads) {
+        for (int p = tid; p < test_vectors * test_vectors; p += threads) {
             g[2 * p] = 0;
             g[2 * p + 1] = 0;
         }
@@ -844,8 +846,8 @@ __global__ void fold_orthonormalize_cholesky_kernel(
             for (int p = tid; p < pairs; p += threads) {
                 // Pair p: row i, column j >= i.
                 int i = 0, rest = p;
-                while (rest >= n - i) {
-                    rest -= n - i;
+                while (rest >= test_vectors - i) {
+                    rest -= test_vectors - i;
                     ++i;
                 }
                 const int j = i + rest;
@@ -856,54 +858,54 @@ __global__ void fold_orthonormalize_cholesky_kernel(
                     re += ar * br + ai * bi;
                     im += ar * bi - ai * br;
                 }
-                g[2 * (i * n + j)] += re;
-                g[2 * (i * n + j) + 1] += im;
+                g[2 * (i * test_vectors + j)] += re;
+                g[2 * (i * test_vectors + j) + 1] += im;
             }
             __syncthreads();
         }
 
         // G = R^dag R in place (R in the upper triangle of g), and R^-1, by one thread.
         if (tid == 0) {
-            for (int j = 0; j < n && *flag == 0; ++j) {
-                const double diagonal = g[2 * (j * n + j)];
+            for (int j = 0; j < test_vectors && *flag == 0; ++j) {
+                const double diagonal = g[2 * (j * test_vectors + j)];
                 double d = diagonal;
-                for (int k = 0; k < j; ++k) d -= g[2 * (k * n + j)] * g[2 * (k * n + j)] + g[2 * (k * n + j) + 1] * g[2 * (k * n + j) + 1];
+                for (int k = 0; k < j; ++k) d -= g[2 * (k * test_vectors + j)] * g[2 * (k * test_vectors + j)] + g[2 * (k * test_vectors + j) + 1] * g[2 * (k * test_vectors + j) + 1];
                 if (!(d > 1e-12 * diagonal)) {
                     *flag = 1;
                     break;
                 }
                 const double rjj = sqrt(d);
-                g[2 * (j * n + j)] = rjj;
-                g[2 * (j * n + j) + 1] = 0;
-                for (int i = j + 1; i < n; ++i) {
+                g[2 * (j * test_vectors + j)] = rjj;
+                g[2 * (j * test_vectors + j) + 1] = 0;
+                for (int i = j + 1; i < test_vectors; ++i) {
                     // R_ji = (G_ji - sum_k conj(R_kj) R_ki) / R_jj
-                    double re = g[2 * (j * n + i)], im = g[2 * (j * n + i) + 1];
+                    double re = g[2 * (j * test_vectors + i)], im = g[2 * (j * test_vectors + i) + 1];
                     for (int k = 0; k < j; ++k) {
-                        const double ar = g[2 * (k * n + j)], ai = g[2 * (k * n + j) + 1];
-                        const double br = g[2 * (k * n + i)], bi = g[2 * (k * n + i) + 1];
+                        const double ar = g[2 * (k * test_vectors + j)], ai = g[2 * (k * test_vectors + j) + 1];
+                        const double br = g[2 * (k * test_vectors + i)], bi = g[2 * (k * test_vectors + i) + 1];
                         re -= ar * br + ai * bi;
                         im -= ar * bi - ai * br;
                     }
-                    g[2 * (j * n + i)] = re / rjj;
-                    g[2 * (j * n + i) + 1] = im / rjj;
+                    g[2 * (j * test_vectors + i)] = re / rjj;
+                    g[2 * (j * test_vectors + i) + 1] = im / rjj;
                 }
             }
 
             if (*flag == 0) {
                 // R^-1, upper triangular: column by column, from the diagonal up.
-                for (int k = 0; k < 2 * n * n; ++k) r_inv[k] = 0;
-                for (int col = 0; col < n; ++col) {
+                for (int k = 0; k < 2 * test_vectors * test_vectors; ++k) r_inv[k] = 0;
+                for (int col = 0; col < test_vectors; ++col) {
                     for (int row = col; row >= 0; --row) {
                         double re = (row == col) ? 1.0 : 0.0, im = 0;
                         for (int k = row + 1; k <= col; ++k) {
-                            const double ar = g[2 * (row * n + k)], ai = g[2 * (row * n + k) + 1];
-                            const double br = r_inv[2 * (k * n + col)], bi = r_inv[2 * (k * n + col) + 1];
+                            const double ar = g[2 * (row * test_vectors + k)], ai = g[2 * (row * test_vectors + k) + 1];
+                            const double br = r_inv[2 * (k * test_vectors + col)], bi = r_inv[2 * (k * test_vectors + col) + 1];
                             re -= ar * br - ai * bi;
                             im -= ar * bi + ai * br;
                         }
-                        const double rd = g[2 * (row * n + row)];
-                        r_inv[2 * (row * n + col)] = re / rd;
-                        r_inv[2 * (row * n + col) + 1] = im / rd;
+                        const double rd = g[2 * (row * test_vectors + row)];
+                        r_inv[2 * (row * test_vectors + col)] = re / rd;
+                        r_inv[2 * (row * test_vectors + col) + 1] = im / rd;
                     }
                 }
             }
@@ -920,13 +922,13 @@ __global__ void fold_orthonormalize_cholesky_kernel(
             const int here = (dim - e0 < tile) ? dim - e0 : tile;
             load_tile(e0, here);
             __syncthreads();
-            for (int k = tid; k < n * tile; k += threads) {
+            for (int k = tid; k < test_vectors * tile; k += threads) {
                 const int j = k / tile, e = k % tile;
                 if (e >= here) continue;
                 double re = 0, im = 0;
                 for (int i = 0; i <= j; ++i) {
                     const double xr = w_tile[i * tile_row + 2 * e], xi = w_tile[i * tile_row + 2 * e + 1];
-                    const double br = r_inv[2 * (i * n + j)], bi = r_inv[2 * (i * n + j) + 1];
+                    const double br = r_inv[2 * (i * test_vectors + j)], bi = r_inv[2 * (i * test_vectors + j) + 1];
                     re += xr * br - xi * bi;
                     im += xr * bi + xi * br;
                 }
@@ -937,7 +939,7 @@ __global__ void fold_orthonormalize_cholesky_kernel(
         }
     }
 
-    for (int k = tid; k < n * dim; k += threads) {
+    for (int k = tid; k < test_vectors * dim; k += threads) {
         const size_t at = in_p(k / dim, k % dim);
         to_stored(d_p[at], static_cast<float>(scale * w[2 * k]));
         to_stored(d_p[at + 1], static_cast<float>(scale * w[2 * k + 1]));

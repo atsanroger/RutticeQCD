@@ -12,7 +12,9 @@ include_directories(include)
 
 set(BRIDGE_CUDA_SOURCES
     src/fermion/clover.cu
+    src/fermion/hops.cu
     src/fermion/mdwf.cu
+    src/fermion/fifth_gemm.cu
     src/fermion/force.cu
     src/fermion/clover_links.cu
     src/multigrid/interpolation.cu
@@ -41,5 +43,5 @@ set_target_properties(bridge_cuda_static PROPERTIES
     CUDA_RESOLVE_DEVICE_SYMBOLS ON
     POSITION_INDEPENDENT_CODE ON)
 
-add_executable(test_mdwf_1pass tests/test_mdwf_1pass.cu)
-target_link_libraries(test_mdwf_1pass PRIVATE bridge_cuda_static)
+add_executable(test_mdwf_dslash tests/test_mdwf_dslash.cu)
+target_link_libraries(test_mdwf_dslash PRIVATE bridge_cuda_static)

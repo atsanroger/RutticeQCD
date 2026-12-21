@@ -7,15 +7,15 @@
 
 namespace bridge_cuda {
 
-__global__ void cast_f64_to_f32_kernel(float* __restrict__ dst, const double* __restrict__ src, int total_elements) {
+__global__ void cast_f64_to_f32_kernel(float* __restrict__ d_dst, const double* __restrict__ d_src, int total_elements) {
     for (size_t idx : GridStride(total_elements)) {
-        dst[idx] = static_cast<float>(src[idx]);
+        d_dst[idx] = static_cast<float>(d_src[idx]);
     }
 }
 
-__global__ void cast_f32_to_f64_kernel(double* __restrict__ dst, const float* __restrict__ src, int total_elements) {
+__global__ void cast_f32_to_f64_kernel(double* __restrict__ d_dst, const float* __restrict__ d_src, int total_elements) {
     for (size_t idx : GridStride(total_elements)) {
-        dst[idx] = static_cast<double>(src[idx]);
+        d_dst[idx] = static_cast<double>(d_src[idx]);
     }
 }
 

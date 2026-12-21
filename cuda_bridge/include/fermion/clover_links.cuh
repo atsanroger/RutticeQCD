@@ -3,6 +3,7 @@
 
 #include "../base/field_layout.cuh"
 #include "../base/gamma.cuh"
+#include <cfloat>
 #include "../gauge/link_matrix.cuh"
 
 // What the clover term makes of the links: its blocks T and T^-1 (clover.cuh's layout), and the
@@ -26,9 +27,10 @@
 // each of two directions.
 
 namespace bridge_cuda {
+namespace clover_links {
 
-// The kernels below use the matrices of link_matrix.cuh unqualified.
-using namespace link_math;
+// The matrices of the paths of links, unqualified within this namespace.
+using namespace gauge;
 
 // The leaves of a plane at a site, the links of a leaf, and the blocks of T (gamma_5 = +1, -1).
 constexpr int Leaves = 4;
@@ -72,7 +74,7 @@ __device__ __forceinline__ void leaves_of(int mu, int nu, int d[Leaves][LeafLink
 }
 
 // F_munu at the extended site x.
-__device__ __forceinline__ LinkMatrix field_strength(const double* u, size_t x, int mu, int nu, const StoutGeometry& g) {
+__device__ __forceinline__ LinkMatrix field_strength(const double* u, size_t x, int mu, int nu, const GaugeLinkGeometry& g) {
     int d[Leaves][LeafLinks], f[Leaves][LeafLinks];
     leaves_of(mu, nu, d, f);
     LinkMatrix q = zero_matrix();
@@ -105,8 +107,8 @@ __device__ __forceinline__ Complex clover_entry(const double* t, size_t site, in
     Complex z = {0.0, 0.0};
     #pragma unroll
     for (int w = 0; w < Chiralities; ++w) {
-        const double s = (w == 0) ? 1.0 : -1.0;
-        const double f = 0.5 * ((a >= NSpinHalf) ? s : 1.0) * ((b >= NSpinHalf) ? s : 1.0);
+        const double chirality_sign = (w == 0) ? 1.0 : -1.0;
+        const double f = 0.5 * ((a >= NSpinHalf) ? chirality_sign : 1.0) * ((b >= NSpinHalf) ? chirality_sign : 1.0);
         const int r = i + NColor * (a % NSpinHalf), c = j + NColor * (b % NSpinHalf);
         z = cadd(z, cscale(packed_entry(t, w, site, r, c), f));
     }
@@ -118,12 +120,12 @@ __device__ __forceinline__ Complex clover_entry(const double* t, size_t site, in
 // scale of the block sets d_singular to the site plus one (any such site).
 __global__ void clover_blocks_kernel(
     double* __restrict__ d_t, double* __restrict__ d_t_inv, double* __restrict__ d_ln_det,
-    double* __restrict__ d_singular, const double* __restrict__ d_u, double kappa_csw, StoutGeometry g)
+    double* __restrict__ d_singular, const double* __restrict__ d_u, double kappa_csw, GaugeLinkGeometry g)
 {
     for (const size_t id : GridStride(Chiralities * static_cast<size_t>(g.vol))) {
         const int w = static_cast<int>(id / g.vol);
         const size_t here = id % g.vol, x = extended(here, g);
-        const double s = (w == 0) ? 1.0 : -1.0;
+        const double chirality_sign = (w == 0) ? 1.0 : -1.0;
 
         double ar[NCloverBlockRows][NCloverBlockRows], ai[NCloverBlockRows][NCloverBlockRows];
         #pragma unroll
@@ -143,12 +145,12 @@ __global__ void clover_blocks_kernel(
             double gre[NSpin], gim[NSpin];
             gamma_pair(mu, nu, col, gre, gim);
 
-            // The 2 x 2 block of gamma_mu gamma_nu between the chiral vectors of sign s:
+            // The 2 x 2 block of gamma_mu gamma_nu between the chiral vectors of sign s (chirality_sign):
             // h_ab = (G_ab + s G_a,b+2 + s G_a+2,b + G_a+2,b+2) / 2.
             double hr[NSpinHalf][NSpinHalf] = {{0, 0}, {0, 0}}, hi[NSpinHalf][NSpinHalf] = {{0, 0}, {0, 0}};
             #pragma unroll
             for (int r = 0; r < NSpin; ++r) {
-                const double f = 0.5 * ((r >= NSpinHalf) ? s : 1.0) * ((col[r] >= NSpinHalf) ? s : 1.0);
+                const double f = 0.5 * ((r >= NSpinHalf) ? chirality_sign : 1.0) * ((col[r] >= NSpinHalf) ? chirality_sign : 1.0);
                 hr[r % NSpinHalf][col[r] % NSpinHalf] += f * gre[r];
                 hi[r % NSpinHalf][col[r] % NSpinHalf] += f * gim[r];
             }
@@ -205,7 +207,7 @@ __global__ void clover_blocks_kernel(
                     pivot = r;
                 }
             }
-            if (sqrt(best) <= scale_of * 2.220446049250313e-16 * NCloverBlockRows) {
+            if (sqrt(best) <= scale_of * DBL_EPSILON * NCloverBlockRows) {
                 *d_singular = static_cast<double>(here + 1);
                 best = 1.0;
             }
@@ -292,11 +294,11 @@ __global__ void clover_insertion_kernel(
             LinkMatrix a = zero_matrix();
             #pragma unroll
             for (int s = 0; s < NSpin; ++s) {
-                const int t = col[s];
+                const int spin_col = col[s];
                 #pragma unroll
                 for (int i = 0; i < NColor; ++i) {
-                    const double gr = gre[s] * er[t][i] - gim[s] * ei[t][i];
-                    const double gi = gre[s] * ei[t][i] + gim[s] * er[t][i];
+                    const double gr = gre[s] * er[spin_col][i] - gim[s] * ei[spin_col][i];
+                    const double gi = gre[s] * ei[spin_col][i] + gim[s] * er[spin_col][i];
                     #pragma unroll
                     for (int j = 0; j < NColor; ++j) {
                         // (gr + i gi) conj(zr + i zi)
@@ -318,7 +320,7 @@ __global__ void clover_insertion_kernel(
 // blocks of T^-1 of the local lattice; g the local lattice (depths 0).
 __global__ void clover_log_det_insertion_kernel(
     double* __restrict__ d_b_lo, double* __restrict__ d_b_hi,
-    const double* __restrict__ d_t_inv, double coef, int even_odd, StoutGeometry g)
+    const double* __restrict__ d_t_inv, double coef, int even_odd, GaugeLinkGeometry g)
 {
     for (const size_t index : GridStride(g.vol)) {
         const int here = static_cast<int>(index);
@@ -364,11 +366,11 @@ __global__ void clover_log_det_insertion_kernel(
 // d_b_lo and d_b_hi extended one site deep; the links by GridStride.
 __global__ void clover_leaves_kernel(
     double* __restrict__ d_m, const double* __restrict__ d_u,
-    const double* __restrict__ d_b_lo, const double* __restrict__ d_b_hi, StoutGeometry g)
+    const double* __restrict__ d_b_lo, const double* __restrict__ d_b_hi, GaugeLinkGeometry g)
 {
     for (const size_t id : GridStride(NDim * static_cast<size_t>(g.vol))) {
         const int rho = static_cast<int>(id / g.vol);
-        const size_t here = id % g.vol, e = extended(here, g);
+        const size_t here = id % g.vol, x = extended(here, g);
         LinkMatrix acc = zero_matrix();
         for (int plane = 0; plane < NFieldStrength; ++plane) {
             int mu, nu;
@@ -382,7 +384,7 @@ __global__ void clover_leaves_kernel(
                     if (d[l][k] != rho) continue;
                     const int cut = f[l][k] ? k : k + 1;
                     size_t corner;
-                    const LinkMatrix w1 = walk(d_u, e, d[l] + cut, f[l] + cut, LeafLinks - cut, g, &corner);
+                    const LinkMatrix w1 = walk(d_u, x, d[l] + cut, f[l] + cut, LeafLinks - cut, g, &corner);
                     const LinkMatrix w2 = walk(d_u, corner, d[l], f[l], cut, g);
                     const LinkMatrix term = mul(mul(w1, load(b, plane % NDim, corner)), w2);
                     acc = f[l][k] ? add(acc, term) : sub(acc, term);
@@ -392,6 +394,7 @@ __global__ void clover_leaves_kernel(
     }
 }
 
+} // namespace clover_links
 } // namespace bridge_cuda
 
 #endif

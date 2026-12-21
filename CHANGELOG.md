@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- CUDA style. The launchers of `fermion/` are split by header: `hops.cu` (hop, hop_comm,
+  hop_sap_blocks, hop_pack, hop_aggregate_faces, even_odd_copy), `mdwf.cu` (mdwf_dslash,
+  mdwf_walls, mdwf_fifth, gamma5) and `fifth_gemm.cu` (fifth_gemm, hop_gemm), sharing
+  `fermion/launch.cuh` (`volume`, `comm_info_of`, also used by `force.cu`).
+  `bridge_cuda_mdwf_dslash_1pass` is `bridge_cuda_mdwf_dslash` (there is no other pass), with a
+  comment that it is the plain operator, Neff's alpha = 1; `coarse_apply_ghost` is
+  `coarse_apply_comm`; `links_ta` is `links_traceless_antihermitian`, `links_layers`
+  `links_comm_layers`, the force's `h_eta`/`h_g5zeta` `comm_eta`/`comm_g5zeta`. The matrices of
+  the paths of links are in namespace `bridge_cuda::gauge` with the stout and link kernels
+  (`StoutGeometry` is `GaugeLinkGeometry`), the clover kernels of the links in
+  `bridge_cuda::clover_links`; no `using namespace` at the scope of `bridge_cuda`. The comment
+  of `bridge_cuda_hop` lists its three forms (d_from, d_clover). Named constants for bare
+  numbers (`WarpSize`, `NDim * NLinkMatrix`, `CoarseApplyMaxWarps` in the launch bounds,
+  `BlockLinalgMaxDim`, `DefaultBlockSize`, `DBL_EPSILON`); `blas_mul_rounded` is `mul_rn`;
+  pointer arguments of the BLAS and cast kernels `d_...`; clearer names in the fold kernels
+  (`s_5th`, `spin`, `chirality_part`, `test_vectors`, `kept_reals`), block_linalg (`threads`,
+  `blocks_abs_inverse_kernel` for both cases of `gamma5`) and the clover kernels
+  (`chirality_sign`, `spin_col`). The test `test_mdwf_1pass` is `test_mdwf_dslash`.
+
 - Names of the C interface that could be read two ways: `hop_faces` is `hop_aggregate_faces` (the
   faces of the multigrid aggregates, for the coarse operator; declared with it), the variants for
   several processes end in `_comm` (`hop_comm`, `mdwf_dslash_comm`, `hop_gemm_comm`, as

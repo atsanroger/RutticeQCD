@@ -164,7 +164,7 @@ are instances of the same kernel, the two operators on several processes give th
 bit for bit. On the GPU at $16^4$ their time is that of the two kernels they replace
 (\code{wilson\_interior\_kernel}, \code{clover\_dslash\_kernel}).
 
-\subsection{\code{mdwf\_dslash\_1pass\_kernel}: all of $D$ in one pass}
+\subsection{\code{mdwf\_dslash\_kernel}: all of $D$ in one pass}
 
 \begin{equation}
 \text{out}_s(x) = \underbrace{d_+\psi_s(x) + d_-(Y\psi)_s(x)}_{\code{fifth\_term}(a=d_+,\,y=d_-)} \;+\; \text{hops}\big(\kappa=\tfrac12\big).
@@ -741,7 +741,7 @@ hold consecutive rows $r$, so at each step of the elimination they read consecut
 one column, one transaction for the warp. Kept row after row, the 32 reads would be
 $2\,\text{dim}$ complex numbers apart, 32 transactions.
 
-\subsection{\code{blocks\_abs\_inverse\_gamma5\_kernel}: $|H|^{-1}$ by Jacobi}
+\subsection{\code{blocks\_abs\_inverse\_kernel}: $|H|^{-1}$ by Jacobi}
 
 $H$ = Hermitian part of $A\Gamma_5$. The cyclic Jacobi method: for each pair $(p,q)$,
 \begin{align}
@@ -758,7 +758,7 @@ order for any $T$, so the result does not depend on $T$.
 
 This kernel goes through the pairs one at a time with $H$ and $V$ in global memory. It takes
 3.8~s per launch for 2592 sites of dim 64, with 1.15~TB of DRAM traffic.
-\code{blocks\_abs\_inverse\_gamma5\_rounds\_kernel} instead rotates the $n/2$ disjoint pairs of a
+\code{blocks\_abs\_inverse\_rounds\_kernel} instead rotates the $n/2$ disjoint pairs of a
 round of the round-robin order at once, with $H$ in shared memory. $V$ goes there too where the
 shared memory of a block holds it; in global memory the warps wait on it (6\% of warps active,
 long scoreboard).

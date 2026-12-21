@@ -1998,7 +1998,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             // SAFETY: as below; the ghosts a coarse field of `ghosts` sites with the vectors of
             // `h`, which the tables index from `sites` on.
             unsafe {
-                T::coarse_apply_ghost(
+                T::coarse_apply_comm(
                     out.data.ptr,
                     field(base),
                     field(diag_of),

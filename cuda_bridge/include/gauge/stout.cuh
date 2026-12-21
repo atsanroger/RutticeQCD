@@ -8,9 +8,7 @@
 // the extended lattice are those of link_matrix.cuh.
 
 namespace bridge_cuda {
-
-// The kernels below use the matrices of link_matrix.cuh unqualified.
-using namespace link_math;
+namespace gauge {
 
 // a 1 + b Q + c Q^2, with Q = -i iQ and Q^2 = -(iQ)^2.
 __device__ __forceinline__ LinkMatrix poly(Complex a, Complex b, Complex c, const LinkMatrix& iq, const LinkMatrix& iq2) {
@@ -167,9 +165,9 @@ struct StoutExp {
 
 // C_mu(x) = sum_(nu != mu) rho_mu,nu [U_nu(x) U_mu(x+nu) U_nu(x+mu)^dag
 //                                  + U_nu(x-nu)^dag U_mu(x-nu) U_nu(x-nu+mu)].
-__device__ __forceinline__ LinkMatrix staples(const double* u, int mu, size_t x, const StoutGeometry& g) {
+__device__ __forceinline__ LinkMatrix staples(const double* u, int mu, size_t x, const GaugeLinkGeometry& g) {
     LinkMatrix c = zero_matrix();
-    for (int nu = 0; nu < 4; ++nu) {
+    for (int nu = 0; nu < NDim; ++nu) {
         if (nu == mu) continue;
         const double r = g.rho[mu][nu];
         if (r == 0.0) continue;
@@ -185,9 +183,9 @@ __device__ __forceinline__ LinkMatrix staples(const double* u, int mu, size_t x,
 }
 
 // v = exp(iQ) U for every link (site, direction), by GridStride.
-__global__ void stout_step_kernel(double* __restrict__ d_v, const double* __restrict__ d_u, StoutGeometry g)
+__global__ void stout_step_kernel(double* __restrict__ d_v, const double* __restrict__ d_u, GaugeLinkGeometry g)
 {
-    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * NDim)) {
         const int mu = static_cast<int>(link_index / g.vol);
         const size_t here = link_index % g.vol, x = extended(here, g);
         const LinkMatrix link = load(d_u, mu, x);
@@ -200,9 +198,9 @@ __global__ void stout_step_kernel(double* __restrict__ d_v, const double* __rest
 // i Theta = i Lambda U.
 __global__ void stout_chain_local_kernel(
     double* __restrict__ d_sigma, double* __restrict__ d_itheta, const double* __restrict__ d_sigma_prime,
-    const double* __restrict__ d_u, StoutGeometry g)
+    const double* __restrict__ d_u, GaugeLinkGeometry g)
 {
-    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * NDim)) {
         const int mu = static_cast<int>(link_index / g.vol);
         const size_t here = link_index % g.vol, x = extended(here, g);
         const LinkMatrix link = load(d_u, mu, x);
@@ -219,13 +217,13 @@ __global__ void stout_chain_local_kernel(
 // extended).
 __global__ void stout_chain_staples_kernel(
     double* __restrict__ d_sigma, const double* __restrict__ d_u, const double* __restrict__ d_itheta,
-    StoutGeometry g)
+    GaugeLinkGeometry g)
 {
-    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * NDim)) {
         const int mu = static_cast<int>(link_index / g.vol);
         const size_t here = link_index % g.vol, x = extended(here, g);
         LinkMatrix acc = load(d_sigma, mu, here);
-        for (int nu = 0; nu < 4; ++nu) {
+        for (int nu = 0; nu < NDim; ++nu) {
             if (nu == mu) continue;
             const double r = g.rho[mu][nu];
             if (r == 0.0) continue;
@@ -252,6 +250,7 @@ __global__ void stout_chain_staples_kernel(
     }
 }
 
+} // namespace gauge
 } // namespace bridge_cuda
 
 #endif

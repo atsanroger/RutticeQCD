@@ -808,14 +808,14 @@ macro_rules! device_real {
     };
 }
 
-device_real!(f32: bridge_cuda_clover_term_f32, bridge_cuda_mdwf_dslash_1pass_f32, bridge_cuda_hop_f32,
+device_real!(f32: bridge_cuda_clover_term_f32, bridge_cuda_mdwf_dslash_f32, bridge_cuda_hop_f32,
     bridge_cuda_mdwf_fifth_f32, bridge_cuda_fifth_gemm_f32, bridge_cuda_hop_gemm_f32, bridge_cuda_gamma5_f32,
     bridge_cuda_even_odd_copy_f32, bridge_cuda_blas_scal_f32, bridge_cuda_blas_caxpy_f32,
     bridge_cuda_blas_caypx_f32,
     bridge_cuda_mdwf_walls_f32, bridge_cuda_fold_restrict_f32, bridge_cuda_fold_prolong_f32,
     bridge_cuda_coarse_apply_f32, bridge_cuda_coarse_gamma5_f32, bridge_cuda_hop_aggregate_faces_f32,
     bridge_cuda_fold_fill_f32, bridge_cuda_blas_rotate_f32);
-device_real!(f64: bridge_cuda_clover_term_f64, bridge_cuda_mdwf_dslash_1pass_f64, bridge_cuda_hop_f64,
+device_real!(f64: bridge_cuda_clover_term_f64, bridge_cuda_mdwf_dslash_f64, bridge_cuda_hop_f64,
     bridge_cuda_mdwf_fifth_f64, bridge_cuda_fifth_gemm_f64, bridge_cuda_hop_gemm_f64, bridge_cuda_gamma5_f64,
     bridge_cuda_even_odd_copy_f64, bridge_cuda_blas_scal_f64, bridge_cuda_blas_caxpy_f64,
     bridge_cuda_blas_caypx_f64,

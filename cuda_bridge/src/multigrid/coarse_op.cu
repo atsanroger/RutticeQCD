@@ -71,7 +71,7 @@ void bridge_cuda_coarse_apply_f32(
                               d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream);
 }
 
-void bridge_cuda_coarse_apply_ghost_f32(
+void bridge_cuda_coarse_apply_comm_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
     const float* d_diag, const float* d_links, const float* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,
@@ -115,7 +115,7 @@ void bridge_cuda_coarse_apply_f64(
                                d_neighbor_sites, d_odd, n_coarse, dim, even_odd, minus, gamma5, vectors, stream);
 }
 
-void bridge_cuda_coarse_apply_ghost_f64(
+void bridge_cuda_coarse_apply_comm_f64(
     double* d_out, const double* d_base, const double* d_diag_of, const double* d_hops_of,
     const double* d_diag, const double* d_links, const double* d_inverse,
     const unsigned* d_neighbor_sites, const unsigned* d_odd,

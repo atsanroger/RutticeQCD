@@ -58,8 +58,11 @@ __device__ __forceinline__ void coarse_apply_pair(const double* p, double& a0, d
 }
 
 // Warps in a block of coarse_apply_kernel: one for each row, at most 8.
+// At most CoarseApplyMaxWarps warps, the bound the kernels are compiled for.
+constexpr int CoarseApplyMaxWarps = 8;
+
 __host__ __device__ __forceinline__ int coarse_apply_warps(int dim) {
-    return dim < 8 ? dim : 8;
+    return dim < CoarseApplyMaxWarps ? dim : CoarseApplyMaxWarps;
 }
 
 // The sum over the lanes of a warp, in every lane.
@@ -74,7 +77,7 @@ __device__ __forceinline__ Float coarse_apply_sum(Float x) {
 // does not carry the registers of the eight links unrolled.
 // With the hops at most 85 registers, so that three blocks fit on a multiprocessor.
 template <typename Float, bool Hops>
-__global__ void __launch_bounds__(256, Hops ? 3 : 5) coarse_apply_kernel(
+__global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps, Hops ? 3 : 5) coarse_apply_kernel(
     Float* __restrict__ d_out,
     const Float* __restrict__ d_base,
     const Float* __restrict__ d_diag_of,
@@ -225,7 +228,7 @@ __host__ __device__ __forceinline__ size_t coarse_adjoint_apply_shared(int dim) 
 // holding the columns 2 lane + 2 WarpSize i. The sums of the warps are then added in the order
 // of the warps, so the result does not depend on the scheduling (no atomics).
 template <typename Float>
-__global__ void __launch_bounds__(256) coarse_adjoint_apply_kernel(
+__global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps) coarse_adjoint_apply_kernel(
     Float* __restrict__ d_out,
     const Float* __restrict__ d_v,
     const Float* __restrict__ d_diag,

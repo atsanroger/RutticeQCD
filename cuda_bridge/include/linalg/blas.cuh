@@ -2,7 +2,9 @@
 #define BRIDGE_CUDA_LINALG_BLAS_CUH
 
 #include "../base/types.h"
+#include "../base/constant.h"
 #include "../base/field_layout.cuh"
+#include "../base/su3.cuh"
 #include <cuda_runtime.h>
 
 namespace bridge_cuda {
@@ -20,10 +22,10 @@ struct BlasCoefficients {
 
 // x_v *= a_v, a real
 template <typename Float>
-__global__ void blas_scal_kernel(Float* __restrict__ x, BlasCoefficients<Float> a, int n, int vectors) {
+__global__ void blas_scal_kernel(Float* __restrict__ d_x, BlasCoefficients<Float> a, int n, int vectors) {
     const size_t all = static_cast<size_t>(n) * vectors;
     for (size_t i : GridStride(all)) {
-        x[i] *= a.re[i / n];
+        d_x[i] *= a.re[i / n];
     }
 }
 
@@ -32,27 +34,27 @@ __global__ void blas_scal_kernel(Float* __restrict__ x, BlasCoefficients<Float> 
 
 // y_v += a_v x_v, a complex
 template <typename Float>
-__global__ void blas_caxpy_kernel(Float* __restrict__ y, const Float* __restrict__ x, BlasCoefficients<Float> a, int pairs, int vectors) {
+__global__ void blas_caxpy_kernel(Float* __restrict__ d_y, const Float* __restrict__ d_x, BlasCoefficients<Float> a, int pairs, int vectors) {
     const size_t all = static_cast<size_t>(pairs) * vectors;
     for (size_t p : GridStride(all)) {
         const size_t kr = real_part_index(p), ki = kr + WarpSize;
         const Float ar = a.re[p / pairs], ai = a.im[p / pairs];
-        const Float xr = x[kr], xi = x[ki];
-        y[kr] += ar * xr - ai * xi;
-        y[ki] += ar * xi + ai * xr;
+        const Float xr = d_x[kr], xi = d_x[ki];
+        d_y[kr] += ar * xr - ai * xi;
+        d_y[ki] += ar * xi + ai * xr;
     }
 }
 
 // y_v = a_v y_v + x_v, a complex
 template <typename Float>
-__global__ void blas_caypx_kernel(Float* __restrict__ y, const Float* __restrict__ x, BlasCoefficients<Float> a, int pairs, int vectors) {
+__global__ void blas_caypx_kernel(Float* __restrict__ d_y, const Float* __restrict__ d_x, BlasCoefficients<Float> a, int pairs, int vectors) {
     const size_t all = static_cast<size_t>(pairs) * vectors;
     for (size_t p : GridStride(all)) {
         const size_t kr = real_part_index(p), ki = kr + WarpSize;
         const Float ar = a.re[p / pairs], ai = a.im[p / pairs];
-        const Float yr = y[kr], yi = y[ki];
-        y[kr] = ar * yr - ai * yi + x[kr];
-        y[ki] = ar * yi + ai * yr + x[ki];
+        const Float yr = d_y[kr], yi = d_y[ki];
+        d_y[kr] = ar * yr - ai * yi + d_x[kr];
+        d_y[ki] = ar * yi + ai * yr + d_x[ki];
     }
 }
 
@@ -77,8 +79,8 @@ __global__ void blas_map_kernel(Op op, int pairs, int vectors) {
 // gridDim.x = vectors * per: CUDA block b of vector v is block v * per + b; its sum of
 // quantity q goes to block_sums[((q * total + first + v) * per + b], `total` the vectors of
 // the whole reduction and `first` those before this launch.
-template <int NQ, typename Op, int BLOCK_SIZE = 256>
-__global__ void blas_reduce_kernel(Op op, double* __restrict__ block_sums, int pairs, int vectors, int first, int total) {
+template <int NQ, typename Op, int BLOCK_SIZE = DefaultBlockSize>
+__global__ void blas_reduce_kernel(Op op, double* __restrict__ d_block_sums, int pairs, int vectors, int first, int total) {
     __shared__ double s[NQ][BLOCK_SIZE];
     const int tid = threadIdx.x, per = gridDim.x / vectors;
     const int v = blockIdx.x / per, b = blockIdx.x % per;
@@ -103,17 +105,17 @@ __global__ void blas_reduce_kernel(Op op, double* __restrict__ block_sums, int p
     if (tid == 0) {
         #pragma unroll
         for (int q = 0; q < NQ; ++q) {
-            block_sums[(static_cast<size_t>(q) * total + first + v) * per + b] = s[q][0];
+            d_block_sums[(static_cast<size_t>(q) * total + first + v) * per + b] = s[q][0];
         }
     }
 }
 
 // out[i] = sum_b block_sums[i * per + b], a CUDA block for each i.
-template <int BLOCK_SIZE = 256>
-__global__ void blas_finish_kernel(double* __restrict__ out, const double* __restrict__ block_sums, int per) {
+template <int BLOCK_SIZE = DefaultBlockSize>
+__global__ void blas_finish_kernel(double* __restrict__ d_out, const double* __restrict__ d_block_sums, int per) {
     __shared__ double s[BLOCK_SIZE];
     const int tid = threadIdx.x;
-    const double* from = block_sums + static_cast<size_t>(blockIdx.x) * per;
+    const double* from = d_block_sums + static_cast<size_t>(blockIdx.x) * per;
     double acc = 0.0;
     for (int b = tid; b < per; b += BLOCK_SIZE) acc += from[b];
     s[tid] = acc;
@@ -123,7 +125,7 @@ __global__ void blas_finish_kernel(double* __restrict__ out, const double* __res
         if (tid < step) s[tid] += s[tid + step];
         __syncthreads();
     }
-    if (tid == 0) out[blockIdx.x] = s[0];
+    if (tid == 0) d_out[blockIdx.x] = s[0];
 }
 
 // <x_i|y_j> for every vector x_i of one set and y_j of another, by tiles of GramTile x GramTile
@@ -136,9 +138,9 @@ __global__ void blas_finish_kernel(double* __restrict__ out, const double* __res
 // precision, the lanes and then the warps added in a fixed order.
 constexpr int GramTile = 4;
 
-template <typename Float, int BLOCK_SIZE = 256>
-__global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* __restrict__ x,
-                                 const Float* __restrict__ y, int pairs, int nx, int ny) {
+template <typename Float, int BLOCK_SIZE = DefaultBlockSize>
+__global__ void blas_gram_kernel(double* __restrict__ d_block_sums, const Float* __restrict__ d_x,
+                                 const Float* __restrict__ d_y, int pairs, int nx, int ny) {
     constexpr int NQ = 2 * GramTile * GramTile, WARPS = BLOCK_SIZE / WarpSize;
     __shared__ double s[WARPS][NQ];
     const int per = gridDim.x;
@@ -157,14 +159,14 @@ __global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* _
         #pragma unroll
         for (int a = 0; a < GramTile; ++a) {
             const bool in = i0 + a < nx;
-            xr[a] = in ? static_cast<double>(x[(i0 + a) * n + kr]) : 0.0;
-            xi[a] = in ? static_cast<double>(x[(i0 + a) * n + ki]) : 0.0;
+            xr[a] = in ? static_cast<double>(d_x[(i0 + a) * n + kr]) : 0.0;
+            xi[a] = in ? static_cast<double>(d_x[(i0 + a) * n + ki]) : 0.0;
         }
         #pragma unroll
         for (int c = 0; c < GramTile; ++c) {
             const bool in = j0 + c < ny;
-            const double yr = in ? static_cast<double>(y[(j0 + c) * n + kr]) : 0.0;
-            const double yi = in ? static_cast<double>(y[(j0 + c) * n + ki]) : 0.0;
+            const double yr = in ? static_cast<double>(d_y[(j0 + c) * n + kr]) : 0.0;
+            const double yi = in ? static_cast<double>(d_y[(j0 + c) * n + ki]) : 0.0;
             #pragma unroll
             for (int a = 0; a < GramTile; ++a) {
                 acc[2 * (a * GramTile + c)] += xr[a] * yr + xi[a] * yi;
@@ -186,7 +188,7 @@ __global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* _
     if (threadIdx.x < NQ) {
         double block_total = 0.0;
         for (int w = 0; w < WARPS; ++w) block_total += s[w][threadIdx.x];
-        block_sums[(static_cast<size_t>(tile) * NQ + threadIdx.x) * per + b] = block_total;
+        d_block_sums[(static_cast<size_t>(tile) * NQ + threadIdx.x) * per + b] = block_total;
     }
 }
 
@@ -326,8 +328,6 @@ struct BlasAxpyAypx {  // s_v = y_v + b_v (s_v + a_v x_v)
 // arithmetic is theirs, with `one` = 1 and `minus_one` = -1 as coefficients as they had them,
 // so that the result is the same to the bit. c d is rounded as the store of scal rounded it:
 // a plain product would be contracted with the sum after it into an FMA.
-__device__ __forceinline__ float blas_mul_rounded(float x, float y) { return __fmul_rn(x, y); }
-__device__ __forceinline__ double blas_mul_rounded(double x, double y) { return __dmul_rn(x, y); }
 
 template <typename Float>
 struct BlasChebyshevStep {
@@ -346,8 +346,8 @@ struct BlasChebyshevStep {
         ri += minus_one.re[v] * adi + minus_one.im[v] * adr;
         r[kr] = rr;
         r[ki] = ri;
-        dr = blas_mul_rounded(dr, c.re[v]);
-        di = blas_mul_rounded(di, c.re[v]);
+        dr = mul_rn(dr, c.re[v]);
+        di = mul_rn(di, c.re[v]);
         dr += a.re[v] * rr - a.im[v] * ri;
         di += a.re[v] * ri + a.im[v] * rr;
         d[kr] = dr;
@@ -361,23 +361,23 @@ struct BlasChebyshevStep {
 constexpr int RotateVectors = 32;
 
 template <typename Float>
-__global__ void blas_rotate_kernel(Float* __restrict__ x, const double* __restrict__ c, int pairs, int n) {
+__global__ void blas_rotate_kernel(Float* __restrict__ d_x, const double* __restrict__ d_c, int pairs, int n) {
     for (size_t p : GridStride(pairs)) {
         const size_t kr = real_part_index(p), ki = kr + WarpSize;
         Float re[RotateVectors], im[RotateVectors];
         for (int i = 0; i < n; ++i) {
-            re[i] = x[static_cast<size_t>(i) * 2 * pairs + kr];
-            im[i] = x[static_cast<size_t>(i) * 2 * pairs + ki];
+            re[i] = d_x[static_cast<size_t>(i) * 2 * pairs + kr];
+            im[i] = d_x[static_cast<size_t>(i) * 2 * pairs + ki];
         }
         for (int j = 0; j < n; ++j) {
             Float zr = 0, zi = 0;
             for (int i = 0; i < n; ++i) {
-                const Float cr = static_cast<Float>(c[2 * (i * n + j)]), ci = static_cast<Float>(c[2 * (i * n + j) + 1]);
+                const Float cr = static_cast<Float>(d_c[2 * (i * n + j)]), ci = static_cast<Float>(d_c[2 * (i * n + j) + 1]);
                 zr += re[i] * cr - im[i] * ci;
                 zi += re[i] * ci + im[i] * cr;
             }
-            x[static_cast<size_t>(j) * 2 * pairs + kr] = zr;
-            x[static_cast<size_t>(j) * 2 * pairs + ki] = zi;
+            d_x[static_cast<size_t>(j) * 2 * pairs + kr] = zr;
+            d_x[static_cast<size_t>(j) * 2 * pairs + ki] = zi;
         }
     }
 }
@@ -386,24 +386,24 @@ __global__ void blas_rotate_kernel(Float* __restrict__ x, const double* __restri
 // vectors of x and the n_out of out sets of their own: the outputs of a chunk in registers,
 // the inputs read once per chunk.
 template <typename Float>
-__global__ void blas_combine_kernel(Float* __restrict__ out, const Float* __restrict__ x, const double* __restrict__ c,
+__global__ void blas_combine_kernel(Float* __restrict__ d_out, const Float* __restrict__ d_x, const double* __restrict__ d_c,
                                     int pairs, int n_in, int n_out, int j0, int count) {
     for (size_t p : GridStride(pairs)) {
         const size_t kr = real_part_index(p), ki = kr + WarpSize;
         Float zr[RotateVectors], zi[RotateVectors];
         for (int j = 0; j < count; ++j) zr[j] = zi[j] = 0;
         for (int i = 0; i < n_in; ++i) {
-            const Float xr = x[static_cast<size_t>(i) * 2 * pairs + kr], xi = x[static_cast<size_t>(i) * 2 * pairs + ki];
+            const Float xr = d_x[static_cast<size_t>(i) * 2 * pairs + kr], xi = d_x[static_cast<size_t>(i) * 2 * pairs + ki];
             for (int j = 0; j < count; ++j) {
                 const size_t at = 2 * (static_cast<size_t>(i) * n_out + j0 + j);
-                const Float cr = static_cast<Float>(c[at]), ci = static_cast<Float>(c[at + 1]);
+                const Float cr = static_cast<Float>(d_c[at]), ci = static_cast<Float>(d_c[at + 1]);
                 zr[j] += xr * cr - xi * ci;
                 zi[j] += xr * ci + xi * cr;
             }
         }
         for (int j = 0; j < count; ++j) {
-            out[static_cast<size_t>(j0 + j) * 2 * pairs + kr] = zr[j];
-            out[static_cast<size_t>(j0 + j) * 2 * pairs + ki] = zi[j];
+            d_out[static_cast<size_t>(j0 + j) * 2 * pairs + kr] = zr[j];
+            d_out[static_cast<size_t>(j0 + j) * 2 * pairs + ki] = zi[j];
         }
     }
 }

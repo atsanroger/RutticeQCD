@@ -1157,8 +1157,8 @@ extern "C" {
         bc: *const i32,
         ls: i32,
         coef: f64,
-        h_eta: *const super::exchange::CommInfo,
-        h_g5zeta: *const super::exchange::CommInfo,
+        comm_eta: *const super::exchange::CommInfo,
+        comm_g5zeta: *const super::exchange::CommInfo,
         stream: *mut c_void,
     );
 }
@@ -1220,7 +1220,7 @@ impl CudaMdwf<f64> {
                 h.exchanged(&self.geometry, gauge, &g5zeta, plain, 2),
             )
         });
-        let (h_eta, h_g5zeta) = faces
+        let (comm_eta, comm_g5zeta) = faces
             .as_ref()
             .map_or((std::ptr::null(), std::ptr::null()), |(a, b)| {
                 (a as *const _, b as *const _)
@@ -1240,8 +1240,8 @@ impl CudaMdwf<f64> {
                 self.geometry.bc.as_ptr(),
                 ls as i32,
                 coef,
-                h_eta,
-                h_g5zeta,
+                comm_eta,
+                comm_g5zeta,
                 STREAM,
             );
         }

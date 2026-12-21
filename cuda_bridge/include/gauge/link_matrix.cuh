@@ -27,13 +27,13 @@
 // merge would change the rounding of one side.
 
 namespace bridge_cuda {
-namespace link_math {
+namespace gauge {
 
 __host__ __device__ __forceinline__ size_t link_at(int c, size_t x) {
     return ((x / WarpSize) * (NDim * NLinkMatrix) + c) * WarpSize + x % WarpSize;
 }
 
-struct StoutGeometry {
+struct GaugeLinkGeometry {
     int dims[NDim];
     int vol;
     double rho[NDim][NDim];
@@ -42,32 +42,32 @@ struct StoutGeometry {
 };
 
 // The geometry the launchers pass; dims holds the local extents, then the depths of the extension.
-inline StoutGeometry geometry(const int* dims, const double* rho)
+inline GaugeLinkGeometry geometry(const int* dims, const double* rho)
 {
-    StoutGeometry g;
+    GaugeLinkGeometry g;
     g.vol = 1;
-    for (int mu = 0; mu < 4; ++mu) {
+    for (int mu = 0; mu < NDim; ++mu) {
         g.local[mu] = dims[mu];
         g.depth[mu] = dims[4 + mu];
         g.dims[mu] = dims[mu] + 2 * dims[4 + mu];
         g.vol *= dims[mu];
-        for (int nu = 0; nu < 4; ++nu) g.rho[mu][nu] = rho[4 * mu + nu];
+        for (int nu = 0; nu < NDim; ++nu) g.rho[mu][nu] = rho[4 * mu + nu];
     }
     return g;
 }
 
 // The same for the kernels that do not smear, with unit weights off the diagonal.
-inline StoutGeometry geometry(const int* dims)
+inline GaugeLinkGeometry geometry(const int* dims)
 {
     static const double ones[16] = {0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0};
     return geometry(dims, ones);
 }
 
 // The extended number of local site x.
-__host__ __device__ __forceinline__ size_t extended(size_t x, const StoutGeometry& g) {
+__host__ __device__ __forceinline__ size_t extended(size_t x, const GaugeLinkGeometry& g) {
     int c[NDim];
     #pragma unroll
-    for (int mu = 0; mu < 4; ++mu) {
+    for (int mu = 0; mu < NDim; ++mu) {
         c[mu] = static_cast<int>(x % g.local[mu]) + g.depth[mu];
         x /= g.local[mu];
     }
@@ -75,11 +75,11 @@ __host__ __device__ __forceinline__ size_t extended(size_t x, const StoutGeometr
 }
 
 // The extended site `step` sites from x in direction mu.
-__device__ __forceinline__ size_t shift(size_t x, int mu, int step, const StoutGeometry& g) {
+__device__ __forceinline__ size_t shift(size_t x, int mu, int step, const GaugeLinkGeometry& g) {
     int c[NDim];
     size_t r = x;
     #pragma unroll
-    for (int nu = 0; nu < 4; ++nu) {
+    for (int nu = 0; nu < NDim; ++nu) {
         c[nu] = static_cast<int>(r % g.dims[nu]);
         r /= g.dims[nu];
     }
@@ -221,7 +221,7 @@ __device__ __forceinline__ LinkMatrix traceless_antihermitian(const LinkMatrix& 
 }
 
 // The product of the links along a path from x: steps (d, forward), returning where it ends.
-__device__ __forceinline__ LinkMatrix walk(const double* u, size_t x, const int* dirs, const int* fwd, int len, const StoutGeometry& g, size_t* end = nullptr)
+__device__ __forceinline__ LinkMatrix walk(const double* u, size_t x, const int* dirs, const int* fwd, int len, const GaugeLinkGeometry& g, size_t* end = nullptr)
 {
     LinkMatrix m = identity_matrix();
     size_t y = x;
@@ -238,7 +238,7 @@ __device__ __forceinline__ LinkMatrix walk(const double* u, size_t x, const int*
     return m;
 }
 
-} // namespace link_math
+} // namespace gauge
 } // namespace bridge_cuda
 
 #endif

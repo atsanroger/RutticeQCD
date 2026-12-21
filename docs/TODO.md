@@ -473,7 +473,7 @@ pass of its own.
 
 - `DeviceBasis::pv_eo_coarse_vectors` computes s and t̂ again that `pv_eo` has just made; they
   could be restricted there. Estimated 2026-11-13 from the nsys profile of the 24³×48 setup (T_ms_S
-  m 0.001): every kernel that makes s and t̂ (`mdwf_dslash_1pass`, `hop_kernel`, `even_odd_copy`,
+  m 0.001): every kernel that makes s and t̂ (`mdwf_dslash`, `hop_kernel`, `even_odd_copy`,
   `fold_fill`) sums to about 2.3 s over the whole setup, both calls together (the second about
   half), and the second call restricts 32 pairs of vectors per cycle with levels, about 0.3 s
   (10 ms per launch, three cycles): about 2 s of 204 s, 1%. Not worth it for the time (rule 2 of item 18: below 5% end to end).
@@ -599,7 +599,7 @@ More directions, decided 2026-10-20:
   start-up. Kept for larger volumes and more steps.
 - *Bootstrap and filter parameters* (rounds, steps, the interval): tune on the GPU.
 - *`hop_split`* (29 s of the setup): look at it with the hop kernel.
-- *`blocks_abs_inverse_gamma5_kernel`*: one launch a setup (Jacobi with many block
+- *`blocks_abs_inverse_kernel`*: one launch a setup (Jacobi with many block
   synchronizations); low priority.
 - Not pursued: the setup reused across masses (not how the propagators are used), CUDA graphs
   (not now).
