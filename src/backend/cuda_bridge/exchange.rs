@@ -19,8 +19,10 @@
 //! default one, the host waiting for nothing; or through the host (`Comm::comm_buffers_f32`,
 //! `comm_buffers_f64`: MPI, or the threads of a `LocalComm`), copied off the device into pinned
 //! buffers and back on a stream of their own while the bulk is computed, the host waiting once,
-//! for the copies off the device (`HostTransport`). NCCL where it can be had on every process, the host otherwise
-//! (`RUTTICE_EXCHANGE=host` or `nccl` chooses, alike on every process). Several ranks of one
+//! for the copies off the device (`HostTransport`); or by a CUDA-aware MPI library from device
+//! memory (`DeviceMpiTransport`). NCCL where it can be had on every process, then CUDA-aware
+//! MPI where the library says it can (`MPIX_Query_cuda_support`), the host otherwise
+//! (`RUTTICE_EXCHANGE=host`, `nccl` or `cuda-mpi` chooses, alike on every process). Several ranks of one
 //! process on one device (the threads of a `LocalComm` on one GPU) go through the host: they
 //! share the default stream, on which NCCL's exchange would never complete.
 
@@ -805,6 +807,121 @@ enum Transport<T> {
     /// From device to device.
     #[cfg(feature = "nccl")]
     Nccl(Rc<nccl::Nccl>),
+    /// From device memory by MPI itself (CUDA-aware MPI).
+    DeviceMpi(DeviceMpiTransport<T>),
+}
+
+/// The faces handed to a CUDA-aware MPI library (`Comm::device_exchange`) from buffers of
+/// their own, allocated by `cudaMalloc` outside the stream-ordered pool, which some libraries
+/// cannot register; the faces are copied there and back on the device (default stream).
+///
+/// The host waits for the copies into the buffers, after the caller has launched the bulk;
+/// MPI then moves the faces while the bulk runs, and the copies back follow on the default
+/// stream.
+struct DeviceMpiTransport<T> {
+    exchange: Box<dyn crate::comm::DeviceExchange>,
+    /// The buffers MPI sends from and receives into, `len[f]` reals each (null where none).
+    send: [*mut T; FACES],
+    recv: [*mut T; FACES],
+    len: [usize; FACES],
+    /// The faces copied into `send` (default stream).
+    copied: *mut c_void,
+}
+
+impl<T: DeviceReal> DeviceMpiTransport<T> {
+    fn new(exchange: Box<dyn crate::comm::DeviceExchange>, len: [usize; FACES]) -> Self {
+        let buffer = |n: usize| -> *mut T {
+            let mut ptr: *mut c_void = std::ptr::null_mut();
+            if n > 0 {
+                // SAFETY: a place for the pointer.
+                must(check(unsafe {
+                    cudaMalloc(&mut ptr, n * std::mem::size_of::<T>())
+                }));
+            }
+            ptr.cast()
+        };
+        let mut copied = std::ptr::null_mut();
+        // SAFETY: a place for the handle; 2 is cudaEventDisableTiming.
+        must(check(unsafe { cudaEventCreateWithFlags(&mut copied, 2) }));
+        Self {
+            exchange,
+            send: len.map(buffer),
+            recv: len.map(buffer),
+            len,
+            copied,
+        }
+    }
+
+    /// `send` to the neighbors and `recv` from them, `between` launched before the host waits.
+    fn travel(
+        &mut self,
+        send: &[Option<DeviceBuffer<T>>],
+        recv: &[Option<DeviceBuffer<T>>],
+        between: impl FnOnce(),
+    ) {
+        let bytes = |f: usize| self.len[f] * std::mem::size_of::<T>();
+        for (f, buf) in send.iter().enumerate() {
+            if let Some(b) = buf {
+                assert_eq!(b.len, self.len[f]);
+                // SAFETY: both ranges hold `len[f]` reals on the device; `send[f]` is read by
+                // MPI only after the host has waited for this copy.
+                must(check(unsafe {
+                    cudaMemcpyAsync(
+                        self.send[f].cast(),
+                        b.ptr.cast_const().cast(),
+                        bytes(f),
+                        DEVICE_TO_DEVICE,
+                        STREAM,
+                    )
+                }));
+            }
+        }
+        // SAFETY: the handle is this transport's.
+        must(check(unsafe { cudaEventRecord(self.copied, STREAM) }));
+        between();
+        // SAFETY: as above. After the wait the faces are in `send`, and the copies back of the
+        // last exchange out of `recv` are complete (they were before on the stream).
+        must(check(unsafe { cudaEventSynchronize(self.copied) }));
+        // SAFETY: the buffers hold `len[f]` reals of device memory, left to MPI until `wait`.
+        unsafe {
+            self.exchange.start(
+                self.send.map(|p| p.cast_const().cast()),
+                self.recv.map(|p| p.cast()),
+            );
+        }
+        self.exchange.wait();
+        for (f, buf) in recv.iter().enumerate() {
+            if let Some(b) = buf {
+                assert_eq!(b.len, self.len[f]);
+                // SAFETY: as above; MPI has written `recv[f]`.
+                must(check(unsafe {
+                    cudaMemcpyAsync(
+                        b.ptr.cast(),
+                        self.recv[f].cast_const().cast(),
+                        bytes(f),
+                        DEVICE_TO_DEVICE,
+                        STREAM,
+                    )
+                }));
+            }
+        }
+    }
+}
+
+impl<T> Drop for DeviceMpiTransport<T> {
+    fn drop(&mut self) {
+        // SAFETY: the handles and buffers are this transport's, freed once after the copies
+        // that use them (the exchange has been waited for in `travel`).
+        unsafe {
+            cudaDeviceSynchronize();
+            cudaEventDestroy(self.copied);
+            for p in self.send.iter().chain(self.recv.iter()) {
+                if !p.is_null() {
+                    cudaFree(p.cast());
+                }
+            }
+        }
+    }
 }
 
 /// The faces through the host: copied off the device on a stream of their own, exchanged by
@@ -961,10 +1078,11 @@ fn report_transport(lat: &Lattice, how: &str) {
 }
 
 /// The transport of the exchanges `spec` describes on the processes of `lat`: NCCL where every
-/// process can have it (feature `nccl`), the host otherwise; `RUTTICE_EXCHANGE=host` or `nccl`
-/// chooses. The transport is kept for many exchanges. Every process calls it at the same point.
+/// process can have it (feature `nccl`), else CUDA-aware MPI where the library of every process
+/// says it sends device memory, the host otherwise; `RUTTICE_EXCHANGE=host`, `nccl` or
+/// `cuda-mpi` chooses. The transport is kept for many exchanges. Every process calls it at the same point.
 fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport<T> {
-    let choices = ["", "host", "nccl"];
+    let choices = ["", "host", "nccl", "cuda-mpi"];
     let choice = VOTED.with(|voted| match voted.get() {
         Some(choice) => choice,
         None => {
@@ -993,14 +1111,40 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport
         wanted != "nccl" || cfg!(feature = "nccl"),
         "RUTTICE_EXCHANGE=nccl needs a program built with the feature nccl"
     );
+    // CUDA-aware MPI where the library says it sends device memory, or where it cannot say and
+    // the run asks for it; every process alike.
+    let says = lat.comm.sends_device_memory();
+    assert!(
+        !(wanted == "cuda-mpi" && says == Some(false)),
+        "RUTTICE_EXCHANGE=cuda-mpi, but the MPI library says it cannot send device memory (MPIX_Query_cuda_support)"
+    );
+    if matches!(wanted, "" | "cuda-mpi") {
+        let usable = says == Some(true) || (wanted == "cuda-mpi" && says.is_none());
+        let mut count = [f64::from(u8::from(usable))];
+        lat.comm.sum(&mut count);
+        let bytes = spec.len.map(|n| n * std::mem::size_of::<T>());
+        let exchange = (count[0] as usize == lat.comm.size())
+            .then(|| lat.comm.device_exchange(spec.neighbor_ranks, bytes))
+            .flatten();
+        match exchange {
+            Some(exchange) => {
+                report_transport(lat, "by MPI from device memory (CUDA-aware MPI)");
+                return Transport::DeviceMpi(DeviceMpiTransport::new(exchange, spec.len));
+            }
+            None => assert!(
+                wanted != "cuda-mpi",
+                "RUTTICE_EXCHANGE=cuda-mpi, but not every process has an MPI library that sends device memory"
+            ),
+        }
+    }
     report_transport(
         lat,
         if wanted == "host" {
             "through the host (RUTTICE_EXCHANGE=host)"
         } else if cfg!(feature = "nccl") {
-            "through the host: NCCL could not be had on every process"
+            "through the host: neither NCCL nor CUDA-aware MPI could be had on every process"
         } else {
-            "through the host: the program is built without the feature nccl"
+            "through the host: the program is built without the feature nccl, and the MPI library does not say it sends device memory"
         },
     );
     Transport::Host(HostTransport::new(
@@ -1024,13 +1168,14 @@ fn vote(lat: &Lattice, choices: &[&str]) -> usize {
     let choice = crate::env::choice("RUTTICE_EXCHANGE", &choices[1..]).map_or(0, |c| c + 1);
     // Every process must choose alike, or those that try NCCL wait in its collective calls
     // for those that do not.
-    let mut votes = [0.0; 3];
+    let mut votes = vec![0.0; choices.len()];
     votes[choice] = 1.0;
     lat.comm.sum(&mut votes);
     assert_eq!(
         votes[choice],
         lat.comm.size() as f64,
-        "RUTTICE_EXCHANGE differs between the processes (unset, host, nccl: {votes:?}); set it alike on all"
+        "RUTTICE_EXCHANGE differs between the processes (unset, {}: {votes:?}); set it alike on all",
+        choices[1..].join(", ")
     );
     choice
 }
@@ -1052,6 +1197,7 @@ fn travel<T: DeviceReal>(
             nccl.wait();
         }
         Transport::Host(host) => host.travel(send, recv, between),
+        Transport::DeviceMpi(mpi) => mpi.travel(send, recv, between),
     }
 }
 

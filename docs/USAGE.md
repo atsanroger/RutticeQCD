@@ -298,9 +298,11 @@ pseudospectra, stout smearing, and HMC with the Standard and Ratio actions witho
 neighbor copies). The hops exchange the faces of
 the local lattice while the bulk is computed; the gauge field's paths (staples, rectangles,
 the chain rule) read an extension of one or two layers, corners included. The faces go from GPU to GPU
-by NCCL with the feature `nccl` (`NCCL_HOME` to build), through the host otherwise, and through
-the host as well when NCCL cannot be had on every process; `RUTTICE_EXCHANGE=host` or `nccl`
-chooses, the same on every process, and rank 0 says once which way the faces travel. The operators give what one process gives bit for bit, the solvers the same up to the
+by NCCL with the feature `nccl` (`NCCL_HOME` to build); without NCCL, by the MPI library from
+device memory where the library of every process says it can (`MPIX_Query_cuda_support` of
+Open MPI built with CUDA); through the host otherwise. `RUTTICE_EXCHANGE=host`, `nccl` or
+`cuda-mpi` chooses, the same on every process (`cuda-mpi` is refused where the library says it
+cannot send device memory, and taken on trust where it cannot say), and rank 0 says once which way the faces travel. The operators give what one process gives bit for bit, the solvers the same up to the
 order of the sums over the processes. The levels below the coarse lattice run there too, a
 super-block within a process (the last level is gathered and solved whole on every GPU), and so
 does a `Coarse_Solver_PV` other than `MINRES` (the exact adjoint of the second factor). The CPU's

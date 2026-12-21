@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The faces between processes may travel by a CUDA-aware MPI library from device memory
+  (`DeviceMpiTransport`, `Comm::device_exchange`): used without NCCL where the library of every
+  process answers 1 to `MPIX_Query_cuda_support` (looked up when the program runs, so other
+  libraries link too), or with `RUTTICE_EXCHANGE=cuda-mpi` (refused where the library answers 0).
+  MPI moves the faces from buffers of the transport allocated by `cudaMalloc`, copied to and
+  from on the device while the bulk runs. The order of choice is NCCL, CUDA-aware MPI, the host.
 - The coarse operator on several processes computes the sites whose hops read no neighbor copy
   while the copies travel, and the others after them, as the fine hops do: the table of the
   copies splits the sites of each pass (all, even, odd) into an inside and an edge list

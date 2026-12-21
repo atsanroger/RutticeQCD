@@ -40,6 +40,20 @@ pub trait CommBuffers<T>: Send {
     fn recv_buffer(&self, face: usize) -> &[T];
 }
 
+/// A face exchange of device memory by the communication library itself (CUDA-aware MPI): for
+/// every face the rank across it and the bytes sent (and received) there, as `ExchangeSpec`.
+///
+/// One exchange: `start` with the device addresses of the buffers, `wait`. Between the two the
+/// buffers belong to the library. A message is matched by its face, as in `CommBuffers`.
+pub trait DeviceExchange: Send {
+    /// # Safety
+    /// `send[f]` and `recv[f]` are device addresses of `bytes[f]` bytes (none where that is
+    /// zero), written by nothing else until `wait` returns; the data to send is complete on
+    /// the device when this is called.
+    unsafe fn start(&mut self, send: [*const u8; FACES], recv: [*mut u8; FACES]);
+    fn wait(&mut self);
+}
+
 pub trait Comm: Send + Sync {
     fn rank(&self) -> usize;
     fn size(&self) -> usize;
@@ -54,6 +68,20 @@ pub trait Comm: Send + Sync {
     fn comm_buffers_f32(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>>;
     /// Buffers for a face exchange of double-precision data.
     fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>>;
+    /// Whether the library sends and receives device memory: `Some` as the library itself says,
+    /// `None` where it cannot say (and where this is not such a library).
+    fn sends_device_memory(&self) -> Option<bool> {
+        None
+    }
+    /// A face exchange of device memory, `bytes[f]` bytes on face f to and from
+    /// `neighbor_ranks[f]`; `None` where the library cannot make one.
+    fn device_exchange(
+        &self,
+        _neighbor_ranks: [usize; FACES],
+        _bytes: [usize; FACES],
+    ) -> Option<Box<dyn DeviceExchange>> {
+        None
+    }
 }
 
 /// Buffers that are never transferred: every face has length zero.

@@ -251,19 +251,29 @@ For one application of the hops:
 it makes step 5 wait, so the host never blocks.
 
 \textbf{Through the host}: step 2 is copy to the host, MPI exchange, copy back. The copies run
-on a stream of their own into host buffers pinned in place once (\texttt{cudaHostRegister}).
+on a stream of their own into pinned host buffers that the transport keeps.
 Into pinned memory 4.3\,GB come off our GPU in 0.22\,s, into pageable memory written before in
 1.1\,s. An event after step 1 starts the copies to the host, and the bulk kernel is launched
 before the host waits for them. The host then waits once, runs the MPI
 exchange, and launches the copies back; an event after them makes step 5 wait. The bulk kernel
 can thus run during all three parts of step 2.
 
+\textbf{By CUDA-aware MPI.} MPI reads and writes device memory itself. The faces are copied on
+the device into buffers that the transport allocates with \texttt{cudaMalloc} (outside the
+stream-ordered pool, which a library may fail to register), and the bulk kernel is launched.
+The host waits for the copies, runs the MPI exchange on the device addresses, and launches the
+copies back on the default stream before step 5.
+
 \textbf{Choice}: NCCL if every process can make its communicator:
 \begin{equation}
 \text{failed} = \sum_{\text{processes}} \big[\text{NCCL failed here}\big],\qquad
 \text{use NCCL}\iff \text{failed}=0,
 \end{equation}
-so all processes choose the same.
+so all processes choose the same. Without NCCL, CUDA-aware MPI is used if the library of every
+process answers 1 to \texttt{MPIX\_Query\_cuda\_support} (Open MPI's extension, looked up when the
+program runs), counted over the processes the same way. A library without CUDA support crashes
+on a device pointer, so the answer is taken from the library and nothing is tried. Otherwise the
+faces go through the host.
 
 \textbf{Two messages between one pair.} If a direction is cut in two, GPU $A$ sends GPU $B$ its
 face forward and its face backward. NCCL matches the messages of a pair in the order they are

@@ -1,7 +1,7 @@
 //! `Comm` on top of an MPI library. Built with the feature `mpi`, which needs an MPI
 //! installation and libclang.
 
-use crate::comm::{opposite_face, Comm, CommBuffers, ExchangeSpec, FACES};
+use crate::comm::{opposite_face, Comm, CommBuffers, DeviceExchange, ExchangeSpec, FACES};
 use ::mpi::ffi;
 use ::mpi::topology::Communicator;
 use ::mpi::traits::AsRaw;
@@ -207,6 +207,130 @@ impl Comm for MpiComm {
     fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>> {
         // SAFETY: reading a constant handle of the MPI library.
         Box::new(MpiExchange::new(self, spec, unsafe { ffi::RSMPI_DOUBLE }))
+    }
+
+    /// What `MPIX_Query_cuda_support` answers (Open MPI's extension), looked up when the
+    /// program runs, so that a library without it links too; `None` without it. The answer
+    /// is that of the library itself: a library without CUDA support crashes on a device
+    /// pointer, so nothing is tried.
+    fn sends_device_memory(&self) -> Option<bool> {
+        let name = c"MPIX_Query_cuda_support";
+        let _serialized = self.world.lock();
+        // SAFETY: a lookup in the symbols already loaded; the name is a C string.
+        let symbol = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+        if symbol.is_null() {
+            return None;
+        }
+        // SAFETY: Open MPI declares it `int MPIX_Query_cuda_support(void)`, callable after
+        // MPI_Init.
+        let query: extern "C" fn() -> c_int = unsafe { std::mem::transmute(symbol) };
+        Some(query() == 1)
+    }
+
+    fn device_exchange(
+        &self,
+        neighbor_ranks: [usize; FACES],
+        bytes: [usize; FACES],
+    ) -> Option<Box<dyn DeviceExchange>> {
+        Some(Box::new(MpiDeviceExchange {
+            world: self.world.clone(),
+            neighbor_ranks: neighbor_ranks
+                .map(|rank| c_int::try_from(rank).expect("MPI ranks fit in an int")),
+            bytes,
+            requests: Vec::with_capacity(2 * FACES),
+        }))
+    }
+}
+
+/// A face exchange of device memory handed to MPI as it is (CUDA-aware MPI), as `MpiExchange`
+/// with buffers the caller holds.
+struct MpiDeviceExchange {
+    world: World,
+    neighbor_ranks: [c_int; FACES],
+    bytes: [usize; FACES],
+    /// Not empty exactly between `start` and `wait`.
+    requests: Vec<ffi::MPI_Request>,
+}
+
+// SAFETY: as for `MpiExchange`: the handles are only passed to MPI under the lock in `world`.
+unsafe impl Send for MpiDeviceExchange {}
+
+impl DeviceExchange for MpiDeviceExchange {
+    unsafe fn start(&mut self, send: [*const u8; FACES], recv: [*mut u8; FACES]) {
+        assert!(
+            self.requests.is_empty(),
+            "the exchange is already under way"
+        );
+        let _serialized = self.world.lock();
+        // SAFETY: reading a constant handle of the MPI library.
+        let byte = unsafe { ffi::RSMPI_UINT8_T };
+        for face in 0..FACES {
+            if self.bytes[face] == 0 {
+                continue;
+            }
+            // SAFETY: a zeroed request handle is a valid value to be overwritten by MPI.
+            let mut request: ffi::MPI_Request = unsafe { core::mem::zeroed() };
+            // SAFETY: the caller gives `bytes[face]` bytes of device memory there, left to
+            // MPI until `wait`; the library reads device memory (`sends_device_memory`).
+            let code = unsafe {
+                ffi::MPI_Irecv(
+                    recv[face].cast::<c_void>(),
+                    count(self.bytes[face]),
+                    byte,
+                    self.neighbor_ranks[face],
+                    count(opposite_face(face)),
+                    self.world.raw,
+                    &mut request,
+                )
+            };
+            check(code, "MPI_Irecv");
+            self.requests.push(request);
+        }
+        for face in 0..FACES {
+            if self.bytes[face] == 0 {
+                continue;
+            }
+            // SAFETY: as for the receive above.
+            let mut request: ffi::MPI_Request = unsafe { core::mem::zeroed() };
+            // SAFETY: as for the receive above; this buffer is only read by MPI.
+            let code = unsafe {
+                ffi::MPI_Isend(
+                    send[face].cast::<c_void>(),
+                    count(self.bytes[face]),
+                    byte,
+                    self.neighbor_ranks[face],
+                    count(face),
+                    self.world.raw,
+                    &mut request,
+                )
+            };
+            check(code, "MPI_Isend");
+            self.requests.push(request);
+        }
+    }
+
+    fn wait(&mut self) {
+        if self.requests.is_empty() {
+            return;
+        }
+        let _serialized = self.world.lock();
+        // SAFETY: the live requests of `start`, whose buffers the caller keeps until now.
+        let code = unsafe {
+            ffi::MPI_Waitall(
+                count(self.requests.len()),
+                self.requests.as_mut_ptr(),
+                ffi::RSMPI_STATUSES_IGNORE,
+            )
+        };
+        check(code, "MPI_Waitall");
+        self.requests.clear();
+    }
+}
+
+impl Drop for MpiDeviceExchange {
+    fn drop(&mut self) {
+        // MPI must not be left holding addresses the caller is about to free.
+        self.wait();
     }
 }
 
