@@ -66,7 +66,7 @@ pub trait EvenOddHalves: ForceOp + EvenOdd<Self::Half> {
         &self,
         _pv: &Self,
         _setup: &mut super::DwfMultigridSetup,
-        _flags: (bool, bool),
+        _kind: crate::hmc::SolveKind,
         _z: &mut Self::Half,
         _b: &Self::Half,
         _stop: Stop,
@@ -125,7 +125,7 @@ pub trait EvenOddSites: ForceOp<Field = Psi, Links = Field<f64, Gauge>> + EvenOd
         &self,
         _pv: &Self,
         _setup: &mut super::DwfMultigridSetup,
-        _flags: (bool, bool),
+        _kind: crate::hmc::SolveKind,
         _z: &mut HalfPsi,
         _b: &HalfPsi,
         _stop: Stop,
@@ -181,13 +181,13 @@ impl<G: crate::kernel::GammaRepre> EvenOddSites for crate::fermion::Mdwf<f64, G>
         &self,
         pv: &Self,
         setup: &mut super::DwfMultigridSetup,
-        flags: (bool, bool),
+        kind: crate::hmc::SolveKind,
         z: &mut HalfPsi,
         b: &HalfPsi,
         stop: Stop,
     ) -> Option<Result<SolveInfo, SolveError>> {
         Some(super::dwf_multigrid::normal_solve_half(
-            self, pv, setup, flags, z, b, stop,
+            self, pv, setup, kind, z, b, stop,
         ))
     }
 }
@@ -213,12 +213,12 @@ impl<O: EvenOddSites> EvenOddHalves for O {
         &self,
         pv: &Self,
         setup: &mut super::DwfMultigridSetup,
-        flags: (bool, bool),
+        kind: crate::hmc::SolveKind,
         z: &mut HalfPsi,
         b: &HalfPsi,
         stop: Stop,
     ) -> Option<Result<SolveInfo, SolveError>> {
-        self.multigrid_on_half(pv, setup, flags, z, b, stop)
+        self.multigrid_on_half(pv, setup, kind, z, b, stop)
     }
 }
 
@@ -738,7 +738,7 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
         solver: NormalSolver,
         (op, pv): (&O, Option<&O>),
         lat: &Arc<Lattice>,
-        (pre, fresh, md): (&mut Preconditioner, bool, bool),
+        (pre, kind): (&mut Preconditioner, crate::hmc::SolveKind),
         z: &mut O::Half,
         b: &O::Half,
         stop: Stop,
@@ -752,7 +752,7 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
                 &mut schur(),
                 SchurFactor::new(op, EoForm::Left, b, &odd),
                 (*steps, *ratio, hi),
-                fresh,
+                kind.fresh,
                 z,
                 b,
                 stop,
@@ -762,7 +762,7 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
                     .domain_wall_multigrid_half(
                         pv.expect("the multigrid of the ratio over Pauli-Villars fields"),
                         setup,
-                        (fresh, md),
+                        kind,
                         z,
                         b,
                         stop,
@@ -783,17 +783,18 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             let mut k = SchurFactor::new(&self.op, EoForm::Left, v1, &odd);
             self.guess.guess(&mut Normal::new(&mut k, v1), v1, &mut z);
         }
-        let flags = (
-            &mut self.preconditioner,
-            std::mem::take(&mut self.fresh),
-            md,
-        );
+        let kind = crate::hmc::SolveKind {
+            fresh: std::mem::take(&mut self.fresh),
+            force: md,
+        };
+        let pre_and_kind = (&mut self.preconditioner, kind);
         let ops = (&self.op, Some(&self.pv));
         let start = std::time::Instant::now();
         let info = match (self.neff.as_ref(), self.single.as_mut()) {
             (Some(q), single) => {
                 assert!(
-                    self.solver == NormalSolver::Cg && matches!(flags.0, Preconditioner::None),
+                    self.solver == NormalSolver::Cg
+                        && matches!(pre_and_kind.0, Preconditioner::None),
                     "Neff's α is for CG without a preconditioner"
                 );
                 // z = Q_e y, (K Q_e)†(K Q_e) y = Q_e b.
@@ -812,14 +813,15 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             }
             (None, Some(single)) => {
                 assert!(
-                    self.solver == NormalSolver::Cg && matches!(flags.0, Preconditioner::None),
+                    self.solver == NormalSolver::Cg
+                        && matches!(pre_and_kind.0, Preconditioner::None),
                     "mixed precision is for CG without a preconditioner"
                 );
                 let odd = self.op.new_half(lat, Parity::Odd);
                 let mut k = SchurFactor::new(&self.op, EoForm::Left, v1, &odd);
                 super::mixed_normal(&mut k, single.as_mut(), &mut z, v1, stop)
             }
-            (None, None) => Self::solve(self.solver, ops, lat, flags, &mut z, v1, stop),
+            (None, None) => Self::solve(self.solver, ops, lat, pre_and_kind, &mut z, v1, stop),
         }
         .expect("the solve with the operator converges");
         self.meter.add(start, info.iterations);
@@ -848,7 +850,13 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
         self.op.half_of(&mut xi_e, &xi, Parity::Even);
         let v2 = Self::factor(&self.op, lat, &Self::gamma5(&self.op, &xi_e), Dagger::Yes);
         let mut v1 = v2.zeros_like();
-        let none = (&mut Preconditioner::None, false, false);
+        let none = (
+            &mut Preconditioner::None,
+            crate::hmc::SolveKind {
+                fresh: false,
+                force: false,
+            },
+        );
         let ops = (&self.pv, None);
         // CG for the denominator, whatever the operator's solver: the two-step solvers do
         // not converge on the domain-wall operator itself.

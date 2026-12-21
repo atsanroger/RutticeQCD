@@ -160,36 +160,6 @@ fn regularized_solve<C: Vector, D: CoarseOperator<C> + ?Sized>(
     let _ = crate::solver::Cg::inner(stop).solve(&mut normal, None, x, &b);
 }
 
-/// The largest |b − A x|²/|b|² over the vectors, for the diagnostics of `correct`.
-fn diag_residual<C: Vector>(apply: impl FnOnce(&mut C, &C), x: &C, b: &C) -> f64 {
-    let nv = b.num_vectors();
-    let mut t = b.zeros_like();
-    apply(&mut t, x);
-    t.axpy(&vec![C64::new(-1.0, 0.0); nv], b);
-    let (mut rr, mut bb) = (vec![0.0; nv], vec![0.0; nv]);
-    t.norm_sqr(&mut rr);
-    b.norm_sqr(&mut bb);
-    rr.iter().zip(&bb).fold(0.0, |m, (r, b)| f64::max(m, r / b))
-}
-
-thread_local! {
-    /// exp/ls16-diag: when set, `correct` only stores |J† P P† J O_R r|²/|O_R r|² of its input.
-    pub(crate) static DIAG_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    pub(crate) static DIAG_SHARE: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NAN) };
-    /// exp/ls16-diag: 0 the whole correction, 1 the quark factor alone (no PV solve), 2 the
-    /// Pauli-Villars factor alone (no quark solve).
-    pub(crate) static DIAG_FACTOR: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-}
-
-/// |x|/|b| of the first vector, for the diagnostics of `correct`.
-fn norm_ratio<C: Vector>(x: &C, b: &C) -> f64 {
-    let nv = b.num_vectors();
-    let (mut xx, mut bb) = (vec![0.0; nv], vec![0.0; nv]);
-    x.norm_sqr(&mut xx);
-    b.norm_sqr(&mut bb);
-    (xx[0] / bb[0]).sqrt()
-}
-
 /// c = A⁻¹ g approximately for the coarse operator `a`, by `solve`: on the even coarse sites
 /// where `a` has the even-odd form (preconditioned by the inverses of the blocks there, or
 /// with `levels` by the even sites of their cycle), otherwise on all of them, right-
@@ -357,16 +327,6 @@ pub trait NeffQ<V>: EvenOdd<V> {
     fn dsym_right(&self, _out: &mut V, _inp: &V) -> bool {
         false
     }
-    /// exp/ls16-diag (RUTTICE_DSYM_PV): `out = B_PV⁻† inp` for the Pauli-Villars operator,
-    /// whose factor is then B⁻¹P (P† D_PV,sym† B⁻¹ P)⁻¹ P† B_PV⁻†; false otherwise.
-    fn dsym_pv_left(&self, _out: &mut V, _inp: &V) -> bool {
-        false
-    }
-    /// exp/ls16-diag (RUTTICE_DL): `out = B5,e inp` for the quark operator, whose coarse
-    /// factor is then P (P† B5 D P)⁻¹ P† J B5,e; false otherwise.
-    fn dl_left(&self, _out: &mut V, _inp: &V) -> bool {
-        false
-    }
     /// The parameters its site-local factors depend on: L_s, M5, m, b, c and Neff's α.
     fn site_parameters(&self) -> [f64; 6];
 }
@@ -432,26 +392,9 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     g_pv: G,
     gc_pv: C,
     coarse_applications: Cell<usize>,
-    /// exp/mr-coarse: the low directions of the quark coarse operator, solved by minimal
-    /// residual (`LowModes`).
-    low: Option<LowModes<'a, V, C>>,
     /// M_c = P_q† J O_M J† P_v, the factors between the two coarse solves as one matrix on
     /// each coarse site (`use_middle`); without it they are applied on the fine lattice.
     middle: Option<Rc<D::SiteBlocks>>,
-}
-
-/// exp/mr-coarse: k singular triplets (u_j, σ_j, v_j) of the quark coarse operator D_c = P†AP
-/// and, with Z = A P V_k on the whole lattice, `g` = P†A†Z, `ztz_inv` = (Z†Z)⁻¹ (k × k,
-/// row-major; Z†Z = V†G) and `adj`, the map h ↦ P†A†J h of a field h on the even sites. The
-/// quark solve then takes the left test space [P U_⊥, Z] in place of P: y_⊥ = D_c⁻¹ (1 −
-/// U_k U_k†) g on the other directions, and on these α = (Z†Z)⁻¹ (V† P†A†J h − G† y_⊥), the
-/// minimal residual over span A P V_k. Z itself is not kept (on 24⁴ at L_s = 16 it is a GB).
-pub struct LowModes<'a, V, C> {
-    pub v: C,
-    pub u: C,
-    pub g: C,
-    pub ztz_inv: Vec<crate::C64>,
-    pub adj: Box<dyn Fn(&V) -> C + 'a>,
 }
 
 impl<'a, V, G, C, O, T, D> Correction<'a, V, G, C, O, T, D>
@@ -519,7 +462,6 @@ where
             w: coarse_like.zeros_with(1),
             c: coarse_like.zeros_with(1),
             coarse_applications: Cell::new(0),
-            low: None,
             middle: None,
         }
     }
@@ -574,10 +516,6 @@ where
             (sites, dim),
             "M_c is square: P_q and P_v of the same size"
         );
-        let dsym_pv = {
-            let (mut a, b) = (self.h.zeros_like(), self.h.zeros_like());
-            self.plain.1.dsym_pv_left(&mut a, &b)
-        };
         let mut blocks = vec![vec![C64::ZERO; dim * dim]; sites];
         for first in (0..dim).step_by(MIDDLE_BATCH) {
             let m = MIDDLE_BATCH.min(dim - first);
@@ -594,9 +532,8 @@ where
             crate::env::PV_TRANSFER.with(|f| f.set(false));
             middle_fine(
                 &self.transfer,
-                (self.plain.0, self.outer.0, self.outer.1),
+                (self.outer.0, self.outer.1),
                 self.form,
-                dsym_pv,
                 &mut self.work.1,
                 (&mut h, &mut e),
                 (&mut g, &mut g_pv),
@@ -615,6 +552,7 @@ where
         self.coarse_d.site_blocks(blocks)
     }
 
+    #[cfg(feature = "cuda-bridge")]
     /// exp/mr-coarse: c = D_c⁻¹ g for the quark coarse operator, by the solver of the cycle
     /// (its preconditioners and levels) to |r|²/|b|² < `tolerance_sqr`.
     pub(crate) fn solve_quark_coarse(&mut self, c: &mut C, g: &C, tolerance_sqr: f64, max: usize) {
@@ -636,7 +574,8 @@ where
         );
     }
 
-    /// exp/mr-coarse (RUTTICE_MR_K=k): the k smallest singular triplets D_c v_j = σ_j u_j of
+    #[cfg(feature = "cuda-bridge")]
+    /// For RUTTICE_GHOST_DIAG=k: the k smallest singular triplets D_c v_j = σ_j u_j of
     /// the quark coarse operator, by subspace iteration with D_c⁻¹ on the 2k vectors `x` (`iters`
     /// rounds, each a solve of the cycle's coarse solver to |r|²/|b|² < `tol`, then
     /// Gram–Schmidt), and the Rayleigh–Ritz step for D_c†D_c on their span. Returns V, U (D_c V
@@ -689,12 +628,6 @@ where
         (v, u, sigma, self.coarse_applications() - n0)
     }
 
-    /// exp/mr-coarse: solve the low directions of the quark factor by minimal residual.
-    #[cfg(feature = "cuda-bridge")]
-    pub(crate) fn set_low(&mut self, low: LowModes<'a, V, C>) {
-        self.low = Some(low);
-    }
-
     pub fn params(&self) -> &PvEoParams {
         &self.params
     }
@@ -731,6 +664,7 @@ where
         self.plain.0
     }
 
+    #[cfg(feature = "cuda-bridge")]
     pub(crate) fn diag_parts(&self) -> (&G, &C, &T, &O, &D) {
         (
             &self.g,
@@ -772,7 +706,6 @@ where
             g_pv,
             gc_pv,
             coarse_applications: n,
-            low,
             middle,
         } = self;
         fit(h, r);
@@ -792,175 +725,74 @@ where
             EoForm::Right => pv.diag(work, h, r, even, Dagger::Yes),
             EoForm::Left => pv_a.mult_q(h, r, true),
         }
-        // exp/ls16-diag (RUTTICE_DSYM_PV): h = B_PV,e⁻† h first (site-local, so it commutes
-        // with J); the coarse system is then σ3 B σ3 w = g, solved as B (σ3 w) = σ3 g.
-        let dsym_pv = pv.dsym_pv_left(e, h);
-        if dsym_pv {
-            h.copy_from(e);
-        }
         // exp/ls16-diag (RUTTICE_SPLIT): the Pauli-Villars step restricts and prolongs with P_v.
         crate::env::PV_TRANSFER.with(|f| f.set(true));
         transfer.restrict(g_pv, h);
         crate::env::PV_TRANSFER.with(|f| f.set(false));
         gc_pv.convert_from(g_pv);
-        if dsym_pv {
-            coarse_pv.gamma5(gc_pv);
-        }
 
-        // RUTTICE_DIAG=1 probe (set by the two-grid cycle): only the share of O_R r in range P.
-        if DIAG_PROBE.with(|p| p.get()) {
-            let mut back = h.zeros_like();
-            crate::env::PV_TRANSFER.with(|f| f.set(true));
-            transfer.prolong(&mut back, g_pv);
-            crate::env::PV_TRANSFER.with(|f| f.set(false));
-            let (mut pb, mut hh) = (vec![0.0; nv], vec![0.0; nv]);
-            back.norm_sqr(&mut pb);
-            h.norm_sqr(&mut hh);
-            DIAG_SHARE.with(|s| s.set(pb[0] / hh[0]));
-            e.set_zero();
-            return;
-        }
-
-        // RUTTICE_DIAG=1 (exp/ls16-diag): per correction, the coarse applications of each solve
-        // and |b − A x|²/|b|² of its system, at the cost of one more application of each; and
-        // |J† P P† J h|²/|h|², the share of the residual (after O_R) that range P holds.
-        let diag = crate::env::switch("RUTTICE_DIAG");
-        let in_range = diag.then(|| {
-            let mut back = h.zeros_like();
-            crate::env::PV_TRANSFER.with(|f| f.set(true));
-            transfer.prolong(&mut back, g_pv);
-            crate::env::PV_TRANSFER.with(|f| f.set(false));
-            let (mut pb, mut hh) = (vec![0.0; nv], vec![0.0; nv]);
-            back.norm_sqr(&mut pb);
-            h.norm_sqr(&mut hh);
-            pb.iter()
-                .zip(&hh)
-                .fold(f64::INFINITY, |m, (p, h)| m.min(p / h))
-        });
-        let n_start = n.get();
         // w = (P†D_PV†P)⁻¹ g: by CG on the regularized normal equations of the exact adjoint
         // (`coarse_pv`), by MINRES, w = Γ5 u with P†D_PV P u = Γ5 g (P†D_PV P taken as its own
         // Γ5-adjoint), or by a Krylov solver on the exact adjoint. The last two preconditioned by
         // the blocks, and the levels below if there are any.
-        let factor = DIAG_FACTOR.with(|f| f.get());
-        if factor == 1 {
-            // exp/ls16-diag: the quark factor alone, w = g.
-            w.copy_from(gc_pv);
-        } else {
-            w.set_zero();
-            if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.pv_solver, coarse_pv_adj)
-            {
-                regularized_solve(coarse_pv, &**adj, eps, pv_stop, n, w, gc_pv);
-            } else if params.pv_solver == CoarseKrylov::Minres {
-                coarse_pv.gamma5(gc_pv);
-                minres_on_hermitian(
-                    coarse_pv,
-                    &mut **blocks_pv,
-                    levels_pv.as_deref(),
-                    n,
-                    pv_stop,
-                    w,
-                    gc_pv,
-                );
-                coarse_pv.gamma5(w);
-            } else {
-                let pv_solver = params.pv_solver.krylov().expect("a Krylov solver");
-                solve_shared(
-                    coarse_pv,
-                    Some(&mut **blocks_pv),
-                    levels_pv.as_deref(),
-                    n,
-                    &mut |a, m, x, b| coarse_solve(pv_solver, pv_stop, a, m, x, b),
-                    w,
-                    gc_pv,
-                );
-            }
-        }
-
-        let (n_pv, pv_rel) = (
-            n.get() - n_start,
-            diag.then(|| diag_residual(|o, i| coarse_pv.mult(o, i), w, gc_pv)),
-        );
-        let pv_gain = diag.then(|| norm_ratio(w, gc_pv));
-        if dsym_pv {
+        w.set_zero();
+        if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.pv_solver, coarse_pv_adj) {
+            regularized_solve(coarse_pv, &**adj, eps, pv_stop, n, w, gc_pv);
+        } else if params.pv_solver == CoarseKrylov::Minres {
+            coarse_pv.gamma5(gc_pv);
+            minres_on_hermitian(
+                coarse_pv,
+                &mut **blocks_pv,
+                levels_pv.as_deref(),
+                n,
+                pv_stop,
+                w,
+                gc_pv,
+            );
             coarse_pv.gamma5(w);
-        }
-        if factor == 2 {
-            // exp/ls16-diag: the Pauli-Villars factor alone, c = w.
-            c.copy_from(w);
         } else {
-            // g = M_c w, M_c = P_q† J O_M J† P_v on each coarse site (`use_middle`), or the
-            // same on the fine lattice; the minimal-residual step of exp/mr-coarse needs the
-            // fine field h = J O_M J† P_v w, so it keeps the fine path.
-            match (middle.as_deref(), low.is_none()) {
-                (Some(m), true) => coarse_d.apply_site_blocks(gc, w, m),
-                _ => middle_fine(
-                    &*transfer,
-                    (*op, *op_a, *pv_a),
-                    *form,
-                    dsym_pv,
-                    work_a,
-                    (h, e),
-                    (g, g_pv),
-                    gc,
-                    &*w,
-                ),
-            }
+            let pv_solver = params.pv_solver.krylov().expect("a Krylov solver");
+            solve_shared(
+                coarse_pv,
+                Some(&mut **blocks_pv),
+                levels_pv.as_deref(),
+                n,
+                &mut |a, m, x, b| coarse_solve(pv_solver, pv_stop, a, m, x, b),
+                w,
+                gc_pv,
+            );
+        }
 
-            // exp/mr-coarse: g ← (1 − U_k U_k†) g before the solve.
-            if let Some(lm) = low.as_ref() {
-                low_project(gc, &lm.u, &lm.u);
-            }
-            // c = (P†DP)⁻¹ g, or regularized as the second factor.
-            c.set_zero();
-            if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.d_solver, coarse_d_adj) {
-                regularized_solve(&*coarse_d, &**adj, eps, stop, n, c, gc);
-            } else {
-                let d_solver = params.d_solver.krylov().expect("a Krylov solver");
-                solve_shared(
-                    &*coarse_d,
-                    Some(&mut **blocks_d),
-                    levels_d.as_deref(),
-                    n,
-                    &mut |a, m, x, b| coarse_solve(d_solver, stop, a, m, x, b),
-                    c,
-                    gc,
-                );
-            }
+        // g = M_c w, M_c = P_q† J O_M J† P_v on each coarse site (`use_middle`), or the same on
+        // the fine lattice.
+        match middle.as_deref() {
+            Some(m) => coarse_d.apply_site_blocks(gc, w, m),
+            None => middle_fine(
+                &*transfer,
+                (*op_a, *pv_a),
+                *form,
+                work_a,
+                (h, e),
+                (g, g_pv),
+                gc,
+                &*w,
+            ),
         }
-        // exp/mr-coarse: c ← (1 − V_k V_k†) c + V_k α, α = (Z†Z)⁻¹ (Z† J h − G† c), with h the
-        // field on the even sites that g was restricted from.
-        if let (Some(lm), true) = (low.as_ref(), factor != 2) {
-            low_project(c, &lm.v, &lm.v);
-            low_minres(c, h, lm);
-        }
-        if let Some(pv_rel) = pv_rel {
-            // Γ5-Hermiticity of the coarse quark operator A: <c, Γ5 A g> against <Γ5 A c, g>.
-            let (mut ag, mut ac) = (c.zeros_like(), c.zeros_like());
-            coarse_d.mult(&mut ag, gc);
-            coarse_d.gamma5(&mut ag);
-            coarse_d.mult(&mut ac, c);
-            coarse_d.gamma5(&mut ac);
-            let (mut x1, mut x2) = (
-                vec![crate::C64::new(0.0, 0.0); nv],
-                vec![crate::C64::new(0.0, 0.0); nv],
-            );
-            c.dot(&ag, &mut x1);
-            ac.dot(gc, &mut x2);
-            eprintln!(
-                "diag hermiticity of Γ5 P†DP: |<c,Γ5Ag> − <Γ5Ac,g>|/|<c,Γ5Ag>| {:.3e}",
-                ((x1[0] - x2[0]).norm_sqr() / x1[0].norm_sqr()).sqrt()
-            );
-            let d_rel = diag_residual(|o, i| coarse_d.mult(o, i), c, gc);
-            eprintln!(
-                "diag gain: pv |w|/|g| {:.3e}; d |c|/|g| {:.3e}",
-                pv_gain.unwrap_or(f64::NAN),
-                norm_ratio(c, gc)
-            );
-            eprintln!(
-                "diag coarse: pv {n_pv} applications |r|^2/|b|^2 {pv_rel:.2e}; d {} applications |r|^2/|b|^2 {d_rel:.2e}; in range P {:.3e}",
-                n.get() - n_start - n_pv,
-                in_range.unwrap_or(f64::NAN)
+
+        // c = (P†DP)⁻¹ g, or regularized as the second factor.
+        c.set_zero();
+        if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.d_solver, coarse_d_adj) {
+            regularized_solve(&*coarse_d, &**adj, eps, stop, n, c, gc);
+        } else {
+            let d_solver = params.d_solver.krylov().expect("a Krylov solver");
+            solve_shared(
+                &*coarse_d,
+                Some(&mut **blocks_d),
+                levels_d.as_deref(),
+                n,
+                &mut |a, m, x, b| coarse_solve(d_solver, stop, a, m, x, b),
+                c,
+                gc,
             );
         }
         // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); with RUTTICE_DSYM
@@ -978,15 +810,13 @@ where
 }
 
 /// `out` = P_q† J O_M J† P_v `inp` on the fine lattice: O_M = 1 (right form) or
-/// C_e^(α) C_PV,e^(α)† (left form); with RUTTICE_DSYM_PV J† B⁻¹ P w = B_e⁻¹ J† P w in place of
-/// J† P w, with RUTTICE_DL B5,e after O_M. `h`, `e` (even sites), `g` (P_q) and `g_pv` (P_v) are
-/// scratch of the vectors of `inp`; `h` holds J O_M J† P_v `inp` after.
+/// C_e^(α) C_PV,e^(α)† (left form). `h`, `e` (even sites), `g` (P_q) and `g_pv` (P_v) are scratch
+/// of the vectors of `inp`.
 #[allow(clippy::too_many_arguments)]
 fn middle_fine<V, G, C, O, T>(
     transfer: &T,
-    (op, op_a, pv_a): (&O, &O, &O),
+    (op_a, pv_a): (&O, &O),
     form: EoForm,
-    dsym_pv: bool,
     work_a: &mut O::Work,
     (h, e): (&mut V, &mut V),
     (g, g_pv): (&mut G, &mut G),
@@ -1003,55 +833,12 @@ fn middle_fine<V, G, C, O, T>(
     crate::env::PV_TRANSFER.with(|f| f.set(true));
     transfer.prolong(h, g_pv);
     crate::env::PV_TRANSFER.with(|f| f.set(false));
-    if dsym_pv && op.dsym_right(e, h) {
-        h.copy_from(e);
-    }
     if form == EoForm::Left {
         pv_a.diag(work_a, e, h, Parity::Even, Dagger::Yes);
         op_a.diag(work_a, h, e, Parity::Even, Dagger::No);
     }
-    if op.dl_left(e, h) {
-        h.copy_from(e);
-    }
     transfer.restrict(g, h);
     out.convert_from(g);
-}
-
-/// exp/mr-coarse: x_r ← x_r − Σ_j a_j ⟨b_j, x_r⟩ for each vector x_r of `x` (a, b: k vectors).
-fn low_project<C: Vector>(x: &mut C, a: &C, b: &C) {
-    let k = a.num_vectors();
-    for r in 0..x.num_vectors() {
-        let mut xr = x.select(&[r]);
-        for j in 0..k {
-            let mut d = [crate::C64::new(0.0, 0.0)];
-            b.select(&[j]).dot(&xr, &mut d);
-            xr.axpy(&[-d[0]], &a.select(&[j]));
-        }
-        x.assign(&[r], &xr);
-    }
-}
-
-/// exp/mr-coarse: c_r ← c_r + Σ_j α_j v_j, α = (Z†Z)⁻¹ (Z† J h_r − G† c_r).
-fn low_minres<V: Vector, C: Vector>(c: &mut C, h: &V, lm: &LowModes<'_, V, C>) {
-    let k = lm.v.num_vectors();
-    for r in 0..c.num_vectors() {
-        let mut cr = c.select(&[r]);
-        let w = (lm.adj)(&h.select(&[r]));
-        let mut rhs = vec![crate::C64::new(0.0, 0.0); k];
-        for (j, x) in rhs.iter_mut().enumerate() {
-            let (mut zf, mut gy) = ([crate::C64::new(0.0, 0.0)], [crate::C64::new(0.0, 0.0)]);
-            lm.v.select(&[j]).dot(&w, &mut zf);
-            lm.g.select(&[j]).dot(&cr, &mut gy);
-            *x = zf[0] - gy[0];
-        }
-        for j in 0..k {
-            let a = (0..k).fold(crate::C64::new(0.0, 0.0), |a, l| {
-                a + lm.ztz_inv[j * k + l] * rhs[l]
-            });
-            cr.axpy(&[a], &lm.v.select(&[j]));
-        }
-        c.assign(&[r], &cr);
-    }
 }
 
 /// A coarse operator of the CPU that its solver and the preconditioner of that share.
@@ -1168,7 +955,8 @@ impl<T: crate::Storage> CoarseOperator<crate::Field<T, crate::Coarse>>
     }
 }
 
-/// exp/mr-coarse: the start of the search of `Correction::quark_low_singular`, `m` vectors of
+#[cfg(feature = "cuda-bridge")]
+/// The start of the search of `Correction::quark_low_singular`, `m` vectors of
 /// `n` complex numbers one after the other, the same on every backend.
 pub(crate) fn mr_start(n: usize, m: usize) -> Vec<C64> {
     let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -1181,6 +969,7 @@ pub(crate) fn mr_start(n: usize, m: usize) -> Vec<C64> {
     (0..m * n).map(|_| C64::new(rnd(), rnd())).collect()
 }
 
+#[cfg(feature = "cuda-bridge")]
 /// Gram–Schmidt, twice, on the vectors of `x`.
 pub(crate) fn orthonormalize<C: Vector>(x: &mut C) {
     for _ in 0..2 {

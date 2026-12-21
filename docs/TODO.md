@@ -786,7 +786,7 @@ for the device, to put the items below in order.
    gained most from reading P in the order it is stored (`fold_restrict`, 32.5 → 12 ms).
    On the CPU check that a thread walks P of one aggregate contiguously and that all vectors
    of a site are done in one pass; P in f32 (not half: item 8's note).
-6. **The coarse operator apply** (`coarse.rs`): on the device, reading a coarse site's and
+6. **The coarse operator apply** (`coarse_op.rs`): on the device, reading a coarse site's and
    its neighbors' fields once and the matrices in wide words gave 25–35%. On the CPU: the
    nine 2n_v × 2n_v blocks as a small complex GEMV per neighbor, vectorized (or a small GEMM
    when several right-hand sides are solved together), the neighbor fields kept in cache by
@@ -1250,7 +1250,7 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   against factors, (c)↔(d) even-odd. Reuse: `PvPreconditioned`, `MdwfAt`, `Adjoint`, `Product`,
   `Multigrid`/`mdwf_lexical.rs` (its `MdwfCoarse::Galerkin` cuts P†AP to 8 neighbors; (a)(b) need
   the exact 33 points), 5D folded bases, Chebyshev, levels, dense LU. New: a 2-hop coarse operator
-  (`coarse.rs`) and its probing (colors ≥ 5 apart), `MdwfCoarse::ProductGalerkin`, the whole-lattice
+  (`coarse_op.rs`) and its probing (colors ≥ 5 apart), `MdwfCoarse::ProductGalerkin`, the whole-lattice
   factorized correction and its lifts (to derive), a shift in the Chebyshev smoother (Boyle's m_adj),
   device kernels (2-hop coarse pass, probing, a whole-lattice MDWF MG backend), parameter keys.
   External checks: F and A′ against Bridge++ `afopr_Domainwall(_PVprec)` on 4³×8; the 2-hop P†FP

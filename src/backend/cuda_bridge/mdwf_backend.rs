@@ -117,8 +117,6 @@ fn vectors_in<T: DeviceReal>(
     starting: Option<DeviceParts<f32>>,
     bootstrap_top: &mut Option<f64>,
     report: &mut dyn FnMut(SetupStage<'_>),
-    probe_outer: Option<&Outer<'_, CudaMdwf<T>>>,
-    probe_double: Option<super::multigrid::ProbeDouble<'_>>,
 ) -> Result<Bootstrapped<T>, Box<dyn Error>> {
     let mut stages = |s: Stage<'_, T>| reported(report, s);
     let mut y = match kept {
@@ -146,7 +144,6 @@ fn vectors_in<T: DeviceReal>(
         settings.levels(),
         starting,
         same.then_some(&ending),
-        probe_outer.map(|&(a, b, form)| ((a, b, form), odd, lat, probe_double)),
     );
     bootstrap(
         ops,
@@ -361,7 +358,7 @@ impl MdwfBackend for OnDevice {
         // P and the coarse parts in the precision of the cycle: with `fine_single` the test
         // vectors are made and kept in single precision too, on the operators converted to it.
         macro_rules! made {
-            ($ops:expr, $outers:expr, $halves:expr, $kept:expr, $stash:path, $double:expr) => {{
+            ($ops:expr, $outers:expr, $halves:expr, $kept:expr, $stash:path) => {{
                 let (ops, halves) = ($ops, $halves);
                 let tops = match kept_tops.take() {
                     Some(tops) => tops,
@@ -378,8 +375,6 @@ impl MdwfBackend for OnDevice {
                     starting.take(),
                     &mut bootstrap_top,
                     report,
-                    $outers.first(),
-                    $double,
                 )?;
                 let seconds = start.elapsed().as_secs_f64();
                 let parts = match ended {
@@ -424,14 +419,7 @@ impl MdwfBackend for OnDevice {
                     Some(DeviceVectors::Double(k)) => Some(k),
                     _ => None,
                 };
-                made!(
-                    (d, pv),
-                    outers,
-                    (&even, &odd),
-                    kept,
-                    DeviceVectors::Double,
-                    None
-                )
+                made!((d, pv), outers, (&even, &odd), kept, DeviceVectors::Double)
             }
             true => {
                 let d32 = single(d)?;
@@ -458,8 +446,7 @@ impl MdwfBackend for OnDevice {
                     &outers32,
                     (&even32, &odd32),
                     kept,
-                    DeviceVectors::Single,
-                    outers.first().map(|&(a, b, _)| ((a, b), &even, &odd))
+                    DeviceVectors::Single
                 )
             }
         };

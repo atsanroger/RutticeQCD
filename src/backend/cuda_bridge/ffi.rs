@@ -59,8 +59,8 @@ const _: () = assert!(std::mem::size_of::<SapBlockCut>() == 6 * 4);
 const _: () = assert!(std::mem::size_of::<FoldSpec>() == 9 * 4);
 const _: () = assert!(std::mem::size_of::<GaugeLinkDims>() == 8 * 4);
 
-/// Largest fifth dimension is limited by hop_gemm kerenl.
-/// The maximum is limted from its tile number of fp32 tensorcore.
+/// Largest fifth dimension is limited by the hop_gemm kernel.
+/// The maximum is limited by its tile number of fp32 tensorcore.
 pub(super) const MAX_LS: usize = 32;
 
 pub(super) const HOST_TO_DEVICE: i32 = 1;
@@ -114,59 +114,59 @@ extern "C" {
     pub(super) fn cudaDeviceSynchronize() -> i32;
     pub(super) fn cudaGetLastError() -> i32;
     pub(super) fn bridge_cuda_cast_f64_to_f32(
-        dst: *mut f32,
-        src: *const f64,
-        n: usize,
+        d_dst: *mut f32,
+        d_src: *const f64,
+        total_elements: usize,
         stream: *mut c_void,
     );
     pub(super) fn bridge_cuda_cast_f32_to_f64(
-        dst: *mut f64,
-        src: *const f32,
-        n: usize,
+        d_dst: *mut f64,
+        d_src: *const f32,
+        total_elements: usize,
         stream: *mut c_void,
     );
     pub(super) fn bridge_cuda_blocks_inverse(
-        out: *mut f64,
-        a: *const f64,
-        scratch: *mut f64,
-        fail: *mut u32,
+        d_out: *mut f64,
+        d_a: *const f64,
+        d_scratch: *mut f64,
+        d_fail: *mut u32,
         n_sites: i32,
         dim: i32,
         stream: *mut c_void,
     );
     pub(super) fn bridge_cuda_blocks_abs_inverse_gamma5(
-        out: *mut f64,
-        a: *const f64,
-        scratch: *mut f64,
+        d_out: *mut f64,
+        d_a: *const f64,
+        d_scratch: *mut f64,
         n_sites: i32,
         dim: i32,
         stream: *mut c_void,
     );
     pub(super) fn bridge_cuda_fold_orthonormalize(
-        p: *mut c_void,
+        d_p: *mut c_void,
         half: i32,
-        w: *mut f64,
-        sites: *const u32,
-        fail: *mut u32,
+        d_w: *mut f64,
+        d_sites: *const u32,
+        d_fail: *mut u32,
         first_site: i32,
         count: i32,
         block_volume: i32,
-        n: i32,
-        kept: i32,
+        test_vectors: i32,
+        kept_reals: i32,
         scale: f64,
         stream: *mut c_void,
     );
     pub(super) fn bridge_cuda_fold_orthonormalize_cholesky(
-        p: *mut c_void,
+        d_p: *mut c_void,
         half: i32,
-        w: *mut f64,
-        sites: *const u32,
-        fail: *mut u32,
+        d_w: *mut f64,
+        d_sites: *const u32,
+        d_fail: *mut u32,
         first_site: i32,
         count: i32,
         block_volume: i32,
-        n: i32,
-        kept: i32,
+        test_vectors: i32,
+        kept_reals: i32,
         scale: f64,
         stream: *mut c_void,
     );
@@ -852,3 +852,212 @@ device_real!(f64: bridge_cuda_clover_term_f64, bridge_cuda_mdwf_dslash_f64, brid
     bridge_cuda_mdwf_walls_f64, bridge_cuda_fold_restrict_f64, bridge_cuda_fold_prolong_f64,
     bridge_cuda_coarse_apply_f64, bridge_cuda_coarse_gamma5_f64, bridge_cuda_hop_aggregate_faces_f64,
     bridge_cuda_fold_fill_f64, bridge_cuda_blas_rotate_f64);
+
+// Gauge links: products, exponentials, the gauge force and stout smearing (gauge.rs).
+extern "C" {
+    pub(super) fn bridge_cuda_links_axpy(
+        d_y: *mut f64,
+        a: f64,
+        d_x: *const f64,
+        n: usize,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_links_exp_update(
+        d_u: *mut f64,
+        d_p: *const f64,
+        eps: f64,
+        order: i32,
+        vol: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_links_traceless_antihermitian(
+        d_out: *mut f64,
+        d_m: *const f64,
+        s: f64,
+        vol: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_links_mul(
+        d_out: *mut f64,
+        d_a: *const f64,
+        d_b: *const f64,
+        adjoint_a: i32,
+        vol: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_gauge_force(
+        d_f: *mut f64,
+        d_u: *const f64,
+        beta: f64,
+        c_plaq: f64,
+        c_rect: f64,
+        dims: *const GaugeLinkDims,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_gauge_traces(
+        d_plaq: *mut f64,
+        d_rect: *mut f64,
+        d_u: *const f64,
+        with_rect: i32,
+        dims: *const GaugeLinkDims,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_links_norm2(
+        d_out: *mut f64,
+        d_m: *const f64,
+        vol: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_stout_step(
+        d_v: *mut f64,
+        d_u: *const f64,
+        dims: *const GaugeLinkDims,
+        rho: *const f64,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_stout_chain_local(
+        d_sigma: *mut f64,
+        d_itheta: *mut f64,
+        d_sigma_prime: *const f64,
+        d_u: *const f64,
+        dims: *const GaugeLinkDims,
+        rho: *const f64,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_stout_chain_staples(
+        d_sigma: *mut f64,
+        d_u: *const f64,
+        d_itheta: *const f64,
+        dims: *const GaugeLinkDims,
+        rho: *const f64,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_links_extend(
+        d_ext: *mut f64,
+        d_local: *const f64,
+        dims: *const GaugeLinkDims,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_links_comm_layers(
+        d_buf: *mut f64,
+        d_ext: *mut f64,
+        mu: i32,
+        first: i32,
+        pack: i32,
+        dims: *const GaugeLinkDims,
+        stream: *mut c_void,
+    );
+}
+
+// The clover term and its force (wilson.rs).
+extern "C" {
+    pub(super) fn bridge_cuda_clover_blocks(
+        d_t: *mut f64,
+        d_t_inv: *mut f64,
+        d_ln_det: *mut f64,
+        d_singular: *mut f64,
+        d_u: *const f64,
+        kappa_csw: f64,
+        dims: *const GaugeLinkDims,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_clover_insertion(
+        d_b_lo: *mut f64,
+        d_b_hi: *mut f64,
+        d_zeta: *const f64,
+        d_eta: *const f64,
+        coef: f64,
+        vol: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_clover_log_det_insertion(
+        d_b_lo: *mut f64,
+        d_b_hi: *mut f64,
+        d_t_inv: *const f64,
+        coef: f64,
+        even_odd: i32,
+        dims: *const GaugeLinkDims,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_clover_leaves(
+        d_m: *mut f64,
+        d_u: *const f64,
+        d_b_lo: *const f64,
+        d_b_hi: *const f64,
+        dims: *const GaugeLinkDims,
+        stream: *mut c_void,
+    );
+}
+
+// Dense matrices of the levels below the coarse lattice (levels.rs).
+extern "C" {
+    pub(super) fn bridge_cuda_dense_inverse(
+        d_inverse: *mut f64,
+        d_a: *const f64,
+        n: i32,
+        stream: *mut c_void,
+    ) -> i32;
+    pub(super) fn bridge_cuda_dense_abs_inverse(
+        d_out: *mut f64,
+        d_a: *const f64,
+        n: i32,
+        cutoff: f64,
+        stream: *mut c_void,
+    ) -> i32;
+    pub(super) fn bridge_cuda_blocks_abs_inverse(
+        d_out: *mut f64,
+        d_a: *const f64,
+        d_scratch: *mut f64,
+        n_sites: i32,
+        dim: i32,
+        cutoff: f64,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_dense_assemble(
+        d_dense: *mut f64,
+        d_diag: *const f64,
+        d_links: *const f64,
+        d_neighbor_sites: *const u32,
+        used: u32,
+        n_sites: i32,
+        level_dim: i32,
+        stream: *mut c_void,
+    );
+}
+
+// The domain-wall operator: the fifth-dimension matrices and the gemm (mdwf.rs).
+extern "C" {
+    pub(super) fn bridge_cuda_fifth_gemm_tf32_f32(
+        d_out: *mut f32,
+        d_in: *const f32,
+        d_from: *const f32,
+        d_m: *const f32,
+        sites: i32,
+        ls: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_fifth_matrix_reals(ls: i32) -> i32;
+    pub(super) fn bridge_cuda_fifth_matrix_f64(
+        h_m: *mut f64,
+        h_plus: *const f64,
+        h_minus: *const f64,
+        ls: i32,
+    );
+}
+
+// The force of the hops (mdwf.rs, wilson.rs).
+extern "C" {
+    pub(super) fn bridge_cuda_hop_force(
+        d_m: *mut f64,
+        d_zeta: *const f64,
+        d_eta: *const f64,
+        d_g5zeta: *const f64,
+        d_g5eta: *const f64,
+        d_gauge: *const f64,
+        geom: *const Geometry,
+        coef: f64,
+        comm_eta: *const super::exchange::CommInfo,
+        comm_g5zeta: *const super::exchange::CommInfo,
+        stream: *mut c_void,
+    );
+}

@@ -102,47 +102,6 @@ pub fn top_of<T: DeviceReal, A: LinearFn<DeviceSpinor<T>>>(
     Ok(1.1 * largest_magnitude(a, &mut start, steps))
 }
 
-/// exp/round-probe: GCR(2) on `a` x = b with the cycle `cycle`, b random on the even sites (seed
-/// 4242), at most `steps` steps to |r|²/|b|² < 1e-12; prints the residual of every step.
-fn round_probe<T: DeviceReal>(
-    a: &mut dyn LinearFn<DeviceSpinor<T>>,
-    cycle: &mut dyn LinearFn<DeviceSpinor<T>>,
-    lat: &Arc<Lattice>,
-    even: &DeviceSpinor<T>,
-    round: usize,
-    steps: usize,
-    tolerance_sqr: f64,
-) -> Result<(), CudaError> {
-    use crate::solver::{Gcr, Solver, Stop};
-    let ls = even.ls();
-    let mut host = Field::<f64, Spinor>::with_shape(lat, 24, ls, 1, 1);
-    host.as_mut_slice()
-        .copy_from_slice(random_spinor(lat, ls, 4242).as_slice());
-    let mut b = even.zeros_with(1);
-    DeviceParities.extract(&mut b, &DeviceSpinor::<T>::from_host(&host)?, Parity::Even);
-    let mut x = b.zeros_like();
-    let stop = Stop {
-        tolerance_sqr,
-        max_iterations: steps,
-        max_restarts: 0,
-    };
-    let mut gcr = Gcr::new(stop, 2).recording();
-    let info = gcr.solve(a, Some(cycle), &mut x, &b);
-    let history: Vec<String> = gcr
-        .history
-        .unwrap_or_default()
-        .iter()
-        .map(|h| format!("{:.3e}", h[0]))
-        .collect();
-    let iterations = info.as_ref().map_or(0, |i| i.iterations);
-    eprintln!(
-        "round probe {round}: GCR(2) {iterations} steps{}; |r|^2/|b|^2 {}",
-        if info.is_err() { " (breakdown)" } else { "" },
-        history.join(" ")
-    );
-    Ok(())
-}
-
 /// The lowest `keep` of `low.vectors` vectors of Chebyshev-filtered subspace iteration on Ã†Ã
 /// (Ã of `d` over `pv`, the right form) from random vectors on the even sites, and the Ritz
 /// values of all of them.
@@ -176,36 +135,8 @@ pub fn device_correction<'o, T: DeviceReal>(
     even: &'o DeviceSpinor<T>,
     half: bool,
 ) -> impl FnMut(DeviceSpinor<T>, bool, &mut Round<'_, T>) -> Grown<T> + 'o {
-    device_correction_with_levels(
-        ops,
-        agg,
-        cycle,
-        even,
-        half,
-        (&[], &[], false),
-        None,
-        None,
-        None,
-    )
+    device_correction_with_levels(ops, agg, cycle, even, half, (&[], &[], false), None, None)
 }
-
-/// exp/round-probe (RUTTICE_ROUND_PROBE_OUTER): the operator the solve uses (Ã of the first
-/// outer, in its form and with its α) in the precision of the cycle, the odd half and the
-/// lattice; with a cycle in single precision also that operator in double precision and its
-/// halves, for the outer GCR, as the solve has it.
-pub(crate) type ProbeOuter<'o, T> = (
-    (&'o CudaMdwf<T>, &'o CudaMdwf<T>, EoForm),
-    &'o DeviceSpinor<T>,
-    &'o Arc<Lattice>,
-    Option<ProbeDouble<'o>>,
-);
-
-/// The outer operator of the solve in double precision and its even and odd halves.
-pub(crate) type ProbeDouble<'o> = (
-    (&'o CudaMdwf<f64>, &'o CudaMdwf<f64>),
-    &'o DeviceSpinor<f64>,
-    &'o DeviceSpinor<f64>,
-);
 
 /// `device_correction` with the levels below the coarse lattice for its coarse solves
 /// (`DeviceCorrection::add_levels`, `add_pv_levels` with `for_pv`) in the rounds that ask for
@@ -225,10 +156,7 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
     (super_blocks, refine, for_pv): LevelLists<'o>,
     mut starting: Option<DeviceParts<f32>>,
     ending: Option<&'o RefCell<Option<DeviceParts<f32>>>>,
-    probe: Option<ProbeOuter<'o, T>>,
 ) -> impl FnMut(DeviceSpinor<T>, bool, &mut Round<'_, T>) -> Grown<T> + 'o {
-    let probe_round = Cell::new(0usize);
-    let probe_top = Cell::new(None);
     move |y, with_levels, round| {
         crate::solver::preconditioner::multigrid::memdiag("device round start");
         // The vectors wait on the host while P is made of them, two at a time on the device: P
@@ -277,65 +205,6 @@ pub fn device_correction_with_levels<'o, T: DeviceReal>(
                 c
             }
         };
-        // exp/round-probe (RUTTICE_ROUND_PROBE_OUTER=k): before the round improves its vectors,
-        // GCR(2) on the operator of the solve (`probe`: its form and α) with the cycle the solve
-        // would make of this round's vectors: the coarse parts of this round (`from_parts`, as the
-        // solve makes its correction) and the smoother of that operator, b random from seed 4242,
-        // at most k steps, |r|²/|b|² of every step printed. A diagnostic: the vectors and the
-        // rounds are those of a run without it.
-        // The vectors wait on the host meanwhile: on the device they would leave no room for it.
-        if let (Some(((oa, ob, form), odd, lat, double)), Some(k)) = (
-            probe,
-            crate::env::parsed::<usize>("RUTTICE_ROUND_PROBE_OUTER", "a number of steps"),
-        ) {
-            let mut outer = DeviceCorrection::<T, f32>::from_parts(
-                c.parts(),
-                (d, pv),
-                (oa, ob),
-                form,
-                cycle,
-                even,
-            )?;
-            let a = || PvRatio::new(oa, ob, form, even, odd);
-            let hi = match probe_top.get() {
-                Some(hi) => hi,
-                None => top_of(&mut a(), lat, even, cycle.seed, cycle.power_steps)?,
-            };
-            probe_top.set(Some(hi));
-            let smoother = Chebyshev::new(
-                a(),
-                cycle.chebyshev_steps,
-                hi / cycle.chebyshev_ratio,
-                hi,
-                even,
-            );
-            let mut two_grid = TwoGrid::new(
-                smoother,
-                Box::new(|e: &mut DeviceSpinor<T>, r: &DeviceSpinor<T>| outer.correct(e, r))
-                    as Correction<'_, T>,
-                even,
-            );
-            let r = probe_round.get();
-            probe_round.set(r + 1);
-            eprintln!(
-                "round probe on the solve's operator ({form:?}, alpha {}, outer GCR in {}):",
-                oa.alpha(),
-                if double.is_some() {
-                    "double"
-                } else {
-                    "the cycle's precision"
-                }
-            );
-            // To 1e-18, the criterion of the solves.
-            match double {
-                Some(((a64, b64), even64, odd64)) => {
-                    let mut a64 = PvRatio::new(a64, b64, form, even64, odd64);
-                    let mut cycle = crate::solver::Convert::new(two_grid, even);
-                    round_probe(&mut a64, &mut cycle, lat, even64, r, k, 1e-18)?;
-                }
-                None => round_probe(&mut a(), &mut two_grid, lat, even, r, k, 1e-18)?,
-            }
-        }
         let (parked, ends) = round(Box::new(|e, r| c.correct(e, r)), None, parked)?;
         // The first round's cycle has no levels: the solve's would differ.
         let complete = with_levels || super_blocks.is_empty();
@@ -388,7 +257,6 @@ pub fn bootstrap<T: DeviceReal>(
     let report = RefCell::new(report);
     // The top of the smoother is that of Ã, the same in every round: one power iteration.
     let top = Cell::new(*cached_top);
-    let probe_round = Cell::new(0usize);
     // A set of no vectors stands in for the vectors while they go through the rounds.
     let taken = std::mem::replace(y, y.zeros_with(0));
     *y = bootstrap_rounds::<_, Stashed<T>, _>(
@@ -410,17 +278,6 @@ pub fn bootstrap<T: DeviceReal>(
                     even,
                 );
                 let mut two_grid = TwoGrid::new(smoother, correction, even);
-                // exp/round-probe (RUTTICE_ROUND_PROBE=k): before the round improves its vectors,
-                // GCR(2) with this round's cycle on Ã x = b (right form, b random from seed 4242,
-                // the same in every round), at most k steps, |r|²/|b|² of every step printed.
-                // A diagnostic: the vectors and the rounds are those of a run without it.
-                if let Some(k) =
-                    crate::env::parsed::<usize>("RUTTICE_ROUND_PROBE", "a number of steps")
-                {
-                    let round = probe_round.get();
-                    probe_round.set(round + 1);
-                    round_probe(&mut ratio(), &mut two_grid, lat, even, round, k, 1e-12)?;
-                }
                 let (waiting, ends) = work(&mut ratio(), &mut two_grid, vectors)?;
                 drop(two_grid);
                 Ok((waiting, ends))
@@ -471,13 +328,6 @@ pub fn two_grid<'a, T: DeviceReal>(
         Some(hi) => hi,
         None => top_of(&mut operator(), lat, even, cycle.seed, cycle.power_steps)?,
     };
-    if crate::env::switch("RUTTICE_DIAG") {
-        eprintln!(
-            "diag smoother: interval [{:.4e}, {hi:.4e}], {} steps",
-            hi / cycle.chebyshev_ratio,
-            cycle.chebyshev_steps
-        );
-    }
     let smoother = Chebyshev::new(
         operator(),
         cycle.chebyshev_steps,

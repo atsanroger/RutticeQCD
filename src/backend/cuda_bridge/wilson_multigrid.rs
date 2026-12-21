@@ -1,7 +1,7 @@
 //! The multigrid of the Wilson and clover operators on the device: what `WilsonMultigrid`
 //! needs of a backend (`MultigridBackend`), with P made on the host as on the CPU and kept on
 //! the device folded in spin (`DeviceBasis`), the coarse operator made on the device
-//! (`coarse::coarse_blocks`), and SAP on the device (`sap`).
+//! (`coarse_op::coarse_blocks`), and SAP on the device (`sap`).
 
 use super::sap::{device_sap, BlockOperator};
 use super::*;

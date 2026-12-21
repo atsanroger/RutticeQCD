@@ -1747,11 +1747,6 @@ pub fn run_on(
     out: &mut dyn Write,
     comm: Arc<dyn Comm>,
 ) -> Result<HmcReport, CliError> {
-    if std::env::var_os("RUTTICE_B5_DAGGER").is_some() {
-        eprintln!(
-            "RUTTICE_B5_DAGGER is no longer read: MultiGrid_HMC.dagger_solve : Through_D chooses the solve with D-dagger through D"
-        );
-    }
     let grid = super::grid_for(config.lattice, config.process_grid, comm.size())?;
     let lat = Lattice::new(config.lattice, grid, comm);
     config.check_blocks(lat.local)?;

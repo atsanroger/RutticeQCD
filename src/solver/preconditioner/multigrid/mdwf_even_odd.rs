@@ -169,9 +169,9 @@ pub(crate) fn dsym<F: Storage, G: GammaRepre, L: MdwfLayout<F>>(op: &Mdwf<F, G, 
     crate::env::switch("RUTTICE_DSYM") && op.params().mass != 1.0
 }
 
-/// Which full-lattice vectors P is made of, for each y_j (`RUTTICE_BASIS_LIFTS`, for the
-/// basis-lift runs of the MG note): `st` {s_j, t̂_j} (the default), `sds` {s_j, D s_j}, where
-/// D s_j = J J† D s_j vanishes on the odd sites, or `s` {s_j} alone.
+/// Which full-lattice vectors P is made of, for each y_j (`diag::basis_lifts`): `st`
+/// {s_j, t̂_j} (the method), `sds` {s_j, D s_j}, where D s_j = J J† D s_j vanishes on the odd
+/// sites, or `s` {s_j} alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifts {
     ST,
@@ -181,11 +181,10 @@ pub enum Lifts {
 
 impl Lifts {
     pub fn from_env() -> Self {
-        match std::env::var("RUTTICE_BASIS_LIFTS").as_deref() {
-            Err(_) | Ok("st") => Lifts::ST,
-            Ok("sds") => Lifts::SDs,
-            Ok("s") => Lifts::S,
-            Ok(other) => panic!("RUTTICE_BASIS_LIFTS: {other} is not st, sds or s"),
+        match crate::diag::basis_lifts() {
+            None | Some(0) => Lifts::ST,
+            Some(1) => Lifts::SDs,
+            _ => Lifts::S,
         }
     }
 
@@ -334,11 +333,6 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         // exp/ls16-diag (RUTTICE_SPLIT, as `DeviceBasis::pv_eo`): P_q of the B5 s (n columns)
         // and P_v of the t̂ (n columns). RUTTICE_DSYM alone: B5 s in place of the s lifts.
         let split = crate::env::split();
-        if crate::env::split_qt() {
-            return Err(MultigridError::Backend(
-                "RUTTICE_SPLIT_QT acts only in the device multigrid".into(),
-            ));
-        }
         if split && Lifts::from_env() != Lifts::ST {
             return Err(MultigridError::Backend(
                 "RUTTICE_SPLIT needs the s and t-hat lifts (RUTTICE_BASIS_LIFTS=st)".into(),

@@ -59,30 +59,37 @@ pub(crate) fn gram_schmidt(blocks: usize, m: usize, vectors: usize, real_bytes: 
 }
 
 /// The local vectors of a level (`level_basis`): in every super-block of `m` complex numbers,
-/// the `nq / 2` vectors of each chirality made orthonormal by Gram–Schmidt run twice.
-pub(crate) fn level_basis(blocks: usize, m: usize, nq: usize) {
-    let (b, m, n) = (blocks as f64, m as f64, (nq / 2) as f64);
+/// the `level_dim / 2` vectors of each chirality made orthonormal by Gram–Schmidt run twice.
+pub(crate) fn level_basis(blocks: usize, m: usize, level_dim: usize) {
+    let (b, m, n) = (blocks as f64, m as f64, (level_dim / 2) as f64);
     let one = 2.0 * n * (n - 1.0) / 2.0 * 16.0 * m + n * 8.0 * m;
-    count(Work::Vector, 8, b * 2.0 * one, b * 4.0 * m * nq as f64);
+    count(
+        Work::Vector,
+        8,
+        b * 2.0 * one,
+        b * 4.0 * m * level_dim as f64,
+    );
 }
 
-/// Q† v or Q y between a level and the one above (`parent_sites` sites of `pd` complex numbers
-/// there, `nq` local vectors a super-block): 8 flops for every complex number above and local
+/// Q† v or Q y between a level and the one above (`parent_sites` sites of `parent_dim` complex
+/// numbers there, `level_dim` local vectors per super-block): 8 flops for every complex number above and local
 /// vector; Q and the two fields read or written once.
 pub(crate) fn level_transfer(
     parent_sites: usize,
-    pd: usize,
-    nq: usize,
+    parent_dim: usize,
+    level_dim: usize,
     vectors: usize,
     real_bytes: usize,
 ) {
-    let above = (parent_sites * pd) as f64;
+    let above = (parent_sites * parent_dim) as f64;
     let v = vectors as f64;
     add(
         Work::Transfer,
         real_bytes,
-        8.0 * above * nq as f64 * v,
-        (2.0 * above * nq as f64 + 2.0 * above * v + 2.0 * above / pd as f64 * nq as f64 * v)
+        8.0 * above * level_dim as f64 * v,
+        (2.0 * above * level_dim as f64
+            + 2.0 * above * v
+            + 2.0 * above / parent_dim as f64 * level_dim as f64 * v)
             * real_bytes as f64,
     );
 }

@@ -291,7 +291,6 @@ mod device {
             (&super_blocks, &refine, false),
             None,
             None,
-            None,
         );
         bootstrap(
             (&d, &pv),

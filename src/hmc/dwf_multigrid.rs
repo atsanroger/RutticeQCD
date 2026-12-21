@@ -52,6 +52,16 @@ use std::any::Any;
 use std::error::Error;
 use std::sync::Arc;
 
+/// Which solve of the trajectory a multigrid solve is: it decides when the test vectors are
+/// improved.
+#[derive(Clone, Copy, Debug)]
+pub struct SolveKind {
+    /// The first solve since the pseudofermions were drawn: a bootstrap is due.
+    pub fresh: bool,
+    /// A solve for the force: it counts towards `refresh_every`.
+    pub force: bool,
+}
+
 /// The setup of the multigrid of an action and what it keeps along a trajectory.
 pub struct DwfMultigridSetup {
     /// What the parameter file asks of the multigrid, as the propagator runs take it.
@@ -167,20 +177,20 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
     backend: &B,
     ops: (&B::Op, &B::Op),
     setup: &mut DwfMultigridSetup,
-    flags: (bool, bool),
+    kind: SolveKind,
     lat: &Arc<Lattice>,
     mut run: impl FnMut(&mut dyn EvenSolves<B::Field, B::Half>) -> Result<SolveInfo, SolveError>,
 ) -> Result<SolveInfo, SolveError> {
-    let mut attempt = |setup: &mut DwfMultigridSetup, flags| {
-        solves_once(backend, ops, setup, flags, lat, &mut run)
+    let mut attempt = |setup: &mut DwfMultigridSetup, kind| {
+        solves_once(backend, ops, setup, kind, lat, &mut run)
             .unwrap_or_else(|e| panic!("the multigrid of HMC failed: {e}"))
     };
-    let mut result = attempt(setup, flags);
+    let mut result = attempt(setup, kind);
     let mut stalled = 0;
     // When the sweeps stall: the test vectors improved by a bootstrap for the links of now, and P
     // and the coarse parts made of them (a rebuild bootstraps first), twice. Each goes on from the
     // solution so far (`run` starts from it).
-    for (what, fresh) in [("a bootstrap", flags.0), ("another bootstrap", true)] {
+    for (what, fresh) in [("a bootstrap", kind.fresh), ("another bootstrap", true)] {
         let Err(SolveError::NotConverged(info)) = &result else {
             break;
         };
@@ -193,7 +203,7 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
         setup.after_stall = true;
         // The same solve: a force solve counts once towards `refresh_every`, from the bootstrap
         // of the retry (which sets the count to 0).
-        result = attempt(setup, (fresh, flags.1));
+        result = attempt(setup, SolveKind { fresh, ..kind });
     }
     if let Ok(info) | Err(SolveError::NotConverged(info)) = &mut result {
         info.iterations += stalled;
@@ -206,7 +216,7 @@ fn solves_once<B: MdwfBackend + 'static>(
     backend: &B,
     (d, pv): (&B::Op, &B::Op),
     setup: &mut DwfMultigridSetup,
-    (fresh, md): (bool, bool),
+    SolveKind { fresh, force }: SolveKind,
     lat: &Arc<Lattice>,
     run: &mut Run<'_, B::Field, B::Half>,
 ) -> Result<Result<SolveInfo, SolveError>, Box<dyn Error>> {
@@ -278,7 +288,7 @@ fn solves_once<B: MdwfBackend + 'static>(
             parts
         }
     };
-    if md {
+    if force {
         setup.since += 1;
     }
     let start = std::time::Instant::now();
@@ -531,14 +541,14 @@ pub fn normal_solve<G: GammaRepre>(
     op: &Mdwf<f64, G>,
     pv: &Mdwf<f64, G>,
     setup: &mut DwfMultigridSetup,
-    flags: (bool, bool),
+    kind: SolveKind,
     x: &mut Psi,
     b: &Psi,
     stop: Stop,
 ) -> Result<SolveInfo, SolveError> {
     let lat = b.lattice().clone();
     let backend = OnCpu::<G>::new(op);
-    with_solves(&backend, (op, pv), setup, flags, &lat, |solves| {
+    with_solves(&backend, (op, pv), setup, kind, &lat, |solves| {
         two_solves(op, solves, x, b, stop)
     })
 }
@@ -550,14 +560,14 @@ pub(crate) fn normal_solve_half<G: GammaRepre>(
     op: &Mdwf<f64, G>,
     pv: &Mdwf<f64, G>,
     setup: &mut DwfMultigridSetup,
-    flags: (bool, bool),
+    kind: SolveKind,
     z: &mut HalfPsi,
     b: &HalfPsi,
     stop: Stop,
 ) -> Result<SolveInfo, SolveError> {
     let lat = b.lattice().clone();
     let backend = OnCpu::<G>::new(op);
-    with_solves(&backend, (op, pv), setup, flags, &lat, |solves| {
+    with_solves(&backend, (op, pv), setup, kind, &lat, |solves| {
         two_solves_half(op, &lat, solves, z, b, stop)
     })
 }

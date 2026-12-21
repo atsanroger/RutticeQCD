@@ -92,43 +92,43 @@ struct Level {
     parent_dim: usize,
     /// The sites of the level above in every super-block.
     sites: Vec<Vec<usize>>,
-    /// Per super-block, `nq` local vectors one after the other.
+    /// Per super-block, `level_dim` local vectors one after the other.
     q: Vec<Vec<C64>>,
-    nq: usize,
+    level_dim: usize,
 }
 
 impl Level {
     fn restrict(&self, v: &[C64]) -> Vec<C64> {
-        let (nq, pd) = (self.nq, self.parent_dim);
-        super::count::level_transfer(v.len() / pd, pd, nq, 1, 8);
-        let mut out = vec![C64::ZERO; self.sites.len() * nq];
+        let (level_dim, parent_dim) = (self.level_dim, self.parent_dim);
+        super::count::level_transfer(v.len() / parent_dim, parent_dim, level_dim, 1, 8);
+        let mut out = vec![C64::ZERO; self.sites.len() * level_dim];
         for (s, sv) in self.sites.iter().enumerate() {
-            let lt = sv.len() * pd;
-            for b in 0..nq {
+            let lt = sv.len() * parent_dim;
+            for b in 0..level_dim {
                 let col = &self.q[s][b * lt..(b + 1) * lt];
                 let mut z = C64::ZERO;
                 for (k, &x) in sv.iter().enumerate() {
-                    for i in 0..pd {
-                        z += col[k * pd + i].conj() * v[x * pd + i];
+                    for i in 0..parent_dim {
+                        z += col[k * parent_dim + i].conj() * v[x * parent_dim + i];
                     }
                 }
-                out[s * nq + b] = z;
+                out[s * level_dim + b] = z;
             }
         }
         out
     }
 
     fn prolong_add(&self, y: &[C64], v: &mut [C64]) {
-        let (nq, pd) = (self.nq, self.parent_dim);
-        super::count::level_transfer(v.len() / pd, pd, nq, 1, 8);
+        let (level_dim, parent_dim) = (self.level_dim, self.parent_dim);
+        super::count::level_transfer(v.len() / parent_dim, parent_dim, level_dim, 1, 8);
         for (s, sv) in self.sites.iter().enumerate() {
-            let lt = sv.len() * pd;
-            for b in 0..nq {
-                let c = y[s * nq + b];
+            let lt = sv.len() * parent_dim;
+            for b in 0..level_dim {
+                let c = y[s * level_dim + b];
                 let col = &self.q[s][b * lt..(b + 1) * lt];
                 for (k, &x) in sv.iter().enumerate() {
-                    for i in 0..pd {
-                        v[x * pd + i] += col[k * pd + i] * c;
+                    for i in 0..parent_dim {
+                        v[x * parent_dim + i] += col[k * parent_dim + i] * c;
                     }
                 }
             }
@@ -154,14 +154,14 @@ impl Level {
             let c = site_coords(x, &parent_ext);
             sites[site_index(&c.map(|v| v / super_block), &ext)].push(x);
         }
-        let nq = 2 * tests.len();
+        let level_dim = 2 * tests.len();
         let block = sites.first().map_or(0, Vec::len) * parent_dim;
-        super::count::level_basis(sites.len(), block, nq);
+        super::count::level_basis(sites.len(), block, level_dim);
         let q = sites
             .iter()
             .map(|sv| {
                 let lt = sv.len() * parent_dim;
-                let mut cols: Vec<Vec<C64>> = Vec::with_capacity(nq);
+                let mut cols: Vec<Vec<C64>> = Vec::with_capacity(level_dim);
                 for upper in [false, true] {
                     let first = cols.len();
                     for t in tests {
@@ -200,7 +200,7 @@ impl Level {
                 parent_dim,
                 sites,
                 q,
-                nq,
+                level_dim,
             },
             ext,
         )
@@ -208,9 +208,9 @@ impl Level {
 }
 
 /// A nearest-neighbor block operator on a level's lattice: per site the diagonal block and one
-/// block per direction (0..4 forward, 4..8 backward), `nq × nq` row-major.
+/// block per direction (0..4 forward, 4..8 backward), `level_dim × level_dim` row-major.
 struct LevelOp {
-    nq: usize,
+    level_dim: usize,
     nbr: Vec<[usize; 2 * ND]>,
     blocks: Vec<Vec<Vec<C64>>>,
     diag_inv: Vec<Vec<C64>>,
@@ -218,23 +218,24 @@ struct LevelOp {
 
 impl LevelOp {
     fn mult(&self, v: &[C64]) -> Vec<C64> {
-        let nq = self.nq;
+        let level_dim = self.level_dim;
         let mut out = vec![C64::ZERO; v.len()];
         for (t, b) in self.blocks.iter().enumerate() {
-            let mut acc = mat_vec(&b[0], nq, &v[t * nq..(t + 1) * nq]);
+            let mut acc = mat_vec(&b[0], level_dim, &v[t * level_dim..(t + 1) * level_dim]);
             for d in 0..2 * ND {
                 if b[1 + d].is_empty() {
                     continue;
                 }
                 let s = self.nbr[t][d];
-                for (a, z) in acc
-                    .iter_mut()
-                    .zip(mat_vec(&b[1 + d], nq, &v[s * nq..(s + 1) * nq]))
-                {
+                for (a, z) in acc.iter_mut().zip(mat_vec(
+                    &b[1 + d],
+                    level_dim,
+                    &v[s * level_dim..(s + 1) * level_dim],
+                )) {
                     *a += z;
                 }
             }
-            out[t * nq..(t + 1) * nq].copy_from_slice(&acc);
+            out[t * level_dim..(t + 1) * level_dim].copy_from_slice(&acc);
         }
         out
     }
@@ -248,7 +249,7 @@ impl LevelOp {
         parent_len: usize,
         apply: &mut dyn FnMut(&[C64]) -> Vec<C64>,
     ) -> Result<(Self, usize), MultigridError> {
-        let nq = level.nq;
+        let level_dim = level.level_dim;
         let total: usize = ext.iter().product();
         let nbr: Vec<[usize; 2 * ND]> = (0..total)
             .map(|s| {
@@ -273,7 +274,7 @@ impl LevelOp {
                 (0..=2 * ND)
                     .map(|k| {
                         if k == 0 || used(k - 1) {
-                            vec![C64::ZERO; nq * nq]
+                            vec![C64::ZERO; level_dim * level_dim]
                         } else {
                             Vec::new()
                         }
@@ -297,18 +298,18 @@ impl LevelOp {
                     (0..ND).all(|mu| c[mu] % colors[mu] == want[mu])
                 })
                 .collect();
-            for j in 0..nq {
-                let mut e = vec![C64::ZERO; total * nq];
+            for j in 0..level_dim {
+                let mut e = vec![C64::ZERO; total * level_dim];
                 for &s in &sources {
-                    e[s * nq + j] = C64::new(1.0, 0.0);
+                    e[s * level_dim + j] = C64::new(1.0, 0.0);
                 }
                 let mut p = vec![C64::ZERO; parent_len];
                 level.prolong_add(&e, &mut p);
                 let r = level.restrict(&apply(&p));
                 applications += 1;
                 for &s in &sources {
-                    for i in 0..nq {
-                        blocks[s][0][i * nq + j] = r[s * nq + i];
+                    for i in 0..level_dim {
+                        blocks[s][0][i * level_dim + j] = r[s * level_dim + i];
                     }
                     // A(t, s) with s = t + dir is stored at t = s - dir in direction dir.
                     for d in 0..2 * ND {
@@ -317,8 +318,8 @@ impl LevelOp {
                         }
                         let opposite = if d < ND { d + ND } else { d - ND };
                         let t = nbr[s][opposite];
-                        for i in 0..nq {
-                            blocks[t][1 + d][i * nq + j] = r[t * nq + i];
+                        for i in 0..level_dim {
+                            blocks[t][1 + d][i * level_dim + j] = r[t * level_dim + i];
                         }
                     }
                 }
@@ -326,11 +327,11 @@ impl LevelOp {
         }
         let diag_inv = blocks
             .iter()
-            .map(|b| inverse(&b[0], nq))
+            .map(|b| inverse(&b[0], level_dim))
             .collect::<Result<_, _>>()?;
         Ok((
             Self {
-                nq,
+                level_dim,
                 nbr,
                 blocks,
                 diag_inv,
@@ -497,7 +498,7 @@ impl SignedMultilevel {
         let mut tests = tests.to_vec();
         for &sb in &super_blocks[from..] {
             let ext = *self.exts.last().expect("a level above");
-            let parent_dim = self.ops.last().expect("a level above").nq;
+            let parent_dim = self.ops.last().expect("a level above").level_dim;
             let (level, level_ext) = Level::build(ext, parent_dim, sb, &tests);
             let parent_len = ext.iter().product::<usize>() * parent_dim;
             let above = self.ops.last().expect("a level above");
@@ -510,7 +511,7 @@ impl SignedMultilevel {
         }
         // The coarsest level dense.
         let last = self.ops.last().expect("at least one level");
-        let n = self.exts.last().unwrap().iter().product::<usize>() * last.nq;
+        let n = self.exts.last().unwrap().iter().product::<usize>() * last.level_dim;
         let mut dense = vec![C64::ZERO; n * n];
         for j in 0..n {
             let mut e = vec![C64::ZERO; n];
@@ -536,11 +537,13 @@ impl SignedMultilevel {
         let mut z = vec![C64::ZERO; r.len()];
         below.prolong_add(&zc, &mut z);
         let az = self.ops[l].mult(&z);
-        let nq = self.ops[l].nq;
+        let level_dim = self.ops[l].level_dim;
         for (t, dinv) in self.ops[l].diag_inv.iter().enumerate() {
-            let r2: Vec<C64> = (0..nq).map(|i| r[t * nq + i] - az[t * nq + i]).collect();
-            for (i, c) in mat_vec(dinv, nq, &r2).into_iter().enumerate() {
-                z[t * nq + i] += c;
+            let r2: Vec<C64> = (0..level_dim)
+                .map(|i| r[t * level_dim + i] - az[t * level_dim + i])
+                .collect();
+            for (i, c) in mat_vec(dinv, level_dim, &r2).into_iter().enumerate() {
+                z[t * level_dim + i] += c;
             }
         }
         z
@@ -651,12 +654,12 @@ impl AbsMultilevel {
                 LevelOp::probe(&level, level_ext, parent_len, &mut apply)?.0
             };
             tests = tests.iter().map(|t| level.restrict(t)).collect();
-            (ext, parent_dim) = (level_ext, op.nq);
+            (ext, parent_dim) = (level_ext, op.level_dim);
             levels.push(level);
             ops.push(op);
         }
         let last = ops.last().expect("at least one level");
-        let n = ext.iter().product::<usize>() * last.nq;
+        let n = ext.iter().product::<usize>() * last.level_dim;
         let mut dense = vec![C64::ZERO; n * n];
         for j in 0..n {
             let mut e = vec![C64::ZERO; n];
@@ -670,7 +673,7 @@ impl AbsMultilevel {
             .map(|op| {
                 op.blocks
                     .iter()
-                    .map(|b| abs_inverse(&b[0], op.nq))
+                    .map(|b| abs_inverse(&b[0], op.level_dim))
                     .collect()
             })
             .collect();
@@ -693,10 +696,14 @@ impl AbsMultilevel {
             return mat_vec(&self.coarsest_abs_inv, r.len(), r);
         }
         let below = &self.levels[l + 1];
-        let nq = self.levels[l].nq;
+        let level_dim = self.levels[l].level_dim;
         let mut z = vec![C64::ZERO; r.len()];
         for (t, b) in self.abs_blocks[l].iter().enumerate() {
-            z[t * nq..(t + 1) * nq].copy_from_slice(&mat_vec(b, nq, &r[t * nq..(t + 1) * nq]));
+            z[t * level_dim..(t + 1) * level_dim].copy_from_slice(&mat_vec(
+                b,
+                level_dim,
+                &r[t * level_dim..(t + 1) * level_dim],
+            ));
         }
         below.prolong_add(&self.m(l + 1, &below.restrict(r)), &mut z);
         z

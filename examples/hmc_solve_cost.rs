@@ -117,8 +117,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         let cg_seconds = t.elapsed().as_secs_f64();
         let before = (setup.seconds, setup.inner_solves);
         let mut y = b.zeros_like();
-        let info =
-            dwf_multigrid_normal_solve(&op, &pv, &mut setup, (k == 0, k > 0), &mut y, &b, stop)?;
+        let info = dwf_multigrid_normal_solve(
+            &op,
+            &pv,
+            &mut setup,
+            ruttice::hmc::SolveKind {
+                fresh: k == 0,
+                force: k > 0,
+            },
+            &mut y,
+            &b,
+            stop,
+        )?;
         // The two solutions agree to the tolerance.
         let mut diff = y.zeros_like();
         diff.copy_from(&y);

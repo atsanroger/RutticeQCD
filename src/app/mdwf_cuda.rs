@@ -255,59 +255,8 @@ pub(super) fn run(
                 }
             };
             let plain = ops.plain()?;
-            let (mut vectors, mut parts, _) =
+            let (vectors, parts, _) =
                 backend.rebuild(plain, &outers, lat, m, kept, true, None, &mut report)?;
-            // exp/ls16-diag, RUTTICE_REPAIR (with RUTTICE_DIAG=1, two grids): up to three rounds
-            // of the shifted power iteration on the cycle; while its λ_min is below 0.1, v = P c
-            // and w = D v of its last coarse correction replace the last two columns not yet
-            // replaced, and P with the coarse parts is made again from the same test vectors.
-            if crate::env::switch("RUTTICE_REPAIR") {
-                use crate::backend::cuda_bridge::correction::{REPAIR_COLUMNS, REPAIR_STASH};
-                if !crate::env::switch("RUTTICE_DIAG") || m.levels.count != 0 {
-                    return Err("RUTTICE_REPAIR needs RUTTICE_DIAG=1 and no levels".into());
-                }
-                for round in 0..=3 {
-                    let lambda = {
-                        let cycles = backend.cycles(plain, &outers, lat, m, &parts)?;
-                        let mut cycle = cycles.cycle(0);
-                        let b = DeviceSpinor::from_host(&random_fifth(lat, ls, 92))?;
-                        use crate::fermion::SplitParity;
-                        let mut half = DeviceParities.half_like(&b, Parity::Even);
-                        DeviceParities.extract(&mut half, &b, Parity::Even);
-                        let mut y = half.zeros_like();
-                        crate::env::DIAG_POWER.with(|p| p.set(true));
-                        cycle.mult(&mut y, &half);
-                        crate::env::REPAIR_LAMBDA.with(|l| l.get())
-                    };
-                    eprintln!("  repair round {round}: lambda_min {lambda:.4e}");
-                    // RUTTICE_REPAIR_FORCE: one round whatever λ_min (small test lattices).
-                    let forced = crate::env::switch("RUTTICE_REPAIR_FORCE");
-                    if (lambda > 0.1 && !(forced && round == 0))
-                        || round == 3
-                        || (forced && round == 1)
-                    {
-                        break;
-                    }
-                    let pair = REPAIR_STASH
-                        .with(|s| s.borrow_mut().take())
-                        .ok_or("RUTTICE_REPAIR: no coarse solution was kept")?;
-                    REPAIR_COLUMNS.with(|c| c.borrow_mut().push(pair));
-                    // The old P and coarse parts first: the device holds one set.
-                    drop(parts);
-                    let (v, p, _) = backend.rebuild(
-                        plain,
-                        &outers,
-                        lat,
-                        m,
-                        Some(vectors),
-                        false,
-                        None,
-                        &mut report,
-                    )?;
-                    vectors = v;
-                    parts = p;
-                }
-            }
             if let Some(e) = failed {
                 return Err(e.into());
             }
@@ -326,10 +275,8 @@ pub(super) fn run(
             s.preconditioner_type == PreconditionerType::Multigrid
                 && s.solver_type == SolverType::Gcr
         });
-    if stall_rounds.is_some()
-        && (crate::env::switch("RUTTICE_GCR_F32") || crate::env::switch("RUTTICE_DAGGER_TEST"))
-    {
-        return Err("MultiGrid.Setup.bootstrap_maximum_number_of_rounds: not with the diagnostics RUTTICE_GCR_F32 and RUTTICE_DAGGER_TEST".into());
+    if stall_rounds.is_some() && crate::diag::dagger_test() {
+        return Err("MultiGrid.Setup.bootstrap_maximum_number_of_rounds: not with the diagnostic RUTTICE_DAGGER_TEST".into());
     }
     let mut built = built;
     let cycles = match (stall_rounds, &built) {
@@ -379,12 +326,7 @@ pub(super) fn run(
         start.elapsed().as_secs_f64(),
         memory()
     )?;
-    crate::env::DUMP_ARMED.with(|a| a.set(std::env::var_os("RUTTICE_DUMP_QUARK").is_some()));
-    crate::env::MR_ARMED.with(|a| {
-        a.set(
-            std::env::var_os("RUTTICE_MR").is_some() || std::env::var_os("RUTTICE_MR_K").is_some(),
-        )
-    });
+    crate::diag::arm_ghost_modes();
     writeln!(
         out,
         "  basis lifts: {:?}",
@@ -416,7 +358,7 @@ pub(super) fn run(
     // by GCR(k) on K† with Γ5 M Γ5 (`adjoint_by_gamma5`, as in HMC), one cycle per step. These
     // solves stop as the solves of the sources: |X x − b|²/|b|² of the parameter file on the
     // whole lattice, X = D or D†, with corrections X δ = b − X x after the first solve.
-    if crate::env::switch("RUTTICE_DAGGER_TEST") {
+    if crate::diag::dagger_test() {
         if form != crate::fermion::EoForm::Right || ops.op.alpha() != 1.0 {
             return Err(
                 "RUTTICE_DAGGER_TEST needs operator_type PV_right and neff_alpha 1.0".into(),
@@ -765,17 +707,6 @@ pub(super) fn run(
                     (SolverType::Cg, Some((sc, drop_sqr))) => {
                         let solved = sc.reliable_normal(&mut a, &mut sol, &rhs, stop, *drop_sqr);
                         (solved, None)
-                    }
-                    // exp/ls16-diag: GCR with its kept pairs in single precision.
-                    (SolverType::Gcr, _) if crate::env::switch("RUTTICE_GCR_F32") => {
-                        let like = rhs.shape_in::<f32>()?;
-                        let mut g =
-                            crate::solver::GcrLow::new(stop, s.number_of_kept_directions, like);
-                        if detailed {
-                            g = g.recording();
-                        }
-                        let solved = g.solve(&mut a, m, &mut sol, &rhs);
-                        (solved, g.history.take())
                     }
                     _ => s.solve_with(stop, &mut a, m, &mut sol, &rhs, detailed),
                 }

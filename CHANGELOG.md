@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The experiments of the domain-wall multigrid that the note does not use are removed: the
+  damped coarse step (`RUTTICE_COARSE_OMEGA`), GCR with single-precision directions
+  (`RUTTICE_GCR_F32`), the coarse operators `RUTTICE_DSYM_PV`, `RUTTICE_DSYM_T`,
+  `RUTTICE_SPLIT_QT` and `RUTTICE_DL` (with the `pre`/`post` factors of `coarse_blocks`), the
+  repairs of the basis (`RUTTICE_REPAIR*`, `RUTTICE_BLOCKCOND`), the low-mode deflation of the
+  coarse solve (`RUTTICE_MR*`), the round probes (`RUTTICE_ROUND_PROBE*`), `RUTTICE_DUMP_QUARK`,
+  the prints of `RUTTICE_DIAG`, and the old names `RUTTICE_B5_DAGGER` and `RUTTICE_HALO`. A run
+  with one of them set stops with a message naming it. The three diagnostics of the note stay,
+  switched in `src/diag.rs`: `RUTTICE_DAGGER_TEST`, `RUTTICE_BASIS_LIFTS` and
+  `RUTTICE_GHOST_DIAG=k` (was `RUTTICE_GHOST_DIAG=1` with `RUTTICE_MR_K=k`). The coarse cycle
+  (`TwoGrid`) is the plain pre-smoothing, correction, post-smoothing.
+- Rust readability: the device's coarse lattice is split into `coarse.rs` (fields),
+  `interpolation.rs` (P), `coarse_op.rs` (the coarse operator) and `coarse_neighbor_copies.rs`;
+  the C functions are all declared in `ffi.rs`, their arguments named as in `bridge_cuda.h`
+  (`d_`/`h_`); the solves of HMC's multigrid take `SolveKind { fresh, force }` in place of a
+  pair of booleans; `nq`/`pd` of the CPU levels are `level_dim`/`parent_dim`.
+
 - C interface for Neff's operator: `bridge_cuda_fifth_matrix_reals`, `bridge_cuda_fifth_matrix`
   and `bridge_cuda_fifth_matrix_dense` pack the matrices of `bridge_cuda_fifth_gemm` on the host,
   `bridge_cuda_neff_q` packs Q, and `bridge_cuda_mdwf_dslash_alpha` applies D^(alpha) = D Q or

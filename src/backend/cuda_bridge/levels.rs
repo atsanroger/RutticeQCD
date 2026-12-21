@@ -6,7 +6,8 @@
 //! of the last level (`multigrid/dense.cu`, by cuSOLVER: any size) made there. Only the tables
 //! of the lattices of the levels are made on the host.
 
-use super::coarse::{CoarseNeighborCopies, DeviceTable};
+use super::coarse::DeviceTable;
+use super::coarse_neighbor_copies::CoarseNeighborCopies;
 use super::*;
 use crate::solver::preconditioner::multigrid::{LevelBootstrap, MultigridError};
 use crate::{Vector, C64};
@@ -88,41 +89,6 @@ pub trait LevelReal: DeviceReal {
         used: u32,
         sites: i32,
         level_dim: i32,
-    );
-}
-
-extern "C" {
-    fn bridge_cuda_dense_inverse(
-        inverse: *mut f64,
-        a: *const f64,
-        n: i32,
-        stream: *mut c_void,
-    ) -> i32;
-    fn bridge_cuda_dense_abs_inverse(
-        out: *mut f64,
-        a: *const f64,
-        n: i32,
-        cutoff: f64,
-        stream: *mut c_void,
-    ) -> i32;
-    fn bridge_cuda_blocks_abs_inverse(
-        out: *mut f64,
-        a: *const f64,
-        scratch: *mut f64,
-        sites: i32,
-        dim: i32,
-        cutoff: f64,
-        stream: *mut c_void,
-    );
-    fn bridge_cuda_dense_assemble(
-        dense: *mut f64,
-        diag: *const f64,
-        links: *const f64,
-        neighbors: *const u32,
-        used: u32,
-        sites: i32,
-        level_dim: i32,
-        stream: *mut c_void,
     );
 }
 

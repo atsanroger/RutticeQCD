@@ -14,13 +14,13 @@ pub fn normal_solve(
     d: &CudaMdwf<f64>,
     pv: &CudaMdwf<f64>,
     setup: &mut DwfMultigridSetup,
-    flags: (bool, bool),
+    kind: crate::hmc::SolveKind,
     x: &mut V,
     b: &V,
     stop: Stop,
 ) -> Result<SolveInfo, SolveError> {
     let lat = b.lat.clone();
-    with_solves(&OnDevice, (d, pv), setup, flags, &lat, |solves| {
+    with_solves(&OnDevice, (d, pv), setup, kind, &lat, |solves| {
         two_solves(d, solves, x, b, stop)
     })
 }
@@ -30,13 +30,13 @@ pub(crate) fn normal_solve_half(
     d: &CudaMdwf<f64>,
     pv: &CudaMdwf<f64>,
     setup: &mut DwfMultigridSetup,
-    flags: (bool, bool),
+    kind: crate::hmc::SolveKind,
     z: &mut V,
     b: &V,
     stop: Stop,
 ) -> Result<SolveInfo, SolveError> {
     let lat = b.lat.clone();
-    with_solves(&OnDevice, (d, pv), setup, flags, &lat, |solves| {
+    with_solves(&OnDevice, (d, pv), setup, kind, &lat, |solves| {
         two_solves_half(d, &lat, solves, z, b, stop)
     })
 }

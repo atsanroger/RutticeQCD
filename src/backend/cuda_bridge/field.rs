@@ -112,11 +112,6 @@ impl<T: DeviceReal> DeviceSpinor<T> {
         Self::new(lat, ls, Some(parity), 0)
     }
 
-    /// exp/ls16-diag: the shape of this field (no vectors) in the precision `U`.
-    pub(crate) fn shape_in<U: DeviceReal>(&self) -> Result<DeviceSpinor<U>, CudaError> {
-        DeviceSpinor::<U>::new(&self.lat, self.ls, self.parity, 0)
-    }
-
     /// The fields of `psi` on the device, the host site `sites[x]` at `place(x)` there.
     fn upload<S: Sites>(
         psi: &Field<f64, Spinor, S>,
@@ -208,49 +203,6 @@ impl<T: DeviceReal> DeviceSpinor<T> {
         let (full, nx) = (index.full_sites(parity), self.lat.local[0]);
         self.download(&mut psi, |h| in_half(full[h] as usize, nx))?;
         Ok(psi)
-    }
-
-    /// exp/ls16-diag: of the first vector, the share of |ψ|² at each s, the largest |ψ_x|²
-    /// of a site over the mean, and the participation ratio (Σ_x n_x)² / (N Σ_x n_x²) of the
-    /// N sites (1 for a field spread evenly, about k/N for one on k sites).
-    pub(crate) fn diag_profile(&self) -> Result<(Vec<f64>, f64, f64), CudaError> {
-        let host = self.data.download()?;
-        let (ls, n) = (self.ls, self.sites());
-        let mut by_s = vec![0.0; ls];
-        let mut by_site = vec![0.0; n];
-        for x in 0..n {
-            for s in 0..ls {
-                for c in 0..SPINOR {
-                    let v = host[at_fifth(c, s, x, ls)];
-                    by_s[s] += v * v;
-                    by_site[x] += v * v;
-                }
-            }
-        }
-        let total: f64 = by_s.iter().sum();
-        by_s.iter_mut().for_each(|v| *v /= total);
-        let mean = total / n as f64;
-        let max = by_site.iter().cloned().fold(0.0, f64::max);
-        let sq: f64 = by_site.iter().map(|v| v * v).sum();
-        Ok((by_s, max / mean, total * total / (n as f64 * sq)))
-    }
-
-    /// exp/ls16-diag: a copy with the spinors of the slices s with `!keep(s)` set to zero.
-    pub(crate) fn only_slices(&self, keep: impl Fn(usize) -> bool) -> Result<Self, CudaError> {
-        let mut host = self.data.download()?;
-        let (ls, n, one) = (self.ls, self.sites(), self.reals());
-        for v in 0..self.vectors {
-            for x in 0..n {
-                for s in (0..ls).filter(|&s| !keep(s)) {
-                    for c in 0..SPINOR {
-                        host[v * one + at_fifth(c, s, x, ls)] = 0.0;
-                    }
-                }
-            }
-        }
-        let mut out = Self::new(&self.lat, ls, self.parity, self.vectors)?;
-        out.data = DeviceBuffer::from_host(&host)?;
-        Ok(out)
     }
 
     /// Spinors per site.

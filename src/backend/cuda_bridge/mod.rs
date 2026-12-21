@@ -17,6 +17,8 @@
 
 mod blas;
 mod coarse;
+mod coarse_neighbor_copies;
+mod coarse_op;
 mod columns;
 pub(crate) mod correction;
 mod exchange;
@@ -25,6 +27,7 @@ mod field;
 mod gauge;
 pub mod hmc_mixed;
 pub mod hmc_multigrid;
+mod interpolation;
 mod levels;
 mod mdwf;
 pub mod mdwf_backend;
@@ -34,7 +37,8 @@ mod sap;
 mod wilson;
 mod wilson_multigrid;
 
-pub use coarse::{DeviceBasis, DeviceCoarse, DeviceCoarseOp};
+pub use coarse::DeviceCoarse;
+pub use coarse_op::DeviceCoarseOp;
 pub use correction::{DeviceCorrection, DeviceParts};
 #[cfg(feature = "mpi")]
 pub(crate) use exchange::release_exchanges;
@@ -44,6 +48,7 @@ pub use ffi::{Geometry, MdwfKernelParams};
 pub(crate) use field::Stashed;
 pub use field::{DeviceParities, DeviceSpinor};
 pub use gauge::DeviceLinks;
+pub use interpolation::DeviceBasis;
 pub use levels::LevelReal;
 pub use levels::{DeviceAbsMultilevel, DeviceMultilevel, MatrixFreeAdjoint};
 pub use mdwf::CudaMdwf;

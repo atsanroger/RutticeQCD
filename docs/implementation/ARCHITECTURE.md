@@ -91,7 +91,10 @@ traits, and a backend supplies only the parts that touch its memory. The table i
 | `blas.rs`, `columns.rs` | the linear algebra of fields of several vectors |
 | `mdwf.rs`, `wilson.rs` | the operators |
 | `gauge.rs` | links on the device, stout smearing, HMC's link operations (`LinkField`) |
-| `coarse.rs` | P (`DeviceBasis`), coarse fields, the coarse operator (`DeviceCoarseOp`) and its neighbor copies |
+| `coarse.rs` | coarse fields (`DeviceCoarse`) |
+| `interpolation.rs` | P (`DeviceBasis`) |
+| `coarse_op.rs` | the coarse operator (`DeviceCoarseOp`) and its blocks and links from the fine operator (`coarse_blocks`) |
+| `coarse_neighbor_copies.rs` | the copies of the neighbors' sites of a cut coarse lattice |
 | `levels.rs` | the levels below the coarse lattice |
 | `correction.rs`, `multigrid.rs`, `mdwf_backend.rs` | the coarse correction, the setup, `OnDevice` |
 | `exchange.rs` | several processes: face exchanges (NCCL or through the host), `CommReal` |
@@ -115,7 +118,7 @@ next transfer or reduction.
   paths read an extended field (`gauge::paths::Extended`).
 - Device: the same structure, with the faces as half spinors, bulk and boundary kernels, an
   extended field of links for the gauge field, and neighbor copies for the coarse lattice
-  (`exchange.rs`, `coarse.rs`, [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf)).
+  (`exchange.rs`, `coarse_neighbor_copies.rs`, [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf)).
 
 ## A propagator run
 

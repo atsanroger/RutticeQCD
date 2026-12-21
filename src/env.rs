@@ -34,22 +34,9 @@ pub(crate) fn choice(name: &str, choices: &[&str]) -> Option<usize> {
 }
 
 thread_local! {
-    /// exp/ls16-diag: set by GCR at the first step of a solve with a history; the two-grid
-    /// cycle then runs its power iteration once.
-    pub(crate) static DIAG_POWER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// exp/ls16-diag: set by the two-grid cycle around the last step of its power iteration on
-    /// E; the device correction then prints |D P c| against |P†D P c| of its quark solution c.
-    pub(crate) static DIAG_DETAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// exp/ls16-diag (RUTTICE_REPAIR): Re x†ÃMx of the last shifted power iteration.
-    pub(crate) static REPAIR_LAMBDA: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NAN) };
     /// exp/ls16-diag (RUTTICE_SPLIT): set by the correction around the restriction and the
     /// prolongation of its Pauli-Villars step; a split P then uses its second basis P_v.
     pub(crate) static PV_TRANSFER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// exp/ls16-diag (RUTTICE_DUMP_QUARK): set by the app after the setup; the first coarse
-    /// correction of the solve then writes its quark coarse operator once.
-    pub(crate) static DUMP_ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// exp/mr-coarse (RUTTICE_MR=dir): load the low modes of dir/mr.bin at the next correction.
-    pub(crate) static MR_ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// exp/ls16-diag: RUTTICE_SPLIT=1 (with RUTTICE_DSYM=1): two bases, P_q of the χ± B5 s for the
@@ -58,10 +45,45 @@ pub(crate) fn split() -> bool {
     switch("RUTTICE_SPLIT") && switch("RUTTICE_DSYM")
 }
 
-/// exp/ls16-diag: RUTTICE_SPLIT_QT=1 (with `split`): P_q of the χ± B5 s and χ± B5 t̂ (2n test
-/// vectors), P_v of the χ± t̂ (n).
-pub(crate) fn split_qt() -> bool {
-    split() && switch("RUTTICE_SPLIT_QT")
+/// The switches of experiments that are no longer in the program (their code is in the git
+/// history of the `exp/*` branches).
+const REMOVED: [&str; 25] = [
+    "RUTTICE_HALO",
+    "RUTTICE_DSYM_PV",
+    "RUTTICE_DSYM_T",
+    "RUTTICE_SPLIT_QT",
+    "RUTTICE_DL",
+    "RUTTICE_COARSE_OMEGA",
+    "RUTTICE_GCR_F32",
+    "RUTTICE_DUMP_QUARK",
+    "RUTTICE_BLOCKCOND",
+    "RUTTICE_DIAG",
+    "RUTTICE_REPAIR",
+    "RUTTICE_REPAIR_F",
+    "RUTTICE_REPAIR_FORCE",
+    "RUTTICE_REPAIR_KIND",
+    "RUTTICE_REPAIR_COL",
+    "RUTTICE_REPAIR_PIECES",
+    "RUTTICE_MR",
+    "RUTTICE_MR_K",
+    "RUTTICE_MR_R",
+    "RUTTICE_MR_SIGMA",
+    "RUTTICE_MR_TOL",
+    "RUTTICE_MR_ITERS",
+    "RUTTICE_ROUND_PROBE",
+    "RUTTICE_ROUND_PROBE_OUTER",
+    "RUTTICE_B5_DAGGER",
+];
+
+/// An error naming the first switch of `REMOVED` that is set, so that a run asking for an
+/// experiment does not run without it.
+pub(crate) fn refuse_removed() -> Result<(), String> {
+    match REMOVED.iter().find(|v| value(v).is_some()) {
+        Some(v) => Err(format!(
+            "{v} is set, but that experiment is no longer in the program; unset it"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// A switch: `1` on, `0` off, unset off.

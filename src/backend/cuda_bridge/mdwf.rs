@@ -21,30 +21,6 @@ use crate::solver::preconditioner::multigrid::{CoarseOp, NeffQ};
 use crate::{Parity, Vector};
 use std::rc::Rc;
 
-extern "C" {
-    fn bridge_cuda_fifth_gemm_tf32_f32(
-        out: *mut f32,
-        inp: *const f32,
-        from: *const f32,
-        matrix: *const f32,
-        sites: i32,
-        ls: i32,
-        stream: *mut c_void,
-    );
-    fn bridge_cuda_fifth_matrix_reals(ls: i32) -> i32;
-    fn bridge_cuda_fifth_matrix_f64(
-        h_m: *mut f64,
-        h_plus: *const f64,
-        h_minus: *const f64,
-        ls: i32,
-    );
-}
-
-thread_local! {
-    /// exp/ls16-diag (RUTTICE_DSYM_PV): the quark mass of the last quark coarse operator built.
-    static QUARK_MASS: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NAN) };
-}
-
 /// An operator within a site that acts on the fifth dimension and the chirality:
 /// `Σ_s' (plus_ss' P+ + minus_ss' P−)`, the two Ls × Ls matrices row after row. P± are
 /// orthogonal projectors that commute with the fifth dimension, so such operators multiply,
@@ -678,7 +654,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
     }
 
     /// The blocks (double precision) and the links (in the precision `L`) of P† D P on the
-    /// device (`coarse::coarse_blocks`): the part of D within a site is C, the hops those of
+    /// device (`coarse_op::coarse_blocks`): the part of D within a site is C, the hops those of
     /// `b − c Y`.
     fn coarse_blocks<L: DeviceReal>(
         &self,
@@ -704,8 +680,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                 site.minus[s * ls + s] += 4.0 - m5;
             }
             let site = site.on_device::<T>()?;
-            QUARK_MASS.with(|m| m.set(mass));
-            return super::coarse::coarse_blocks(
+            return super::coarse_op::coarse_blocks(
                 basis,
                 (&*self.gauge, &self.geometry, self.exchange.as_deref()),
                 [0.5, mass, 1.0, 0.0],
@@ -714,41 +689,13 @@ impl<T: DeviceReal> CudaMdwf<T> {
                 },
             );
         }
-        // exp/ls16-diag (RUTTICE_DSYM_PV): for the Pauli-Villars operator B = P† D_PV R P with
-        // R = B_PV⁻¹ B⁻† (B of the quark mass), so that σ3 B σ3 = P† D_PV,sym† B⁻¹ P.
-        let pre = match self.dsym_pv() {
-            true => {
-                let quark = QUARK_MASS.with(|m| m.get());
-                assert!(
-                    quark.is_finite(),
-                    "the quark coarse operator is built first"
-                );
-                let r = FifthMatrix::linear(ls, b, -c, mass)
-                    .inverse()
-                    .times(&FifthMatrix::linear(ls, b, -c, quark).inverse().adjoint());
-                Some(r.on_device::<T>()?)
-            }
-            false => None,
-        };
-        // exp/ls16-diag (RUTTICE_DL): the quark coarse operator P† B5 D P.
-        let post = match self.dl() {
-            true => Some(self.dsym_b().on_device::<T>()?),
-            false => None,
-        };
-        let pre_fn = pre.as_ref().map(|r| {
-            move |out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| self.gemm(out, inp, r, None)
-        });
-        super::coarse::coarse_blocks_pre(
+        super::coarse_op::coarse_blocks(
             basis,
             (&*self.gauge, &self.geometry, self.exchange.as_deref()),
             [0.5, mass, b, c],
             &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| {
                 self.gemm(out, inp, &self.matrices.diag[0], None)
             },
-            pre_fn
-                .as_ref()
-                .map(|f| f as &dyn Fn(&mut DeviceSpinor<T>, &DeviceSpinor<T>)),
-            post.as_ref(),
         )
     }
 
@@ -1058,28 +1005,6 @@ impl<T: DeviceReal> NeffQ<DeviceSpinor<T>> for CudaMdwf<T> {
         let p = &self.params;
         [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
     }
-    fn dl_left(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) -> bool {
-        if !self.dl() {
-            return false;
-        }
-        let m = must(self.dsym_b().on_device::<T>());
-        self.gemm(out, inp, &m, None);
-        true
-    }
-    fn dsym_pv_left(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) -> bool {
-        if !self.dsym_pv() {
-            return false;
-        }
-        let MdwfParams { ls, mass, b, c, .. } = self.params;
-        let m = must(
-            FifthMatrix::linear(ls, b, -c, mass)
-                .inverse()
-                .adjoint()
-                .on_device::<T>(),
-        );
-        self.gemm(out, inp, &m, None);
-        true
-    }
     fn dsym_right(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) -> bool {
         if !self.dsym() {
             return false;
@@ -1097,20 +1022,6 @@ impl<T: DeviceReal> CudaMdwf<T> {
     /// operator, mass 1, keeps D).
     pub(crate) fn dsym(&self) -> bool {
         crate::env::switch("RUTTICE_DSYM") && self.params.mass != 1.0
-    }
-    /// exp/ls16-diag (RUTTICE_DL, without RUTTICE_DSYM): the quark factor coarsened as
-    /// P† B5 D P on the plain P; the correction applies B5,e before the quark restriction.
-    pub(crate) fn dl(&self) -> bool {
-        crate::env::switch("RUTTICE_DL")
-            && !crate::env::switch("RUTTICE_DSYM")
-            && self.params.mass != 1.0
-    }
-    /// exp/ls16-diag (RUTTICE_DSYM_PV, with RUTTICE_DSYM): this is the Pauli-Villars operator,
-    /// whose factor is then B⁻¹P (P† D_PV,sym† B⁻¹ P)⁻¹ P† B_PV⁻†.
-    pub(crate) fn dsym_pv(&self) -> bool {
-        crate::env::switch("RUTTICE_DSYM")
-            && crate::env::switch("RUTTICE_DSYM_PV")
-            && self.params.mass == 1.0
     }
     /// B = b − cY at the quark mass.
     fn dsym_b(&self) -> FifthMatrix {
@@ -1149,22 +1060,6 @@ impl<T: DeviceReal> CudaMdwf<T> {
             x.copy_from(&u);
         }
     }
-}
-
-extern "C" {
-    pub(super) fn bridge_cuda_hop_force(
-        m: *mut f64,
-        zeta: *const f64,
-        eta: *const f64,
-        g5zeta: *const f64,
-        g5eta: *const f64,
-        gauge: *const f64,
-        geometry: *const Geometry,
-        coef: f64,
-        comm_eta: *const super::exchange::CommInfo,
-        comm_g5zeta: *const super::exchange::CommInfo,
-        stream: *mut c_void,
-    );
 }
 
 impl CudaMdwf<f64> {
@@ -1286,13 +1181,13 @@ impl crate::hmc::ForceOp for CudaMdwf<f64> {
         &self,
         pv: &Self,
         setup: &mut crate::hmc::DwfMultigridSetup,
-        flags: (bool, bool),
+        kind: crate::hmc::SolveKind,
         x: &mut DeviceSpinor<f64>,
         b: &DeviceSpinor<f64>,
         stop: crate::solver::Stop,
     ) -> Option<Result<crate::solver::SolveInfo, crate::solver::SolveError>> {
         Some(super::hmc_multigrid::normal_solve(
-            self, pv, setup, flags, x, b, stop,
+            self, pv, setup, kind, x, b, stop,
         ))
     }
 }
@@ -1335,13 +1230,13 @@ impl crate::hmc::EvenOddHalves for CudaMdwf<f64> {
         &self,
         pv: &Self,
         setup: &mut crate::hmc::DwfMultigridSetup,
-        flags: (bool, bool),
+        kind: crate::hmc::SolveKind,
         z: &mut DeviceSpinor<f64>,
         b: &DeviceSpinor<f64>,
         stop: crate::solver::Stop,
     ) -> Option<Result<crate::solver::SolveInfo, crate::solver::SolveError>> {
         Some(super::hmc_multigrid::normal_solve_half(
-            self, pv, setup, flags, z, b, stop,
+            self, pv, setup, kind, z, b, stop,
         ))
     }
 }

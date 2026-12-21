@@ -1012,16 +1012,7 @@ thread_local! {
 /// The index into `choices` (unset, then the values of `RUTTICE_EXCHANGE`) that every process
 /// of `lat` has chosen alike; panics if they differ.
 fn vote(lat: &Lattice, choices: &[&str]) -> usize {
-    // RUTTICE_HALO is the old name: still read when the new one is unset, with a note.
-    let name = if std::env::var_os("RUTTICE_EXCHANGE").is_none()
-        && std::env::var_os("RUTTICE_HALO").is_some()
-    {
-        eprintln!("RUTTICE_HALO is now RUTTICE_EXCHANGE; the old name will be removed");
-        "RUTTICE_HALO"
-    } else {
-        "RUTTICE_EXCHANGE"
-    };
-    let choice = crate::env::choice(name, &choices[1..]).map_or(0, |c| c + 1);
+    let choice = crate::env::choice("RUTTICE_EXCHANGE", &choices[1..]).map_or(0, |c| c + 1);
     // Every process must choose alike, or those that try NCCL wait in its collective calls
     // for those that do not.
     let mut votes = [0.0; 3];

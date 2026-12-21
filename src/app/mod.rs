@@ -401,6 +401,7 @@ pub(crate) fn run_file_on(
     stdout: &mut dyn Write,
     comm: Arc<dyn Comm>,
 ) -> Result<(), CliError> {
+    crate::env::refuse_removed().map_err(CliError::Invalid)?;
     let root = comm.rank() == 0;
     let io_error = |e| CliError::Io {
         path: PathBuf::from("<stdout>"),

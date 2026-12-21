@@ -20,45 +20,6 @@ const WILSON_FLOPS: usize = NC * NS * (4 + 6 * (4 * NC + 2) + 2 * (4 * NC + 1));
 /// the hops (as the operator on the CPU).
 const CLOVER_FLOPS: usize = WILSON_FLOPS + NC * NS * (2 + 48 * NC) + 2 * NC * NS;
 
-extern "C" {
-    fn bridge_cuda_clover_blocks(
-        t: *mut f64,
-        t_inv: *mut f64,
-        ln_det: *mut f64,
-        singular: *mut f64,
-        u: *const f64,
-        kappa_csw: f64,
-        dims: *const GaugeLinkDims,
-        stream: *mut c_void,
-    );
-    fn bridge_cuda_clover_insertion(
-        b_lo: *mut f64,
-        b_hi: *mut f64,
-        zeta: *const f64,
-        eta: *const f64,
-        coef: f64,
-        vol: i32,
-        stream: *mut c_void,
-    );
-    fn bridge_cuda_clover_log_det_insertion(
-        b_lo: *mut f64,
-        b_hi: *mut f64,
-        t_inv: *const f64,
-        coef: f64,
-        parity: i32,
-        dims: *const GaugeLinkDims,
-        stream: *mut c_void,
-    );
-    fn bridge_cuda_clover_leaves(
-        m: *mut f64,
-        u: *const f64,
-        b_lo: *const f64,
-        b_hi: *const f64,
-        dims: *const GaugeLinkDims,
-        stream: *mut c_void,
-    );
-}
-
 /// Gaussian numbers of variance ½ for every real of a field of `ls` spinors a site, drawn on the
 /// host in Bridge++'s order (`hmc::fermion_action::draw`) and sent to the device.
 pub(super) fn drawn(lat: &Arc<Lattice>, ls: usize, rng: &mut Mseries) -> DeviceSpinor<f64> {
@@ -111,7 +72,7 @@ fn hop_derivative_kernel(
     // SAFETY: four spinor fields of one vector on the lattice of the links, and a field of
     // matrices of that lattice; the faces, if any, those of η and γ5 ζ.
     unsafe {
-        super::mdwf::bridge_cuda_hop_force(
+        super::ffi::bridge_cuda_hop_force(
             m.data.ptr,
             zeta.data.ptr,
             eta.data.ptr,
@@ -214,13 +175,13 @@ impl<T: DeviceReal> CudaWilson<T> {
         self.gauge.set_on_device(u, &mut self.geometry)
     }
 
-    /// The blocks and links of P† D P on `basis` (`coarse::coarse_blocks`): the part of D
+    /// The blocks and links of P† D P on `basis` (`coarse_op::coarse_blocks`): the part of D
     /// within a site is 1.
     fn coarse_blocks<L: DeviceReal>(
         &self,
         basis: &DeviceBasis,
     ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
-        super::coarse::coarse_blocks(
+        super::coarse_op::coarse_blocks(
             basis,
             (&self.gauge, &self.geometry, self.exchange.as_deref()),
             [self.params.kappa, 0.0, 1.0, 0.0],
@@ -386,13 +347,13 @@ impl<T: DeviceReal> CudaClover<T> {
         self.set_blocks(u)
     }
 
-    /// The blocks and links of P† D P on `basis` (`coarse::coarse_blocks`): the part of D
+    /// The blocks and links of P† D P on `basis` (`coarse_op::coarse_blocks`): the part of D
     /// within a site is T.
     fn coarse_blocks<L: DeviceReal>(
         &self,
         basis: &DeviceBasis,
     ) -> Result<(DeviceBuffer<f64>, DeviceBuffer<L>), CudaError> {
-        super::coarse::coarse_blocks(
+        super::coarse_op::coarse_blocks(
             basis,
             (&self.gauge, &self.geometry, self.exchange.as_deref()),
             [self.params.kappa, 0.0, 1.0, 0.0],

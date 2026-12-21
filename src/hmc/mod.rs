@@ -15,7 +15,9 @@ mod mseries;
 mod rational;
 mod solve;
 
-pub use dwf_multigrid::{normal_solve as dwf_multigrid_normal_solve, DwfMultigridSetup, Seconds};
+pub use dwf_multigrid::{
+    normal_solve as dwf_multigrid_normal_solve, DwfMultigridSetup, Seconds, SolveKind,
+};
 pub use rational::Rational;
 pub use solve::Pre;
 pub use solve::{MultigridSetup, NormalSolver, Preconditioner};

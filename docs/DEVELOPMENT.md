@@ -173,11 +173,13 @@ default, under the key `MultiGrid.coarse_quark_operator`, and is not merged. The
 the note is the automatic rule with rounds added where GCR stalls
 (`Setup.bootstrap_maximum_number_of_rounds : 8`, [USAGE.md](USAGE.md)).
 
-The other `RUTTICE_*` variables of the multigrid, for example `RUTTICE_MR_*`,
-`RUTTICE_GHOST_DIAG`, `RUTTICE_DUMP_QUARK`, `RUTTICE_REPAIR*`, `RUTTICE_DAGGER_TEST`,
-`RUTTICE_ROUND_PROBE`, `RUTTICE_ROUND_PROBE_OUTER` and `RUTTICE_MEMDIAG`, belong to those
-experiments. They are not part of the method and may be removed. The variables for tuning
-listed in [USAGE.md](USAGE.md) stay.
+Three `RUTTICE_*` variables run diagnostics of the note on the device (`src/diag.rs`):
+`RUTTICE_DAGGER_TEST=1` (the solves with D† of Sec. IV), `RUTTICE_GHOST_DIAG=k` (the k
+smallest singular triplets of the quark coarse operator at the first correction, and their
+spurious-mode measures) and `RUTTICE_BASIS_LIFTS` (`st`, `sds` or `s`: the lifts of the basis).
+They are not part of the method; nor is `RUTTICE_MEMDIAG=1`, which prints the memory held at
+each step of the setup. The switches of earlier experiments are refused with a message
+when set (`env::refuse_removed`). The variables for tuning listed in [USAGE.md](USAGE.md) stay.
 
 ## Status and plans
 

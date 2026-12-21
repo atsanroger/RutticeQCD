@@ -259,7 +259,7 @@ pub trait ForceOp: FermionOp<Self::Field> + Sized {
         &self,
         _pv: &Self,
         _setup: &mut super::DwfMultigridSetup,
-        _flags: (bool, bool),
+        _kind: crate::hmc::SolveKind,
         _x: &mut Self::Field,
         _b: &Self::Field,
         _stop: Stop,
@@ -347,13 +347,13 @@ impl<G: crate::kernel::GammaRepre> ForceOp for crate::fermion::Mdwf<f64, G> {
         &self,
         pv: &Self,
         setup: &mut super::DwfMultigridSetup,
-        flags: (bool, bool),
+        kind: crate::hmc::SolveKind,
         x: &mut Psi,
         b: &Psi,
         stop: Stop,
     ) -> Option<Result<SolveInfo, SolveError>> {
         Some(super::dwf_multigrid::normal_solve(
-            self, pv, setup, flags, x, b, stop,
+            self, pv, setup, kind, x, b, stop,
         ))
     }
 }
@@ -444,8 +444,7 @@ impl<O: ForceOp> LinearFn<O::Field> for Gamma5<'_, O> {
 
 /// (A†A)⁻¹ b for A = `op`, from the guess in `z`, with an action's solver and
 /// preconditioner; `pv`: the Pauli-Villars operator of a ratio, which the domain-wall
-/// multigrid is made over. `fresh`: the first solve since the pseudofermions were drawn; `md`:
-/// a solve for the force.
+/// multigrid is made over; `kind`: which solve of the trajectory this is.
 /// `single`: mixed precision, CG in single precision corrected in double (`hmc::mixed`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn normal_solve<O: ForceOp>(
@@ -453,11 +452,12 @@ pub(super) fn normal_solve<O: ForceOp>(
     solver: NormalSolver,
     pre: &mut Preconditioner,
     single: Option<&mut Single<O>>,
-    (fresh, md): (bool, bool),
+    kind: crate::hmc::SolveKind,
     z: &mut O::Field,
     b: &O::Field,
     stop: Stop,
 ) -> Result<SolveInfo, SolveError> {
+    let crate::hmc::SolveKind { fresh, force: md } = kind;
     let mut d = Bound::new(op, Variant::D);
     if let Some(single) = single {
         assert!(
@@ -496,7 +496,7 @@ pub(super) fn normal_solve<O: ForceOp>(
                 .domain_wall_multigrid(
                     pv.expect("the multigrid of the ratio over Pauli-Villars fields"),
                     setup,
-                    (fresh, md),
+                    kind,
                     z,
                     b,
                     stop,
@@ -625,11 +625,14 @@ impl<O: ForceOp> TwoFlavor<O> {
             let mut d = Bound::new(a, Variant::D);
             self.guess.guess(&mut Normal::new(&mut d, &b), &b, &mut z);
         }
-        let flags = (std::mem::take(&mut self.fresh), md);
+        let kind = crate::hmc::SolveKind {
+            fresh: std::mem::take(&mut self.fresh),
+            force: md,
+        };
         let pre = &mut self.preconditioner;
         let single = self.single.as_mut();
         let start = std::time::Instant::now();
-        let info = normal_solve((a, None), self.solver, pre, single, flags, &mut z, &b, stop)?;
+        let info = normal_solve((a, None), self.solver, pre, single, kind, &mut z, &b, stop)?;
         self.meter.add(start, info.iterations);
         self.last_iterations = info.iterations;
         if md {
@@ -779,13 +782,13 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
         (op, pv): (&O, Option<&O>),
         pre: &mut Preconditioner,
         single: Option<&mut Single<O>>,
-        flags: (bool, bool),
+        kind: crate::hmc::SolveKind,
         b: &O::Field,
         stop: Stop,
     ) -> (O::Field, usize) {
         let (mut rb, mut z, mut x) = (b.zeros_like(), b.zeros_like(), b.zeros_like());
         op.right(&mut rb, b);
-        let info = normal_solve((op, pv), solver, pre, single, flags, &mut z, &rb, stop)
+        let info = normal_solve((op, pv), solver, pre, single, kind, &mut z, &rb, stop)
             .expect("the solve converges");
         op.right(&mut x, &z);
         (x, info.iterations)
@@ -793,7 +796,10 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
 
     /// (D†D)⁻¹ b for the operator of the action, with its preconditioner.
     fn solve_op(&mut self, b: &O::Field, stop: Stop, md: bool) -> O::Field {
-        let flags = (std::mem::take(&mut self.fresh), md);
+        let kind = crate::hmc::SolveKind {
+            fresh: std::mem::take(&mut self.fresh),
+            force: md,
+        };
         let op = self.conditioned.as_ref().unwrap_or(&self.op);
         let pre = &mut self.preconditioner;
         let single = self.single.as_mut();
@@ -803,7 +809,7 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
             (op, Some(&self.pv)),
             pre,
             single,
-            flags,
+            kind,
             b,
             stop,
         );
@@ -843,7 +849,10 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
             (&self.pv, None),
             none,
             None,
-            (false, false),
+            crate::hmc::SolveKind {
+                fresh: false,
+                force: false,
+            },
             &v2,
             self.stop_h,
         );
