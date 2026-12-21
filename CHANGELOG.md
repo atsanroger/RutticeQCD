@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Twelve multigrid kernels that took one element per thread and returned past the end use
+  `GridStride` with a grid from `grid_size_for`, `blockIdx.y` still the vector: the restriction,
+  prolongation and filling of P (`fold_restrict`, `fold_prolong`, `fold_fill`), the coarse
+  ghosts, Gamma_5, unit vectors and columns (`coarse_gather`, `coarse_place`, `coarse_gamma5`,
+  `coarse_units`, `coarse_columns`), the levels below (`level_prolong`, `level_sources`,
+  `level_probe`) and `dense_apply`. Their element counts are in `size_t`.
+
 - Layout of the CUDA kernels: at most two variables declared on a line (a real and imaginary
   part, or two entries of one complex number, share one); in `fermion/`, `linalg/` and
   `multigrid/` blank lines between the stages of long kernels, and the timings that stood in comments

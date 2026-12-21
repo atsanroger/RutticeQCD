@@ -70,7 +70,7 @@ __global__ void level_restrict_kernel(
 }
 
 // -------------------------------------------------------------------------
-// out = Q y, or out += Q y with `add`: a thread for each (site above, component), blockIdx.y
+// out = Q y, or out += Q y with `add`, by GridStride over (site above, component), blockIdx.y
 // the vector.
 // -------------------------------------------------------------------------
 template <typename Float>
@@ -81,29 +81,30 @@ __global__ void level_prolong_kernel(
     const unsigned* __restrict__ d_owner,
     int n_blocks, int nq, int block_volume, int n_parent, int pd, int add)
 {
-    const int p = blockIdx.x * blockDim.x + threadIdx.x;
-    if (p >= n_parent * pd) return;
-    const int x = p / pd, i = p % pd;
-    const unsigned o = d_owner[x];
-    const int S = o / block_volume, k = o % block_volume;
+    for (const size_t index : GridStride(static_cast<size_t>(n_parent) * pd)) {
+        const int p = static_cast<int>(index);
+        const int x = p / pd, i = p % pd;
+        const unsigned o = d_owner[x];
+        const int S = o / block_volume, k = o % block_volume;
 
-    const Float* y = d_y + blockIdx.y * complex_field_reals(n_blocks, nq);
-    Float re = 0, im = 0;
-    for (int b = 0; b < nq; ++b) {
-        const Float* q = d_q + 2 * ((static_cast<size_t>(S) * nq + b) * block_volume * pd + k * pd + i);
-        const size_t at = real_part_index(static_cast<size_t>(S) * nq + b);
-        const Float yr = y[at], yi = y[at + WarpSize];
-        re += q[0] * yr - q[1] * yi;
-        im += q[0] * yi + q[1] * yr;
-    }
+        const Float* y = d_y + blockIdx.y * complex_field_reals(n_blocks, nq);
+        Float re = 0, im = 0;
+        for (int b = 0; b < nq; ++b) {
+            const Float* q = d_q + 2 * ((static_cast<size_t>(S) * nq + b) * block_volume * pd + k * pd + i);
+            const size_t at = real_part_index(static_cast<size_t>(S) * nq + b);
+            const Float yr = y[at], yi = y[at + WarpSize];
+            re += q[0] * yr - q[1] * yi;
+            im += q[0] * yi + q[1] * yr;
+        }
 
-    const size_t at = blockIdx.y * complex_field_reals(n_parent, pd) + real_part_index(p);
-    if (add) {
-        d_out[at] += re;
-        d_out[at + WarpSize] += im;
-    } else {
-        d_out[at] = re;
-        d_out[at + WarpSize] = im;
+        const size_t at = blockIdx.y * complex_field_reals(n_parent, pd) + real_part_index(p);
+        if (add) {
+            d_out[at] += re;
+            d_out[at + WarpSize] += im;
+        } else {
+            d_out[at] = re;
+            d_out[at + WarpSize] = im;
+        }
     }
 }
 
@@ -200,20 +201,21 @@ __global__ void level_sources_kernel(
     Float* __restrict__ d_e, const unsigned* __restrict__ d_color, unsigned color,
     int n_sites, int nq)
 {
-    const int q = blockIdx.x * blockDim.x + threadIdx.x;
-    if (q >= n_sites * nq) return;
-    const size_t at = blockIdx.y * complex_field_reals(n_sites, nq) + real_part_index(q);
-    const int site = q / nq, i = q % nq;
-    d_e[at] = (d_color[site] == color && i == static_cast<int>(blockIdx.y)) ? 1 : 0;
-    d_e[at + WarpSize] = 0;
+    for (const size_t index : GridStride(static_cast<size_t>(n_sites) * nq)) {
+        const int q = static_cast<int>(index);
+        const size_t at = blockIdx.y * complex_field_reals(n_sites, nq) + real_part_index(q);
+        const int site = q / nq, i = q % nq;
+        d_e[at] = (d_color[site] == color && i == static_cast<int>(blockIdx.y)) ? 1 : 0;
+        d_e[at + WarpSize] = 0;
+    }
 }
 
 // -------------------------------------------------------------------------
 // The blocks of a level's operator from the response d_r (nq vectors, vector j that to the
 // sources of `color`, level_sources_kernel), in double precision, in the layout of
 // coarse_apply_kernel: the block of a site if it has the color, and its link in direction dir
-// (bit dir of `used`) if the site it comes from (d_neighbor_sites[dir n + site]) has it. A thread for
-// each (site, row), blockIdx.y the column.
+// (bit dir of `used`) if the site it comes from (d_neighbor_sites[dir n + site]) has it. GridStride over
+// (site, row), blockIdx.y the column.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void level_probe_kernel(
@@ -222,27 +224,28 @@ __global__ void level_probe_kernel(
     const unsigned* __restrict__ d_neighbor_sites, unsigned color, unsigned used,
     int n_sites, int nq)
 {
-    const int q = blockIdx.x * blockDim.x + threadIdx.x;
-    if (q >= n_sites * nq) return;
-    const int site = q / nq;
-    const int i = q % nq;
-    const int j = blockIdx.y;
+    for (const size_t index : GridStride(static_cast<size_t>(n_sites) * nq)) {
+        const int q = static_cast<int>(index);
+        const int site = q / nq;
+        const int i = q % nq;
+        const int j = blockIdx.y;
 
-    const size_t at = j * complex_field_reals(n_sites, nq) + real_part_index(q);
-    const double re = d_r[at], im = d_r[at + WarpSize];
-    const size_t entry = (static_cast<size_t>(i) * nq + j) * 2;
-    const size_t matrix = static_cast<size_t>(nq) * nq * 2;
+        const size_t at = j * complex_field_reals(n_sites, nq) + real_part_index(q);
+        const double re = d_r[at], im = d_r[at + WarpSize];
+        const size_t entry = (static_cast<size_t>(i) * nq + j) * 2;
+        const size_t matrix = static_cast<size_t>(nq) * nq * 2;
 
-    if (d_color[site] == color) {
-        d_diag[matrix * site + entry] = re;
-        d_diag[matrix * site + entry + 1] = im;
-    }
-    for (int dir = 0; dir < 8; ++dir) {
-        if (!((used >> dir) & 1u)) continue;
-        const size_t link = static_cast<size_t>(dir) * n_sites + site;
-        if (d_color[d_neighbor_sites[link]] == color) {
-            d_links[matrix * link + entry] = re;
-            d_links[matrix * link + entry + 1] = im;
+        if (d_color[site] == color) {
+            d_diag[matrix * site + entry] = re;
+            d_diag[matrix * site + entry + 1] = im;
+        }
+        for (int dir = 0; dir < 8; ++dir) {
+            if (!((used >> dir) & 1u)) continue;
+            const size_t link = static_cast<size_t>(dir) * n_sites + site;
+            if (d_color[d_neighbor_sites[link]] == color) {
+                d_links[matrix * link + entry] = re;
+                d_links[matrix * link + entry + 1] = im;
+            }
         }
     }
 }
@@ -279,28 +282,29 @@ __global__ void dense_assemble_kernel(
 }
 
 // -------------------------------------------------------------------------
-// out = M r for a dense n x n matrix M, row-major (re, im), and fields of n complex numbers: a
-// thread for each row, blockIdx.y the vector.
+// out = M r for a dense n x n matrix M, row-major (re, im), and fields of n complex numbers, by
+// GridStride over the rows, blockIdx.y the vector.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void dense_apply_kernel(
     Float* __restrict__ d_out, const Float* __restrict__ d_r, const Float* __restrict__ d_m, int n)
 {
-    const int row = blockIdx.x * blockDim.x + threadIdx.x;
-    if (row >= n) return;
-    const Float* r = d_r + blockIdx.y * complex_field_reals(1, n);
-    const Float* m = d_m + 2 * static_cast<size_t>(row) * n;
-    Float re = 0, im = 0;
-    for (int c = 0; c < n; ++c) {
-        const size_t at = real_part_index(c);
-        const Float a = m[2 * c], b = m[2 * c + 1];
-        const Float xr = r[at], xi = r[at + WarpSize];
-        re += a * xr - b * xi;
-        im += a * xi + b * xr;
+    for (const size_t index : GridStride(static_cast<size_t>(n))) {
+        const int row = static_cast<int>(index);
+        const Float* r = d_r + blockIdx.y * complex_field_reals(1, n);
+        const Float* m = d_m + 2 * static_cast<size_t>(row) * n;
+        Float re = 0, im = 0;
+        for (int c = 0; c < n; ++c) {
+            const size_t at = real_part_index(c);
+            const Float a = m[2 * c], b = m[2 * c + 1];
+            const Float xr = r[at], xi = r[at + WarpSize];
+            re += a * xr - b * xi;
+            im += a * xi + b * xr;
+        }
+        const size_t at = blockIdx.y * complex_field_reals(1, n) + real_part_index(row);
+        d_out[at] = re;
+        d_out[at + WarpSize] = im;
     }
-    const size_t at = blockIdx.y * complex_field_reals(1, n) + real_part_index(row);
-    d_out[at] = re;
-    d_out[at + WarpSize] = im;
 }
 
 } // namespace bridge_cuda

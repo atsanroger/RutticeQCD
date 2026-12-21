@@ -87,7 +87,7 @@ void bridge_cuda_coarse_gather_f32(float* d_buf, const float* d_field, const uns
                                   int dim, int vectors, cudaStream_t stream)
 {
     if (n == 0) return;
-    dim3 grid((n * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_gather_kernel<float><<<grid, BLOCK_SIZE, 0, stream>>>(d_buf, d_field, d_sites, n, n_coarse, dim);
 }
 
@@ -95,13 +95,13 @@ void bridge_cuda_coarse_place_f32(float* d_ghost, const float* d_buf, int first,
                                  cudaStream_t stream)
 {
     if (n == 0) return;
-    dim3 grid((n * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_place_kernel<float><<<grid, BLOCK_SIZE, 0, stream>>>(d_ghost, d_buf, first, n, n_ghost, dim);
 }
 
 void bridge_cuda_coarse_gamma5_f32(float* d_v, int n_coarse, int dim, int vectors, cudaStream_t stream)
 {
-    dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_gamma5_kernel<float><<<grid, BLOCK_SIZE, 0, stream>>>(d_v, n_coarse, dim);
 }
 
@@ -131,7 +131,7 @@ void bridge_cuda_coarse_gather_f64(double* d_buf, const double* d_field, const u
                                   int dim, int vectors, cudaStream_t stream)
 {
     if (n == 0) return;
-    dim3 grid((n * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_gather_kernel<double><<<grid, BLOCK_SIZE, 0, stream>>>(d_buf, d_field, d_sites, n, n_coarse, dim);
 }
 
@@ -139,31 +139,31 @@ void bridge_cuda_coarse_place_f64(double* d_ghost, const double* d_buf, int firs
                                  cudaStream_t stream)
 {
     if (n == 0) return;
-    dim3 grid((n * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_place_kernel<double><<<grid, BLOCK_SIZE, 0, stream>>>(d_ghost, d_buf, first, n, n_ghost, dim);
 }
 
 void bridge_cuda_coarse_gamma5_f64(double* d_v, int n_coarse, int dim, int vectors, cudaStream_t stream)
 {
-    dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_gamma5_kernel<double><<<grid, BLOCK_SIZE, 0, stream>>>(d_v, n_coarse, dim);
 }
 
 void bridge_cuda_coarse_units_f32(float* d_v, int n_coarse, int dim, int first, int vectors, cudaStream_t stream)
 {
-    dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_units_kernel<float><<<grid, BLOCK_SIZE, 0, stream>>>(d_v, n_coarse, dim, first);
 }
 
 void bridge_cuda_coarse_units_f64(double* d_v, int n_coarse, int dim, int first, int vectors, cudaStream_t stream)
 {
-    dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), vectors);
     bridge_cuda::coarse_units_kernel<double><<<grid, BLOCK_SIZE, 0, stream>>>(d_v, n_coarse, dim, first);
 }
 
 void bridge_cuda_coarse_columns_f32(void* d_target, int target_single, const float* d_c, int n_coarse, int dim, int first, int vectors, cudaStream_t stream)
 {
-    dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), vectors);
     if (target_single)
         bridge_cuda::coarse_columns_kernel<float, float><<<grid, BLOCK_SIZE, 0, stream>>>(static_cast<float*>(d_target), d_c, n_coarse, dim, first);
     else
@@ -172,7 +172,7 @@ void bridge_cuda_coarse_columns_f32(void* d_target, int target_single, const flo
 
 void bridge_cuda_coarse_columns_f64(void* d_target, int target_single, const double* d_c, int n_coarse, int dim, int first, int vectors, cudaStream_t stream)
 {
-    dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), vectors);
     if (target_single)
         bridge_cuda::coarse_columns_kernel<double, float><<<grid, BLOCK_SIZE, 0, stream>>>(static_cast<float*>(d_target), d_c, n_coarse, dim, first);
     else

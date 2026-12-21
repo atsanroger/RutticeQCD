@@ -309,75 +309,79 @@ __global__ void __launch_bounds__(256) coarse_adjoint_apply_kernel(
 
 // Several processes: the sites d_sites[0 .. n) of a coarse field of n_coarse sites to d_buf, a
 // coarse field of n sites (a face to send), and such a field to sites first .. first + n of a
-// field of n_ghost sites (the ghosts of a face received). A thread for each complex number,
+// field of n_ghost sites (the ghosts of a face received). GridStride over the complex numbers,
 // blockIdx.y the vector.
 template <typename Float>
 __global__ void coarse_gather_kernel(Float* __restrict__ d_buf, const Float* __restrict__ d_field,
                                      const unsigned* __restrict__ d_sites, int n, int n_coarse, int dim)
 {
-    const size_t q = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (q >= static_cast<size_t>(n) * dim) return;
-    const size_t site = d_sites[q / dim], k = q % dim;
-    const size_t to = blockIdx.y * complex_field_reals(n, dim) + real_part_index(q);
-    const size_t from = blockIdx.y * complex_field_reals(n_coarse, dim) + real_part_index(site * dim + k);
-    d_buf[to] = d_field[from];
-    d_buf[to + WarpSize] = d_field[from + WarpSize];
+    for (const size_t q : GridStride(static_cast<size_t>(n) * dim)) {
+        const size_t site = d_sites[q / dim], k = q % dim;
+        const size_t to = blockIdx.y * complex_field_reals(n, dim) + real_part_index(q);
+        const size_t from = blockIdx.y * complex_field_reals(n_coarse, dim) + real_part_index(site * dim + k);
+        d_buf[to] = d_field[from];
+        d_buf[to + WarpSize] = d_field[from + WarpSize];
+    }
 }
 
 template <typename Float>
 __global__ void coarse_place_kernel(Float* __restrict__ d_ghost, const Float* __restrict__ d_buf,
                                     int first, int n, int n_ghost, int dim)
 {
-    const size_t q = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (q >= static_cast<size_t>(n) * dim) return;
-    const size_t from = blockIdx.y * complex_field_reals(n, dim) + real_part_index(q);
-    const size_t to = blockIdx.y * complex_field_reals(n_ghost, dim) + real_part_index(static_cast<size_t>(first) * dim + q);
-    d_ghost[to] = d_buf[from];
-    d_ghost[to + WarpSize] = d_buf[from + WarpSize];
+    for (const size_t q : GridStride(static_cast<size_t>(n) * dim)) {
+        const size_t from = blockIdx.y * complex_field_reals(n, dim) + real_part_index(q);
+        const size_t to = blockIdx.y * complex_field_reals(n_ghost, dim) + real_part_index(static_cast<size_t>(first) * dim + q);
+        d_ghost[to] = d_buf[from];
+        d_ghost[to + WarpSize] = d_buf[from + WarpSize];
+    }
 }
 
 // v = Gamma_5 v on the coarse lattice, every vector.
 template <typename Float>
 __global__ void coarse_gamma5_kernel(Float* __restrict__ d_v, int n_coarse, int dim)
 {
-    const int q = blockIdx.x * blockDim.x + threadIdx.x;
-    if (q >= n_coarse * dim || q % dim < dim / 2) return;
-    const size_t at = blockIdx.y * complex_field_reals(n_coarse, dim) + real_part_index(q);
-    d_v[at] = -d_v[at];
-    d_v[at + WarpSize] = -d_v[at + WarpSize];
+    for (const size_t index : GridStride(static_cast<size_t>(n_coarse) * dim)) {
+        const int q = static_cast<int>(index);
+        if (q % dim < dim / 2) continue;
+        const size_t at = blockIdx.y * complex_field_reals(n_coarse, dim) + real_part_index(q);
+        d_v[at] = -d_v[at];
+        d_v[at + WarpSize] = -d_v[at + WarpSize];
+    }
 }
 
 // The coarse unit vectors of the components first .. first + vectors: vector v (blockIdx.y) is 1
-// at component first + v of every coarse site and 0 at the others. A thread for each (site,
+// at component first + v of every coarse site and 0 at the others. GridStride over (site,
 // component); the padding of the field is left as it is (zero).
 template <typename Float>
 __global__ void coarse_units_kernel(Float* __restrict__ d_v, int n_coarse, int dim, int first)
 {
-    const int q = blockIdx.x * blockDim.x + threadIdx.x;
-    if (q >= n_coarse * dim) return;
-    const int v = blockIdx.y;
-    const size_t at = static_cast<size_t>(v) * complex_field_reals(n_coarse, dim) + real_part_index(q);
-    d_v[at] = (q % dim == first + v) ? static_cast<Float>(1) : static_cast<Float>(0);
-    d_v[at + WarpSize] = 0;
+    for (const size_t index : GridStride(static_cast<size_t>(n_coarse) * dim)) {
+        const int q = static_cast<int>(index);
+        const int v = blockIdx.y;
+        const size_t at = static_cast<size_t>(v) * complex_field_reals(n_coarse, dim) + real_part_index(q);
+        d_v[at] = (q % dim == first + v) ? static_cast<Float>(1) : static_cast<Float>(0);
+        d_v[at + WarpSize] = 0;
+    }
 }
 
 // Column first + v of the matrix of every coarse site (dim x dim, row-major (re, im), in the
 // precision Target: the layout of coarse_apply_kernel) = vector v (blockIdx.y) of the coarse field
-// d_c, whose component row at site X is entry (row, first + v) of the matrix of X. A thread for
-// each (site, row): the coarse operator is put together on the device as it is made, in the
+// d_c, whose component row at site X is entry (row, first + v) of the matrix of X. GridStride over
+// (site, row): the coarse operator is put together on the device as it is made, in the
 // precision it is kept in.
 template <typename Float, typename Target>
 __global__ void coarse_columns_kernel(Target* __restrict__ d_target, const Float* __restrict__ d_c,
                                       int n_coarse, int dim, int first)
 {
-    const int q = blockIdx.x * blockDim.x + threadIdx.x;
-    if (q >= n_coarse * dim) return;
-    const int v = blockIdx.y;
-    const size_t at = static_cast<size_t>(v) * complex_field_reals(n_coarse, dim) + real_part_index(q);
-    const size_t k = 2 * (static_cast<size_t>(q) * dim + first + v);
-    // Through double, as the matrices made on the host and converted on the device were.
-    d_target[k] = static_cast<Target>(static_cast<double>(d_c[at]));
-    d_target[k + 1] = static_cast<Target>(static_cast<double>(d_c[at + WarpSize]));
+    for (const size_t index : GridStride(static_cast<size_t>(n_coarse) * dim)) {
+        const int q = static_cast<int>(index);
+        const int v = blockIdx.y;
+        const size_t at = static_cast<size_t>(v) * complex_field_reals(n_coarse, dim) + real_part_index(q);
+        const size_t k = 2 * (static_cast<size_t>(q) * dim + first + v);
+        // Through double, as the matrices made on the host and converted on the device were.
+        d_target[k] = static_cast<Target>(static_cast<double>(d_c[at]));
+        d_target[k + 1] = static_cast<Target>(static_cast<double>(d_c[at + WarpSize]));
+    }
 }
 
 // -------------------------------------------------------------------------

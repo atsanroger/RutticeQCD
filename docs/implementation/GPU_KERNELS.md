@@ -40,7 +40,7 @@ The two layouts suit different kernels.
 
 | | `GridStride` | `site_block` / `site_grid` |
 |---|---|---|
-| Grid | 1D, capped (`grid_size_for`) | 2D, one thread per (site, spinor of the site) |
+| Grid | x capped (`grid_size_for`); y may number the vectors | 2D, one thread per (site, spinor of the site) |
 | Elements per thread | several, by the loop | one, with an early return past the end |
 | Threads that share data | cannot be chosen | the spinors of a site are in one block and share its links |
 | Registers | the loop keeps an index and a stride | none spent on a loop, which the hops (near 255 registers) need |

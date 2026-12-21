@@ -51,7 +51,7 @@ namespace {
         const size_t shared =
             bridge_cuda::fold_restrict_shared<Float, Stored>(sites_at_once, chunk, kept, per_site, block_volume);
         if (shared > bridge_cuda::shared_optin()) {
-            dim3 grid((n_coarse * dim + BLOCK_SIZE - 1) / BLOCK_SIZE, groups(vectors));
+            dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), groups(vectors));
             bridge_cuda::fold_restrict_kernel<Float, Stored><<<grid, BLOCK_SIZE, 0, stream>>>(
                 d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, n, vectors, g);
             return;
@@ -87,7 +87,7 @@ namespace {
                 d_fine, d_coarse, d_p, d_coarse_of, n_coarse, n, g);
             return;
         }
-        dim3 grid(static_cast<unsigned>((sites * 6 * Ls + BLOCK_SIZE - 1) / BLOCK_SIZE), groups(vectors));
+        dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(sites) * 6 * Ls, BLOCK_SIZE), groups(vectors));
         bridge_cuda::fold_prolong_kernel<Float, Stored><<<grid, BLOCK_SIZE, 0, stream>>>(
             d_fine, d_coarse, d_p, d_coarse_of, n_coarse, n, vectors, g);
     }
@@ -126,7 +126,7 @@ void bridge_cuda_fold_fill_f32(
     int vectors, cudaStream_t stream)
 {
     const size_t sites = static_cast<size_t>(dims[0]) * dims[1] * dims[2] * dims[3];
-    dim3 grid(static_cast<unsigned>((sites * 6 * Ls + BLOCK_SIZE - 1) / BLOCK_SIZE), vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(sites) * 6 * Ls, BLOCK_SIZE), vectors);
     const auto g = geometry(dims, Ls, -1, fold);
     if (fold[8]) {
         bridge_cuda::fold_fill_kernel<float, __half><<<grid, BLOCK_SIZE, 0, stream>>>(
@@ -168,7 +168,7 @@ void bridge_cuda_fold_fill_f64(
     int vectors, cudaStream_t stream)
 {
     const size_t sites = static_cast<size_t>(dims[0]) * dims[1] * dims[2] * dims[3];
-    dim3 grid(static_cast<unsigned>((sites * 6 * Ls + BLOCK_SIZE - 1) / BLOCK_SIZE), vectors);
+    dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(sites) * 6 * Ls, BLOCK_SIZE), vectors);
     const auto g = geometry(dims, Ls, -1, fold);
     if (fold[8]) {
         bridge_cuda::fold_fill_kernel<double, __half><<<grid, BLOCK_SIZE, 0, stream>>>(

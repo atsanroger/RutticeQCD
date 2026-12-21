@@ -132,7 +132,7 @@ __device__ __forceinline__ void fold_load_eight(const float* p, Float (&re)[8], 
 constexpr int FoldVectors = 8;
 
 // -------------------------------------------------------------------------
-// coarse = P^dag fine. A thread for each (coarse site, component).
+// coarse = P^dag fine, by GridStride over (coarse site, component).
 // d_sites: the block_volume sites (of the whole lattice) of every coarse site.
 // A field of g.neighbor is the face of that neighbor term (FoldGeometry), read at its own numbering.
 // -------------------------------------------------------------------------
@@ -146,68 +146,68 @@ __global__ void fold_restrict_kernel(
     FoldGeometry g)
 {
     const int dim = 2 * n;
-    const int index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index >= n_coarse * dim) return;
-    const int X = index / dim;
-    const int k = index % dim;
-    const int c = k / n;
-    const int i = k % n;
-    const int Ls = g.Ls, kept = 12 * Ls;
-    const bool half_lattice = (g.even_odd != WholeLattice);
-    const int sites = fold_fine_sites(g);
-    const int first = blockIdx.y * FoldVectors;
-    const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
-    const size_t fine_reals = floats_per_vector(sites, Ls);
-    const Float* fine = d_fine + first * fine_reals;
-    const Float chirality = (c == 0) ? static_cast<Float>(1.0) : static_cast<Float>(-1.0);
+    for (const size_t index : GridStride(static_cast<size_t>(n_coarse) * dim)) {
+        const int X = index / dim;
+        const int k = index % dim;
+        const int c = k / n;
+        const int i = k % n;
+        const int Ls = g.Ls, kept = 12 * Ls;
+        const bool half_lattice = (g.even_odd != WholeLattice);
+        const int sites = fold_fine_sites(g);
+        const int first = blockIdx.y * FoldVectors;
+        const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
+        const size_t fine_reals = floats_per_vector(sites, Ls);
+        const Float* fine = d_fine + first * fine_reals;
+        const Float chirality = (c == 0) ? static_cast<Float>(1.0) : static_cast<Float>(-1.0);
 
-    Float zr[FoldVectors], zi[FoldVectors];
-    #pragma unroll
-    for (int v = 0; v < FoldVectors; ++v) {
-        zr[v] = 0;
-        zi[v] = 0;
-    }
-    for (int j = 0; j < block_volume; ++j) {
-        const int x = d_sites[static_cast<size_t>(X) * block_volume + j];
-        int at = x;
-        if (half_lattice || g.neighbor >= 0) {
-            int xc[NDim];
-            const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
-            site_to_coords(x, xc, dims);
-            if (half_lattice) {
-                if (((xc[0] + xc[1] + xc[2] + xc[3]) & 1) != g.even_odd) continue;
-                at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
-            }
-            if (g.neighbor >= 0 && !fold_face_site(xc, g, at)) continue;
+        Float zr[FoldVectors], zi[FoldVectors];
+        #pragma unroll
+        for (int v = 0; v < FoldVectors; ++v) {
+            zr[v] = 0;
+            zi[v] = 0;
         }
-        const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept;
+        for (int j = 0; j < block_volume; ++j) {
+            const int x = d_sites[static_cast<size_t>(X) * block_volume + j];
+            int at = x;
+            if (half_lattice || g.neighbor >= 0) {
+                int xc[NDim];
+                const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
+                site_to_coords(x, xc, dims);
+                if (half_lattice) {
+                    if (((xc[0] + xc[1] + xc[2] + xc[3]) & 1) != g.even_odd) continue;
+                    at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
+                }
+                if (g.neighbor >= 0 && !fold_face_site(xc, g, at)) continue;
+            }
+            const Stored* b = d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept;
 
-        // The kept numbers in order: s, spin, color (Ls = 1: the spins 0 and 1 of s = 0,
-        // whose mirrors col[a] are 2 and 3 of the same s; see the top of the file).
-        for (int e = 0; e < kept; e += NComplex) {
-            const int s = e / NSpinor, a = (e % NSpinor) / (NComplex * NColor);
-            const int color = (e % NSpinor) / NComplex % NColor;
-            const Float sign = chirality * fold_pick(g.sign, a);
-            const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
-            const int near_r = aosoa_5d_spinor_idx(color, a, 0, s, Ls, at);
-            const int near_i = aosoa_5d_spinor_idx(color, a, 1, s, Ls, at);
-            const int far_r = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 0, Ls - 1 - s, Ls, at);
-            const int far_i = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 1, Ls - 1 - s, Ls, at);
-            for (int v = 0; v < count; ++v) {
-                // f_s + or - gamma_5 f_(Ls-1-s)
-                const Float* f = fine + v * fine_reals;
-                const Float fr = f[near_r] + sign * f[far_r];
-                const Float fi = f[near_i] + sign * f[far_i];
-                zr[v] += br * fr + bi * fi;
-                zi[v] += br * fi - bi * fr;
+            // The kept numbers in order: s, spin, color (Ls = 1: the spins 0 and 1 of s = 0,
+            // whose mirrors col[a] are 2 and 3 of the same s; see the top of the file).
+            for (int e = 0; e < kept; e += NComplex) {
+                const int s = e / NSpinor, a = (e % NSpinor) / (NComplex * NColor);
+                const int color = (e % NSpinor) / NComplex % NColor;
+                const Float sign = chirality * fold_pick(g.sign, a);
+                const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
+                const int near_r = aosoa_5d_spinor_idx(color, a, 0, s, Ls, at);
+                const int near_i = aosoa_5d_spinor_idx(color, a, 1, s, Ls, at);
+                const int far_r = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 0, Ls - 1 - s, Ls, at);
+                const int far_i = aosoa_5d_spinor_idx(color, fold_pick(g.col, a), 1, Ls - 1 - s, Ls, at);
+                for (int v = 0; v < count; ++v) {
+                    // f_s + or - gamma_5 f_(Ls-1-s)
+                    const Float* f = fine + v * fine_reals;
+                    const Float fr = f[near_r] + sign * f[far_r];
+                    const Float fi = f[near_i] + sign * f[far_i];
+                    zr[v] += br * fr + bi * fi;
+                    zi[v] += br * fi - bi * fr;
+                }
             }
         }
-    }
-    const size_t q = real_part_index(static_cast<size_t>(X) * dim + k);
-    for (int v = 0; v < count; ++v) {
-        Float* coarse = d_coarse + (first + v) * complex_field_reals(n_coarse, dim);
-        coarse[q] = zr[v];
-        coarse[q + WarpSize] = zi[v];
+        const size_t q = real_part_index(static_cast<size_t>(X) * dim + k);
+        for (int v = 0; v < count; ++v) {
+            Float* coarse = d_coarse + (first + v) * complex_field_reals(n_coarse, dim);
+            coarse[q] = zr[v];
+            coarse[q + WarpSize] = zi[v];
+        }
     }
 }
 
@@ -433,7 +433,7 @@ __global__ void fold_restrict_tiled_kernel(
 }
 
 // -------------------------------------------------------------------------
-// fine = P coarse. A thread for each (fine site, s < Ls/2, spin, color), which writes the
+// fine = P coarse, by GridStride over (fine site, s < Ls/2, spin, color); each writes the
 // spinor at s and its mirror at Ls - 1 - s.
 // d_coarse_of: the coarse site of every site of the whole lattice.
 // -------------------------------------------------------------------------
@@ -453,60 +453,60 @@ __global__ void fold_prolong_kernel(
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
 
-    const size_t index = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (index >= static_cast<size_t>(sites) * entries) return;
-    const int at = index / entries, e = index % entries;
-    int x = at;
-    if (half_lattice) {
-        int xc[NDim];
-        const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
-        half_site_to_coords(at, g.even_odd, xc, dims);
-        x = coords_to_site(xc, dims);
-    }
-
-    const int first_vector = blockIdx.y * FoldVectors;
-    const int count = (vectors - first_vector < FoldVectors) ? vectors - first_vector : FoldVectors;
-    const size_t reals = complex_field_reals(n_coarse, dim);
-    const Float* coarse = d_coarse + first_vector * reals;
-    const size_t first = static_cast<size_t>(d_coarse_of[x]) * dim;
-
-    // a_c = sum_i coefficient(c, i) b(i, c), for the two chiralities.
-    Float ar[2][FoldVectors], ai[2][FoldVectors];
-    #pragma unroll
-    for (int c = 0; c < 2; ++c) {
-        #pragma unroll
-        for (int v = 0; v < FoldVectors; ++v) {
-            ar[c][v] = 0;
-            ai[c][v] = 0;
+    for (const size_t index : GridStride(static_cast<size_t>(sites) * entries)) {
+        const int at = index / entries, e = index % entries;
+        int x = at;
+        if (half_lattice) {
+            int xc[NDim];
+            const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
+            half_site_to_coords(at, g.even_odd, xc, dims);
+            x = coords_to_site(xc, dims);
         }
-        for (int i = 0; i < n; ++i) {
-            const size_t q = real_part_index(first + c * n + i);
-            Float br, bi;
-            fold_load_pair(d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept + 2 * e, br, bi);
-            for (int v = 0; v < count; ++v) {
-                const Float cr = coarse[v * reals + q], ci = coarse[v * reals + q + WarpSize];
-                ar[c][v] += cr * br - ci * bi;
-                ai[c][v] += cr * bi + ci * br;
+
+        const int first_vector = blockIdx.y * FoldVectors;
+        const int count = (vectors - first_vector < FoldVectors) ? vectors - first_vector : FoldVectors;
+        const size_t reals = complex_field_reals(n_coarse, dim);
+        const Float* coarse = d_coarse + first_vector * reals;
+        const size_t first = static_cast<size_t>(d_coarse_of[x]) * dim;
+
+        // a_c = sum_i coefficient(c, i) b(i, c), for the two chiralities.
+        Float ar[2][FoldVectors], ai[2][FoldVectors];
+        #pragma unroll
+        for (int c = 0; c < 2; ++c) {
+            #pragma unroll
+            for (int v = 0; v < FoldVectors; ++v) {
+                ar[c][v] = 0;
+                ai[c][v] = 0;
+            }
+            for (int i = 0; i < n; ++i) {
+                const size_t q = real_part_index(first + c * n + i);
+                Float br, bi;
+                fold_load_pair(d_p + ((static_cast<size_t>(x) * n + i) * 2 + c) * kept + 2 * e, br, bi);
+                for (int v = 0; v < count; ++v) {
+                    const Float cr = coarse[v * reals + q], ci = coarse[v * reals + q + WarpSize];
+                    ar[c][v] += cr * br - ci * bi;
+                    ai[c][v] += cr * bi + ci * br;
+                }
             }
         }
-    }
-    const int s = e / 12;
-    const int a = (e % 12) / NColor;
-    const int color = e % NColor;
+        const int s = e / 12;
+        const int a = (e % 12) / NColor;
+        const int color = e % NColor;
 
-    // The mirror: gamma_5 (a_+ - a_-), whose row `to` takes this spin.
-    int to = 0;
-    #pragma unroll
-    for (int row = 0; row < NSpin; ++row) {
-        if (g.col[row] == a) to = row;
-    }
-    const Float sign = fold_pick(g.sign, to);
-    for (int v = 0; v < count; ++v) {
-        Float* fine = d_fine + (first_vector + v) * floats_per_vector(sites, Ls);
-        fine[aosoa_5d_spinor_idx(color, a, 0, s, Ls, at)] = ar[0][v] + ar[1][v];
-        fine[aosoa_5d_spinor_idx(color, a, 1, s, Ls, at)] = ai[0][v] + ai[1][v];
-        fine[aosoa_5d_spinor_idx(color, to, 0, Ls - 1 - s, Ls, at)] = sign * (ar[0][v] - ar[1][v]);
-        fine[aosoa_5d_spinor_idx(color, to, 1, Ls - 1 - s, Ls, at)] = sign * (ai[0][v] - ai[1][v]);
+        // The mirror: gamma_5 (a_+ - a_-), whose row `to` takes this spin.
+        int to = 0;
+        #pragma unroll
+        for (int row = 0; row < NSpin; ++row) {
+            if (g.col[row] == a) to = row;
+        }
+        const Float sign = fold_pick(g.sign, to);
+        for (int v = 0; v < count; ++v) {
+            Float* fine = d_fine + (first_vector + v) * floats_per_vector(sites, Ls);
+            fine[aosoa_5d_spinor_idx(color, a, 0, s, Ls, at)] = ar[0][v] + ar[1][v];
+            fine[aosoa_5d_spinor_idx(color, a, 1, s, Ls, at)] = ai[0][v] + ai[1][v];
+            fine[aosoa_5d_spinor_idx(color, to, 0, Ls - 1 - s, Ls, at)] = sign * (ar[0][v] - ar[1][v]);
+            fine[aosoa_5d_spinor_idx(color, to, 1, Ls - 1 - s, Ls, at)] = sign * (ai[0][v] - ai[1][v]);
+        }
     }
 }
 
@@ -617,7 +617,7 @@ __global__ void fold_prolong_tiled_kernel(
 // -------------------------------------------------------------------------
 // Making P. First the chirality parts (1 +- Gamma_5) v / 2 of the test vectors, as they are
 // kept: vector blockIdx.y of the field d_fine on the whole lattice is test vector
-// first + blockIdx.y. A thread for each (site, s < Ls/2, spin, color).
+// first + blockIdx.y. GridStride over (site, s < Ls/2, spin, color).
 // -------------------------------------------------------------------------
 template <typename Float, typename Stored>
 __global__ void fold_fill_kernel(
@@ -630,21 +630,21 @@ __global__ void fold_fill_kernel(
     const int kept = 12 * Ls;
     const int entries = 6 * Ls;
     const int sites = g.nx * g.ny * g.nz * g.nt;
-    const size_t index = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (index >= static_cast<size_t>(sites) * entries) return;
-    const int x = index / entries, e = index % entries;
-    const int s = e / 12;
-    const int a = (e % 12) / NColor;
-    const int color = e % NColor;
-    const Float* fine = d_fine + blockIdx.y * floats_per_vector(sites, Ls);
-    #pragma unroll
-    for (int ri = 0; ri < NComplex; ++ri) {
-        // (Gamma_5 v)_s = gamma_5 v_(Ls-1-s)
-        const Float near = fine[aosoa_5d_spinor_idx(color, a, ri, s, Ls, x)];
-        const Float far = fold_pick(g.sign, a) * fine[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, x)];
-        Stored* b = d_p + (static_cast<size_t>(x) * n + first + blockIdx.y) * 2 * kept + 2 * e + ri;
-        to_stored(b[0], static_cast<float>(static_cast<Float>(0.5) * (near + far)));
-        to_stored(b[kept], static_cast<float>(static_cast<Float>(0.5) * (near - far)));
+    for (const size_t index : GridStride(static_cast<size_t>(sites) * entries)) {
+        const int x = index / entries, e = index % entries;
+        const int s = e / 12;
+        const int a = (e % 12) / NColor;
+        const int color = e % NColor;
+        const Float* fine = d_fine + blockIdx.y * floats_per_vector(sites, Ls);
+        #pragma unroll
+        for (int ri = 0; ri < NComplex; ++ri) {
+            // (Gamma_5 v)_s = gamma_5 v_(Ls-1-s)
+            const Float near = fine[aosoa_5d_spinor_idx(color, a, ri, s, Ls, x)];
+            const Float far = fold_pick(g.sign, a) * fine[aosoa_5d_spinor_idx(color, fold_pick(g.col, a), ri, Ls - 1 - s, Ls, x)];
+            Stored* b = d_p + (static_cast<size_t>(x) * n + first + blockIdx.y) * 2 * kept + 2 * e + ri;
+            to_stored(b[0], static_cast<float>(static_cast<Float>(0.5) * (near + far)));
+            to_stored(b[kept], static_cast<float>(static_cast<Float>(0.5) * (near - far)));
+        }
     }
 }
 
