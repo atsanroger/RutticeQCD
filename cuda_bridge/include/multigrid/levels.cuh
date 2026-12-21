@@ -14,11 +14,11 @@
 // level_at(q) (coarse_index there) and that + WarpSize of its vector. The local vectors, Q, are complex numbers
 // (re, im) one after the other:
 //
-//   d_q[((S nq + b) bs + k) pd + i],
+//   d_q[((S nq + b) block_volume + k) pd + i],
 //
-// for super-block S, local vector b, the k-th of its bs sites (d_members[S bs + k], a site of
+// for super-block S, local vector b, the k-th of its block_volume sites (d_members[S block_volume + k], a site of
 // the level above, in the order of the global index there) and component i of the pd of a site
-// above; d_owner[x] = S bs + k for the site x above.
+// above; d_owner[x] = S block_volume + k for the site x above.
 
 namespace bridge_cuda {
 
@@ -36,8 +36,8 @@ constexpr int LevelThreads = 256;
 
 // -------------------------------------------------------------------------
 // out = Q^dag v: a warp for each (super-block, local vector), blockIdx.y the vector. The lanes
-// take every WarpSize-th of the bs pd terms, so that a warp reads consecutive entries of Q and
-// of v, and the sums are added across the warp. (A thread for each output summed its bs pd
+// take every WarpSize-th of the block_volume pd terms, so that a warp reads consecutive entries of Q and
+// of v, and the sums are added across the warp. (A thread for each output summed its block_volume pd
 // terms alone: on the last level, with fewer outputs than a block, that was one block on one
 // SM, 1.2 ms a launch on the GPU.)
 // -------------------------------------------------------------------------
@@ -47,18 +47,18 @@ __global__ void level_restrict_kernel(
     const Float* __restrict__ d_v,
     const Float* __restrict__ d_q,
     const unsigned* __restrict__ d_members,
-    int n_blocks, int nq, int bs, int n_parent, int pd)
+    int n_blocks, int nq, int block_volume, int n_parent, int pd)
 {
-    const int t = (blockIdx.x * blockDim.x + threadIdx.x) / WarpSize;
+    const int block_vector = (blockIdx.x * blockDim.x + threadIdx.x) / WarpSize;
     const int lane = threadIdx.x % WarpSize;
-    if (t >= n_blocks * nq) return;
-    const int S = t / nq;
+    if (block_vector >= n_blocks * nq) return;
+    const int S = block_vector / nq;
     const Float* v = d_v + blockIdx.y * level_reals(n_parent, pd);
-    const Float* q = d_q + 2 * static_cast<size_t>(t) * bs * pd;
+    const Float* q = d_q + 2 * static_cast<size_t>(block_vector) * block_volume * pd;
     Float re = 0, im = 0;
-    for (int e = lane; e < bs * pd; e += WarpSize) {
+    for (int e = lane; e < block_volume * pd; e += WarpSize) {
         const int k = e / pd, i = e % pd;
-        const size_t x = d_members[static_cast<size_t>(S) * bs + k];
+        const size_t x = d_members[static_cast<size_t>(S) * block_volume + k];
         const Float a = q[2 * e], b = q[2 * e + 1];
         const size_t at = level_at(x * pd + i);
         const Float xr = v[at], xi = v[at + WarpSize];
@@ -71,7 +71,7 @@ __global__ void level_restrict_kernel(
         im += __shfl_down_sync(0xffffffffu, im, step);
     }
     if (lane == 0) {
-        const size_t at = blockIdx.y * level_reals(n_blocks, nq) + level_at(t);
+        const size_t at = blockIdx.y * level_reals(n_blocks, nq) + level_at(block_vector);
         d_out[at] = re;
         d_out[at + WarpSize] = im;
     }
@@ -87,17 +87,17 @@ __global__ void level_prolong_kernel(
     const Float* __restrict__ d_y,
     const Float* __restrict__ d_q,
     const unsigned* __restrict__ d_owner,
-    int n_blocks, int nq, int bs, int n_parent, int pd, int add)
+    int n_blocks, int nq, int block_volume, int n_parent, int pd, int add)
 {
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= n_parent * pd) return;
     const int x = p / pd, i = p % pd;
     const unsigned o = d_owner[x];
-    const int S = o / bs, k = o % bs;
+    const int S = o / block_volume, k = o % block_volume;
     const Float* y = d_y + blockIdx.y * level_reals(n_blocks, nq);
     Float re = 0, im = 0;
     for (int b = 0; b < nq; ++b) {
-        const Float* q = d_q + 2 * ((static_cast<size_t>(S) * nq + b) * bs * pd + k * pd + i);
+        const Float* q = d_q + 2 * ((static_cast<size_t>(S) * nq + b) * block_volume * pd + k * pd + i);
         const size_t at = level_at(static_cast<size_t>(S) * nq + b);
         const Float yr = y[at], yi = y[at + WarpSize];
         re += q[0] * yr - q[1] * yi;
@@ -114,9 +114,9 @@ __global__ void level_prolong_kernel(
 }
 
 // -------------------------------------------------------------------------
-// Q from n_t test vectors on the level above (d_tests, n_t vectors of a coarse field there), in
+// Q from test_vectors test vectors on the level above (d_tests, test_vectors vectors of a coarse field there), in
 // double precision: a block of LevelThreads threads for each (super-block, half h); local vector
-// h n_t + j is the part of test vector j on the sites of the super-block and on the components
+// h test_vectors + j is the part of test vector j on the sites of the super-block and on the components
 // of half h, made orthogonal to the earlier ones of that half by Gram-Schmidt twice and
 // normalized, or zero if its norm is not above 1e-8 then (as levels.rs).
 // -------------------------------------------------------------------------
@@ -125,13 +125,13 @@ __global__ void level_basis_kernel(
     double* __restrict__ d_q,
     const Float* __restrict__ d_tests,
     const unsigned* __restrict__ d_members,
-    int n_t, int bs, int n_parent, int pd)
+    int test_vectors, int block_volume, int n_parent, int pd)
 {
     __shared__ double sum_r[LevelThreads];
     __shared__ double sum_i[LevelThreads];
     const int tid = threadIdx.x;
     const int S = blockIdx.x / 2, h = blockIdx.x % 2;
-    const int nq = 2 * n_t, len = bs * pd;
+    const int nq = 2 * test_vectors, len = block_volume * pd;
     auto column = [&](int b) { return d_q + 2 * (static_cast<size_t>(S) * nq + b) * len; };
     auto total = [&](double& re, double& im) {
         sum_r[tid] = re;
@@ -149,16 +149,16 @@ __global__ void level_basis_kernel(
         im = sum_i[0];
         __syncthreads();
     };
-    for (int j = 0; j < n_t; ++j) {
-        double* c = column(h * n_t + j);
-        const Float* t = d_tests + j * level_reals(n_parent, pd);
+    for (int j = 0; j < test_vectors; ++j) {
+        double* c = column(h * test_vectors + j);
+        const Float* test = d_tests + j * level_reals(n_parent, pd);
         for (int e = tid; e < len; e += LevelThreads) {
             const int k = e / pd, i = e % pd;
             double re = 0, im = 0;
             if ((i >= pd / 2) == (h == 1)) {
-                const size_t at = level_at(static_cast<size_t>(d_members[static_cast<size_t>(S) * bs + k]) * pd + i);
-                re = t[at];
-                im = t[at + WarpSize];
+                const size_t at = level_at(static_cast<size_t>(d_members[static_cast<size_t>(S) * block_volume + k]) * pd + i);
+                re = test[at];
+                im = test[at + WarpSize];
             }
             c[2 * e] = re;
             c[2 * e + 1] = im;
@@ -166,7 +166,7 @@ __global__ void level_basis_kernel(
         __syncthreads();
         for (int pass = 0; pass < 2; ++pass) {
             for (int b = 0; b < j; ++b) {
-                const double* w = column(h * n_t + b);
+                const double* w = column(h * test_vectors + b);
                 double re = 0, im = 0;
                 for (int e = tid; e < len; e += LevelThreads) {
                     re += w[2 * e] * c[2 * e] + w[2 * e + 1] * c[2 * e + 1];
@@ -205,16 +205,16 @@ __global__ void level_sources_kernel(
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_sites * nq) return;
     const size_t at = blockIdx.y * level_reals(n_sites, nq) + level_at(q);
-    const int t = q / nq, i = q % nq;
-    d_e[at] = (d_color[t] == color && i == static_cast<int>(blockIdx.y)) ? 1 : 0;
+    const int site = q / nq, i = q % nq;
+    d_e[at] = (d_color[site] == color && i == static_cast<int>(blockIdx.y)) ? 1 : 0;
     d_e[at + WarpSize] = 0;
 }
 
 // -------------------------------------------------------------------------
 // The blocks of a level's operator from the response d_r (nq vectors, vector j that to the
 // sources of `color`, level_sources_kernel), in double precision, in the layout of
-// coarse_pass_kernel: the block of site t if t has the color, and its link in direction dir
-// (bit dir of `used`) if the site it comes from (d_neighbor_sites[dir n + t]) has it. A thread for
+// coarse_pass_kernel: the block of a site if it has the color, and its link in direction dir
+// (bit dir of `used`) if the site it comes from (d_neighbor_sites[dir n + site]) has it. A thread for
 // each (site, row), blockIdx.y the column.
 // -------------------------------------------------------------------------
 template <typename Float>
@@ -226,18 +226,18 @@ __global__ void level_probe_kernel(
 {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= n_sites * nq) return;
-    const int t = q / nq, i = q % nq, j = blockIdx.y;
+    const int site = q / nq, i = q % nq, j = blockIdx.y;
     const size_t at = j * level_reals(n_sites, nq) + level_at(q);
     const double re = d_r[at], im = d_r[at + WarpSize];
     const size_t entry = (static_cast<size_t>(i) * nq + j) * 2;
     const size_t matrix = static_cast<size_t>(nq) * nq * 2;
-    if (d_color[t] == color) {
-        d_diag[matrix * t + entry] = re;
-        d_diag[matrix * t + entry + 1] = im;
+    if (d_color[site] == color) {
+        d_diag[matrix * site + entry] = re;
+        d_diag[matrix * site + entry + 1] = im;
     }
     for (int dir = 0; dir < 8; ++dir) {
         if (!((used >> dir) & 1u)) continue;
-        const size_t link = static_cast<size_t>(dir) * n_sites + t;
+        const size_t link = static_cast<size_t>(dir) * n_sites + site;
         if (d_color[d_neighbor_sites[link]] == color) {
             d_links[matrix * link + entry] = re;
             d_links[matrix * link + entry + 1] = im;
@@ -257,7 +257,7 @@ __global__ void level_dense_kernel(
     const int n = n_sites * nq;
     for (const size_t index : GridStride(static_cast<size_t>(n))) {
         const int row = static_cast<int>(index);
-        const int t = row / nq, i = row % nq;
+        const int site = row / nq, i = row % nq;
         const size_t matrix = static_cast<size_t>(nq) * nq * 2;
         double* out = d_dense + 2 * static_cast<size_t>(row) * n;
         for (int c = 0; c < 2 * n; ++c) out[c] = 0;
@@ -267,10 +267,10 @@ __global__ void level_dense_kernel(
                 out[2 * (s * nq + j) + 1] += m[2 * (i * nq + j) + 1];
             }
         };
-        add(d_diag + matrix * t, t);
+        add(d_diag + matrix * site, site);
         for (int dir = 0; dir < 8; ++dir) {
             if (!((used >> dir) & 1u)) continue;
-            const size_t link = static_cast<size_t>(dir) * n_sites + t;
+            const size_t link = static_cast<size_t>(dir) * n_sites + site;
             add(d_links + matrix * link, d_neighbor_sites[link]);
         }
     }

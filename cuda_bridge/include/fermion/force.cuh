@@ -36,25 +36,25 @@ __global__ void hop_force_kernel(
         const int site = static_cast<int>(index);
         int xc[NDim];
         site_to_coords(site, xc, dims);
-        auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int s_slice) {
+        auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int s_5th) {
             #pragma unroll
             for (int s = 0; s < NSpin; ++s)
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c)
                     #pragma unroll
-                    for (int ri = 0; ri < NComplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, s_slice, Ls, site)];
+                    for (int ri = 0; ri < NComplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)];
         };
         for (int mu = 0; mu < NDim; ++mu) {
             double m_r[NColor][NColor] = {{0}}, m_i[NColor][NColor] = {{0}};
-            for (int s_slice = 0; s_slice < Ls; ++s_slice) {
+            for (int s_5th = 0; s_5th < Ls; ++s_5th) {
                 // The forward hop of eta and of gamma5 zeta: U (1 - gamma_mu) w(x + mu), with the
                 // boundary sign (kappa = -1 makes the coefficient of hops +1).
                 double h1[NSpin][NColor][NComplex] = {{{0}}}, h2[NSpin][NColor][NComplex] = {{{0}}};
-                hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_slice, lattice, forward, 1 << mu, &h_eta);
-                hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_slice, lattice, forward, 1 << mu, &h_g5zeta);
+                hops<double, Comm>(h1, d_eta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &h_eta);
+                hops<double, Comm>(h2, d_g5zeta, d_gauge, link_rows, xc, s_5th, lattice, forward, 1 << mu, &h_g5zeta);
                 double z[NSpin][NColor][NComplex], e[NSpin][NColor][NComplex];
-                load(z, d_zeta, s_slice);
-                load(e, d_g5eta, s_slice);
+                load(z, d_zeta, s_5th);
+                load(e, d_g5eta, s_5th);
                 #pragma unroll
                 for (int s = 0; s < NSpin; ++s)
                     #pragma unroll

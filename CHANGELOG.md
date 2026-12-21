@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Names in the CUDA kernels and their Rust callers: `test_vectors` (was `n_t`), `block_volume`
+  (`bs`), `eight_row_tiles` / `sixteen_row_tiles` (`nt`), `out_even_odd` / `in_even_odd`
+  (`out_sites` / `in_sites`), `s_5th` (`s_slice`), and descriptive names for one-letter `t`
+  indices (`index`, `link_index`, `block_vector`, `pair`, `tangent`, ...). The SAP smoother's
+  block color is now the block's checkerboard, (X_0 + X_1 + X_2 + X_3) mod 2 of its block
+  coordinates, to keep it apart from the even/odd parity of sites: `SAPBlockCut::checkerboard`,
+  `sap_keep_checkerboard_kernel`, `bridge_cuda_sap_keep_checkerboard_f32/_f64`, and the
+  `SapBlocks` trait. The machine code of every kernel is the same.
+
 - CUDA face exchange through the host (MPI without NCCL, `LocalComm`): the faces are copied off
   the device and back with `cudaMemcpyAsync` on a stream of their own, into host buffers pinned
   in place once (`cudaHostRegister`), instead of one blocking `cudaMemcpy` per face into

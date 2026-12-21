@@ -68,9 +68,9 @@ __device__ __forceinline__ M3 reunitarize(const M3& m)
 // U <- exp(eps iP) U by the nested Taylor series to order n, then reunitarized.
 __global__ void links_exp_update_kernel(double* __restrict__ u, const double* __restrict__ p, double eps, int n, int vol)
 {
-    for (const size_t t : GridStride(static_cast<size_t>(vol) * 4)) {
-        const int mu = static_cast<int>(t / vol);
-        const size_t x = t % vol;
+    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
+        const int mu = static_cast<int>(link_index / vol);
+        const size_t x = link_index % vol;
         const M3 u0 = load(u, mu, x), h = load(p, mu, x);
         M3 u1 = u0;
         for (int k = 0; k < n; ++k) u1 = add(scale(mul(h, u1), eps / (n - k)), u0);
@@ -81,9 +81,9 @@ __global__ void links_exp_update_kernel(double* __restrict__ u, const double* __
 // out = s TA(m) for every link.
 __global__ void links_ta_kernel(double* __restrict__ out, const double* __restrict__ m, double s, int vol)
 {
-    for (const size_t t : GridStride(static_cast<size_t>(vol) * 4)) {
-        const int mu = static_cast<int>(t / vol);
-        const size_t x = t % vol;
+    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
+        const int mu = static_cast<int>(link_index / vol);
+        const size_t x = link_index % vol;
         store(out, mu, x, scale(traceless_antihermitian(load(m, mu, x)), s));
     }
 }
@@ -91,9 +91,9 @@ __global__ void links_ta_kernel(double* __restrict__ out, const double* __restri
 // out = a b, or a^dag b, link by link.
 __global__ void links_mul_kernel(double* __restrict__ out, const double* __restrict__ a, const double* __restrict__ b, int adjoint_a, int vol)
 {
-    for (const size_t t : GridStride(static_cast<size_t>(vol) * 4)) {
-        const int mu = static_cast<int>(t / vol);
-        const size_t x = t % vol;
+    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * 4)) {
+        const int mu = static_cast<int>(link_index / vol);
+        const size_t x = link_index % vol;
         const M3 ma = load(a, mu, x);
         store(out, mu, x, mul(adjoint_a ? adj(ma) : ma, load(b, mu, x)));
     }
@@ -121,9 +121,9 @@ __device__ __forceinline__ M3 walk(const double* u, size_t x, const int* dirs, c
 // c_plaq) and of the 1 x 2 rectangles (c_rect), the paths of staple_paths of gauge_action.rs.
 __global__ void gauge_force_kernel(double* __restrict__ f, const double* __restrict__ u, double beta, double c_plaq, double c_rect, StoutGeometry g)
 {
-    for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
-        const int mu = static_cast<int>(t / g.vol);
-        const size_t here = t % g.vol, x = extended(here, g);
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+        const int mu = static_cast<int>(link_index / g.vol);
+        const size_t here = link_index % g.vol, x = extended(here, g);
         M3 sigma = m3_zero();
         for (int nu = 0; nu < 4; ++nu) {
             if (nu == mu) continue;

@@ -24,7 +24,7 @@ pub trait LevelReal: DeviceReal {
         members: *const u32,
         n_blocks: i32,
         nq: i32,
-        bs: i32,
+        block_volume: i32,
         n_parent: i32,
         pd: i32,
         vectors: i32,
@@ -36,7 +36,7 @@ pub trait LevelReal: DeviceReal {
         owner: *const u32,
         n_blocks: i32,
         nq: i32,
-        bs: i32,
+        block_volume: i32,
         n_parent: i32,
         pd: i32,
         add: i32,
@@ -47,8 +47,8 @@ pub trait LevelReal: DeviceReal {
         tests: *const Self,
         members: *const u32,
         n_blocks: i32,
-        n_t: i32,
-        bs: i32,
+        test_vectors: i32,
+        block_volume: i32,
         n_parent: i32,
         pd: i32,
     );
@@ -159,7 +159,7 @@ macro_rules! level_real {
                 members: *const u32,
                 n_blocks: i32,
                 nq: i32,
-                bs: i32,
+                block_volume: i32,
                 n_parent: i32,
                 pd: i32,
                 vectors: i32,
@@ -172,7 +172,7 @@ macro_rules! level_real {
                 owner: *const u32,
                 n_blocks: i32,
                 nq: i32,
-                bs: i32,
+                block_volume: i32,
                 n_parent: i32,
                 pd: i32,
                 add: i32,
@@ -184,8 +184,8 @@ macro_rules! level_real {
                 tests: *const $t,
                 members: *const u32,
                 n_blocks: i32,
-                n_t: i32,
-                bs: i32,
+                test_vectors: i32,
+                block_volume: i32,
                 n_parent: i32,
                 pd: i32,
                 stream: *mut c_void,
@@ -221,13 +221,23 @@ macro_rules! level_real {
                 members: *const u32,
                 n_blocks: i32,
                 nq: i32,
-                bs: i32,
+                block_volume: i32,
                 n_parent: i32,
                 pd: i32,
                 vectors: i32,
             ) {
                 $restrict(
-                    out, v, q, members, n_blocks, nq, bs, n_parent, pd, vectors, STREAM,
+                    out,
+                    v,
+                    q,
+                    members,
+                    n_blocks,
+                    nq,
+                    block_volume,
+                    n_parent,
+                    pd,
+                    vectors,
+                    STREAM,
                 )
             }
             unsafe fn level_prolong(
@@ -237,14 +247,25 @@ macro_rules! level_real {
                 owner: *const u32,
                 n_blocks: i32,
                 nq: i32,
-                bs: i32,
+                block_volume: i32,
                 n_parent: i32,
                 pd: i32,
                 add: i32,
                 vectors: i32,
             ) {
                 $prolong(
-                    out, y, q, owner, n_blocks, nq, bs, n_parent, pd, add, vectors, STREAM,
+                    out,
+                    y,
+                    q,
+                    owner,
+                    n_blocks,
+                    nq,
+                    block_volume,
+                    n_parent,
+                    pd,
+                    add,
+                    vectors,
+                    STREAM,
                 )
             }
             unsafe fn level_basis(
@@ -252,12 +273,22 @@ macro_rules! level_real {
                 tests: *const Self,
                 members: *const u32,
                 n_blocks: i32,
-                n_t: i32,
-                bs: i32,
+                test_vectors: i32,
+                block_volume: i32,
                 n_parent: i32,
                 pd: i32,
             ) {
-                $basis(q, tests, members, n_blocks, n_t, bs, n_parent, pd, STREAM)
+                $basis(
+                    q,
+                    tests,
+                    members,
+                    n_blocks,
+                    test_vectors,
+                    block_volume,
+                    n_parent,
+                    pd,
+                    STREAM,
+                )
             }
             unsafe fn coarse_adjoint(
                 out: *mut Self,
@@ -540,7 +571,7 @@ struct Level<T> {
     /// Super-blocks, their local vectors, and the sites of the level above in each.
     blocks: usize,
     nq: usize,
-    bs: usize,
+    block_volume: usize,
     /// Sites of the level above, and their complex numbers.
     parent_sites: usize,
     pd: usize,
@@ -567,28 +598,28 @@ impl<T: LevelReal> Level<T> {
             parent.comm.clone(),
         );
         let blocks = lat.num_sites();
-        let bs = super_block.pow(ND as u32);
+        let block_volume = super_block.pow(ND as u32);
         // The sites of every super-block in the order of their global index above.
-        let mut sites: Vec<Vec<(usize, usize)>> = vec![Vec::with_capacity(bs); blocks];
+        let mut sites: Vec<Vec<(usize, usize)>> = vec![Vec::with_capacity(block_volume); blocks];
         for x in 0..parent.num_sites() {
             let c = parent.coords(x);
             sites[lat.site(c.map(|v| v / super_block))]
                 .push((site_index(&parent.global_coords(x), &parent.global), x));
         }
-        let mut members = vec![0u32; blocks * bs];
+        let mut members = vec![0u32; blocks * block_volume];
         let mut owner = vec![0u32; parent.num_sites()];
         for (s, list) in sites.iter_mut().enumerate() {
             list.sort_unstable();
-            assert_eq!(list.len(), bs);
+            assert_eq!(list.len(), block_volume);
             for (k, &(_, x)) in list.iter().enumerate() {
-                members[s * bs + k] = x as u32;
-                owner[x] = (s * bs + k) as u32;
+                members[s * block_volume + k] = x as u32;
+                owner[x] = (s * block_volume + k) as u32;
             }
         }
         let nq = 2 * tests.vectors;
         let members = DeviceTable::from_host(&members)?;
-        let q64 = DeviceBuffer::<f64>::zeros(2 * blocks * nq * bs * pd)?;
-        crate::solver::preconditioner::multigrid::count::level_basis(blocks, bs * pd, nq);
+        let q64 = DeviceBuffer::<f64>::zeros(2 * blocks * nq * block_volume * pd)?;
+        crate::solver::preconditioner::multigrid::count::level_basis(blocks, block_volume * pd, nq);
         // SAFETY: the local vectors of every super-block, the test vectors on the sites above,
         // and a table of the sites of every super-block.
         unsafe {
@@ -598,7 +629,7 @@ impl<T: LevelReal> Level<T> {
                 members.ptr,
                 blocks as i32,
                 tests.vectors as i32,
-                bs as i32,
+                block_volume as i32,
                 parent.num_sites() as i32,
                 pd as i32,
             );
@@ -612,7 +643,7 @@ impl<T: LevelReal> Level<T> {
             owner: DeviceTable::from_host(&owner)?,
             blocks,
             nq,
-            bs,
+            block_volume,
             parent_sites: parent.num_sites(),
             pd,
         })
@@ -645,7 +676,7 @@ impl<T: LevelReal> Level<T> {
                 self.members.ptr,
                 self.blocks as i32,
                 self.nq as i32,
-                self.bs as i32,
+                self.block_volume as i32,
                 self.parent_sites as i32,
                 self.pd as i32,
                 v.vectors as i32,
@@ -668,7 +699,7 @@ impl<T: LevelReal> Level<T> {
                 self.owner.ptr,
                 self.blocks as i32,
                 self.nq as i32,
-                self.bs as i32,
+                self.block_volume as i32,
                 self.parent_sites as i32,
                 self.pd as i32,
                 i32::from(add),

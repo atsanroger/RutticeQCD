@@ -188,7 +188,7 @@ pub trait DeviceReal:
         b5: f64,
         c5: f64,
         dagger: i32,
-        out_sites: i32,
+        out_even_odd: i32,
         vectors: i32,
     );
     unsafe fn mdwf_fifth(
@@ -216,7 +216,7 @@ pub trait DeviceReal:
         b5: f64,
         c5: f64,
         dagger: i32,
-        out_sites: i32,
+        out_even_odd: i32,
         vectors: i32,
     ) -> bool;
     unsafe fn fifth_gemm(
@@ -362,7 +362,7 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
                 stream: *mut c_void,
             );
@@ -391,7 +391,7 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
                 stream: *mut c_void,
             ) -> i32;
@@ -572,12 +572,24 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
             ) {
                 $hop(
-                    out, inp, gauge, from, clover, geometry, kappa, mass, b5, c5, dagger,
-                    out_sites, vectors, STREAM,
+                    out,
+                    inp,
+                    gauge,
+                    from,
+                    clover,
+                    geometry,
+                    kappa,
+                    mass,
+                    b5,
+                    c5,
+                    dagger,
+                    out_even_odd,
+                    vectors,
+                    STREAM,
                 )
             }
             unsafe fn mdwf_fifth(
@@ -606,12 +618,23 @@ macro_rules! device_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
             ) -> bool {
                 $hop_gemm(
-                    out, inp, gauge, from, matrix, geometry, mass, b5, c5, dagger, out_sites,
-                    vectors, STREAM,
+                    out,
+                    inp,
+                    gauge,
+                    from,
+                    matrix,
+                    geometry,
+                    mass,
+                    b5,
+                    c5,
+                    dagger,
+                    out_even_odd,
+                    vectors,
+                    STREAM,
                 ) != 0
             }
             unsafe fn fifth_gemm(

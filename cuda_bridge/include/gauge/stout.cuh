@@ -348,9 +348,9 @@ __device__ __forceinline__ M3 staples(const double* u, int mu, size_t x, const S
 // v = exp(iQ) U for every link (site, direction), by GridStride.
 __global__ void stout_step_kernel(double* __restrict__ v, const double* __restrict__ u, StoutGeometry g)
 {
-    for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
-        const int mu = static_cast<int>(t / g.vol);
-        const size_t here = t % g.vol, x = extended(here, g);
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+        const int mu = static_cast<int>(link_index / g.vol);
+        const size_t here = link_index % g.vol, x = extended(here, g);
         const M3 link = load(u, mu, x);
         const StoutExp e(staples(u, mu, x, g), link);
         store(v, mu, here, mul(e.exp(), link));
@@ -363,9 +363,9 @@ __global__ void stout_chain_local_kernel(
     double* __restrict__ sigma, double* __restrict__ itheta, const double* __restrict__ sigma_prime,
     const double* __restrict__ u, StoutGeometry g)
 {
-    for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
-        const int mu = static_cast<int>(t / g.vol);
-        const size_t here = t % g.vol, x = extended(here, g);
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+        const int mu = static_cast<int>(link_index / g.vol);
+        const size_t here = link_index % g.vol, x = extended(here, g);
         const M3 link = load(u, mu, x), c = staples(u, mu, x, g), s = load(sigma_prime, mu, here);
         const StoutExp e(c, link);
         const M3 lambda = e.lambda(s, link);
@@ -380,9 +380,9 @@ __global__ void stout_chain_staples_kernel(
     double* __restrict__ sigma, const double* __restrict__ u, const double* __restrict__ itheta,
     StoutGeometry g)
 {
-    for (const size_t t : GridStride(static_cast<size_t>(g.vol) * 4)) {
-        const int mu = static_cast<int>(t / g.vol);
-        const size_t here = t % g.vol, x = extended(here, g);
+    for (const size_t link_index : GridStride(static_cast<size_t>(g.vol) * 4)) {
+        const int mu = static_cast<int>(link_index / g.vol);
+        const size_t here = link_index % g.vol, x = extended(here, g);
         M3 acc = load(sigma, mu, here);
         for (int nu = 0; nu < 4; ++nu) {
             if (nu == mu) continue;

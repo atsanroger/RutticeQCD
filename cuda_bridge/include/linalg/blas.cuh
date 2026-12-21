@@ -183,9 +183,9 @@ __global__ void blas_gram_kernel(double* __restrict__ block_sums, const Float* _
     }
     __syncthreads();
     if (threadIdx.x < NQ) {
-        double t = 0.0;
-        for (int w = 0; w < WARPS; ++w) t += s[w][threadIdx.x];
-        block_sums[(static_cast<size_t>(tile) * NQ + threadIdx.x) * per + b] = t;
+        double block_total = 0.0;
+        for (int w = 0; w < WARPS; ++w) block_total += s[w][threadIdx.x];
+        block_sums[(static_cast<size_t>(tile) * NQ + threadIdx.x) * per + b] = block_total;
     }
 }
 

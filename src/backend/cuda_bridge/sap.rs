@@ -27,39 +27,39 @@ pub trait SapReal: Sized + Copy + 'static {
         vectors: i32,
         cut: *const i32,
     );
-    /// `bridge_cuda_sap_keep_color`.
+    /// `bridge_cuda_sap_keep_checkerboard`.
     ///
     /// # Safety
     /// `v` a field of `vectors` vectors on `sites` sites; the tables those of its blocks.
-    unsafe fn keep_color(
+    unsafe fn keep_checkerboard(
         v: *mut Self,
-        blocks: *const u32,
+        checkerboard_of_block: *const u32,
         block_of: *const u32,
         sites: i32,
         vectors: i32,
-        c: i32,
+        checkerboard: i32,
     );
     /// `bridge_cuda_sap_alpha`.
     ///
     /// # Safety
-    /// As `keep_color`; `alpha` two numbers for every block and vector.
+    /// As `keep_checkerboard`; `alpha` two numbers for every block and vector.
     #[allow(clippy::too_many_arguments)]
     unsafe fn alpha(
         alpha: *mut f64,
         p: *const Self,
         r: *const Self,
-        blocks: *const u32,
+        checkerboard_of_block: *const u32,
         block_sites: *const u32,
         n_blocks: i32,
         block_volume: i32,
         sites: i32,
         vectors: i32,
-        c: i32,
+        checkerboard: i32,
     );
     /// `bridge_cuda_sap_update`.
     ///
     /// # Safety
-    /// As `keep_color`, three distinct fields; `alpha` as `alpha` made it.
+    /// As `keep_checkerboard`, three distinct fields; `alpha` as `alpha` made it.
     #[allow(clippy::too_many_arguments)]
     unsafe fn update(
         e: *mut Self,
@@ -90,24 +90,24 @@ macro_rules! sap_real {
             );
             fn $keep(
                 v: *mut $t,
-                blocks: *const u32,
+                checkerboard_of_block: *const u32,
                 block_of: *const u32,
                 sites: i32,
                 vectors: i32,
-                c: i32,
+                checkerboard: i32,
                 stream: *mut c_void,
             );
             fn $alpha(
                 alpha: *mut f64,
                 p: *const $t,
                 r: *const $t,
-                blocks: *const u32,
+                checkerboard_of_block: *const u32,
                 block_sites: *const u32,
                 n_blocks: i32,
                 block_volume: i32,
                 sites: i32,
                 vectors: i32,
-                c: i32,
+                checkerboard: i32,
                 stream: *mut c_void,
             );
             fn $update(
@@ -138,39 +138,47 @@ macro_rules! sap_real {
                     out, inp, gauge, from, clover, geometry, kappa, 0, vectors, cut, STREAM,
                 )
             }
-            unsafe fn keep_color(
+            unsafe fn keep_checkerboard(
                 v: *mut $t,
-                blocks: *const u32,
+                checkerboard_of_block: *const u32,
                 block_of: *const u32,
                 sites: i32,
                 vectors: i32,
-                c: i32,
+                checkerboard: i32,
             ) {
-                $keep(v, blocks, block_of, sites, vectors, c, STREAM)
+                $keep(
+                    v,
+                    checkerboard_of_block,
+                    block_of,
+                    sites,
+                    vectors,
+                    checkerboard,
+                    STREAM,
+                )
             }
             unsafe fn alpha(
                 alpha: *mut f64,
                 p: *const $t,
                 r: *const $t,
-                blocks: *const u32,
+                checkerboard_of_block: *const u32,
                 block_sites: *const u32,
                 n_blocks: i32,
                 block_volume: i32,
                 sites: i32,
                 vectors: i32,
-                c: i32,
+                checkerboard: i32,
             ) {
                 $alpha(
                     alpha,
                     p,
                     r,
-                    blocks,
+                    checkerboard_of_block,
                     block_sites,
                     n_blocks,
                     block_volume,
                     sites,
                     vectors,
-                    c,
+                    checkerboard,
                     STREAM,
                 )
             }
@@ -189,15 +197,15 @@ macro_rules! sap_real {
     };
 }
 
-sap_real!(f32: bridge_cuda_hop_block_f32, bridge_cuda_sap_keep_color_f32,
+sap_real!(f32: bridge_cuda_hop_block_f32, bridge_cuda_sap_keep_checkerboard_f32,
     bridge_cuda_sap_alpha_f32, bridge_cuda_sap_update_f32);
-sap_real!(f64: bridge_cuda_hop_block_f64, bridge_cuda_sap_keep_color_f64,
+sap_real!(f64: bridge_cuda_hop_block_f64, bridge_cuda_sap_keep_checkerboard_f64,
     bridge_cuda_sap_alpha_f64, bridge_cuda_sap_update_f64);
 
 /// The block operator a four-dimensional operator on the device gives SAP.
 pub trait BlockOperator<T: DeviceReal>: FermionOp<DeviceSpinor<T>> {
-    /// `out = D_c inp`: D without the hops that leave a block, on the blocks `cut` keeps
-    /// (extent[4], color, shift: `SAPBlockCut` of `fermion/hops.cuh`), zero on the others.
+    /// `out = D_b inp`: D without the hops that leave a block, on the blocks `cut` keeps
+    /// (extent[4], checkerboard, shift: `SAPBlockCut` of `fermion/hops.cuh`), zero on the others.
     fn block_mult(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>, cut: &[i32; 6]);
 }
 
@@ -205,15 +213,15 @@ pub trait BlockOperator<T: DeviceReal>: FermionOp<DeviceSpinor<T>> {
 pub struct DeviceBlocks<'a, O: BlockOperator<T>, T: DeviceReal> {
     op: &'a O,
     work: O::Work,
-    /// The color of every block, its sites, and the block of every site.
-    colors: DeviceTable,
+    /// The checkerboard of every block, its sites, and the block of every site.
+    checkerboard_of_block: DeviceTable,
     block_sites: DeviceTable,
     block_of: DeviceTable,
     n_blocks: usize,
     block_volume: usize,
     sites: usize,
     extent: [i32; ND],
-    /// The parity of the block coordinates of the origin of this process.
+    /// The checkerboard of the block at the origin of this process.
     shift: i32,
     /// α of every block and vector.
     alpha: Option<DeviceBuffer<f64>>,
@@ -222,11 +230,11 @@ pub struct DeviceBlocks<'a, O: BlockOperator<T>, T: DeviceReal> {
 impl<'a, O: BlockOperator<T>, T: DeviceReal> DeviceBlocks<'a, O, T> {
     pub fn new(op: &'a O, agg: &Arc<Aggregation>) -> Result<Self, CudaError> {
         let (fine, coarse) = (agg.fine_lattice(), agg.coarse_lattice());
-        let colors: Vec<u32> = (0..coarse.num_sites())
-            .map(|c| (coarse.global_coords(c).iter().sum::<usize>() % 2) as u32)
+        let checkerboard_of_block: Vec<u32> = (0..coarse.num_sites())
+            .map(|block| (coarse.global_coords(block).iter().sum::<usize>() % 2) as u32)
             .collect();
         let block_sites: Vec<u32> = (0..coarse.num_sites())
-            .flat_map(|c| agg.fine_sites(c).iter().copied())
+            .flat_map(|block| agg.fine_sites(block).iter().copied())
             .collect();
         let block_of: Vec<u32> = (0..fine.num_sites())
             .map(|x| agg.coarse_site(x) as u32)
@@ -237,7 +245,7 @@ impl<'a, O: BlockOperator<T>, T: DeviceReal> DeviceBlocks<'a, O, T> {
         Ok(Self {
             op,
             work: op.work(),
-            colors: DeviceTable::from_host(&colors)?,
+            checkerboard_of_block: DeviceTable::from_host(&checkerboard_of_block)?,
             block_sites: DeviceTable::from_host(&block_sites)?,
             block_of: DeviceTable::from_host(&block_of)?,
             n_blocks: coarse.num_sites(),
@@ -255,35 +263,35 @@ impl<'a, O: BlockOperator<T>, T: DeviceReal> DeviceBlocks<'a, O, T> {
 }
 
 impl<O: BlockOperator<T>, T: DeviceReal> SapBlocks<DeviceSpinor<T>> for DeviceBlocks<'_, O, T> {
-    fn block_mult(&mut self, c: u8, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
+    fn block_mult(&mut self, checkerboard: u8, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
         self.check(inp);
         let e = self.extent;
         self.op.block_mult(
             out,
             inp,
-            &[e[0], e[1], e[2], e[3], i32::from(c), self.shift],
+            &[e[0], e[1], e[2], e[3], i32::from(checkerboard), self.shift],
         );
     }
 
-    fn keep_color(&mut self, c: u8, v: &mut DeviceSpinor<T>) {
+    fn keep_checkerboard(&mut self, checkerboard: u8, v: &mut DeviceSpinor<T>) {
         self.check(v);
         crate::meter::vector(v.lattice() * v.vectors, std::mem::size_of::<T>(), 0.0, 1.0);
         // SAFETY: a field of this lattice and the tables of its blocks.
         unsafe {
-            T::keep_color(
+            T::keep_checkerboard(
                 v.data.ptr,
-                self.colors.ptr,
+                self.checkerboard_of_block.ptr,
                 self.block_of.ptr,
                 self.sites as i32,
                 v.vectors as i32,
-                i32::from(c),
+                i32::from(checkerboard),
             );
         }
     }
 
     fn step(
         &mut self,
-        c: u8,
+        checkerboard: u8,
         e: &mut DeviceSpinor<T>,
         r: &mut DeviceSpinor<T>,
         p: &DeviceSpinor<T>,
@@ -306,13 +314,13 @@ impl<O: BlockOperator<T>, T: DeviceReal> SapBlocks<DeviceSpinor<T>> for DeviceBl
                 alpha.ptr,
                 p.data.ptr,
                 r.data.ptr,
-                self.colors.ptr,
+                self.checkerboard_of_block.ptr,
                 self.block_sites.ptr,
                 self.n_blocks as i32,
                 self.block_volume as i32,
                 self.sites as i32,
                 nv as i32,
-                i32::from(c),
+                i32::from(checkerboard),
             );
             T::update(
                 e.data.ptr,

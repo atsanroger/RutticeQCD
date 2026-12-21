@@ -346,7 +346,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     }
 
     const int site_in_block = threadIdx.x;
-    const int s_slice = threadIdx.y;
+    const int s_5th = threadIdx.y;
     constexpr bool half_lattice = (Index == SiteIndex::EvenOdd);
     const int sites = (half_lattice ? dims[0] / 2 : dims[0]) * dims[1] * dims[2] * dims[3];
     // The site's place among the sites of the launch: all sites, or the boundary list.
@@ -374,16 +374,16 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
             // kappa 1/2 as a constant, so that the compiler multiplies by it at compile time.
             coefficients.kappa = static_cast<Float>(0.5);
             if constexpr (ComputedSites == BoundarySites) {
-                hops<Float, true, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients,
+                hops<Float, true, Index>(site_out, d_in, d_gauge, link_rows, xc, s_5th, lattice, coefficients,
                                          0xFF, &info, blockIdx.y);
             } else if (has_site) {
-                hops<Float, false, Index>(site_out, d_in, d_gauge, link_rows, xc, s_slice, lattice, coefficients);
+                hops<Float, false, Index>(site_out, d_in, d_gauge, link_rows, xc, s_5th, lattice, coefficients);
             }
         }
         // The upper two spin components are row 2 s, the lower two row 2 s + 1.
         #pragma unroll
         for (int k = 0; k < NSpinor; ++k) {
-            const int row = 2 * s_slice + k / NSpinorHalf, column = (k % NSpinorHalf) * sites_in_block + site_in_block;
+            const int row = 2 * s_5th + k / NSpinorHalf, column = (k % NSpinorHalf) * sites_in_block + site_in_block;
             tile[row * width + (column ^ (8 * (row & 1)))] = (&site_out[0][0][0])[k];
         }
     }
@@ -391,7 +391,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     // none: the warps of the product write the columns of other threads.
     int* column_site = reinterpret_cast<int*>(m_shared + 8 * EightRowTiles * m_shared_row_stride);
     if constexpr (sizeof(Float) == 8 && ComputedSites != AllSites) {
-        if (s_slice == 0) column_site[site_in_block] = has_site ? site : -1;
+        if (s_5th == 0) column_site[site_in_block] = has_site ? site : -1;
     }
     __syncthreads();
 
@@ -452,15 +452,15 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         if (d_from != nullptr && has_site) {
             #pragma unroll
             for (int comp = 0; comp < NSpinorHalf; ++comp) {
-                from_upper[comp] = d_from[in_field(2 * s_slice, comp, site)];
-                from_lower[comp] = d_from[in_field(2 * s_slice + 1, comp, site)];
+                from_upper[comp] = d_from[in_field(2 * s_5th, comp, site)];
+                from_lower[comp] = d_from[in_field(2 * s_5th + 1, comp, site)];
             }
         }
         Float upper[NSpinorHalf], lower[NSpinorHalf];
         #pragma unroll
         for (int comp = 0; comp < NSpinorHalf; ++comp) { upper[comp] = 0; lower[comp] = 0; }
         for (int k = 0; k < rows; ++k) {
-            const Float m_upper = m_shared[(2 * s_slice) * m_row_stride + k], m_lower = m_shared[(2 * s_slice + 1) * m_row_stride + k];
+            const Float m_upper = m_shared[(2 * s_5th) * m_row_stride + k], m_lower = m_shared[(2 * s_5th + 1) * m_row_stride + k];
             // With sites_in_block a multiple of 16 the swizzle flips bit 3 of site_in_block only:
             // (comp * sites_in_block + site_in_block) ^ 8 = comp * sites_in_block + (site_in_block ^ 8).
             // A fixed SitesInBlock then makes comp * sites_in_block an immediate offset of the load.
@@ -478,8 +478,8 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         if (has_site) {
             #pragma unroll
             for (int comp = 0; comp < NSpinorHalf; ++comp) {
-                const int upper_index = in_field(2 * s_slice, comp, site);
-                const int lower_index = in_field(2 * s_slice + 1, comp, site);
+                const int upper_index = in_field(2 * s_5th, comp, site);
+                const int lower_index = in_field(2 * s_5th + 1, comp, site);
                 d_out[upper_index] = (d_from != nullptr) ? from_upper[comp] - upper[comp] : upper[comp];
                 d_out[lower_index] = (d_from != nullptr) ? from_lower[comp] - lower[comp] : lower[comp];
             }

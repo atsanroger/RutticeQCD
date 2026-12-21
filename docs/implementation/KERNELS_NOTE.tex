@@ -643,16 +643,17 @@ fermions, the clover term $T$ and the hops at $\kappa$ for clover fermions.
 
 SAP (\code{multigrid/sap.rs}) is written once; on the device the parts that touch the fields are
 three kernels and an instance of the hop kernel. The blocks are the aggregates; block $X$ with
-block coordinates $(X_0,\dots,X_3)$ on the whole lattice has color $\sum_\mu X_\mu \bmod 2$, so
-that blocks of one color do not touch. A cycle, for each color $c$:
+block coordinates $(X_0,\dots,X_3)$ on the whole lattice lies on checkerboard
+$\sum_\mu X_\mu \bmod 2$, so that blocks of one checkerboard do not touch. A cycle, for each
+checkerboard $b$:
 \begin{align}
-e &= 0,\qquad r \leftarrow r\ \text{on the blocks of color } c,\ 0\ \text{elsewhere},\\
-\text{repeat } n \text{ times:}\quad p &= D_c\,r,\quad
+e &= 0,\qquad r \leftarrow r\ \text{on the blocks of checkerboard } b,\ 0\ \text{elsewhere},\\
+\text{repeat } n \text{ times:}\quad p &= D_b\,r,\quad
 \alpha_X = \frac{\langle p,r\rangle_X}{\langle p,p\rangle_X},\quad e \mathrel{+}= \alpha_X r,\quad
 r \mathrel{-}= \alpha_X p,\\
 x &\mathrel{+}= e,\qquad r = b - Dx,
 \end{align}
-$D_c$ being $D$ without the neighbor terms that leave a block, on the blocks of color $c$, and
+$D_b$ being $D$ without the neighbor terms that leave a block, on the blocks of checkerboard $b$, and
 $\langle\cdot,\cdot\rangle_X$ the inner product over the sites of block $X$ (one vector at a time).
 $\alpha_X$ minimizes $|r-\alpha p|^2$ on the block:
 \begin{equation}
@@ -661,17 +662,17 @@ $\alpha_X$ minimizes $|r-\alpha p|^2$ on the block:
 \end{equation}
 
 \paragraph{The block operator: \code{hop\_kernel} with \code{SAPBlock}.} A \code{SAPBlockCut} gives the
-block extents $b_\mu$, the color, and the parity of the block coordinates of the process's
-origin. At site $x$ the forward neighbor term in direction $\mu$ leaves the block when
-$x_\mu \bmod b_\mu = b_\mu-1$, the backward one when $x_\mu \bmod b_\mu = 0$; those bits are taken
-out of the mask of neighbor terms (bit $\mu$ forward, bit $4+\mu$ backward), and a site of the other color
-writes zero. The rest is the kernel as it is: $\psi - H_{-\kappa}\psi$ for Wilson, $T\psi + H\psi$ for
+block extents $\ell_\mu$, the checkerboard $b$ (\code{checkerboard}), and that of the block at
+the process's origin (\code{shift}). At site $x$ the forward neighbor term in direction $\mu$ leaves the block when
+$x_\mu \bmod \ell_\mu = \ell_\mu-1$, the backward one when $x_\mu \bmod \ell_\mu = 0$; those bits are taken
+out of the mask of neighbor terms (bit $\mu$ forward, bit $4+\mu$ backward), and a site in a block of the other
+checkerboard writes zero. The rest is the kernel as it is: $\psi - H_{-\kappa}\psi$ for Wilson, $T\psi + H\psi$ for
 clover. \code{SAPBlock} is a template parameter: with the mask known only at run time in every
 instance, the Wilson operator in single precision took 40\% longer (the compiler no longer drops
 the tests of the eight neighbor terms).
 
 \paragraph{\code{sap\_alpha\_kernel}.} One CUDA block of 128 threads for each (block, vector); a
-block of the other color writes $\alpha=0$. Thread $t$ adds sites $t, t+128,\dots$ of the block in
+block of the other checkerboard writes $\alpha=0$. Thread $t$ adds sites $t, t+128,\dots$ of the block in
 double precision, then a fixed tree over the threads in shared memory:
 \begin{equation}
 s_t \leftarrow s_t + s_{t+h},\qquad h = 64, 32, \dots, 1,
@@ -681,10 +682,10 @@ $\mathrm{Im}\langle p,r\rangle$, $\langle p,p\rangle$.
 
 \paragraph{\code{sap\_update\_kernel}.} A grid-stride loop over (site, vector): $\alpha$ of the
 site's block, then $e \mathrel{+}= \alpha r$ and $r \mathrel{-}= \alpha p$ in one pass, $r$ read once
-(five reals read or written for each). \code{sap\_keep\_color\_kernel} zeroes the sites of the
-other color.
+(five reals read or written for each). \code{sap\_keep\_checkerboard\_kernel} zeroes the sites
+of the blocks of the other checkerboard.
 
-On several processes a block lies within a process, so $D_c$ and the block sums need no
+On several processes a block lies within a process, so $D_b$ and the block sums need no
 exchange; only $r=b-Dx$ does, through the operator's face exchanges. The device SAP agrees with the CPU's
 to $10^{-15}$ (Wilson, clover, one vector and three).
 

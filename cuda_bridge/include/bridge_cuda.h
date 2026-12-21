@@ -45,7 +45,7 @@ void bridge_cuda_mdwf_dslash_1pass_f64(
 // The parts of the MDWF operator (fermion/mdwf.cuh): the plain operator, Dirac representation.
 
 // out = H (b - c Y) in, or with H^dag (fermion/hops.cuh): on the whole lattice
-// (out_sites < 0), or out on the even or the odd sites (out_sites) and in on the others. The
+// (out_even_odd < 0), or out on the even or the odd sites (out_even_odd) and in on the others. The
 // hop between the parities of the Wilson and clover operators (Ls = 1, b = 1, c = 0) and of
 // the domain-wall operator (kappa = 1/2, its b and c). With d_from not null, d_from - that;
 // with d_clover not null as well (Ls = 1), T d_from + H in, T the clover blocks of d_clover:
@@ -53,11 +53,11 @@ void bridge_cuda_mdwf_dslash_1pass_f64(
 void bridge_cuda_hop_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int out_sites, int vectors, cudaStream_t stream
+    int dagger, int out_even_odd, int vectors, cudaStream_t stream
 );
 
-// The four-dimensional operator on the blocks of one color (fermion/hops.cuh, SAPBlockCut; cut:
-// extent[NDim], color, shift): out = d_from - H in at kappa, or with the clover blocks d_clover
+// The four-dimensional operator on the blocks of one checkerboard (fermion/hops.cuh, SAPBlockCut;
+// cut: extent[NDim], checkerboard, shift): out = d_from - H in at kappa, or with the clover blocks d_clover
 // T d_from + H in, on those blocks with the neighbor terms that stay inside them; zero elsewhere. The
 // block operator of the Schwarz smoother (multigrid/sap.cuh).
 void bridge_cuda_hop_block_f32(
@@ -70,20 +70,20 @@ void bridge_cuda_hop_block_f64(
     cudaStream_t stream);
 
 // The Schwarz smoother (multigrid/sap.cuh), four-dimensional fields of `vectors` vectors on
-// `sites` sites: v = 0 outside the blocks of color c; alpha = <p, r> / <p, p> of every block
-// of color c and vector (0 for the others), in double precision; e += alpha r, r -= alpha p.
-// blocks: the color of every block; block_sites: the block_volume sites of every block;
+// `sites` sites: v = 0 outside the blocks of `checkerboard`; alpha = <p, r> / <p, p> of every
+// block of it and vector (0 for the others), in double precision; e += alpha r, r -= alpha p.
+// checkerboard_of_block: (X_0 + X_1 + X_2 + X_3) mod 2 of the block coordinates; block_sites: the block_volume sites of every block;
 // block_of: the block of every site.
-void bridge_cuda_sap_keep_color_f32(float* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
-                                     int sites, int vectors, int c, cudaStream_t stream);
-void bridge_cuda_sap_keep_color_f64(double* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
-                                     int sites, int vectors, int c, cudaStream_t stream);
-void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_blocks,
+void bridge_cuda_sap_keep_checkerboard_f32(float* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
+                                           int sites, int vectors, int checkerboard, cudaStream_t stream);
+void bridge_cuda_sap_keep_checkerboard_f64(double* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
+                                           int sites, int vectors, int checkerboard, cudaStream_t stream);
+void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_checkerboard_of_block,
                                const unsigned* d_block_sites, int n_blocks, int block_volume, int sites,
-                               int vectors, int c, cudaStream_t stream);
-void bridge_cuda_sap_alpha_f64(double* d_alpha, const double* d_p, const double* d_r, const unsigned* d_blocks,
+                               int vectors, int checkerboard, cudaStream_t stream);
+void bridge_cuda_sap_alpha_f64(double* d_alpha, const double* d_p, const double* d_r, const unsigned* d_checkerboard_of_block,
                                const unsigned* d_block_sites, int n_blocks, int block_volume, int sites,
-                               int vectors, int c, cudaStream_t stream);
+                               int vectors, int checkerboard, cudaStream_t stream);
 void bridge_cuda_sap_update_f32(float* d_e, float* d_r, const float* d_p, const double* d_alpha,
                                 const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
 void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, const double* d_alpha,
@@ -92,16 +92,16 @@ void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, con
 // Several processes (fermion/hops.cuh, CommInfo). The hops of bridge_cuda_hop and D of
 // bridge_cuda_mdwf_dslash_1pass on the bulk of the output (BulkSites) or on its boundary
 // (BoundarySites, the neighbor terms from other processes from the buffers of `info`); and the buffer of one
-// face out of the input field (on the whole lattice for in_sites < 0).
+// face out of the input field (on the whole lattice for in_even_odd < 0).
 void bridge_cuda_hop_part_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int out_sites, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
+    int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream);
 void bridge_cuda_hop_part_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
-    int dagger, int out_sites, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
+    int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream);
 void bridge_cuda_mdwf_dslash_part_f32(
     float* d_out, const float* d_in, const float* d_gauge,
@@ -171,12 +171,12 @@ int bridge_cuda_hop_gemm_fits_f64(int Ls);
 int bridge_cuda_hop_gemm_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
-    int dagger, int out_sites, int vectors, cudaStream_t stream
+    int dagger, int out_even_odd, int vectors, cudaStream_t stream
 );
 int bridge_cuda_hop_gemm_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
-    int dagger, int out_sites, int vectors, cudaStream_t stream
+    int dagger, int out_even_odd, int vectors, cudaStream_t stream
 );
 
 // The same on the bulk (BulkSites) or the boundary (BoundarySites) of the output on several
@@ -184,13 +184,13 @@ int bridge_cuda_hop_gemm_f64(
 int bridge_cuda_hop_gemm_part_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
-    int dagger, int out_sites, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
+    int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream
 );
 int bridge_cuda_hop_gemm_part_f64(
     double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_m,
     const BridgeCudaGeometry* geom, double mass, double b5, double c5,
-    int dagger, int out_sites, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
+    int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream
 );
 

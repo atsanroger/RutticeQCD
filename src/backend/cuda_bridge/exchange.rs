@@ -60,7 +60,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         kappa: f64,
         fifth: [f64; 3],
         dagger: i32,
-        out_sites: i32,
+        out_even_odd: i32,
         vectors: i32,
         info: *const CommInfo,
         computed_sites: i32,
@@ -81,7 +81,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         geometry: *const Geometry,
         fifth: [f64; 3],
         dagger: i32,
-        out_sites: i32,
+        out_even_odd: i32,
         vectors: i32,
         info: *const CommInfo,
         computed_sites: i32,
@@ -106,7 +106,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
     /// `bridge_cuda_hop_pack`.
     ///
     /// # Safety
-    /// `send` holds the face of `face` for these vectors; `inp` the sites of `in_parity`.
+    /// `send` holds the face of `face` for these vectors; `inp` the sites of `in_even_odd`.
     #[allow(clippy::too_many_arguments)]
     unsafe fn hop_pack(
         send: *mut Self,
@@ -115,7 +115,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         geometry: *const Geometry,
         fifth: [f64; 3],
         dagger: i32,
-        in_parity: i32,
+        in_even_odd: i32,
         face: i32,
         vectors: i32,
     );
@@ -256,7 +256,7 @@ macro_rules! comm_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
                 info: *const CommInfo,
                 computed_sites: i32,
@@ -273,7 +273,7 @@ macro_rules! comm_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
                 info: *const CommInfo,
                 computed_sites: i32,
@@ -300,7 +300,7 @@ macro_rules! comm_real {
                 b5: f64,
                 c5: f64,
                 dagger: i32,
-                in_parity: i32,
+                in_even_odd: i32,
                 face: i32,
                 vectors: i32,
                 stream: *mut c_void,
@@ -392,7 +392,7 @@ macro_rules! comm_real {
                 kappa: f64,
                 [mass, b5, c5]: [f64; 3],
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
                 info: *const CommInfo,
                 computed_sites: i32,
@@ -409,7 +409,7 @@ macro_rules! comm_real {
                     b5,
                     c5,
                     dagger,
-                    out_sites,
+                    out_even_odd,
                     vectors,
                     info,
                     computed_sites,
@@ -425,7 +425,7 @@ macro_rules! comm_real {
                 geometry: *const Geometry,
                 [mass, b5, c5]: [f64; 3],
                 dagger: i32,
-                out_sites: i32,
+                out_even_odd: i32,
                 vectors: i32,
                 info: *const CommInfo,
                 computed_sites: i32,
@@ -441,7 +441,7 @@ macro_rules! comm_real {
                     b5,
                     c5,
                     dagger,
-                    out_sites,
+                    out_even_odd,
                     vectors,
                     info,
                     computed_sites,
@@ -482,12 +482,22 @@ macro_rules! comm_real {
                 geometry: *const Geometry,
                 [mass, b5, c5]: [f64; 3],
                 dagger: i32,
-                in_parity: i32,
+                in_even_odd: i32,
                 face: i32,
                 vectors: i32,
             ) {
                 $pack(
-                    send, inp, gauge, geometry, mass, b5, c5, dagger, in_parity, face, vectors,
+                    send,
+                    inp,
+                    gauge,
+                    geometry,
+                    mass,
+                    b5,
+                    c5,
+                    dagger,
+                    in_even_odd,
+                    face,
+                    vectors,
                     STREAM,
                 )
             }
@@ -1283,7 +1293,7 @@ impl<T: DeviceReal> CommExchange<T> {
         fifth: [f64; 3],
         dagger: bool,
     ) -> CommInfo {
-        let in_parity = parity_number(to.map(Parity::flip));
+        let in_even_odd = parity_number(to.map(Parity::flip));
         for face in 0..FACES {
             if let Some(send) = &ex.send[face] {
                 // SAFETY: the buffer holds the face for these vectors and Ls; `inp` is on the
@@ -1296,7 +1306,7 @@ impl<T: DeviceReal> CommExchange<T> {
                         geometry,
                         fifth,
                         i32::from(dagger),
-                        in_parity,
+                        in_even_odd,
                         face as i32,
                         inp.vectors as i32,
                     );

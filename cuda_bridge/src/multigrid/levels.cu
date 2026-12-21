@@ -11,29 +11,29 @@ namespace {
 
     template <typename Float>
     void restrict_any(Float* d_out, const Float* d_v, const Float* d_q, const unsigned* d_members,
-                      int n_blocks, int nq, int bs, int n_parent, int pd, int vectors, cudaStream_t stream)
+                      int n_blocks, int nq, int block_volume, int n_parent, int pd, int vectors, cudaStream_t stream)
     {
         dim3 grid(blocks_for(n_blocks * nq * bridge_cuda::WarpSize), vectors);
         bridge_cuda::level_restrict_kernel<Float><<<grid, BLOCK_SIZE, 0, stream>>>(
-            d_out, d_v, d_q, d_members, n_blocks, nq, bs, n_parent, pd);
+            d_out, d_v, d_q, d_members, n_blocks, nq, block_volume, n_parent, pd);
     }
 
     template <typename Float>
     void prolong_any(Float* d_out, const Float* d_y, const Float* d_q, const unsigned* d_owner,
-                     int n_blocks, int nq, int bs, int n_parent, int pd, int add, int vectors,
+                     int n_blocks, int nq, int block_volume, int n_parent, int pd, int add, int vectors,
                      cudaStream_t stream)
     {
         dim3 grid(blocks_for(n_parent * pd), vectors);
         bridge_cuda::level_prolong_kernel<Float><<<grid, BLOCK_SIZE, 0, stream>>>(
-            d_out, d_y, d_q, d_owner, n_blocks, nq, bs, n_parent, pd, add);
+            d_out, d_y, d_q, d_owner, n_blocks, nq, block_volume, n_parent, pd, add);
     }
 
     template <typename Float>
     void basis_any(double* d_q, const Float* d_tests, const unsigned* d_members,
-                   int n_blocks, int n_t, int bs, int n_parent, int pd, cudaStream_t stream)
+                   int n_blocks, int test_vectors, int block_volume, int n_parent, int pd, cudaStream_t stream)
     {
         bridge_cuda::level_basis_kernel<Float><<<2 * n_blocks, bridge_cuda::LevelThreads, 0, stream>>>(
-            d_q, d_tests, d_members, n_t, bs, n_parent, pd);
+            d_q, d_tests, d_members, test_vectors, block_volume, n_parent, pd);
     }
 
     template <typename Float>
@@ -61,21 +61,21 @@ extern "C" {
 #define LEVEL_FUNCTIONS(SUFFIX, Float)                                                          \
 void bridge_cuda_level_restrict_##SUFFIX(                                                        \
     Float* d_out, const Float* d_v, const Float* d_q, const unsigned* d_members,                \
-    int n_blocks, int nq, int bs, int n_parent, int pd, int vectors, cudaStream_t stream)       \
+    int n_blocks, int nq, int block_volume, int n_parent, int pd, int vectors, cudaStream_t stream)       \
 {                                                                                               \
-    restrict_any<Float>(d_out, d_v, d_q, d_members, n_blocks, nq, bs, n_parent, pd, vectors, stream); \
+    restrict_any<Float>(d_out, d_v, d_q, d_members, n_blocks, nq, block_volume, n_parent, pd, vectors, stream); \
 }                                                                                               \
 void bridge_cuda_level_prolong_##SUFFIX(                                                         \
     Float* d_out, const Float* d_y, const Float* d_q, const unsigned* d_owner,                  \
-    int n_blocks, int nq, int bs, int n_parent, int pd, int add, int vectors, cudaStream_t stream) \
+    int n_blocks, int nq, int block_volume, int n_parent, int pd, int add, int vectors, cudaStream_t stream) \
 {                                                                                               \
-    prolong_any<Float>(d_out, d_y, d_q, d_owner, n_blocks, nq, bs, n_parent, pd, add, vectors, stream); \
+    prolong_any<Float>(d_out, d_y, d_q, d_owner, n_blocks, nq, block_volume, n_parent, pd, add, vectors, stream); \
 }                                                                                               \
 void bridge_cuda_level_basis_##SUFFIX(                                                           \
     double* d_q, const Float* d_tests, const unsigned* d_members,                               \
-    int n_blocks, int n_t, int bs, int n_parent, int pd, cudaStream_t stream)                   \
+    int n_blocks, int test_vectors, int block_volume, int n_parent, int pd, cudaStream_t stream)                   \
 {                                                                                               \
-    basis_any<Float>(d_q, d_tests, d_members, n_blocks, n_t, bs, n_parent, pd, stream);         \
+    basis_any<Float>(d_q, d_tests, d_members, n_blocks, test_vectors, block_volume, n_parent, pd, stream);         \
 }                                                                                               \
 void bridge_cuda_level_sources_##SUFFIX(                                                         \
     Float* d_e, const unsigned* d_color, unsigned color, int n_sites, int nq, cudaStream_t stream) \

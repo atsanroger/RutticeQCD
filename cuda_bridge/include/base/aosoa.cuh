@@ -24,17 +24,17 @@ __host__ __device__ __forceinline__ int aosoa_spinor_idx(int color, int spin, in
     return aosoa_idx(float_in_spinor, site, NSpinor);
 }
 
-// 5D spinor field index of float float_in_spinor of the spinor at s_slice < Ls of `site`.
-// A chunk is WarpSize sites at one s_slice: the Ls chunks of a group of sites follow one another.
-__host__ __device__ __forceinline__ int aosoa_5d_idx(int float_in_spinor, int s_slice, int Ls, int site) {
-    int chunk    = (site / WarpSize) * Ls + s_slice;
+// 5D spinor field index of float float_in_spinor of the spinor at s_5th < Ls of `site`.
+// A chunk is WarpSize sites at one s_5th: the Ls chunks of a group of sites follow one another.
+__host__ __device__ __forceinline__ int aosoa_5d_idx(int float_in_spinor, int s_5th, int Ls, int site) {
+    int chunk    = (site / WarpSize) * Ls + s_5th;
     int in_chunk = site % WarpSize;
     return (chunk * NSpinor + float_in_spinor) * WarpSize + in_chunk;
 }
 
 // The same by color, spin and ri, as in aosoa_spinor_idx.
-__host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int color, int spin, int ri, int s_slice, int Ls, int site) {
-    return aosoa_5d_idx(ri + NComplex * (color + NColor * spin), s_slice, Ls, site);
+__host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int color, int spin, int ri, int s_5th, int Ls, int site) {
+    return aosoa_5d_idx(ri + NComplex * (color + NColor * spin), s_5th, Ls, site);
 }
 
 // -------------------------------------------------------------------------

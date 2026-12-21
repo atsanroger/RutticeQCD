@@ -152,9 +152,9 @@ __global__ void fold_restrict_kernel(
     FoldGeometry g)
 {
     const int dim = 2 * n;
-    const int t = blockIdx.x * blockDim.x + threadIdx.x;
-    if (t >= n_coarse * dim) return;
-    const int X = t / dim, k = t % dim, c = k / n, i = k % n;
+    const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= n_coarse * dim) return;
+    const int X = index / dim, k = index % dim, c = k / n, i = k % n;
     const int Ls = g.Ls, kept = 12 * Ls;
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = fold_fine_sites(g);
@@ -435,9 +435,9 @@ __global__ void fold_prolong_kernel(
     const int Ls = g.Ls, kept = 12 * Ls, entries = 6 * Ls;
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
-    const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (t >= static_cast<size_t>(sites) * entries) return;
-    const int at = t / entries, e = t % entries;
+    const size_t index = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (index >= static_cast<size_t>(sites) * entries) return;
+    const int at = index / entries, e = index % entries;
     int x = at;
     if (half_lattice) {
         int xc[NDim];
@@ -601,9 +601,9 @@ __global__ void fold_fill_kernel(
 {
     const int Ls = g.Ls, kept = 12 * Ls, entries = 6 * Ls;
     const int sites = g.nx * g.ny * g.nz * g.nt;
-    const size_t t = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (t >= static_cast<size_t>(sites) * entries) return;
-    const int x = t / entries, e = t % entries;
+    const size_t index = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (index >= static_cast<size_t>(sites) * entries) return;
+    const int x = index / entries, e = index % entries;
     const int s = e / 12, a = (e % 12) / NColor, color = e % NColor;
     const Float* fine = d_fine + blockIdx.y * floats_per_vector(sites, Ls);
     #pragma unroll
@@ -764,8 +764,8 @@ __global__ void fold_orthonormalize_cholesky_kernel(
     constexpr int tile = FoldCholeskyTile, tile_row = FoldCholeskyTileRow;
     double* g = reinterpret_cast<double*>(dynamic_shmem);         // n x n complex
     double* r_inv = g + 2 * n * n;                                // n x n complex
-    double* t = r_inv + 2 * n * n;                                // n rows of tile_row doubles
-    int* flag = reinterpret_cast<int*>(t + n * tile_row);
+    double* w_tile = r_inv + 2 * n * n;                                // n rows of tile_row doubles
+    int* flag = reinterpret_cast<int*>(w_tile + n * tile_row);
     const int tid = threadIdx.x, threads = blockDim.x;
     const int X = first_site + blockIdx.x / 2, c = blockIdx.x % 2;
     const int per_site = kept / 2;
@@ -780,8 +780,8 @@ __global__ void fold_orthonormalize_cholesky_kernel(
     auto load_tile = [&](int e0, int here) {
         for (int k = tid; k < n * tile; k += threads) {
             const int i = k / tile, e = k % tile;
-            t[i * tile_row + 2 * e] = (e < here) ? W(i, e0 + e)[0] : 0.0;
-            t[i * tile_row + 2 * e + 1] = (e < here) ? W(i, e0 + e)[1] : 0.0;
+            w_tile[i * tile_row + 2 * e] = (e < here) ? W(i, e0 + e)[0] : 0.0;
+            w_tile[i * tile_row + 2 * e + 1] = (e < here) ? W(i, e0 + e)[1] : 0.0;
         }
     };
     for (int k = tid; k < n * dim; k += threads) {
@@ -818,8 +818,8 @@ __global__ void fold_orthonormalize_cholesky_kernel(
                 const int j = i + rest;
                 double re = 0, im = 0;
                 for (int e = 0; e < here; ++e) {
-                    const double ar = t[i * tile_row + 2 * e], ai = t[i * tile_row + 2 * e + 1];
-                    const double br = t[j * tile_row + 2 * e], bi = t[j * tile_row + 2 * e + 1];
+                    const double ar = w_tile[i * tile_row + 2 * e], ai = w_tile[i * tile_row + 2 * e + 1];
+                    const double br = w_tile[j * tile_row + 2 * e], bi = w_tile[j * tile_row + 2 * e + 1];
                     re += ar * br + ai * bi;
                     im += ar * bi - ai * br;
                 }
@@ -888,7 +888,7 @@ __global__ void fold_orthonormalize_cholesky_kernel(
                 if (e >= here) continue;
                 double re = 0, im = 0;
                 for (int i = 0; i <= j; ++i) {
-                    const double xr = t[i * tile_row + 2 * e], xi = t[i * tile_row + 2 * e + 1];
+                    const double xr = w_tile[i * tile_row + 2 * e], xi = w_tile[i * tile_row + 2 * e + 1];
                     const double br = r_inv[2 * (i * n + j)], bi = r_inv[2 * (i * n + j) + 1];
                     re += xr * br - xi * bi;
                     im += xr * bi + xi * br;
@@ -945,12 +945,12 @@ __host__ __device__ __forceinline__ size_t coarse_pass_shared(int dim, bool hops
 
 // Columns 2c and 2c + 1 of a row of a matrix (re, im, re, im), 16 bytes at a time.
 __device__ __forceinline__ void coarse_pass_pair(const float* p, float& a0, float& b0, float& a1, float& b1) {
-    const float4 t = *reinterpret_cast<const float4*>(p);
-    a0 = t.x; b0 = t.y; a1 = t.z; b1 = t.w;
+    const float4 pair = *reinterpret_cast<const float4*>(p);
+    a0 = pair.x; b0 = pair.y; a1 = pair.z; b1 = pair.w;
 }
 __device__ __forceinline__ void coarse_pass_pair(const double* p, double& a0, double& b0, double& a1, double& b1) {
-    const double2 t0 = reinterpret_cast<const double2*>(p)[0], t1 = reinterpret_cast<const double2*>(p)[1];
-    a0 = t0.x; b0 = t0.y; a1 = t1.x; b1 = t1.y;
+    const double2 first_pair = reinterpret_cast<const double2*>(p)[0], second_pair = reinterpret_cast<const double2*>(p)[1];
+    a0 = first_pair.x; b0 = first_pair.y; a1 = second_pair.x; b1 = second_pair.y;
 }
 
 // Warps in a block of coarse_pass_kernel: one for each row, at most 8.
@@ -1328,9 +1328,9 @@ __global__ void blocks_inverse_kernel(
             for (int c = tid; c < wide; c += T) {
                 #pragma unroll
                 for (int ri = 0; ri < 2; ++ri) {
-                    const double t = m[2 * (c * dim + k) + ri];
+                    const double swapped = m[2 * (c * dim + k) + ri];
                     m[2 * (c * dim + k) + ri] = m[2 * (c * dim + p) + ri];
-                    m[2 * (c * dim + p) + ri] = t;
+                    m[2 * (c * dim + p) + ri] = swapped;
                 }
             }
         }
@@ -1412,14 +1412,14 @@ __global__ void blocks_abs_inverse_gamma5_kernel(
         for (int k = tid; k < n; k += T) part[k] = row_value(k);
         __syncthreads();
         if (tid == 0) {
-            double t = 0;
-            for (int i = 0; i < n; ++i) t += part[i];
-            sum = t;
+            double in_order = 0;
+            for (int i = 0; i < n; ++i) in_order += part[i];
+            sum = in_order;
         }
         __syncthreads();
-        const double t = sum;
+        const double result = sum;
         __syncthreads();
-        return t;
+        return result;
     };
     const double all = total([&](int k) {
         double x = 0;
@@ -1464,8 +1464,8 @@ __global__ void blocks_abs_inverse_gamma5_kernel(
                 }
                 __syncthreads();
                 const double theta = (h[2 * (q * n + q)] - h[2 * (p * n + p)]) / (2.0 * g);
-                const double t = ((theta >= 0.0) ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
-                const double c = 1.0 / sqrt(t * t + 1.0), s = t * c;
+                const double tangent = ((theta >= 0.0) ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
+                const double c = 1.0 / sqrt(tangent * tangent + 1.0), s = tangent * c;
                 __syncthreads();
                 for (int k = tid; k < n; k += T) {
                     #pragma unroll
@@ -1591,14 +1591,14 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
         for (int k = tid; k < n; k += T) part[k] = row_value(k);
         __syncthreads();
         if (tid == 0) {
-            double t = 0;
-            for (int i = 0; i < n; ++i) t += part[i];
-            part[n] = t;
+            double in_order = 0;
+            for (int i = 0; i < n; ++i) in_order += part[i];
+            part[n] = in_order;
         }
         __syncthreads();
-        const double t = part[n];
+        const double result = part[n];
         __syncthreads();
-        return t;
+        return result;
     };
     const double all = total([&](int k) {
         double row_all = 0;
@@ -1630,9 +1630,9 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
                         dr = gr / g;
                         di = -gi / g;
                         const double theta = (H(q, q)[0] - H(p, p)[0]) / (2.0 * g);
-                        const double t = ((theta >= 0.0) ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
-                        c = 1.0 / sqrt(t * t + 1.0);
-                        s = t * c;
+                        const double tangent = ((theta >= 0.0) ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
+                        c = 1.0 / sqrt(tangent * tangent + 1.0);
+                        s = tangent * c;
                     }
                 }
                 pair_p[k] = p;
@@ -1645,10 +1645,10 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
             __syncthreads();
             // Columns: q times d, then (p, q) rotated, in row k of H and of V.
             for (int k = tid; k < n; k += T) {
-                for (int t = 0; t < pairs; ++t) {
-                    const int p = pair_p[t], q = pair_q[t];
+                for (int pair = 0; pair < pairs; ++pair) {
+                    const int p = pair_p[pair], q = pair_q[pair];
                     if (q < 0) continue;
-                    const double dr = pair_d[2 * t], di = pair_d[2 * t + 1], c = pair_c[t], s = pair_s[t];
+                    const double dr = pair_d[2 * pair], di = pair_d[2 * pair + 1], c = pair_c[pair], s = pair_s[pair];
                     #pragma unroll
                     for (int which = 0; which < 2; ++which) {
                         double* xp = which == 0 ? H(k, p) : V(k, p);
@@ -1665,10 +1665,10 @@ __global__ void blocks_abs_inverse_gamma5_rounds_kernel(
             __syncthreads();
             // Rows: q times conj(d), then (p, q) rotated, in column k of H.
             for (int k = tid; k < n; k += T) {
-                for (int t = 0; t < pairs; ++t) {
-                    const int p = pair_p[t], q = pair_q[t];
+                for (int pair = 0; pair < pairs; ++pair) {
+                    const int p = pair_p[pair], q = pair_q[pair];
                     if (q < 0) continue;
-                    const double dr = pair_d[2 * t], di = pair_d[2 * t + 1], c = pair_c[t], s = pair_s[t];
+                    const double dr = pair_d[2 * pair], di = pair_d[2 * pair + 1], c = pair_c[pair], s = pair_s[pair];
                     double* xp = H(p, k);
                     double* xq = H(q, k);
                     const double qr = xq[0] * dr + xq[1] * di, qi = xq[1] * dr - xq[0] * di;

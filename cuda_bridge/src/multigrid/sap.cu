@@ -11,22 +11,22 @@ namespace {
     }
 
     template <typename Float>
-    void keep_color(Float* d_v, const unsigned* d_blocks, const unsigned* d_block_of, int sites,
-                     int vectors, int c, cudaStream_t stream)
+    void keep_checkerboard(Float* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of, int sites,
+                           int vectors, int checkerboard, cudaStream_t stream)
     {
         const size_t n = static_cast<size_t>(sites) * vectors;
-        bridge_cuda::sap_keep_color_kernel<Float><<<get_grid_size(n), BLOCK_SIZE, 0, stream>>>(
-            d_v, d_blocks, d_block_of, sites, vectors, c);
+        bridge_cuda::sap_keep_checkerboard_kernel<Float><<<get_grid_size(n), BLOCK_SIZE, 0, stream>>>(
+            d_v, d_checkerboard_of_block, d_block_of, sites, vectors, checkerboard);
     }
 
     template <typename Float>
-    void alpha(double* d_alpha, const Float* d_p, const Float* d_r, const unsigned* d_blocks,
+    void alpha(double* d_alpha, const Float* d_p, const Float* d_r, const unsigned* d_checkerboard_of_block,
                const unsigned* d_sites, int n_blocks, int block_volume, int sites, int vectors,
-               int c, cudaStream_t stream)
+               int checkerboard, cudaStream_t stream)
     {
         const dim3 grid(static_cast<unsigned>(n_blocks), static_cast<unsigned>(vectors));
         bridge_cuda::sap_alpha_kernel<Float><<<grid, bridge_cuda::SapThreads, 0, stream>>>(
-            d_alpha, d_p, d_r, d_blocks, d_sites, block_volume, sites, vectors, c);
+            d_alpha, d_p, d_r, d_checkerboard_of_block, d_sites, block_volume, sites, vectors, checkerboard);
     }
 
     template <typename Float>
@@ -41,30 +41,30 @@ namespace {
 
 extern "C" {
 
-void bridge_cuda_sap_keep_color_f32(float* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
-                                     int sites, int vectors, int c, cudaStream_t stream)
+void bridge_cuda_sap_keep_checkerboard_f32(float* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
+                                           int sites, int vectors, int checkerboard, cudaStream_t stream)
 {
-    keep_color<float>(d_v, d_blocks, d_block_of, sites, vectors, c, stream);
+    keep_checkerboard<float>(d_v, d_checkerboard_of_block, d_block_of, sites, vectors, checkerboard, stream);
 }
 
-void bridge_cuda_sap_keep_color_f64(double* d_v, const unsigned* d_blocks, const unsigned* d_block_of,
-                                     int sites, int vectors, int c, cudaStream_t stream)
+void bridge_cuda_sap_keep_checkerboard_f64(double* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
+                                           int sites, int vectors, int checkerboard, cudaStream_t stream)
 {
-    keep_color<double>(d_v, d_blocks, d_block_of, sites, vectors, c, stream);
+    keep_checkerboard<double>(d_v, d_checkerboard_of_block, d_block_of, sites, vectors, checkerboard, stream);
 }
 
-void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_blocks,
+void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_checkerboard_of_block,
                                const unsigned* d_sites, int n_blocks, int block_volume, int sites,
-                               int vectors, int c, cudaStream_t stream)
+                               int vectors, int checkerboard, cudaStream_t stream)
 {
-    alpha<float>(d_alpha, d_p, d_r, d_blocks, d_sites, n_blocks, block_volume, sites, vectors, c, stream);
+    alpha<float>(d_alpha, d_p, d_r, d_checkerboard_of_block, d_sites, n_blocks, block_volume, sites, vectors, checkerboard, stream);
 }
 
-void bridge_cuda_sap_alpha_f64(double* d_alpha, const double* d_p, const double* d_r, const unsigned* d_blocks,
+void bridge_cuda_sap_alpha_f64(double* d_alpha, const double* d_p, const double* d_r, const unsigned* d_checkerboard_of_block,
                                const unsigned* d_sites, int n_blocks, int block_volume, int sites,
-                               int vectors, int c, cudaStream_t stream)
+                               int vectors, int checkerboard, cudaStream_t stream)
 {
-    alpha<double>(d_alpha, d_p, d_r, d_blocks, d_sites, n_blocks, block_volume, sites, vectors, c, stream);
+    alpha<double>(d_alpha, d_p, d_r, d_checkerboard_of_block, d_sites, n_blocks, block_volume, sites, vectors, checkerboard, stream);
 }
 
 void bridge_cuda_sap_update_f32(float* d_e, float* d_r, const float* d_p, const double* d_alpha,
