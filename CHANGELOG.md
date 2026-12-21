@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `bridge_cuda.h` declares every C entry point of the CUDA library (70 were defined but not
+  declared), in sections that follow the kernel headers: MDWF and hops, linear algebra, the
+  Schwarz smoother, interpolation, the coarse operator, block linear algebra, the levels below
+  the coarse lattice, the gauge field, and the HMC fermion forces.
+
 - Names in the CUDA kernels and their Rust callers: `test_vectors` (was `n_t`), `block_volume`
   (`bs`), `eight_row_tiles` / `sixteen_row_tiles` (`nt`), `out_even_odd` / `in_even_odd`
   (`out_sites` / `in_sites`), `s_5th` (`s_slice`), and descriptive names for one-letter `t`
