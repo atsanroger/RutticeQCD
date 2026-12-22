@@ -501,10 +501,15 @@ impl<T: DeviceReal> CudaMdwf<T> {
             }
             return;
         }
+        if !T::hop_gemm_fits(ls) {
+            self.hops(scratch, inp, None, (b, c), dagger, Some(to));
+            self.gemm(out, scratch, matrix, from);
+            return;
+        }
         // SAFETY: the spinor buffers hold the sites of one parity each, as the kernel is told;
         // the links are those of the whole lattice; `out` is not `inp`; the matrix is the
-        // padded one of this `ls`; a null `from` is not read.
-        let done = unsafe {
+        // padded one of this `ls`; a null `from` is not read; this `ls` fits.
+        unsafe {
             T::hop_gemm(
                 out.data.ptr,
                 inp.data.ptr,
@@ -519,13 +524,8 @@ impl<T: DeviceReal> CudaMdwf<T> {
                 to.index() as i32,
                 inp.vectors as i32,
             )
-        };
-        if done {
-            count_hops(&self.geometry, inp, from.is_some(), 96.0 * ls as f64, 0.0);
-        } else {
-            self.hops(scratch, inp, None, (b, c), dagger, Some(to));
-            self.gemm(out, scratch, matrix, from);
         }
+        count_hops(&self.geometry, inp, from.is_some(), 96.0 * ls as f64, 0.0);
     }
 
     /// `out = [from −] H B Q inp`: the hops of the operator onto `to` (the whole lattice for

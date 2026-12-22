@@ -1,6 +1,7 @@
 #include "fermion/fifth_gemm.cuh"
 #include "fermion/launch.cuh"
 #include "bridge_cuda.h"
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -97,8 +98,16 @@ namespace {
         return 0;
     }
 
+    // The largest Ls of hop_gemm_kernel and fifth_gemm_tf32_kernel.
+    constexpr int MAX_LS = 32;
+
+    [[noreturn]] void refuse_ls(const char* function, int Ls, const char* reason) {
+        bridge_cuda::refuse(function, ("Ls = " + std::to_string(Ls) + " is not supported. " + reason).c_str());
+    }
+
     // out = [from -] M H (b - c Y) in (hop_gemm_kernel) on all sites (h null, AllSites), the bulk
-    // or the boundary of the output. 0 where the shape does not fit (hop_gemm_sites_in_block).
+    // or the boundary of the output. Ends the program where the shape does not fit
+    // (hop_gemm_sites_in_block).
     template <typename Float>
     int hop_gemm(
         Float* d_out, const Float* d_in, const Float* d_gauge, const Float* d_from, const Float* d_m,
@@ -109,7 +118,12 @@ namespace {
         using namespace bridge_cuda;
         const int Ls = geom->Ls, eight_row_tiles = (2 * Ls + 7) / 8;
         const int sites_in_block = hop_gemm_sites_in_block<Float>(Ls);
-        if (sites_in_block == 0) return 0;
+        check_hop("bridge_cuda_hop_gemm", geom, d_out, d_in);
+        if (Ls > MAX_LS) refuse_ls("bridge_cuda_hop_gemm", Ls, "The largest Ls is 32.");
+        if (sites_in_block == 0)
+            refuse_ls("bridge_cuda_hop_gemm", Ls,
+                      "It does not fit in this precision (bridge_cuda_hop_gemm_fits_*). "
+                      "Call bridge_cuda_hop and then bridge_cuda_fifth_gemm.");
         const int sites = (out_even_odd != WholeLattice) ? volume(geom) / 2 : volume(geom);
         const int computed = (computed_sites == BoundarySites) ? h->boundary_sites : sites;
         if (computed == 0) return 1;
@@ -169,7 +183,7 @@ void bridge_cuda_fifth_gemm_f32(
         case 14: bridge_cuda::fifth_gemm_columns_kernel<float, 14><<<grid, BLOCK_SIZE, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 15: bridge_cuda::fifth_gemm_columns_kernel<float, 15><<<grid, BLOCK_SIZE, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 16: bridge_cuda::fifth_gemm_columns_kernel<float, 16><<<grid, BLOCK_SIZE, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
-        default: break;  // Ls is at most 64
+        default: refuse_ls("bridge_cuda_fifth_gemm_f32", Ls, "The largest Ls is 64.");
     }
 }
 
@@ -200,7 +214,7 @@ void bridge_cuda_fifth_gemm_f64(
         case 14: bridge_cuda::fifth_gemm_mma_kernel<14><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 15: bridge_cuda::fifth_gemm_mma_kernel<15><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 16: bridge_cuda::fifth_gemm_mma_kernel<16><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
-        default: break;  // Ls is at most 64
+        default: refuse_ls("bridge_cuda_fifth_gemm_f64", Ls, "The largest Ls is 64.");
     }
 }
 
@@ -218,7 +232,7 @@ void bridge_cuda_fifth_gemm_tf32_f32(
         case 2: bridge_cuda::fifth_gemm_tf32_kernel<2><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 3: bridge_cuda::fifth_gemm_tf32_kernel<3><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
         case 4: bridge_cuda::fifth_gemm_tf32_kernel<4><<<grid, 256, shared, stream>>>(d_out, d_in, d_from, d_m, blocks, Ls); break;
-        default: break;  // Ls is at most 32
+        default: refuse_ls("bridge_cuda_fifth_gemm_tf32_f32", Ls, "The largest Ls is 32.");
     }
 }
 

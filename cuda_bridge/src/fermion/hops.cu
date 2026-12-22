@@ -42,6 +42,7 @@ namespace {
         const BridgeCudaCommInfo* h, int computed_sites, cudaStream_t stream)
     {
         using namespace bridge_cuda;
+        check_hop("bridge_cuda_hop", geom, d_out, d_in);
         const int sites = (out_even_odd != bridge_cuda::WholeLattice) ? volume(geom) / 2 : volume(geom);
         const int threads = (computed_sites == BoundarySites) ? h->boundary_sites : sites;
         if (threads == 0) return;
@@ -71,6 +72,7 @@ namespace {
         int vectors, const BridgeCudaSapBlockCut* cut, cudaStream_t stream)
     {
         using namespace bridge_cuda;
+        check_hop("bridge_cuda_hop_sap_blocks", geom, d_out, d_in);
         const SAPBlockCut blocks{{cut->extent[0], cut->extent[1], cut->extent[2], cut->extent[3]}, cut->checkerboard, cut->shift};
         auto kernel = (d_clover != nullptr)
             ? ((vectors == 1) ? hop_kernel<Float, false, AllSites, true, true, true> : hop_kernel<Float, true, AllSites, true, true, true>)
@@ -92,6 +94,7 @@ namespace {
         int dagger, int in_even_odd, int face, int vectors, cudaStream_t stream)
     {
         using namespace bridge_cuda;
+        check_link_rows("bridge_cuda_hop_pack", geom);
         const int sites = sites_in_face(face % 4, geom->dims, in_even_odd != bridge_cuda::WholeLattice);
         const int site_spinors = geom->Ls * vectors;
         // At most 8 spinors of a site per block, fewer when a site has fewer (no idle warps).

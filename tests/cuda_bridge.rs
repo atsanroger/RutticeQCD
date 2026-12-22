@@ -265,6 +265,9 @@ fn mdwf_cases() -> Vec<([usize; 4], MdwfParams)> {
         ([2, 4, 4, 4], 2, 1.5, 0.5, 1.8, 1.0, ANTIPERIODIC_T),
         ([4, 4, 4, 4], 16, 1.5, 0.5, 1.8, 0.01, ANTIPERIODIC_T),
         ([4, 2, 4, 4], 12, 2.0, 1.0, 1.4, 0.1, PERIODIC),
+        // These do not fit in `bridge_cuda_hop_gemm` in double precision and take two kernels.
+        ([4, 2, 4, 4], 14, 1.5, 0.5, 1.8, 0.05, ANTIPERIODIC_T),
+        ([2, 4, 4, 4], 32, 1.5, 0.5, 1.8, 0.05, ANTIPERIODIC_T),
     ]
     .into_iter()
     .map(|(dims, ls, b, c, m5, mass, boundary)| {

@@ -215,6 +215,62 @@ compiled in the build tree of Bridge++, writes the links in both layouts and wha
 `AFopr_Wilson` and `AFopr_Domainwall_5din_eo` make of random spinors. The test converts the
 links and applies the hops here to the same spinors.
 
+### On several processes
+
+The kernels do not communicate. The caller owns the buffers and moves them by MPI, NCCL or NVSHMEM.
+One hop is
+
+```c
+for (int f = 0; f < 8; ++f)                                       /* f = mu forward, 4 + mu backward */
+    if (info.do_comm[f % 4])
+        bridge_cuda_hop_pack_f64(d_send[f], d_in, d_links, &geom, mass, b5, c5,
+                                 dagger, in_even_odd, f, vectors, stream);
+cudaStreamSynchronize(stream);                                    /* MPI reads d_send from here on */
+/* start: d_send[f] to the neighbor across face f, which receives it in d_recv[(f + 4) % 8] */
+bridge_cuda_hop_comm_f64(d_out, d_in, d_links, d_from, NULL, &geom, 0.5, mass, b5, c5, dagger,
+                         out_even_odd, vectors, &info, BRIDGE_CUDA_BULK_SITES, stream);
+/* wait until every d_recv has arrived */
+bridge_cuda_hop_comm_f64(d_out, d_in, d_links, d_from, NULL, &geom, 0.5, mass, b5, c5, dagger,
+                         out_even_odd, vectors, &info, BRIDGE_CUDA_BOUNDARY_SITES, stream);
+```
+
+- `geom.dims` is the local lattice, with even extents.
+- A buffer holds 12 Ls vectors n reals, where n is the number of sites of the face. On the even or
+  the odd sites n is half of that. Allocate the buffers once for the largest number of vectors.
+- `info.d_recv` are the receive buffers. `info.do_comm[mu]` is 1 where mu is cut.
+- `info.bc[f]` is the factor of the boundary where the face lies on the edge of the global lattice,
+  and 1 elsewhere.
+- `info.d_boundary` lists the sites of the output with x_mu = 0 or x_mu = L_mu - 1 in a direction
+  that is cut. The sites are numbered as in the output field.
+- With two processes in a direction both faces go to the same process. MPI needs a tag for each face.
+  NCCL matches by order, so receive in the order in which the neighbor sends.
+
+`src/backend/cuda_bridge/exchange.rs` of RutticeQCD does this with each of MPI and NCCL.
+
+### Mistakes the library cannot detect
+
+These give wrong numbers without an error:
+
+- **Boundaries.** `geom.bc` is +1 for periodic, -1 for antiperiodic, and 0 for open. A structure
+  filled with zeros has open boundaries. The links must not contain the sign as well, since -1
+  twice is periodic. On several processes `BridgeCudaCommInfo.bc` holds the factor of each face.
+- **Links.** The links of Bridge++ need `bridge_cuda_gauge_from_bridge_*`. `geom.link_rows` must be
+  the number of rows stored. With 2 rows the third is rebuilt, so the links must be in SU(3).
+- **Representation.** The spinors are in the Dirac representation.
+- **kappa.** `bridge_cuda_hop_*` takes -kappa for Wilson, +kappa for clover, and 0.5 for domain-wall
+  fermions.
+- **Even and odd.** `out_even_odd` is the parity of the output. `in_even_odd` of
+  `bridge_cuda_hop_pack_*` is that of the input.
+- **Neff's alpha.** `bridge_cuda_mdwf_dslash_*` is the operator with alpha = 1.
+- **Matrices of the fifth dimension.** `bridge_cuda_fifth_matrix_*` takes its two matrices by rows,
+  `bridge_cuda_fifth_matrix_dense_*` its one matrix by columns.
+- **Errors of CUDA.** Functions that return `void` launch and return. Check `cudaGetLastError`, and
+  synchronize the stream before the host reads a result.
+
+A comparison with an operator of Bridge++ on random links and a random spinor finds the wrong
+numbers. Use antiperiodic boundaries and the b, c and alpha of the run. `tests/example_dslash.c` has
+unit links and periodic boundaries, so it does not test these points.
+
 ## 5. License
 
 GPL-3.0-or-later (`LICENSE`), as RutticeQCD.

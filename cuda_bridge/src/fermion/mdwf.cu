@@ -17,6 +17,7 @@ namespace {
         int vectors, const BridgeCudaCommInfo* h, int computed_sites, cudaStream_t stream)
     {
         using namespace bridge_cuda;
+        check_hop("bridge_cuda_mdwf_dslash", geom, d_out, d_in);
         const int threads = (computed_sites == BoundarySites) ? h->boundary_sites : volume(geom);
         if (threads == 0) return;
         auto kernel = (computed_sites == BoundarySites)
@@ -120,6 +121,7 @@ void bridge_cuda_mdwf_dslash_f32(
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
     int vectors, cudaStream_t stream)
 {
+    bridge_cuda::check_hop("bridge_cuda_mdwf_dslash", geom, d_out, d_in);
     auto kernel = (vectors == 1) ? bridge_cuda::mdwf_dslash_kernel<float, false> : bridge_cuda::mdwf_dslash_kernel<float, true>;
     kernel<<<site_grid(volume(geom), geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
         d_out, d_in, d_gauge, geom->link_rows,
@@ -156,6 +158,7 @@ void bridge_cuda_mdwf_dslash_f64(
     const BridgeCudaGeometry* geom, const BridgeCudaMdwfParams* params,
     int vectors, cudaStream_t stream)
 {
+    bridge_cuda::check_hop("bridge_cuda_mdwf_dslash", geom, d_out, d_in);
     auto kernel = (vectors == 1) ? bridge_cuda::mdwf_dslash_kernel<double, false> : bridge_cuda::mdwf_dslash_kernel<double, true>;
     kernel<<<site_grid(volume(geom), geom->Ls, vectors), site_block(geom->Ls, vectors), 0, stream>>>(
         d_out, d_in, d_gauge, geom->link_rows,

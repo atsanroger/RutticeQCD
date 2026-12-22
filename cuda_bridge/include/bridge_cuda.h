@@ -31,12 +31,19 @@ extern "C" {
 //
 // Fields on the even or the odd sites index them by x / 2, so calls on such fields require even Lx.
 // bridge_cuda_hop_gemm* and bridge_cuda_fifth_gemm_tf32_f32 require Ls <= 32.
-// Call bridge_cuda_hop_gemm_fits_* to check whether a given Ls fits in shared memory.
+// In single precision bridge_cuda_hop_gemm* takes every Ls from 2 to 32.
+// In double precision it takes Ls = 2-6, 8, 10, 12, 16, 20, 24.
+// bridge_cuda_fifth_gemm_f32 and _f64 take Ls up to 64.
+// Any other Ls prints an error and ends the program. bridge_cuda_hop_gemm_fits_* tells beforehand.
+//
+// The functions that apply a hop to d_in also end the program with an error
+// when d_out is d_in or when geom->link_rows is neither 2 nor 3.
+// geom->bc = 0 is an open boundary. A structure filled with zeros has open boundaries.
 //
 // Return values:
 //   void                     check cudaGetLastError after launch.
 //   bridge_cuda_blas_* (int) cudaError_t; cudaSuccess means h_* outputs are ready.
-//   bridge_cuda_hop_gemm*    1 on launch, or 0 if Ls does not fit (no-op).
+//   bridge_cuda_hop_gemm*    1 (an Ls that does not fit ends the program).
 //   bridge_cuda_dense_*      0 on success, > 0 for singular cuSOLVER info, or < 0 on error.
 //   bridge_cuda_device_info  cudaError_t.
 
@@ -161,15 +168,16 @@ void bridge_cuda_neff_q_f32(float* h_m, int Ls, double alpha);
 void bridge_cuda_neff_q_f64(double* h_m, int Ls, double alpha);
 
 // Same as bridge_cuda_fifth_gemm_f32, using TF32 tensor cores (10-bit mantissa).
-// Requires Ls <= 32.
+// A larger Ls than 32 prints an error and ends the program.
 void bridge_cuda_fifth_gemm_tf32_f32(
     float* d_out, const float* d_in, const float* d_from, const float* d_m,
     int sites, int Ls, cudaStream_t stream
 );
 
 // out = M H (b - c Y) in (d_from == NULL), or out = d_from - M H (b - c Y) in (d_from != NULL).
-// Fuses hops and fifth_gemm in one pass. Requires Ls <= 32 and shared memory fit.
-// Returns 1 on launch, or 0 (no-op) when Ls does not fit. Check fit with bridge_cuda_hop_gemm_fits_*.
+// Fuses hops and fifth_gemm in one pass.
+// An Ls that does not fit prints an error and ends the program. Check with bridge_cuda_hop_gemm_fits_*,
+// and where it is 0 call bridge_cuda_hop and then bridge_cuda_fifth_gemm.
 int bridge_cuda_hop_gemm_fits_f32(int Ls);
 int bridge_cuda_hop_gemm_fits_f64(int Ls);
 int bridge_cuda_hop_gemm_f32(

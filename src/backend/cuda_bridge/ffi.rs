@@ -240,7 +240,7 @@ pub trait DeviceReal:
         mass: f64,
         dagger: i32,
     );
-    /// Whether it was done (see `bridge_cuda_hop_gemm`).
+    /// `bridge_cuda_hop_gemm`, which ends the program where `hop_gemm_fits` is false.
     unsafe fn hop_gemm(
         out: *mut Self,
         inp: *const Self,
@@ -254,7 +254,7 @@ pub trait DeviceReal:
         dagger: i32,
         out_even_odd: i32,
         vectors: i32,
-    ) -> bool;
+    );
     unsafe fn fifth_gemm(
         out: *mut Self,
         inp: *const Self,
@@ -656,7 +656,7 @@ macro_rules! device_real {
                 dagger: i32,
                 out_even_odd: i32,
                 vectors: i32,
-            ) -> bool {
+            ) {
                 $hop_gemm(
                     out,
                     inp,
@@ -671,7 +671,7 @@ macro_rules! device_real {
                     out_even_odd,
                     vectors,
                     STREAM,
-                ) != 0
+                );
             }
             unsafe fn fifth_gemm(
                 out: *mut Self,

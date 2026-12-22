@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `bridge_cuda_hop_gemm*` and `bridge_cuda_fifth_gemm_tf32_f32` print an error and end the program
+  for an Ls they do not take. Before, they did nothing and left the old values in the output. Both
+  take Ls up to 32. In double precision `bridge_cuda_hop_gemm*` takes 2-6, 8, 10, 12, 16, 20 and 24.
+  RutticeQCD itself uses two kernels for the other values, as before.
+  `bridge_cuda_fifth_gemm_f32` and `_f64` do the same above Ls = 64.
+- The hops of `bridge_cuda` end the program with an error when the output is the input, or when
+  `link_rows` is neither 2 nor 3. The clover term takes its volume from `dims`, as the hops do.
+- `cuda_bridge/README.md` lists the mistakes the library cannot detect.
 - The `simd` backend computes `axpy` and `aypx` in registers when built with `target-cpu=native`. The
   results are the same bit for bit. On 16⁴ with 2 threads, an iteration of CG for Wilson fermions
   with 4 lanes takes 17.8 ms (29.0 ms before), and one of BiCGStab 22.7 ms (45.5 ms).
