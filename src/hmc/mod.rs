@@ -20,6 +20,7 @@ pub use dwf_multigrid::{
 };
 pub use rational::Rational;
 pub use solve::Pre;
+pub(crate) use solve::SOLVE_FAILED;
 pub use solve::{MultigridSetup, NormalSolver, Preconditioner};
 
 pub(crate) use even_odd::NeffHalfQ;

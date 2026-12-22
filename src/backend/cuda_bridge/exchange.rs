@@ -1071,11 +1071,17 @@ impl<T> Drop for HostTransport<T> {
     }
 }
 
-/// Says on rank 0, once per process, how the faces travel.
-fn report_transport(lat: &Lattice, how: &str) {
+/// Says once how the faces travel; a warning where it is the slow way and nobody asked for it.
+fn report_transport(lat: &Lattice, how: &str, warning: bool) {
     static REPORTED: std::sync::Once = std::sync::Once::new();
     if lat.comm.rank() == 0 {
-        REPORTED.call_once(|| eprintln!("the faces between processes travel {how}"));
+        REPORTED.call_once(|| {
+            let text = format!("the faces between processes travel {how}");
+            match warning {
+                true => crate::notice::warn(text),
+                false => crate::notice::info(text),
+            }
+        });
     }
 }
 
@@ -1105,7 +1111,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport
             _ => nccl::Nccl::of(lat.comm.as_ref()),
         };
         if let Some(nccl) = nccl {
-            report_transport(lat, "by NCCL");
+            report_transport(lat, "by NCCL", false);
             return Transport::Nccl(nccl);
         }
     }
@@ -1130,7 +1136,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport
             .flatten();
         match exchange {
             Some(exchange) => {
-                report_transport(lat, "by MPI from device memory (CUDA-aware MPI)");
+                report_transport(lat, "by MPI from device memory (CUDA-aware MPI)", false);
                 return Transport::DeviceMpi(DeviceMpiTransport::new(exchange, spec.len));
             }
             None => assert!(
@@ -1148,6 +1154,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport
         } else {
             "through the host: the program is built without the feature nccl, and the MPI library does not say it sends device memory"
         },
+        wanted != "host",
     );
     Transport::Host(HostTransport::new(
         T::host_exchange(lat.comm.as_ref(), spec),

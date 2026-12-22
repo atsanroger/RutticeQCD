@@ -291,6 +291,7 @@ impl DeviceBasis {
         let count = (budget / per_site).clamp(1, self.coarse_sites);
         let scratch = DeviceBuffer::<f64>::uninitialized(count * per_site)?;
         let fail = DeviceTable::from_host(&vec![0; 2 * count])?;
+        let mut fell_back = false;
         for first in (0..self.coarse_sites).step_by(count) {
             let sites = count.min(self.coarse_sites - first);
             // SAFETY: P and the sites of this basis, scratch and places for the results of
@@ -330,6 +331,7 @@ impl DeviceBasis {
                 run(bridge_cuda_fold_orthonormalize_cholesky);
                 // Where a block fell back, it left P alone: all of them again by Gram-Schmidt.
                 gram_schmidt = fail.download(2 * sites)?.contains(&u32::MAX);
+                fell_back |= gram_schmidt;
             }
             if gram_schmidt {
                 run(bridge_cuda_fold_orthonormalize);
@@ -345,6 +347,12 @@ impl DeviceBasis {
                     vector: vector as usize - 1,
                 }));
             }
+        }
+        if fell_back {
+            crate::notice::warn_here(
+                "the test vectors of some blocks are nearly dependent: P was made orthonormal by \
+                 Gram-Schmidt in place of CholeskyQR2",
+            );
         }
         Ok(())
     }

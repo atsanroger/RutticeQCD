@@ -14,83 +14,86 @@ Lattice QCD in Rust.
 
 ## Introduction
 
-Ruttice is a lattice QCD code written in Rust. Our goal is to use what Rust offers as far
-as it goes to make the solvers and HMC fast, with the aim of simulations in pure Rust on
-every kind of hardware.
+RutticeQCD is a lattice QCD toolkit written in Rust. We aim to combine clean, readable code with
+fast solvers and HMC, working toward pure-Rust simulations across CPUs and GPUs.
 
-- **Fermions**: Ruttice supports Wilson, clover and Möbius domain-wall fermions.
-- **Solvers**: various preconditioned solvers, including the multigrid, for the propagators.
-- **Measurements**: meson correlators in every channel, also at momenta; the proton
-  correlator; connected three-point functions by a sequential source through the sink, with
-  local currents and the conserved vector current.
-- **Configurations**: pure gauge, HMC and RHMC.
-- **GPUs**: the CUDA kernels of Bridge++ behind `backend : cuda_bridge`: the propagators, the
-  multigrids and HMC of all three kinds of fermions, on one GPU or several. A backend in Rust
-  is planned once CUDA is officially supported there, keeping both.
-- **Log**: a run states its version, git commit, compiler flags and hardware at the start, and at
-  the end whether every solve converged (exit code 2 if not). `Main.verbose_level : Detailed`
-  prints the residual of every solver step of a domain-wall run, with the coarse solves of the
-  multigrid.
-- **Work report**: every solve and trajectory prints its Flop, GFlop/s and Flop/byte by kind
-  of work, the same count on the CPU and the GPU, for a roofline estimate.
+- **Fermions**: Wilson, clover, and Möbius domain-wall fermions.
+- **Solvers**: Krylov solvers and multigrid preconditioners for propagators and HMC.
+- **Measurements**: meson correlators in all channels (including non-zero momenta), the proton
+  correlator, and connected three-point functions via sequential sources through the sink (local
+  currents and the conserved vector current).
+- **Gauge generation**: pure gauge, HMC, and RHMC.
+- **GPUs**: NVIDIA GPU acceleration via `backend : cuda_bridge` (using CUDA kernels derived from
+  Bridge++), supporting propagators, multigrid, and HMC for all three fermion actions on single or
+  multiple GPUs. A native Rust GPU backend is planned once official Rust CUDA support matures, while
+  keeping `cuda_bridge`.
+- **Run logs**: each run prints its version, git commit, compiler flags, and hardware at startup,
+  and reports convergence status (exiting with code 2 if any solve fails to converge) and `[WARN]`
+  counts at the end. Setting `Main.verbose_level : Detailed` prints every outer solver step for
+  propagator runs, along with coarse-solve summaries for domain-wall multigrid.
+- **Performance reporting**: every solve and HMC trajectory reports Flop, GFlop/s, and modeled
+  Flop/byte broken down by work type and precision.
 
-The code is written for a clear structure and for speed, at some cost in readability where
-the two pull apart: fused kernels, fields laid out for SIMD, low-level control of memory and also low-level assembly.
+We try to keep the codebase straightforward and modular, trading simplicity only inside hot kernels
+(fused operators, SIMD layouts, explicit memory control, and Tensor Core PTX).
 
-Where [Bridge++](https://bridge.kek.jp/Lattice-code/) computes the same thing, we compare our
-numbers with its results, number by number ([docs/COMPARISON.md](docs/COMPARISON.md)),
-including what Bridge++ has but its tests do not check (mesons at momenta, the proton). What
-Bridge++ does not have (the domain-wall multigrid, the low-mode probe, the `A4_A4` channel,
-three-point functions) is checked by the properties the results must have, such as the charge
-of the conserved current ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). These comparisons are ours: the Bridge++
-developers have not reviewed Ruttice.
+Whenever [Bridge++](https://bridge.kek.jp/Lattice-code/) implements the same operator or
+observable, we verify our numbers directly against it ([docs/COMPARISON.md](docs/COMPARISON.md)),
+including momentum-projected mesons and the proton. Features not present in Bridge++ (such as the
+domain-wall multigrid, low-mode probes, the `A4_A4` channel, and three-point functions) are tested
+against exact identities such as conserved-current charge conservation
+([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). These checks are our own; the Bridge++ developers
+have not reviewed RutticeQCD.
 
 ## Quick start
 
-You need a stable Rust toolchain.(if not, check [Rust](https://rust-lang.org/ja/tools/install/))
+Install a stable Rust toolchain (see [rust-lang.org](https://rust-lang.org/tools/install/) if needed),
+then clone and build:
 
-Then
 ```bash
 git clone https://github.com/atsanroger/RutticeQCD.git
 cd RutticeQCD
 RUSTFLAGS="-C target-cpu=native" cargo build --release
 ```
 
-Run an example. It reads the `examples/conf_04040408.txt`, the 4³ × 8 test gauge configuration from
-Bridge++, which comes with the repository:
+Run an example using the bundled 4³ × 8 test configuration from Bridge++
+(`examples/conf_04040408.txt`):
 
 ```bash
 target/release/ruttice examples/wilson_pion.yaml
 ```
 
-After a header with the version, the compiler flags and the hardware it prints:
+Use `ruttice --check FILE` to validate a parameter file without running a simulation, or
+`ruttice --version` to see how the binary was compiled. After printing the build, hardware, and
+input summary, the run outputs:
 
 ```text
-# Wilson: κ = 0.12
-# CG on Even_odd (the Schur complement on the even sites, CGNE), to |r|²/|b|² < 1e-28
-# plaquette  0.625129946974942
-# solve   quark  iterations  restarts  |DS-b|^2/|b|^2   seconds  peak/GB
-# solve       1          40         0       8.835e-29     0.153     0.01
-# perf   quark 1, whole solve: 7.811e8 flop, 5.1 GFlop/s, 0.49 flop/byte (byte model); fine double 90% (0.72); vector double 10% (0.12)
-# pair  channel    t                 Re C(t)                 Im C(t)
+[Solve]
+  Source         Iter Restarts    |Dx-b|^2/|b|^2   Time (s)   Status
+  quark 1          40        0          8.83e-29       0.20   OK
+
+[Correlators]
+  pair  channel    t                 Re C(t)                 Im C(t)
 11      PS         0   1.422503945020827e+01   0.000000000000000e+00
 11      PS         1   6.530367660173256e-01   0.000000000000000e+00
 ...
+
+Finished: 1 solve, all converged | 0 warnings | wall 00:00:00
 ```
 
-### The domain-wall multigrid on a GPU
+### Domain-wall multigrid on a GPU
 
-This needs the CUDA toolkit and cmake. The build takes the toolkit of `CUDA_HOME`, or of the
-`nvcc` on `PATH`:
+Building GPU support requires the CUDA toolkit and CMake. The build script finds the CUDA toolkit
+from `CUDA_HOME` or from `nvcc` on your `PATH`:
 
 ```bash
 cargo build --release --features cuda-bridge
 target/release/ruttice examples/mdwf_pv_eo_mg_small.yaml
 ```
 
-The example solves the 12 columns of a point source on the 4³ × 8 configuration in about a second
-and prints the meson correlators and the residual mass. With `verbose_level : Detailed` the log
-follows each solve:
+This example solves all 12 columns of a point source on the 4³ × 8 configuration in about a second,
+printing meson correlators and the residual mass. With `verbose_level : Detailed`, the log tracks
+each solver step live:
 
 ```text
 [Solve]
@@ -102,155 +105,153 @@ follows each solve:
 ...
 ```
 
-`Paranoiac` also prints every step of the coarse solves
+Setting `verbose_level : Paranoiac` also prints every inner step of the coarse solves
 ([docs/USAGE.md](docs/USAGE.md#the-residuals-of-every-step)).
-[mdwf_pv_eo_mg.yaml](examples/mdwf_pv_eo_mg.yaml) explains every key of the multigrid.
+See [examples/mdwf_pv_eo_mg.yaml](examples/mdwf_pv_eo_mg.yaml) for documented multigrid options.
 
 ## Usage
 
-A parameter file has the sections and keys of a Bridge++ parameter file (YAML or TOML).
-Start from an example; each one is commented, and [examples/README.md](examples/README.md)
-says where to begin.
+Parameter files follow the sections and keys of Bridge++ in YAML or TOML format. Start from one of
+the commented examples below (see [examples/README.md](examples/README.md) for a guide):
 
 | Example | What it runs |
 |---|---|
 | [wilson_pion.yaml](examples/wilson_pion.yaml) | Wilson fermions, pion correlator |
-| [clover_two_flavors.yaml](examples/clover_two_flavors.yaml) | clover fermions, two quarks, smeared sources |
-| [clover_mg.yaml](examples/clover_mg.yaml) | clover fermions with the multigrid |
-| [clover_measurements.yaml](examples/clover_measurements.yaml) | mesons at momenta, the proton, a three-point function |
-| [mdwf_pv_eo_mg.yaml](examples/mdwf_pv_eo_mg.yaml) | domain-wall fermions with the multigrid |
-| [mdwf_pv_eo_mg_ls16.yaml](examples/mdwf_pv_eo_mg_ls16.yaml) | the same at L_s = 16 on the GPU, the split basis of setup B |
-| [mdwf_pv_eo_mg_small.yaml](examples/mdwf_pv_eo_mg_small.yaml) | domain-wall multigrid on the GPU on the 4³ × 8 configuration, a check in seconds |
-| [hmc_domainwall_pv.yaml](examples/hmc_domainwall_pv.yaml) | HMC, two flavors of domain-wall fermions |
-| [hmc_domainwall_mg.yaml](examples/hmc_domainwall_mg.yaml) | HMC of Möbius domain-wall fermions, every solve by the multigrid on the GPU |
-| [hmc_clover_rhmc_nf2p1.yaml](examples/hmc_clover_rhmc_nf2p1.yaml) | HMC, 2 + 1 flavors of clover fermions (RHMC) |
+| [clover_two_flavors.yaml](examples/clover_two_flavors.yaml) | Clover fermions, two quarks, smeared sources |
+| [clover_mg.yaml](examples/clover_mg.yaml) | Clover fermions with multigrid |
+| [clover_measurements.yaml](examples/clover_measurements.yaml) | Momentum-projected mesons, proton, and three-point function |
+| [mdwf_pv_eo_mg.yaml](examples/mdwf_pv_eo_mg.yaml) | Möbius domain-wall fermions with multigrid |
+| [mdwf_pv_eo_mg_ls16.yaml](examples/mdwf_pv_eo_mg_ls16.yaml) | Same at L_s = 16 on GPU, using the split basis (setup B) |
+| [mdwf_pv_eo_mg_small.yaml](examples/mdwf_pv_eo_mg_small.yaml) | Quick 4³ × 8 GPU domain-wall multigrid check |
+| [hmc_domainwall_pv.yaml](examples/hmc_domainwall_pv.yaml) | Two-flavor domain-wall HMC (Shamir) |
+| [hmc_domainwall_mg.yaml](examples/hmc_domainwall_mg.yaml) | Two-flavor Möbius domain-wall HMC with GPU multigrid solves |
+| [hmc_clover_rhmc_nf2p1.yaml](examples/hmc_clover_rhmc_nf2p1.yaml) | 2 + 1 flavor clover RHMC |
 
-All of them run as they are on the configuration in `examples/`, except `mdwf_pv_eo_mg.yaml`
-and `mdwf_pv_eo_mg_ls16.yaml`, which want larger ones (12⁴ and 24⁴): give your own with `Gauge.config_filename_input`, or take
-one from [this Google Drive folder](https://drive.google.com/drive/folders/1-OUysaybUd8ViKQbliD7gu7_wPPNpM4S?usp=drive_link),
-which has several quenched configurations at β = 6.0.
+Most examples run out of the box on the bundled 4³ × 8 configuration. The exceptions are
+`mdwf_pv_eo_mg.yaml` (12⁴) and `mdwf_pv_eo_mg_ls16.yaml` (24⁴). Point
+`Gauge.config_filename_input` to your own configuration, or download sample quenched β = 6.0
+configurations from
+[this Google Drive folder](https://drive.google.com/drive/folders/1-OUysaybUd8ViKQbliD7gu7_wPPNpM4S?usp=drive_link).
 
-[docs/USAGE.md](docs/USAGE.md) has every section of the file.
+Full parameter documentation is in [docs/USAGE.md](docs/USAGE.md).
 
 ### Backends
 
-`Main.backend` in the file chooses how the kernels are computed:
+Choose the execution backend with `Main.backend`:
 
-| Backend | How |
+| Backend | Description |
 |---|---|
-| `cpu` | the default: one site at a time |
-| `simd` | `simd_lanes: 4` (2, 4 or 8) sites in one SIMD register; build with `target-cpu=native` |
-| `cuda_bridge` | on an NVIDIA GPU, with the CUDA kernels of Bridge++; a program built with `--features cuda-bridge` |
+| `cpu` | Default scalar CPU backend (one site at a time) |
+| `simd` | Packs `simd_lanes` (2, 4, or 8) sites into SIMD registers; compile with `target-cpu=native` |
+| `cuda_bridge` | NVIDIA GPU backend using `cuda_bridge` kernels; requires `--features cuda-bridge` |
 
-What runs on the GPU with `backend : cuda_bridge`, and what does not yet:
+Current GPU support (`backend : cuda_bridge`):
 
-| On the GPU | Not yet |
+| Supported on GPU | Not yet on GPU |
 |---|---|
-| Wilson, clover and domain-wall propagators, with the solvers of the CPU, in double, single or mixed precision, several right-hand sides at a time | |
-| the domain-wall multigrid with all of its setup (filter, bootstrap, prolongation, coarse operators and their solves), with the levels below the coarse lattice (`MultiGrid_Level2` and on) and the treatments of the Pauli-Villars factor (CG on its regularized normal equations by default, MINRES, or the exact adjoint) | |
-| the Wilson and clover multigrid (P made on the host, the coarse operator, SAP and the coarse solves on the device), for propagators and HMC | its levels below the coarse lattice and `precondition_diagonal` (refused when the file is read) |
-| HMC: the links, the momenta and the integrator, the gauge actions, stout smearing and its chain rule, the domain-wall Standard and Ratio actions, the Wilson and clover Standard, Ratio and Rational actions with the clover term and its force | the gradient flow (the links cross over to the CPU for it and to be saved) |
-| several GPUs: `ruttice-mpi` with one GPU a process, every fermion and its multigrid; the operators give the result of one process bit for bit | checked so far with several processes sharing one GPU; NCCL and nodes of several GPUs not yet run |
-| the measurements from the propagators (on the CPU, after the solves; the sequential source of a three-point function solved on the device) | boundary phases other than ±1 and 0 |
+| Wilson, clover, and domain-wall propagators with all CPU solvers (double, single, mixed precision, and multi-RHS) | |
+| Full domain-wall multigrid setup and solve (filter, bootstrap, prolongation, coarse operators, deeper levels `MultiGrid_Level2+`, and regularized CG, MINRES, or exact adjoint for Pauli-Villars) | |
+| Wilson and clover multigrid (coarse operator, SAP smoother, and coarse solves on GPU; P built on host) for propagators and HMC | Deeper coarse levels and `precondition_diagonal` (rejected on input) |
+| HMC: gauge links, momenta, integrator, gauge actions, stout smearing and its force, domain-wall Standard/Ratio actions, and Wilson/clover Standard/Ratio/Rational actions with clover force | Gradient flow (links transfer to CPU for flow and I/O) |
+| Multi-GPU via `ruttice-mpi` (one GPU per process) for all fermions and multigrid; operators match single-process results bit for bit | Verified so far with multiple processes sharing one GPU; NCCL and multi-GPU nodes are not yet tested on hardware |
+| Measurements run on CPU after GPU solves (sequential sources for three-point functions are solved on GPU) | Boundary phases other than ±1 and 0 |
 
-[docs/USAGE.md](docs/USAGE.md) has the details, and [cuda_bridge/README.md](cuda_bridge/README.md)
-which kernels are checked against the CPU.
+See [docs/USAGE.md](docs/USAGE.md) for usage details and [cuda_bridge/README.md](cuda_bridge/README.md)
+for the standalone CUDA library and verification list.
 
 ### Parallelism
 
-The CPU backends (`cpu`, `simd`) run on threads, on several processes, or both; `cuda_bridge`
-runs one GPU a process:
+CPU backends (`cpu`, `simd`) support multithreading, MPI, or hybrid MPI + threads. The GPU backend
+(`cuda_bridge`) assigns one GPU per MPI process.
 
-| | How |
+| Layer | Configuration |
 |---|---|
-| Threads | every core by default; `Main.cpu_thread` in the file or `RAYON_NUM_THREADS` sets how many (with `cuda_bridge`, for what stays on the host) |
-| MPI | build with `--features mpi`, run `ruttice-mpi`; `Main.grid_size` is the process grid |
-| GPU | one a process (the rank within its node modulo the GPUs it sees, or `RUTTICE_DEVICE`); several with `ruttice-mpi` built with `--features mpi,cuda-bridge`, the faces by NCCL with `--features nccl` or through the host |
+| Threads | Uses all cores by default; set `Main.cpu_thread` or `RAYON_NUM_THREADS` (also controls host work under `cuda_bridge`) |
+| MPI | Build with `--features mpi` and run `ruttice-mpi`; set the process grid via `Main.grid_size` |
+| Multi-GPU | One GPU per process (local rank modulo visible GPUs, or `RUTTICE_DEVICE`); build `ruttice-mpi` with `--features mpi,cuda-bridge` (face exchange uses NCCL with `--features nccl`, CUDA-aware MPI, or host staging) |
 
 ```bash
-cargo build --release --features mpi        # needs an MPI installation and libclang
-mpirun -np 4 target/release/ruttice-mpi run/wilson_pion.yaml
+cargo build --release --features mpi        # requires an MPI installation and libclang
+mpirun -np 4 target/release/ruttice-mpi examples/wilson_pion.yaml
 ```
 
-### Which solver
+### Choosing a solver
 
 | Fermions | Solvers | Preconditioners |
 |---|---|---|
-| Wilson, clover | CG, BiCGStab, FGMRES; on all sites (`Lexical`) or on the even sites (`Even_odd`) | multigrid |
-| Möbius domain-wall | GCR, block GCR, BiCGStab, FGMRES, CG; always on the even sites | multigrid, Chebyshev polynomial |
+| Wilson, clover | CG, BiCGStab, FGMRES (`Lexical` or `Even_odd`) | Multigrid |
+| Möbius domain-wall | GCR, block GCR, BiCGStab, FGMRES, CG (always `Even_odd`) | Multigrid, Chebyshev polynomial |
 
-What to choose for propagators. The lattices tried so far go up to 16⁴ on one machine; the
-rows marked *expected* have not been measured:
+Recommended setups for propagators (tested up to 24³ × 48 on one GPU and 16⁴ on CPU; entries marked
+*expected* have not been benchmarked yet):
 
-| Fermions | Lattice | Choice |
+| Fermions | Volume | Recommendation |
 |---|---|---|
-| Wilson, clover | small | `CG` on `Even_odd` |
-| Wilson, clover | large | `FGMRES` or `BiCGStab` with the multigrid (*expected*) |
-| Domain-wall | small | `CG` on `Normal_left` with `neff_alpha : 0.6` |
-| Domain-wall | large | `GCR` or `FGMRES` with the multigrid |
+| Wilson, clover | Small | `CG` on `Even_odd` |
+| Wilson, clover | Large | `FGMRES` or `BiCGStab` with multigrid (*expected*) |
+| Domain-wall | Small | `CG` on `Normal_left` with `neff_alpha : 0.6` |
+| Domain-wall | Large | `GCR` or `FGMRES` with multigrid |
 
-In HMC the default is CG on D†D for two flavors and multi-shift CG for RHMC. Wilson and
-clover fermions also take BiCGStab, FGMRES or GCR, with the multigrid; domain-wall fermions
-take CG only, with Neff's α. [docs/USAGE.md](docs/USAGE.md) has the keys.
+For HMC, two-flavor actions default to CG on D†D and RHMC defaults to multi-shift CG. Wilson and
+clover actions also support BiCGStab, FGMRES, or GCR with multigrid; domain-wall actions
+support CG (with Neff's α), and the domain-wall Ratio action also BiCGStab, FGMRES, or GCR with
+multigrid. See [docs/USAGE.md](docs/USAGE.md)
+for the corresponding YAML keys.
 
-### The domain-wall multigrid
+### Domain-wall multigrid
 
-- It works on the **Pauli-Villars preconditioned operator** of Kanamori, Chen and
-  Matsufuru, PoS(LATTICE2024)414, in its even-odd form (`operator_type : PV_right` or
-  `PV_left`). The multigrid here is built for that operator.
-- **Neff's α** is supported (`neff_alpha`): the better conditioned form of the domain-wall
-  operator of Neff, [arXiv:1501.04950](https://arxiv.org/abs/1501.04950), studied for the
-  Möbius operator by Chen, Kanamori, Matsufuru and Neff,
-  [arXiv:2602.14454](https://arxiv.org/abs/2602.14454). It speeds up `CG` on `Normal_left`
-  and the solves on `PV_left`, with or without the multigrid.
+- The multigrid targets the **Pauli-Villars preconditioned operator** of Kanamori, Chen, and
+  Matsufuru, PoS(LATTICE2024)414, in even-odd form (`operator_type : PV_right` or `PV_left`).
+- **Neff's α** (`neff_alpha`) implements the better-conditioned domain-wall formulation of Neff,
+  [arXiv:1501.04950](https://arxiv.org/abs/1501.04950), studied for Möbius fermions in Chen,
+  Kanamori, Matsufuru, and Neff, [arXiv:2602.14454](https://arxiv.org/abs/2602.14454). It speeds up
+  `CG` on `Normal_left` and solves on `PV_left`, both with and without multigrid.
 
-### Supported formats for gauge configuration
+### Supported gauge configuration formats
 
-RutticeQCD supports following formats of gauge configuration formats (`src/io`):
+RutticeQCD reads and writes the following gauge configuration formats (`src/io`):
 
 | Format (`gauge_config_type_input`) | Description | Precision / Notes |
 |---|---|---|
-| `ILDG` | International Lattice Data Grid standard format: LIME container with `ildg-format` and `ildg-binary-data` records. | Single or Double precision (`FilePrecision`); fully compatible with QIO/SciDAC. |
-| `SciDAC` | SciDAC QIO lattice-color-matrix record: LIME container with `scidac-binary-data`. | Single or Double precision; verifies SciDAC checksum when present. |
+| `ILDG` | International Lattice Data Grid LIME container (`ildg-format` and `ildg-binary-data`). | Single or double precision (`FilePrecision`); compatible with QIO/SciDAC. |
+| `SciDAC` | SciDAC QIO lattice-color-matrix LIME container (`scidac-binary-data`). | Single or double precision; verifies SciDAC checksum when present. |
 | `Binary` | Headerless binary format of Bridge++. | Big-endian double precision. |
 | `Text` | Plain ASCII text format with one real number per line (Bridge++ Text format). | Double precision text. |
-| `NERSC` | Standard NERSC (Gauge Connection) format with text header (`4D_SU3_GAUGE` or `4D_SU3_GAUGE_3x3`). | Single or Double precision; big/little endian; checksum is verified. Written as full matrices in big-endian double. |
-| `HDF5` | Structured HDF5 dataset (`gauge` of shape `[Lt, Lz, Ly, Lx, 4, 3, 3, 2]`). | Double precision; requires `--features hdf5`. |
+| `NERSC` | Standard NERSC format (`4D_SU3_GAUGE` or `4D_SU3_GAUGE_3x3`). | Single or double precision, big or little endian, checksum verified. Written as full 3 × 3 matrices in big-endian double. |
+| `HDF5` | HDF5 dataset (`gauge` with shape `[Lt, Lz, Ly, Lx, 4, 3, 3, 2]`). | Double precision; requires `--features hdf5`. |
 
-All formats maintain consistent lexicographical ordering: site ($x$ fastest), followed by Lorentz direction $\mu \in \{0, 1, 2, 3\}$, and the $3 \times 3$ SU(3) matrix row-by-row (real then imaginary).
+All formats use lexicographical site ordering ($x$ fastest), followed by Lorentz direction
+$\mu \in \{0, 1, 2, 3\}$, and the $3 \times 3$ SU(3) matrix row by row (real then imaginary).
 
-## More
+## Documentation
 
-| | |
+| File | Contents |
 |---|---|
-| [docs/USAGE.md](docs/USAGE.md) | the parameter files and the ways of running |
-| [docs/CONVENTIONS.md](docs/CONVENTIONS.md) | operators, gamma matrices, correlators: for comparing numbers |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | the structure of the code, the tests, the library, what is not there yet |
-| [docs/COMPARISON.md](docs/COMPARISON.md) | our comparisons with the results of Bridge++, number by number |
-| [CHANGELOG.md](CHANGELOG.md) | what changed |
+| [docs/USAGE.md](docs/USAGE.md) | Parameter files and run options |
+| [docs/CONVENTIONS.md](docs/CONVENTIONS.md) | Operators, gamma matrices, and correlator definitions |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Code layout, tests, library API, and open items |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | Numerical cross-checks against Bridge++ |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
 
-## Bug Reports & Contributing with AI Agents
+## Bug Reports & Contributing
 
-### Bug Reports
-If you discover any bugs, numerical discrepancies, or unexpected behavior, please:
-- Open an Issue on GitHub: [https://github.com/atsanroger/RutticeQCD/issues](https://github.com/atsanroger/RutticeQCD/issues)
-- Or email the author directly: `wlchenba@gmail.com`
+If you run into bugs, numerical discrepancies, or unexpected behavior, please open an issue on
+GitHub ([atsanroger/RutticeQCD/issues](https://github.com/atsanroger/RutticeQCD/issues)) or email
+`wlchenba@gmail.com`.
 
-### Guidelines for AI Coding Assistants / Agents
-When using AI Agents to develop or contribute to this project, please instruct the agent prompt to strictly conform to the project's architecture and style guidelines:
-- **Project Style & Idioms**: Respect the modular layout, zero-overhead abstractions, explicit type signatures, and clear math formulations.
-- **Avoid Non-Deterministic Operations (No `atomicAdd`)**: For GPU kernels, strictly avoid `atomicAdd` on floating-point reductions. Use deterministic block/warp shared-memory tree reductions to ensure bitwise reproducibility and numerical stability.
-- **Minimize `unsafe` in Rust**: Minimize `unsafe` code as much as possible. Keep `unsafe` blocks strictly isolated, audited, and well-documented with explicit safety invariants.
+If you use AI coding assistants on this repository, please have them follow `CLAUDE.md`, keep
+`unsafe` blocks minimal and documented, and avoid `atomicAdd` in floating-point GPU reductions
+(use fixed-order tree reductions so results stay reproducible).
 
 ## Acknowledgements
 
-This project draws heavily on [Bridge++](https://bridge.kek.jp/Lattice-code/): its
-algorithms, its conventions, its parameter files and its tests. Much has been changed, as
-the Rust language asks for, and the aims differ: Bridge++ is written to be read and to be
-general. But without Bridge++ there would be no Ruttice.
+This project builds heavily on [Bridge++](https://bridge.kek.jp/Lattice-code/): its algorithms,
+conventions, parameter structure, and regression tests. Much has been redesigned to fit Rust, and
+the goals differ, since Bridge++ prioritizes readability and generality above all else. Without
+Bridge++, RutticeQCD would not exist.
 
-The CUDA kernels under `cuda_bridge/` are taken from Bridge++, and its developers have agreed
-to their release here. They have not reviewed Ruttice; its errors are ours.
+The CUDA kernels under `cuda_bridge/` originate from Bridge++, and the Bridge++ developers have
+agreed to their release here. They have not reviewed RutticeQCD, and any bugs are ours.
 
 If Ruttice is of use in your research, please cite Bridge++ as its developers ask of its own
 users: J. Phys. Conf. Ser. 523 (2014) 012046 and J. Phys. Conf. Ser. 2207 (2022) 012053, and
@@ -258,7 +259,7 @@ its website, <https://bridge.kek.jp/Lattice-code/>.
 
 ## License
 
-The code is GPL-3.0-or-later; see [LICENSE](LICENSE). The multigrid note in
-`docs/mg_background/` (text, PDF, figures made here, data) is CC BY 4.0, also in the
-earlier releases, except three figures reproduced from PoS LATTICE2024 (2025) 414, which
-keep their CC BY-NC-ND 4.0; see [docs/mg_background/LICENSE](docs/mg_background/LICENSE).
+The code is released under GPL-3.0-or-later (see [LICENSE](LICENSE)). The multigrid note in
+`docs/mg_background/` (text, PDF, figures produced here, and data) is licensed under CC BY 4.0,
+also in the earlier releases, except three figures reproduced from PoS LATTICE2024 (2025) 414, which remain CC BY-NC-ND 4.0
+(see [docs/mg_background/LICENSE](docs/mg_background/LICENSE)).

@@ -30,10 +30,13 @@
 //!   threshold_value                : 0.15
 //! ```
 
+use super::super::log::{block, item};
 use super::blocks::{GaugeBlock, GaugeSmearingBlock, MainBlock};
 use super::*;
 use crate::eigen::{ArnoldiParams, Chebyshev, LanczosParams, Order, Tolerance, Which};
 use crate::C64;
+use std::io::Write;
+use std::path::Path;
 
 keyword_enum! {
     pub(crate) enum EigensolverType {
@@ -496,59 +499,106 @@ impl EigenParams {
     }
 }
 
-impl fmt::Display for EigenParams {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (m, fo, e) = (&self.main, &self.fopr, &self.eigensolver);
-        writeln!(f, "lattice {:?} on {}", m.lattice_size, m.backend)?;
+/// The blocks of an eigensolver run in the log.
+impl EigenParams {
+    pub(crate) fn write_main(
+        &self,
+        out: &mut dyn Write,
+        file: &Path,
+        grid: [usize; NDim],
+    ) -> std::io::Result<()> {
+        block(out, "Main")?;
+        item(out, "Input", file.display())?;
+        item(out, "Lattice", format_args!("{:?}", self.main.lattice_size))?;
+        let ranks: usize = grid.iter().product();
+        let s = if ranks == 1 { "" } else { "s" };
+        item(out, "Grid", format_args!("{ranks} rank{s} {grid:?}"))
+    }
+
+    /// The blocks after that of the links.
+    pub(crate) fn write_solver(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        let (fo, e) = (&self.fopr, &self.eigensolver);
+        let shown = |x: Option<f64>| x.map_or("?".to_string(), |x| x.to_string());
+        block(out, "FermionOperator")?;
+        item(out, "Type", fo.fermion_type)?;
         match fo.fermion_type {
-            FermionType::DomainWall => writeln!(
-                f,
-                "{}: Ls = {}, M5 = {}, m = {}, m_PV = {}, b = {}, c = {}, α = {} (D_PV: {})",
-                fo.fermion_type,
-                fo.ls(),
-                fo.domain_wall_height.unwrap_or(f64::NAN),
-                fo.mass(),
-                fo.quark_mass_pauli_villars,
-                fo.coefficient_b,
-                fo.coefficient_c,
-                fo.neff_alpha,
-                fo.neff_alpha_pauli_villars
-            )?,
-            _ => writeln!(
-                f,
-                "{}: κ = {}{}",
-                fo.fermion_type,
-                fo.hopping_parameter.unwrap_or(f64::NAN),
-                fo.clover_coefficient
-                    .map_or(String::new(), |c| format!(", c_SW = {c}"))
-            )?,
+            FermionType::DomainWall => {
+                let params = format!(
+                    "Ls = {}, M5 = {}, b = {}, c = {}, alpha = {}, alpha_PV = {}",
+                    fo.ls(),
+                    shown(fo.domain_wall_height),
+                    fo.coefficient_b,
+                    fo.coefficient_c,
+                    fo.neff_alpha,
+                    fo.neff_alpha_pauli_villars
+                );
+                item(out, "Params", params)?;
+                let m_pv = fo.quark_mass_pauli_villars;
+                item(
+                    out,
+                    "Mass",
+                    format_args!("m_q = {}, m_PV = {m_pv}", fo.mass()),
+                )?;
+            }
+            _ => {
+                let csw = fo
+                    .clover_coefficient
+                    .map_or(String::new(), |c| format!(", c_SW = {c}"));
+                let kappa = shown(fo.hopping_parameter);
+                item(out, "Params", format_args!("kappa = {kappa}{csw}"))?;
+            }
         }
+        item(out, "BC", format_args!("{:?}", fo.boundary_condition))?;
+
+        block(out, "Eigensolver")?;
         let (wanted, keep, max_dim) = e.sizes();
-        writeln!(
-            f,
-            "{} of {} of {}, {}: {wanted} wanted, {keep} kept of {max_dim}, |A x − λ x|² < {:e}, at most {} restarts{}{}",
-            e.eigensolver_type,
-            e.fermion_mult_mode,
-            e.operator(),
-            e.eigensolver_mode,
-            e.convergence_criterion_squared,
-            e.maximum_number_of_iteration,
-            e.threshold_value
-                .map_or(String::new(), |t| format!(", threshold {t}")),
-            e.chebyshev.map_or(String::new(), |c| format!(
-                ", Chebyshev degree {} on [{}, {}]",
-                c.degree_of_polynomial, c.threshold_value, c.upper_bound
-            ))
+        item(
+            out,
+            "Method",
+            format_args!(
+                "{} of {} of {}, {}",
+                e.eigensolver_type,
+                e.fermion_mult_mode,
+                e.operator(),
+                e.eigensolver_mode
+            ),
         )?;
+        item(
+            out,
+            "Vectors",
+            format_args!("{wanted} wanted, {keep} kept of {max_dim}"),
+        )?;
+        item(
+            out,
+            "Stopping",
+            format_args!(
+                "|A x - lambda x|^2 < {:e} (max_restart = {})",
+                e.convergence_criterion_squared, e.maximum_number_of_iteration
+            ),
+        )?;
+        if let Some(t) = e.threshold_value {
+            item(out, "Threshold", t)?;
+        }
+        if let Some(c) = e.chebyshev {
+            item(
+                out,
+                "Chebyshev",
+                format_args!(
+                    "degree {} on [{}, {}]",
+                    c.degree_of_polynomial, c.threshold_value, c.upper_bound
+                ),
+            )?;
+        }
         if let Some(ps) = &self.pseudospectrum {
-            writeln!(
-                f,
-                "pseudospectrum: σ_min(z − A) at {} points, Lanczos on (z − A)†(z − A)",
-                ps.all_points().len()
+            let n = ps.all_points().len();
+            item(
+                out,
+                "Resolvent",
+                format_args!("sigma_min(z - A) at {n} points, Lanczos on (z - A)^dag (z - A)"),
             )?;
         }
         for n in &self.notes {
-            writeln!(f, "note: {n}")?;
+            item(out, "Note", n)?;
         }
         Ok(())
     }
@@ -557,6 +607,12 @@ impl fmt::Display for EigenParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn log_of(p: &EigenParams) -> String {
+        let mut out = Vec::new();
+        p.write_solver(&mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
 
     const CLOVER: &str = "
 Main:
@@ -586,7 +642,11 @@ Eigensolver:
         assert_eq!((l.wanted, l.keep, l.max_dim), (20, 45, 70));
         assert_eq!(l.order, Order::AbsAscending);
         assert_eq!(l.tolerance, Tolerance::AbsoluteSquared(1e-24));
-        assert!(p.to_string().contains("IRLanczos of H of Lexical"), "{p}");
+        assert!(
+            log_of(&p).contains("IRLanczos of H of Lexical"),
+            "{}",
+            log_of(&p)
+        );
         let err = |text: String| EigenParams::from_yaml(&text).unwrap_err().to_string();
         let e = err(CLOVER.replace(
             "fermion_mult_mode              : H",
@@ -654,7 +714,7 @@ Eigensolver:
                 "{z:?}"
             );
         }
-        assert!(p.to_string().contains("at 8 points"), "{p}");
+        assert!(log_of(&p).contains("at 8 points"), "{}", log_of(&p));
         let l = p.eigensolver.lanczos_singular();
         assert_eq!(
             (l.wanted, l.order, l.chebyshev.is_none()),

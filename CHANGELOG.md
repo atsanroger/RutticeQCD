@@ -2,17 +2,44 @@
 
 ## 0.11.0 (2026-12-22)
 
+The main changes, each with its entries below:
+
+- **Ghosts of the domain-wall multigrid**: the split basis (`MultiGrid.basis : Split`) for L_s = 16,
+  and bootstrap rounds added where the outer solver stalls.
+- **Several processes**: errors at the end of NCCL runs and in the exchange through the host are
+  fixed, and the faces may travel by CUDA-aware MPI.
+- **Output**: one layout for the logs of all runs, the residual of every solver step, a data file
+  for HMC, warnings with their count, `--check` and `--version`.
+- **Speed**: faster hops, setup kernels and exchanges on the GPU, with the same results.
+- **Readability**: names, structure and comments of the CUDA and Rust code, and a CUDA library that
+  C and C++ programs can call.
+
+- `ruttice --check FILE` checks a parameter file without a GPU and without reading the links.
+  `ruttice --version` prints the version, the features and the compiler flags.
+- `[WARN]` lines in the log mark what a person must look at, and the last line counts them. How the
+  faces between processes travel is in the log too, no longer on stderr.
+- Every failed run ends its log with a `FAILED` line, also where the GPU had no memory left.
 - `Main.verbose_level : Detailed` prints the residual of every step of the outer solver of a
   domain-wall run while it runs, for every solver (it was GCR only, after the solve). With the
   multigrid it adds a line for each coarse solve of the quark and of the Pauli-Villars factor,
   and `Paranoiac` prints every step of those. The steps are the same on the CPU and the device.
+- The logs of Wilson, clover, eigensolver and HMC runs have the blocks of the domain-wall log.
+  Text for people has no `#`; the files of `Output` keep it on the lines that are not data.
+  `verbose_level : Detailed` prints the solver steps of Wilson and clover runs too.
+- HMC prints its integrator, steps and actions, a row for each trajectory with its solves, and the
+  averages of the plaquette, ΔH and exp(−ΔH). `Output.file` is new for HMC: a line of numbers for
+  each trajectory, on the disk as soon as the trajectory is over.
+- A solve of HMC that does not converge ends the run with an error that names the action and exit
+  code 2, not with a panic.
+- The table of an eigensolver run says which eigenvalues are past the threshold and which did not
+  converge. `Output.file` has the numbers without these words.
 - The log of `ruttice` begins with the version, the build and the hardware, and ends with whether
   every solve converged. The program exits with 2 where a solve did not reach its tolerance, and
   with 1 where the run failed.
-- The log of a domain-wall run has a block for each part of the run (`[Main]`, `[Gauge]`, `[Fopr]`,
-  `[Solver]`, `[MultiGrid]`, `[Source]`, `[Multigrid Setup]`, `[Solve]`, `[Performance]`), the same
-  on the CPU and the device. The coarse applications are per right-hand side on both. The work is
-  the sum over all processes.
+- The log of a domain-wall run has a block for each part of the run (`[Main]`, `[Gauge]`,
+  `[FermionOperator]`, `[Solver]`, `[MultiGrid]`, `[Source]`, `[Multigrid Setup]`, `[Solve]`,
+  `[Performance]`), the same on the CPU and the device. The coarse applications are per right-hand
+  side on both. The work is the sum over all processes.
 - `cuda_bridge/tests/test_mdwf_dslash.cu` compares the operator with the exact result on unit links
   and fails above 1e-13. The cmake targets of `cuda_bridge` have the names of their sources.
 - The counts of real elements have the names of `cuda_bridge/include/base/constant.h` in CUDA and

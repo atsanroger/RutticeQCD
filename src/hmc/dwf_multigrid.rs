@@ -97,6 +97,8 @@ pub struct DwfMultigridSetup {
     /// Rebuilds of P and the coarse parts for new links, and solves that reused them.
     pub(crate) rebuilds: usize,
     pub(crate) reuses: usize,
+    /// Solves that CG had to finish (`solve::cg_after_multigrid`).
+    pub(crate) finished_by_cg: usize,
     /// Full setups, bootstraps from the vectors of before, and solves on the even sites so far.
     pub setups: usize,
     pub(crate) refreshes: usize,
@@ -132,6 +134,7 @@ impl DwfMultigridSetup {
             after_stall: false,
             rebuilds: 0,
             reuses: 0,
+            finished_by_cg: 0,
             setups: 0,
             refreshes: 0,
             inner_solves: 0,
@@ -194,10 +197,10 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
         let Err(SolveError::NotConverged(info)) = &result else {
             break;
         };
-        eprintln!(
-            "the multigrid of HMC stalled at |r|²/|b|² {:.1e}: again with {what}",
+        crate::notice::info(format_args!(
+            "the multigrid of HMC stalled at |r|^2/|b|^2 {:.1e}: again with {what}",
             info.residual_sqr.iter().fold(0.0_f64, |m, r| m.max(*r))
-        );
+        ));
         stalled += info.iterations;
         setup.rebuild_due = true;
         setup.after_stall = true;

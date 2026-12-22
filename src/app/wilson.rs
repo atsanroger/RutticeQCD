@@ -3,7 +3,25 @@
 //! with or without the multigrid, the fields in the usual layout or in blocks of sites), the
 //! meson correlators of every pair of quarks, and the report.
 
+use super::log::{block, item, Performance, StepLog};
 use super::*;
+use crate::field::linear::Watched;
+use std::cell::RefCell;
+use std::ops::Deref;
+
+/// The solver of the file, and where its steps go.
+#[derive(Clone, Copy)]
+pub(super) struct Asked<'a> {
+    solver: &'a SolverConfig,
+    steps: &'a dyn Fn(usize, &[f64]),
+}
+
+impl Deref for Asked<'_> {
+    type Target = SolverConfig;
+    fn deref(&self) -> &SolverConfig {
+        self.solver
+    }
+}
 
 /// What happened when one quark's propagator was computed.
 #[derive(Debug, Clone)]
@@ -51,7 +69,7 @@ fn process_grid(config: &Config, processes: usize) -> Result<[usize; NDim], CliE
 }
 
 /// Checks that do not need the gauge configuration.
-fn validate(config: &Config, grid: [usize; NDim]) -> Result<Vec<String>, CliError> {
+pub(super) fn validate(config: &Config, grid: [usize; NDim]) -> Result<Vec<String>, CliError> {
     let local: [usize; NDim] = core::array::from_fn(|mu| config.lattice[mu] / grid[mu]);
     if config.solver.even_odd && local.iter().any(|l| l % 2 != 0) {
         return if grid == [1; NDim] {
@@ -289,7 +307,7 @@ pub(super) fn solve_as_asked<X, E, F, P>(
     op: &F,
     split: Option<&P>,
     b: &X,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     m: Option<&mut dyn LinearFn<X>>,
     m_even: Option<&mut dyn LinearFn<E>>,
 ) -> Result<(X, SolveInfo), SolveError>
@@ -305,26 +323,27 @@ where
         max_restarts: solver.max_restarts,
     };
     let mut s = b.zeros_like();
+    let step = solver.steps;
     let info = match (solver.even_odd, solver.kind) {
         (true, kind) => {
             let split = split.expect("even extents were checked when the file was read");
-            solve_even_odd(op, split, &mut s, b, |schur, x_e, rhs| match kind {
-                SolverKind::CgNormal => solve_cgne(&mut Cg::new(stop), schur, x_e, rhs),
-                SolverKind::Bicgstab => BiCgStab::new(stop).solve(schur, m_even, x_e, rhs),
-                SolverKind::Fgmres => Fgmres::new(stop).solve(schur, m_even, x_e, rhs),
+            solve_even_odd(op, split, &mut s, b, |schur, x_e, rhs| {
+                let schur = &mut Watched { a: schur, step };
+                match kind {
+                    SolverKind::CgNormal => solve_cgne(&mut Cg::new(stop), schur, x_e, rhs),
+                    SolverKind::Bicgstab => BiCgStab::new(stop).solve(schur, m_even, x_e, rhs),
+                    SolverKind::Fgmres => Fgmres::new(stop).solve(schur, m_even, x_e, rhs),
+                }
             })?
         }
-        (false, SolverKind::CgNormal) => solve_cgne(
-            &mut Cg::new(stop),
-            &mut Bound::new(op, Variant::D),
-            &mut s,
-            b,
-        )?,
-        (false, SolverKind::Bicgstab) => {
-            BiCgStab::new(stop).solve(&mut Bound::new(op, Variant::D), m, &mut s, b)?
-        }
-        (false, SolverKind::Fgmres) => {
-            Fgmres::new(stop).solve(&mut Bound::new(op, Variant::D), m, &mut s, b)?
+        (false, kind) => {
+            let a = &mut Bound::new(op, Variant::D);
+            let d = &mut Watched { a, step };
+            match kind {
+                SolverKind::CgNormal => solve_cgne(&mut Cg::new(stop), d, &mut s, b)?,
+                SolverKind::Bicgstab => BiCgStab::new(stop).solve(d, m, &mut s, b)?,
+                SolverKind::Fgmres => Fgmres::new(stop).solve(d, m, &mut s, b)?,
+            }
         }
     };
     Ok((s, info))
@@ -336,7 +355,7 @@ fn propagator<L, F>(
     op: &F,
     index: Option<&EvenOddIndex>,
     b: &Spinors<L>,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     m: Option<&mut dyn LinearFn<Spinors<L>>>,
 ) -> Result<(Spinors<L>, SolveInfo), SolveError>
 where
@@ -361,7 +380,7 @@ fn solve_quark<D, D32>(
     op: &WilsonOp<f64, Dirac, D>,
     single: impl FnOnce() -> Result<WilsonOp<f32, Dirac, D32>, GaugeError>,
     b: &V,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     quark: usize,
 ) -> Result<(f64, V, SolveInfo), CliError>
 where
@@ -453,7 +472,7 @@ fn solve_quark_simd<D: DiagTerm<f64>, D32: DiagTerm<f32>, const W: usize>(
     single: impl FnOnce() -> Result<WilsonOp<f32, Dirac, D32>, GaugeError>,
     u: &Field<f64, Gauge>,
     b: &V,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     quark: usize,
 ) -> Result<(f64, V, SolveInfo), CliError>
 where
@@ -509,6 +528,34 @@ pub(super) fn worst_residual<X: Vector, F: FermionOp<X>>(op: &F, s: &X, b: &X) -
     rr.iter().zip(&bb).fold(0.0f64, |m, (r, b)| m.max(r / b))
 }
 
+/// The lines of the solves in the log.
+struct SolveLog<'o> {
+    out: &'o mut dyn Write,
+    level: params::VerboseLevel,
+    /// The solve that comes: `quark 1`, `seq 1`.
+    label: String,
+}
+
+impl SolveLog<'_> {
+    fn head(&mut self) -> std::io::Result<()> {
+        block(self.out, "Solve")?;
+        writeln!(
+            self.out,
+            "  {:<13} {:>5} {:>8}   {:>15} {:>10}   Status",
+            "Source", "Iter", "Restarts", "|Dx-b|^2/|b|^2", "Time (s)"
+        )
+    }
+
+    fn row(&mut self, s: &SolveReport) -> std::io::Result<()> {
+        writeln!(
+            self.out,
+            "  {:<13} {:>5} {:>8}   {:>15.2e} {:>10.2}   OK",
+            self.label, s.iterations, s.restarts, s.worst_residual_sqr, s.seconds
+        )?;
+        self.out.flush()
+    }
+}
+
 /// The propagator of quark `quark` (1-based; its parameters `q`) from the sources `b`, by the
 /// solver, backend and multigrid of the file, and its worst residual.
 fn solve_one(
@@ -518,7 +565,20 @@ fn solve_one(
     q: &QuarkConfig,
     b: &V,
     quark: usize,
+    log: &mut SolveLog<'_>,
 ) -> Result<(f64, V, SolveInfo), CliError> {
+    let name = match config.solver.kind {
+        SolverKind::CgNormal => "CGNE",
+        SolverKind::Bicgstab => "BiCGStab",
+        SolverKind::Fgmres => "FGMRES",
+    };
+    let name = format!("{} {name}", log.label);
+    let steps = RefCell::new(StepLog::named(name, log.level, None, &mut *log.out));
+    let steps = |iteration: usize, relative: &[f64]| steps.borrow_mut().step(iteration, relative);
+    let solver = Asked {
+        solver: &config.solver,
+        steps: &steps,
+    };
     // The number of sites per block is part of the type of the operator: one call for each
     // number of SIMD lanes.
     macro_rules! in_blocks {
@@ -538,7 +598,7 @@ fn solve_one(
                     single,
                     &u,
                     &b,
-                    &config.solver,
+                    solver,
                     quark,
                 )?,
                 4 => solve_quark_simd(
@@ -547,7 +607,7 @@ fn solve_one(
                     single,
                     &u,
                     &b,
-                    &config.solver,
+                    solver,
                     quark,
                 )?,
                 8 => solve_quark_simd(
@@ -556,7 +616,7 @@ fn solve_one(
                     single,
                     &u,
                     &b,
-                    &config.solver,
+                    solver,
                     quark,
                 )?,
                 lanes => unreachable!("{lanes} SIMD lanes were refused by validate"),
@@ -572,7 +632,7 @@ fn solve_one(
                 kappa,
                 boundary: boundary.map(Into::into),
             };
-            wilson_cuda::wilson(lat, params, u, b, &config.solver, quark)?
+            wilson_cuda::wilson(lat, params, u, b, solver, quark)?
         }
         #[cfg(feature = "cuda-bridge")]
         FermionConfig::Clover {
@@ -585,7 +645,7 @@ fn solve_one(
                 csw,
                 boundary: boundary.map(Into::into),
             };
-            wilson_cuda::clover(lat, params, u, b, &config.solver, quark)?
+            wilson_cuda::clover(lat, params, u, b, solver, quark)?
         }
         FermionConfig::Wilson { kappa, boundary } if config.solver.simd > 1 => {
             let params = WilsonParams {
@@ -620,7 +680,7 @@ fn solve_one(
                 let mut op = Wilson::<f32>::new(lat, *op.params());
                 op.set_gauge(u).map(|()| op)
             };
-            solve_quark(lat, &op, single, b, &config.solver, quark)?
+            solve_quark(lat, &op, single, b, solver, quark)?
         }
         FermionConfig::Clover {
             kappa,
@@ -639,7 +699,7 @@ fn solve_one(
                 let mut op = Clover::<f32>::new(lat, params);
                 op.set_gauge(u).map(|()| op)
             };
-            solve_quark(lat, &op, single, b, &config.solver, quark)?
+            solve_quark(lat, &op, single, b, solver, quark)?
         }
     };
     super::check_solution(
@@ -660,13 +720,34 @@ pub fn run(config: &Config, base: &Path) -> Result<Report, CliError> {
 /// must make this call and gets the same report.
 pub fn run_on(config: &Config, base: &Path, comm: Arc<dyn Comm>) -> Result<Report, CliError> {
     let grid = process_grid(config, comm.size())?;
-    let channels = validate(config, grid)?;
     let lat = Lattice::new(config.lattice, grid, comm);
+    run_logged(config, base, &lat, &mut std::io::sink(), None)
+}
+
+/// `run_on` on the lattice `lat`, the links and the solves written to `out` as they are made.
+/// `params`: the file, for the blocks between them.
+fn run_logged(
+    config: &Config,
+    base: &Path,
+    lat: &Arc<Lattice>,
+    out: &mut dyn Write,
+    params: Option<&params::Params>,
+) -> Result<Report, CliError> {
+    let grid = lat.grid;
+    let channels = validate(config, grid)?;
+    let written = |r: std::io::Result<()>| match r {
+        // The reader went away (`ruttice ... | head`): not an error.
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        other => other.map_err(|source| CliError::Io {
+            path: PathBuf::from("<stdout>"),
+            source,
+        }),
+    };
 
     let gauge_path = base.join(&config.gauge.file);
     let format = gauge_file(config.gauge.format)?;
-    let mut u = format.read(&gauge_path, &lat).map_err(CliError::Gauge)?;
-    let plaq = plaquette(&u, &Stencil::nearest(&lat, [Boundary::Periodic; NDim]));
+    let mut u = format.read(&gauge_path, lat).map_err(CliError::Gauge)?;
+    let plaq = plaquette(&u, &Stencil::nearest(lat, [Boundary::Periodic; NDim]));
     let gauge_fixing_sweeps = match &config.gauge.fixing {
         None => None,
         Some(fixing) => Some(
@@ -681,26 +762,42 @@ pub fn run_on(config: &Config, base: &Path, comm: Arc<dyn Comm>) -> Result<Repor
         None => (u, None),
         Some(g) => {
             let v = g.smearing().apply(&u);
-            let p = plaquette(&v, &Stencil::nearest(&lat, [Boundary::Periodic; NDim]));
+            let p = plaquette(&v, &Stencil::nearest(lat, [Boundary::Periodic; NDim]));
             (v, Some(p))
         }
     };
 
+    let mut log = SolveLog {
+        out,
+        level: params.map_or(params::VerboseLevel::General, |p| p.main.verbose_level),
+        label: String::new(),
+    };
+    if let Some(p) = params {
+        written(write_gauge(
+            log.out,
+            config,
+            [Some(plaq), plaquette_smeared],
+            gauge_fixing_sweeps,
+        ))?;
+        written(p.write_wilson(log.out))?;
+        written(log.head())?;
+    }
     let mut solves = Vec::new();
     let mut props: Vec<V> = Vec::new();
     for (i, q) in config.quark.iter().enumerate() {
         let quark = i + 1;
         let b = match q.source {
-            SourceConfig::Point { position } => point_source::<f64>(&lat, position),
+            SourceConfig::Point { position } => point_source::<f64>(lat, position),
             SourceConfig::Exponential {
                 position,
                 slope,
                 power,
-            } => exponential_source::<f64>(&lat, position, slope, power),
+            } => exponential_source::<f64>(lat, position, slope, power),
         };
         let counted = crate::meter::Counts::now();
         let start = Instant::now();
-        let solved = solve_one(config, &lat, &u, q, &b, quark)?;
+        log.label = format!("quark {quark}");
+        let solved = solve_one(config, lat, &u, q, &b, quark, &mut log)?;
         let (worst_residual_sqr, s, info) = solved;
         solves.push(SolveReport {
             quark,
@@ -711,6 +808,7 @@ pub fn run_on(config: &Config, base: &Path, comm: Arc<dyn Comm>) -> Result<Repor
             work: crate::meter::Counts::now().since(&counted),
             peak_memory_gb: memory_usage().map(|(_, peak)| peak),
         });
+        written(log.row(solves.last().expect("pushed above")))?;
         props.push(s);
     }
 
@@ -763,8 +861,9 @@ pub fn run_on(config: &Config, base: &Path, comm: Arc<dyn Comm>) -> Result<Repor
     }
     let mut sequential_solves = Vec::new();
     if let Some(t) = &config.measure.three_point {
-        let (c, solve) = three_point(config, &lat, &u, &props, t, x0)?;
+        let (c, solve) = three_point(config, lat, &u, &props, t, x0, &mut log)?;
         correlators.extend(c);
+        written(log.row(&solve))?;
         sequential_solves.push(solve);
     }
     Ok(Report {
@@ -829,6 +928,7 @@ fn three_point(
     props: &[V],
     t: &ThreePointConfig,
     x0: [usize; NDim],
+    log: &mut SolveLog<'_>,
 ) -> Result<(Vec<Correlator>, SolveReport), CliError> {
     let (iu, id) = u_and_d(config);
     let t_sink = (x0[3] + t.t_sink) % config.lattice[3];
@@ -866,9 +966,10 @@ fn three_point(
         (a, (a, b), eta, sink.two_point(props2, [0; 3], x0))
     };
     let q = &config.quark[line];
+    log.label = format!("seq {}", line + 1);
     let counted = crate::meter::Counts::now();
     let start = Instant::now();
-    let (worst_residual_sqr, sigma, info) = solve_one(config, lat, u, q, &eta, line + 1)?;
+    let (worst_residual_sqr, sigma, info) = solve_one(config, lat, u, q, &eta, line + 1, log)?;
     let solve = SolveReport {
         quark: line + 1,
         iterations: info.iterations,
@@ -911,15 +1012,24 @@ fn three_point(
     Ok((out, solve))
 }
 
-/// A real as Bridge++ writes it: 15 digits, the exponent with its sign and two digits.
+/// A real as Bridge++ writes it: 15 digits.
 fn sci(x: f64) -> String {
-    let s = format!("{x:.15e}");
-    let (mantissa, exponent) = s.split_once('e').expect("an exponent");
-    let e: i32 = exponent.parse().expect("an integer exponent");
-    format!("{mantissa}e{e:+03}")
+    super::log::scientific(x, 15)
 }
 
-/// Write the report: comment lines starting with `#` (the measurements of the run, a table of
+fn three_point_text(t: &ThreePointConfig) -> String {
+    format!(
+        "sink {} {} time slices after the source, the current on {}; C3 at the time slice of the current (conserved_V4: on the link to the next one)",
+        t.sink,
+        t.t_sink,
+        match t.current_on {
+            CurrentOn::U => "u",
+            CurrentOn::D => "d",
+        }
+    )
+}
+
+/// Write the report as the file of `Output` has it: comment lines starting with `#` (the measurements of the run, a table of
 /// the solves and, for each, its flops), then one line per quark pair, channel and time slice:
 /// `<i><j> <channel> <t> <re> <im>`, aligned, in the columns of Bridge++'s reference tables.
 pub fn write_report(report: &Report, config: &Config, out: &mut dyn Write) -> std::io::Result<()> {
@@ -972,29 +1082,31 @@ pub fn write_report(report: &Report, config: &Config, out: &mut dyn Write) -> st
         }
     }
     if let Some(t) = &config.measure.three_point {
-        writeln!(
-            out,
-            "# three-point: sink {} {} time slices after the source, the current on {}; C3 at the time slice of the current (conserved_V4: on the link to the next one)",
-            t.sink,
-            t.t_sink,
-            match t.current_on {
-                CurrentOn::U => "u",
-                CurrentOn::D => "d",
-            }
-        )?;
+        writeln!(out, "# three-point: {}", three_point_text(t))?;
     }
-    let width = report
-        .correlators
-        .iter()
-        .map(|c| c.channel.len())
-        .max()
-        .unwrap_or(7)
-        .max(7);
-    writeln!(
-        out,
-        "# pair  {:<width$}  {:>3}  {:>22}  {:>22}",
-        "channel", "t", "Re C(t)", "Im C(t)"
-    )?;
+    writeln!(out, "# {}", table_head(report))?;
+    table_rows(report, out)
+}
+
+/// The width of the column of the channels.
+fn channel_width(report: &Report) -> usize {
+    let names = report.correlators.iter().map(|c| c.channel.len());
+    names.max().unwrap_or(7).max(7)
+}
+
+fn table_head(report: &Report) -> String {
+    format!(
+        "pair  {:<width$}  {:>3}  {:>22}  {:>22}",
+        "channel",
+        "t",
+        "Re C(t)",
+        "Im C(t)",
+        width = channel_width(report)
+    )
+}
+
+fn table_rows(report: &Report, out: &mut dyn Write) -> std::io::Result<()> {
+    let width = channel_width(report);
     for c in &report.correlators {
         for (t, z) in c.values.iter().enumerate() {
             writeln!(
@@ -1012,37 +1124,119 @@ pub fn write_report(report: &Report, config: &Config, out: &mut dyn Write) -> st
     Ok(())
 }
 
-/// Run a `Config`, print the report and write the output file it names.
-pub(super) fn run_config(
+/// The block of the links, with the plaquettes before and after the smearing.
+fn write_gauge(
+    out: &mut dyn Write,
     config: &Config,
+    plaquettes: [Option<f64>; 2],
+    sweeps: Option<usize>,
+) -> std::io::Result<()> {
+    block(out, "Gauge")?;
+    let g = &config.gauge;
+    item(
+        out,
+        "File",
+        format_args!("{} ({})", g.file.display(), g.format.name()),
+    )?;
+    if let Some(p) = plaquettes[0] {
+        item(out, "Plaquette", format_args!("{p:.15}"))?;
+    }
+    match (&config.gauge_smearing, plaquettes[1]) {
+        (Some(g), Some(p)) => {
+            item(out, "Smearing", g)?;
+            item(out, "Plaq (sm)", format_args!("{p:.15}"))?;
+        }
+        _ => item(out, "Smearing", "none")?,
+    }
+    match sweeps {
+        Some(n) => item(out, "Fixing", format_args!("Coulomb gauge ({n} sweeps)")),
+        None => item(out, "Fixing", "none"),
+    }
+}
+
+/// What the log says after the solves: the correlators and the performance.
+fn write_results(
+    report: &Report,
+    config: &Config,
+    out: &mut dyn Write,
+    comm: &dyn Comm,
+    start: Instant,
+) -> std::io::Result<()> {
+    block(out, "Correlators")?;
+    if let Some(t) = &config.measure.three_point {
+        item(out, "Three-point", three_point_text(t))?;
+    }
+    writeln!(out, "  {}", table_head(report))?;
+    table_rows(report, out)?;
+    let total = start.elapsed().as_secs_f64();
+    let solves = || report.solves.iter().chain(&report.sequential_solves);
+    let seconds = solves().map(|s| s.seconds).sum();
+    let mut work = crate::meter::Counts::default();
+    for s in solves() {
+        work.add(&s.work);
+    }
+    #[cfg(feature = "cuda-bridge")]
+    let device = config.solver.cuda_bridge.then(|| {
+        let whole = crate::backend::cuda_bridge::device_info().map(|d| d.memory);
+        (crate::backend::cuda_bridge::device_memory().1, whole)
+    });
+    #[cfg(not(feature = "cuda-bridge"))]
+    let device = None;
+    Performance {
+        timing: vec![
+            (
+                format!("Solve ({} RHS)", NUM_SOURCES * solves().count()),
+                seconds,
+            ),
+            ("Measure / IO".to_string(), total - seconds),
+        ],
+        total,
+        part: "Solve",
+        seconds,
+        work: &work,
+        sweeps: None,
+        device,
+    }
+    .write(out, comm)
+}
+
+/// Run a parameter file for Wilson or clover fermions, with its log on `stdout` (rank 0), and
+/// write the output file it names.
+pub(super) fn run_params(
+    p: &params::Params,
     path: &Path,
     stdout: &mut dyn Write,
     comm: Arc<dyn Comm>,
 ) -> Result<Outcome, CliError> {
+    let start = Instant::now();
+    let config = &p.to_config();
     let base = path.parent().unwrap_or(Path::new("."));
     let root = comm.rank() == 0;
-    let report = run_on(config, base, comm)?;
-    // A solve that does not converge is an error (`CliError::Solve`): these all did.
-    let outcome = Outcome {
-        solves: report.solves.len() + report.sequential_solves.len(),
-        not_converged: 0,
-    };
-    if !root {
-        return Ok(outcome);
-    }
+    let mut sink = std::io::sink();
+    let out: &mut dyn Write = if root { stdout } else { &mut sink };
+    let grid = process_grid(config, comm.size())?;
+    validate(config, grid)?;
     let io_error = |p: &Path| {
         let p = p.to_path_buf();
         move |e| CliError::Io { path: p, source: e }
     };
-    match write_report(&report, config, stdout) {
+    p.write_main(out, path, grid)
+        .map_err(io_error(Path::new("<stdout>")))?;
+    let lat = Lattice::new(config.lattice, grid, comm);
+    let report = run_logged(config, base, &lat, out, Some(p))?;
+    match write_results(&report, config, out, lat.comm.as_ref(), start) {
         // The reader went away (`ruttice ... | head`): not an error.
         Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
         other => other.map_err(io_error(Path::new("<stdout>")))?,
     }
-    if let Some(file) = &config.output.file {
+    if let Some(file) = config.output.file.as_ref().filter(|_| root) {
         let target = base.join(file);
         let mut f = std::fs::File::create(&target).map_err(io_error(&target))?;
         write_report(&report, config, &mut f).map_err(io_error(&target))?;
     }
-    Ok(outcome)
+    // A solve that does not converge is an error (`CliError::Solve`): these all did.
+    Ok(Outcome {
+        solves: report.solves.len() + report.sequential_solves.len(),
+        not_converged: 0,
+    })
 }

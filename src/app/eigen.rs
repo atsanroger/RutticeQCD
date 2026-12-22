@@ -2,6 +2,7 @@
 //! (`eigen::lanczos`) for the Hermitian modes, Krylov-Schur Arnoldi (`eigen::arnoldi`) for any,
 //! on Wilson, clover and domain-wall fermions, printed as a table.
 
+use super::log::{block, item, scientific, signed};
 use super::params::{Backend, EigenParams, EigensolverType, FermionType, MultMode, OperatorType};
 use super::CliError;
 use crate::eigen::{arnoldi, lanczos, resolvent_norms, Resolvent};
@@ -381,13 +382,13 @@ fn hsym_pairing<B: EigenBackend>(
 ) -> Vec<String> {
     let k = vectors.len();
     let mut lines = vec![format!(
-        "# Hsym pairing: {} modes, {} with lambda > 0 and {} with lambda < 0",
+        "  {} modes, {} with lambda > 0 and {} with lambda < 0",
         k,
         values.iter().filter(|l| **l > 0.0).count(),
         values.iter().filter(|l| **l < 0.0).count()
     )];
     lines.push(
-        "#    i  lambda_i       partner j  lambda_j       |G_ij|^2  weight in span  |H G5 phi_i|  |phi_i|^2 on s < Ls/2, s >= Ls/2".into(),
+        "     i  lambda_i       partner j  lambda_j       |G_ij|^2  weight in span  |H G5 phi_i|  |phi_i|^2 on s < Ls/2, s >= Ls/2".into(),
     );
     let mut profiles = Vec::new();
     for (i, phi) in vectors.iter().enumerate() {
@@ -423,7 +424,7 @@ fn hsym_pairing<B: EigenBackend>(
         ));
         profiles.push(profile);
     }
-    lines.push("# |phi_i|^2 by s = 0 .. Ls-1".into());
+    lines.push("  |phi_i|^2 by s = 0 .. Ls-1".into());
     for (i, p) in profiles.iter().enumerate() {
         let s: Vec<String> = p.iter().map(|x| format!("{x:.4}")).collect();
         lines.push(format!("  {i:4}  {}", s.join(" ")));
@@ -580,6 +581,130 @@ mod device {
     }
 }
 
+/// The eigenvalues, the pairing of `Hsym` and σ_min(z − A) in the log; returned: their rows as
+/// `Output.file` has them, numbers only.
+fn write_eigenvalues(
+    p: &EigenParams,
+    found: &Found,
+    out: &mut dyn Write,
+) -> std::io::Result<String> {
+    let e = &p.eigensolver;
+    let complex = e.eigensolver_type == EigensolverType::Arnoldi;
+    let value = |z: &C64| match complex {
+        true => format!("{}  {}", signed(z.re, 16), signed(z.im, 16)),
+        false => signed(z.re, 16),
+    };
+    let small = |x: f64| scientific(x, 6);
+    let names = match complex {
+        true => format!("{:<23}  {:<23}", "Re lambda", "Im lambda"),
+        false => format!("{:<23}", "lambda"),
+    };
+    let head = format!("{names}  |A x - lambda x|^2");
+    let mut table = format!("#    k  {head}\n");
+    block(out, "Eigenvalues")?;
+    writeln!(out, "     k  {head}   Status")?;
+    for (k, r) in found.rows.iter().enumerate() {
+        let residual = r.residual * r.residual;
+        let row = format!("  {k:4}  {}  {:>18}", value(&r.value), small(residual));
+        // With a threshold the solver stops once the eigenvalue at it has converged: those past
+        // it are not asked for.
+        let status = match (
+            residual < e.convergence_criterion_squared,
+            k == found.within,
+        ) {
+            (true, true) if e.threshold_value.is_some() => "OK (threshold)",
+            (true, _) => "OK",
+            (false, _) if e.threshold_value.is_some() && k > found.within && found.converged => {
+                "past threshold"
+            }
+            _ => "NOT CONVERGED",
+        };
+        writeln!(out, "{row}   {status}")?;
+        table.push_str(&row);
+        table.push('\n');
+    }
+    let how = match found.converged {
+        true => "converged in",
+        false => "NOT CONVERGED after",
+    };
+    let (n, applications) = (found.restarts, found.applications);
+    let within = e.threshold_value.map_or(String::new(), |t| {
+        format!(" | {} eigenvalues before the threshold {t}", found.within)
+    });
+    item(
+        out,
+        "Solver",
+        format_args!("{how} {n} restarts | {applications} applications of the operator{within}"),
+    )?;
+    if !found.notes.is_empty() {
+        block(out, "Gamma5 pairing")?;
+        for line in &found.notes {
+            writeln!(out, "{line}")?;
+        }
+    }
+    if !found.resolvents.is_empty() {
+        block(out, "Pseudospectrum")?;
+        let head = format!(
+            "{:<23}  {:<23}  {:<22}  applications",
+            "Re z", "Im z", "sigma_min(z - A)"
+        );
+        writeln!(out, "     {head}   Status")?;
+        table.push_str(&format!("#    {head}\n"));
+        for r in &found.resolvents {
+            let row = format!(
+                "  z  {}  {}  {:>22}  {:>12}",
+                signed(r.z.re, 16),
+                signed(r.z.im, 16),
+                scientific(r.sigma_min, 16),
+                r.applications
+            );
+            let status = if r.converged { "OK" } else { "NOT CONVERGED" };
+            writeln!(out, "{row}   {status}")?;
+            table.push_str(&row);
+            table.push('\n');
+        }
+    }
+    Ok(table)
+}
+
+/// The block of the times and the work.
+fn write_work(
+    p: &EigenParams,
+    found: &Found,
+    work: &crate::meter::Counts,
+    start: Instant,
+    out: &mut dyn Write,
+    comm: &dyn Comm,
+) -> std::io::Result<()> {
+    let total = start.elapsed().as_secs_f64();
+    let [eigen, resolvents] = found.seconds;
+    let mut timing = vec![("Eigensolver".to_string(), eigen)];
+    if !found.resolvents.is_empty() {
+        timing.push(("Resolvents".to_string(), resolvents));
+    }
+    timing.push(("Setup / IO".to_string(), total - eigen - resolvents));
+    #[cfg(feature = "cuda-bridge")]
+    let device = (p.main.backend == Backend::CudaBridge).then(|| {
+        let whole = crate::backend::cuda_bridge::device_info().map(|d| d.memory);
+        (crate::backend::cuda_bridge::device_memory().1, whole)
+    });
+    #[cfg(not(feature = "cuda-bridge"))]
+    let device = {
+        let _ = p;
+        None
+    };
+    super::log::Performance {
+        timing,
+        total,
+        part: "Eigensolver",
+        seconds: eigen + resolvents,
+        work,
+        sweeps: None,
+        device,
+    }
+    .write(out, comm)
+}
+
 /// Run an eigensolver file on the processes of `comm`; only rank 0 should be given a real
 /// `out`.
 pub fn run_on(
@@ -593,6 +718,8 @@ pub fn run_on(
     let size = p.main.lattice_size;
     let requested = (p.main.grid_size != [1; NDim]).then_some(p.main.grid_size);
     let grid = super::grid_for(size, requested, comm.size())?;
+    let start = Instant::now();
+    p.write_main(out, file, grid).map_err(run)?;
     let lat = Lattice::new(size, grid, comm);
     // Stout smearing on the device for `cuda_bridge`, as for the propagators.
     let smearing = p.gauge_smearing.as_ref();
@@ -604,7 +731,9 @@ pub fn run_on(
         Backend::CudaBridge => unreachable!("refused when the file is read"),
         _ => super::load_links(&lat, &p.gauge, smearing, file, out)?,
     };
+    p.write_solver(out).map_err(run)?;
     let e = &p.eigensolver;
+    let counted = crate::meter::Counts::now();
     let found = match p.main.backend {
         #[cfg(feature = "cuda-bridge")]
         Backend::CudaBridge => found(p, &device::OnDevice::new(&lat, &u)),
@@ -612,88 +741,9 @@ pub fn run_on(
         Backend::CudaBridge => unreachable!("refused when the file is read"),
         _ => found(p, &OnCpu { lat: &lat, u: &u }),
     }?;
-    let mut table = String::new();
-    let complex = e.eigensolver_type == EigensolverType::Arnoldi;
-    table.push_str(if complex {
-        "#    k  Re lambda               Im lambda               |A x - lambda x|^2\n"
-    } else {
-        "#    k  lambda                  |A x - lambda x|^2\n"
-    });
-    for (k, r) in found.rows.iter().enumerate() {
-        let mark = match (
-            k == found.within,
-            r.residual * r.residual < e.convergence_criterion_squared,
-        ) {
-            (true, true) => "  (first at the threshold)",
-            (true, false) => "  (first at the threshold; not converged)",
-            (false, true) => "",
-            (false, false) => "  (not converged)",
-        };
-        if complex {
-            table.push_str(&format!(
-                "  {k:4}  {:+.16e}  {:+.16e}  {:.6e}{mark}\n",
-                r.value.re,
-                r.value.im,
-                r.residual * r.residual
-            ));
-        } else {
-            table.push_str(&format!(
-                "  {k:4}  {:+.16e}  {:.6e}{mark}\n",
-                r.value.re,
-                r.residual * r.residual
-            ));
-        }
-    }
-    write!(out, "{table}").map_err(run)?;
-    for line in &found.notes {
-        writeln!(out, "{line}").map_err(run)?;
-    }
-    writeln!(
-        out,
-        "{} {} restarts, {} applications of the operator, {:.1} s{}",
-        if found.converged {
-            "converged in"
-        } else {
-            "NOT converged after"
-        },
-        found.restarts,
-        found.applications,
-        found.seconds[0],
-        e.threshold_value.map_or(String::new(), |t| format!(
-            "; {} eigenvalues before the threshold {t}",
-            found.within
-        ))
-    )
-    .map_err(run)?;
-    if !found.resolvents.is_empty() {
-        let mut ps = String::from(
-            "#    Re z                     Im z                     sigma_min(z - A)         applications\n",
-        );
-        for r in &found.resolvents {
-            ps.push_str(&format!(
-                "  z  {:+.16e}  {:+.16e}  {:.16e}  {:6}{}\n",
-                r.z.re,
-                r.z.im,
-                r.sigma_min,
-                r.applications,
-                if r.converged { "" } else { "  (not converged)" }
-            ));
-        }
-        write!(out, "{ps}").map_err(run)?;
-        writeln!(
-            out,
-            "pseudospectrum: {} points, {} applications of (z - A)^dag (z - A), {:.1} s",
-            found.resolvents.len(),
-            found
-                .resolvents
-                .iter()
-                .map(|r| r.applications)
-                .sum::<usize>(),
-            found.seconds[1]
-        )
-        .map_err(run)?;
-        table.push_str(&ps);
-    }
+    let work = crate::meter::Counts::now().since(&counted);
+    let table = write_eigenvalues(p, &found, out).map_err(run)?;
+    write_work(p, &found, &work, start, out, lat.comm.as_ref()).map_err(run)?;
     if let Some(path) = &p.output.file {
         let path = relative(path);
         std::fs::write(&path, &table).map_err(|e| CliError::Io { path, source: e })?;

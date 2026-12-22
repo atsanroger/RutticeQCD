@@ -6,6 +6,7 @@ mod config;
 pub mod eigen;
 pub mod flow;
 pub mod hmc;
+mod hmc_log;
 pub mod hmc_params;
 pub mod keyword;
 mod log;
@@ -455,7 +456,10 @@ pub(crate) fn run_file_on(
         let base = path.parent().unwrap_or(Path::new("."));
         let mut sink = std::io::sink();
         let out: &mut dyn Write = if root { stdout } else { &mut sink };
-        return hmc::run_on(&config, base, out, comm).map(|_| Outcome::default());
+        return hmc::run_on(&config, base, out, comm).map(|report| Outcome {
+            solves: report.solves,
+            not_converged: 0,
+        });
     }
     if params::EigenParams::is_eigen_file(path)? {
         let p = params::EigenParams::load(path)?;
@@ -465,9 +469,6 @@ pub(crate) fn run_file_on(
         }
         let mut sink = std::io::sink();
         let out: &mut dyn Write = if root { stdout } else { &mut sink };
-        for line in p.to_string().lines() {
-            writeln!(out, "# {line}").map_err(io_error)?;
-        }
         return eigen::run_on(&p, path, out, comm).map(|()| Outcome::default());
     }
     if !params::is_bridge_style(path)? {
@@ -489,12 +490,77 @@ pub(crate) fn run_file_on(
         return mdwf::run_on(&p, path, (91, 91), out, comm)
             .map_err(|e| CliError::Run(e.to_string()));
     }
-    if root {
-        for line in p.to_string().lines() {
-            writeln!(stdout, "# {line}").map_err(io_error)?;
+    wilson::run_params(&p, path, stdout, comm)
+}
+
+/// `ruttice --check`: everything about a parameter file that can be said without the links and
+/// without a device, for the number of processes the file asks for. Returned: what the file is.
+fn check_file(path: &Path) -> Result<String, CliError> {
+    crate::env::refuse_removed().map_err(CliError::Invalid)?;
+    let base = path.parent().unwrap_or(Path::new("."));
+    let grid_of =
+        |lattice, grid: [usize; NDim]| grid_for(lattice, Some(grid), grid.iter().product());
+    let (what, lattice, grid, backend, threads, input);
+    if hmc::is_hmc_file(path)? {
+        let config = hmc::HmcConfig::load(path)?;
+        lattice = config.lattice;
+        grid = grid_of(lattice, config.process_grid.unwrap_or([1; NDim]))?;
+        let local = std::array::from_fn(|mu| lattice[mu] / grid[mu]);
+        config.check_blocks(local)?;
+        if config.device && grid != [1; NDim] {
+            if let Some(why) = hmc::refused_on_several(&config.actions, local) {
+                return invalid(format!(
+                    "Main.backend cuda_bridge on several processes: {why}"
+                ));
+            }
         }
+        what = match config.hmc.trajectories {
+            1 => "HMC, 1 trajectory".to_string(),
+            n => format!("HMC, {n} trajectories"),
+        };
+        backend = match config.device {
+            true => params::Backend::CudaBridge,
+            false => params::Backend::Cpu,
+        };
+        threads = config.cpu_thread;
+        input = match &config.start {
+            hmc::StartConfig::File { file, .. } => Some(base.join(file)),
+            _ => None,
+        };
+    } else if params::EigenParams::is_eigen_file(path)? {
+        let p = params::EigenParams::load(path)?;
+        lattice = p.main.lattice_size;
+        grid = grid_of(lattice, p.main.grid_size)?;
+        what = format!("eigenvalues, {}", p.fopr.fermion_type);
+        (backend, threads) = (p.main.backend, p.main.cpu_thread);
+        input = Some(base.join(&p.gauge.config_filename_input));
+    } else {
+        let p = params::Params::load(path)?;
+        lattice = p.main.lattice_size;
+        grid = grid_of(lattice, p.main.grid_size)?;
+        if !p.fopr.fermion_type.is_domain_wall() {
+            wilson::validate(&p.to_config(), grid)?;
+        }
+        what = format!("propagators, {}", p.fopr.fermion_type);
+        (backend, threads) = (p.main.backend, p.main.cpu_thread);
+        input = Some(base.join(&p.gauge.config_filename_input));
     }
-    wilson::run_config(&p.to_config(), path, stdout, comm)
+    if threads == Some(0) {
+        return invalid("cpu_thread: at least 1".to_string());
+    }
+    let ranks: usize = grid.iter().product();
+    let s = if ranks == 1 { "" } else { "es" };
+    let mut text = format!(
+        "{}: OK ({what} | lattice {lattice:?} | {ranks} process{s} {grid:?} | {backend})",
+        path.display()
+    );
+    if let Some(input) = input.filter(|f| !f.exists()) {
+        text += &format!(
+            "\n[WARN] the gauge configuration {} is not there",
+            input.display()
+        );
+    }
+    Ok(text)
 }
 
 /// Make the thread pool of this process with `threads` threads (`cpu_thread` of a
@@ -518,6 +584,8 @@ fn set_threads(threads: Option<usize>) -> Result<(), CliError> {
 
 const USAGE: &str = "\
 usage: ruttice PARAMETER_FILE
+       ruttice --check PARAMETER_FILE   check the file only: no solve, no GPU
+       ruttice --version                the version and how the program was compiled
 
 Reads a parameter file (.yaml, .yml or .toml) in the style of Bridge++ and solves for the
 quark propagators it describes (Wilson, clover or domain-wall fermions), printing meson
@@ -538,6 +606,24 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
             }
             return 0;
         }
+        [flag] if flag == "-V" || flag == "--version" => {
+            if root {
+                let _ = log::version(stdout);
+            }
+            return 0;
+        }
+        [flag, file] if flag == "--check" => {
+            let checked = check_file(Path::new(file));
+            if root {
+                match &checked {
+                    Ok(text) => {
+                        let _ = writeln!(stdout, "{text}");
+                    }
+                    Err(e) => eprintln!("ruttice: {e}"),
+                }
+            }
+            return u8::from(checked.is_err());
+        }
         [file] if !file.starts_with('-') => file,
         _ => {
             if root {
@@ -550,34 +636,44 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
     let start = std::time::Instant::now();
     let several = comm.size() > 1;
     let rank = comm.rank();
-    let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    crate::notice::open(root);
+    let stdout = &mut log::Log::new(stdout);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run_file_on(Path::new(file), stdout, comm, true)
-    })) {
-        Ok(result) => result,
-        Err(payload) => match out_of_device_memory(&*payload) {
-            Some(message) => {
-                if several {
-                    eprintln!("ruttice: process {rank}: {message}");
-                    // The other processes may be waiting for this one: `mpi::run` takes them down.
-                    std::panic::resume_unwind(payload);
-                }
-                eprintln!("ruttice: {message}");
-                return 1;
-            }
-            None => std::panic::resume_unwind(payload),
-        },
+    }));
+    let message = match &result {
+        Ok(Ok(outcome)) => Ok(outcome),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(payload) => Err(match out_of_device_memory(&**payload) {
+            Some(message) => message.to_string(),
+            None => format!("internal error: {}", panic_message(&**payload)),
+        }),
     };
-    let message = result.as_ref().map_err(ToString::to_string);
+    // The panic hook has printed the other panics.
+    let refused = |p| out_of_device_memory(p).is_some();
+    match (&message, &result) {
+        (Err(message), Err(payload)) if refused(&**payload) => match several {
+            true => eprintln!("ruttice: process {rank}: {message}"),
+            false => eprintln!("ruttice: {message}"),
+        },
+        (Err(message), Ok(_)) if root => eprintln!("ruttice: {message}"),
+        _ => {}
+    }
     if root {
-        if let Err(message) = &message {
-            eprintln!("ruttice: {message}");
-        }
         let _ = log::last_lines(
             stdout,
-            message.as_ref().copied().map_err(|m| m.as_str()),
+            message.as_ref().copied().map_err(String::as_str),
             start,
         );
+        let _ = stdout.flush();
     }
+    crate::notice::close();
+    let result = match result {
+        Ok(result) => result,
+        Err(payload) if refused(&*payload) && !several => return 1,
+        // The other processes may be waiting for this one: `mpi::run` takes them down.
+        Err(payload) => std::panic::resume_unwind(payload),
+    };
     match result {
         Ok(outcome) if outcome.not_converged == 0 => 0,
         Ok(_) => 2,
@@ -590,23 +686,36 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
 /// (`backend::cuda_bridge::CudaError`): `command_line` reports it as an error.
 pub(crate) const OUT_OF_DEVICE_MEMORY: &str = "out of device memory";
 
+/// The text of a panic.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+    let text = payload.downcast_ref::<String>().map(String::as_str);
+    text.or_else(|| payload.downcast_ref::<&str>().copied())
+        .unwrap_or("a panic without a message")
+}
+
 /// The message of a panic for memory the device refused, if it is one.
 fn out_of_device_memory(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
-    let message = payload
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| payload.downcast_ref::<&str>().copied())?;
+    let message = panic_message(payload);
     message.starts_with(OUT_OF_DEVICE_MEMORY).then_some(message)
 }
 
-/// The panic hook leaves out the panics for memory the device refused (`command_line` prints
-/// them as errors) and prints every other panic as before.
+/// The message of a panic for a solve of HMC that failed, if it is one.
+fn hmc_solve_failed(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
+    let message = payload.downcast_ref::<String>()?;
+    message
+        .starts_with(crate::hmc::SOLVE_FAILED)
+        .then_some(message)
+}
+
+/// The panic hook leaves out the panics for memory the device refused and for a solve of HMC that
+/// failed (`command_line` prints them as errors) and prints every other panic as before.
 fn quiet_out_of_device_memory() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            if out_of_device_memory(info.payload()).is_none() {
+            let known = |p| out_of_device_memory(p).or(hmc_solve_failed(p));
+            if known(info.payload()).is_none() {
                 previous(info);
             }
         }));

@@ -108,10 +108,10 @@ fn test_mpi_the_program_gives_the_same_correlators_on_several_processes() {
             "{processes} processes, grid {grid:?}:\n{stdout}\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(stdout.contains("# processes"), "{stdout}");
+        assert!(stdout.contains("  Grid       : "), "{stdout}");
         let plaquette = stdout
             .lines()
-            .find_map(|l| l.strip_prefix("# plaquette"))
+            .find_map(|l| l.strip_prefix("  Plaquette  : "))
             .map(|v| v.trim().parse::<f64>().unwrap())
             .expect("the output has a plaquette line");
         assert!((plaquette - reference.plaquette).abs() < 1e-13);

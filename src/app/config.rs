@@ -180,6 +180,20 @@ pub enum GaugeFormat {
     Hdf5,
 }
 
+impl GaugeFormat {
+    /// As `gauge_config_type_input` names it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::BridgeText => "Text",
+            Self::Binary => "Binary",
+            Self::Nersc => "NERSC",
+            Self::Ildg => "ILDG",
+            Self::Scidac => "SciDAC",
+            Self::Hdf5 => "HDF5",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuarkConfig {
     pub fermion: FermionConfig,

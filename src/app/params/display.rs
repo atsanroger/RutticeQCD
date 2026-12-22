@@ -49,7 +49,7 @@ impl Params {
         let (fo, s) = (&self.fopr, &self.solver);
         let operator = self.operator();
         let shown = |x: Option<f64>| x.map_or("?".to_string(), |x| x.to_string());
-        block(out, "Fopr")?;
+        block(out, "FermionOperator")?;
         item(
             out,
             "Type",
@@ -138,6 +138,121 @@ impl Params {
                 )?;
                 item(out, "Measure", "meson correlators, residual mass (m_res)")?;
             }
+        }
+        for note in &self.notes {
+            item(out, "Note", note)?;
+        }
+        Ok(())
+    }
+
+    /// The blocks after that of the links for Wilson and clover fermions: the quarks, the solver,
+    /// the multigrid, the measurements.
+    pub(crate) fn write_wilson(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        let (s, operator) = (&self.solver, self.operator());
+        let quark = |out: &mut dyn Write, k: usize, fo: &FoprBlock, src: Option<&SourceBlock>| {
+            let shown = |x: Option<f64>| x.map_or("?".to_string(), |x| x.to_string());
+            let csw = fo.clover_coefficient;
+            item(
+                out,
+                &format!("Quark {k}"),
+                format_args!(
+                    "{}, kappa = {}{} | BC {:?}",
+                    fo.fermion_type,
+                    shown(fo.hopping_parameter),
+                    csw.filter(|_| fo.fermion_type == FermionType::Clover)
+                        .map_or(String::new(), |c| format!(", c_SW = {c}")),
+                    fo.boundary_condition
+                ),
+            )?;
+            match src {
+                None => Ok(()),
+                Some(src) => item(
+                    out,
+                    "  Source",
+                    format_args!("{} at {:?}", src.source_type, src.source_position),
+                ),
+            }
+        };
+        block(out, "FermionOperator")?;
+        quark(out, 1, &self.fopr, self.source.as_ref())?;
+        for (k, q) in self.more_quarks().into_iter().enumerate() {
+            quark(out, k + 2, &q.fopr, Some(&q.source))?;
+        }
+
+        block(out, "Solver")?;
+        let normal = match s.solver_type {
+            SolverType::Cg => " on the normal equations (CGNE)",
+            _ => "",
+        };
+        item(
+            out,
+            "Outer",
+            format_args!("{}{normal}, {operator} (f64)", s.solver_type),
+        )?;
+        item(
+            out,
+            "Stopping",
+            format_args!(
+                "|r|^2/|b|^2 < {:e} (max_iter = {}, max_restart = {})",
+                s.convergence_criterion_squared,
+                s.maximum_number_of_iteration,
+                s.maximum_number_of_restart
+            ),
+        )?;
+        let multigrid = self
+            .multigrid
+            .as_ref()
+            .filter(|_| s.preconditioner_type == PreconditionerType::Multigrid);
+        item(
+            out,
+            "Precond",
+            multigrid.map_or("none", |_| "MultiGrid (2-level)"),
+        )?;
+        if let Some(mg) = multigrid {
+            let (l, sm) = (&mg.level1, &mg.smoother);
+            block(out, "MultiGrid")?;
+            item(out, "Block", format_args!("{:?}", l.block_size))?;
+            item(
+                out,
+                "Basis",
+                format_args!("{} test vectors", l.test_vectors(false)),
+            )?;
+            item(
+                out,
+                "Setup",
+                format_args!("{} iterations", mg.setup.rounds()),
+            )?;
+            item(out, "Precision", bits(mg.coarse_precision()))?;
+            let smoother = match sm.smoother_type {
+                Some(SmootherType::Gmres) => format!("GMRES({})", sm.number_of_steps.unwrap_or(4)),
+                _ => format!(
+                    "SAP ({} cycles, {} steps)",
+                    sm.number_of_cycles.unwrap_or(4),
+                    sm.number_of_steps.unwrap_or(6)
+                ),
+            };
+            item(out, "Smoother", smoother)?;
+            item(out, "Coarse D", coarse_solver(&l.solver_d(false)))?;
+        }
+
+        block(out, "Measure")?;
+        let m = &self.measure;
+        item(out, "Mesons", "correlators of every pair of quarks")?;
+        if !m.momenta.is_empty() {
+            item(out, "Momenta", format_args!("{:?}", m.momenta))?;
+        }
+        if m.proton {
+            item(out, "Proton", "yes")?;
+        }
+        if let Some(t) = &m.three_point {
+            item(
+                out,
+                "Three-point",
+                format_args!(
+                    "sink {}, t_sink = {}, currents {:?}, momenta {:?}",
+                    t.sink, t.t_sink, t.currents, t.momenta
+                ),
+            )?;
         }
         for note in &self.notes {
             item(out, "Note", note)?;

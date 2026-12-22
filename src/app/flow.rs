@@ -120,7 +120,7 @@ pub fn flow_measure(args: &[String], comm: Arc<dyn Comm>, out: &mut dyn Write) -
     if skip > 0 {
         let _ = writeln!(out, "# without the first {skip} files:");
     }
-    let _ = gamma_lines(out, &found, 1, "files");
+    let _ = gamma_lines(out, "# ", &found, 1, "files");
     code
 }
 
@@ -136,9 +136,10 @@ pub(super) fn t0_columns(at: Option<&AtT0>) -> String {
 }
 
 /// The Γ-method (Wolff, S_τ = 1.5) for t0, Q_clover and Q_imp of the measurements `found`,
-/// made every `spacing` `unit`s: one line each, τ_int in `unit`s.
+/// made every `spacing` `unit`s: one line each that begins with `start`, τ_int in `unit`s.
 pub(super) fn gamma_lines(
     out: &mut dyn Write,
+    start: &str,
     found: &[AtT0],
     spacing: usize,
     unit: &str,
@@ -155,7 +156,7 @@ pub(super) fn gamma_lines(
             Err(GammaFailure::Pathological { mean }) => {
                 writeln!(
                     out,
-                    "# {name}: {mean:.6}, no error: {} measurements are too few for the \
+                    "{start}{name}: {mean:.6}, no error: {} measurements are too few for the \
                      Γ-method (its variance of the mean is not positive)",
                     x.len()
                 )?;
@@ -165,7 +166,7 @@ pub(super) fn gamma_lines(
         let s = spacing as f64;
         writeln!(
             out,
-            "# {name}: {:.6} +- {:.6}, tau_int {:.2} +- {:.2} {unit} (W = {}{}; {} measurements)",
+            "{start}{name}: {:.6} +- {:.6}, tau_int {:.2} +- {:.2} {unit} (W = {}{}; {} measurements)",
             g.mean,
             g.error,
             g.tau_int * s,

@@ -37,6 +37,8 @@ pub struct SolveCost {
     pub(crate) rebuild_seconds: f64,
     pub(crate) rebuilds: usize,
     pub(crate) reuses: usize,
+    /// Solves the multigrid did not bring to the tolerance and CG finished.
+    pub(crate) finished_by_cg: usize,
 }
 
 /// The scheme of every level.
@@ -65,10 +67,23 @@ pub struct Hmc<'a, U: LinkField = Field<f64, Gauge>> {
     pub exp_order: usize,
     pub trajectory_length: f64,
     pub metropolis: bool,
+    /// The action at work, as an index of `terms`: for the message of a solve that fails.
+    pub(crate) active: usize,
     /// The force of each level at the current links.
     cache: Vec<Option<U>>,
     /// The smearings of the current links, shared by the actions.
     smeared: SmearingCache<U>,
+}
+
+/// The actions in their order, `active` set to the index of the one handed out.
+fn working<'t, 'a, U: LinkField>(
+    terms: &'t mut [Term<'a, U>],
+    active: &'t mut usize,
+) -> impl Iterator<Item = &'t mut (dyn MdAction<U> + 'a)> {
+    terms.iter_mut().enumerate().map(move |(i, t)| {
+        *active = i;
+        &mut *t.action
+    })
 }
 
 /// What one trajectory did.
@@ -119,6 +134,7 @@ impl<'a, U: LinkField> Hmc<'a, U> {
             exp_order,
             trajectory_length,
             metropolis: true,
+            active: 0,
             cache: (0..levels).map(|_| None).collect(),
             smeared: SmearingCache::new(),
         }
@@ -135,7 +151,11 @@ impl<'a, U: LinkField> Hmc<'a, U> {
             // The sum made after the first force, not during its solves.
             let mut sum: Option<U> = None;
             let links = Links::new(u, &self.smeared);
-            for t in self.terms.iter_mut().filter(|t| t.level == level) {
+            for (i, t) in self.terms.iter_mut().enumerate() {
+                if t.level != level {
+                    continue;
+                }
+                self.active = i;
                 let f = t.action.force(&links);
                 sum.get_or_insert_with(|| u.zeros_like())
                     .add_scaled(1.0, &f);
@@ -198,19 +218,15 @@ impl<'a, U: LinkField> Hmc<'a, U> {
         let energy = |hmc: &mut Self, links: &U, p: &U| -> f64 {
             let l = Links::new(links, &hmc.smeared);
             p.kinetic_energy()
-                + hmc
-                    .terms
-                    .iter_mut()
-                    .map(|t| t.action.hamiltonian(&l))
+                + working(&mut hmc.terms, &mut hmc.active)
+                    .map(|a| a.hamiltonian(&l))
                     .sum::<f64>()
         };
         let h0 = {
             let links = Links::new(&trial, &self.smeared);
             p.kinetic_energy()
-                + self
-                    .terms
-                    .iter_mut()
-                    .map(|t| t.action.langevin(&links, rng))
+                + working(&mut self.terms, &mut self.active)
+                    .map(|a| a.langevin(&links, rng))
                     .sum::<f64>()
         };
         self.evolve(0, self.trajectory_length, &mut p, &mut trial);
@@ -251,18 +267,16 @@ impl<'a, U: LinkField> Hmc<'a, U> {
         let k0 = p.kinetic_energy();
         let a0: Vec<f64> = {
             let links = Links::new(trial, &self.smeared);
-            self.terms
-                .iter_mut()
-                .map(|t| t.action.langevin(&links, rng))
+            working(&mut self.terms, &mut self.active)
+                .map(|a| a.langevin(&links, rng))
                 .collect()
         };
         self.evolve(0, self.trajectory_length, &mut p, trial);
         let k1 = p.kinetic_energy();
         let a1: Vec<f64> = {
             let links = Links::new(trial, &self.smeared);
-            self.terms
-                .iter_mut()
-                .map(|t| t.action.hamiltonian(&links))
+            working(&mut self.terms, &mut self.active)
+                .map(|a| a.hamiltonian(&links))
                 .collect()
         };
         let h0 = k0 + a0.iter().sum::<f64>();

@@ -1,7 +1,7 @@
 //! Wilson and clover propagators on the GPU (`Main.backend : cuda_bridge`): the same solve as
 //! on the CPU, the right-hand sides of a quark together on the device.
 
-use super::wilson::{solve_as_asked, worst_residual};
+use super::wilson::{solve_as_asked, worst_residual, Asked};
 use super::*;
 use crate::backend::cuda_bridge::{
     device_multigrid, CudaClover, CudaError, CudaWilson, DeviceParities, DeviceSpinor,
@@ -40,7 +40,7 @@ fn solve_quark<C, G, G32>(
     single: impl FnOnce() -> Result<G32, CliError>,
     lat: &Arc<Lattice>,
     b: &V,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     quark: usize,
 ) -> Result<(f64, V, SolveInfo), CliError>
 where
@@ -85,7 +85,7 @@ where
 fn propagator<G: FermionOp<DeviceSpinor> + EvenOdd<DeviceSpinor>>(
     gpu: &G,
     rhs: &DeviceSpinor,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     m: &mut dyn LinearFn<DeviceSpinor>,
 ) -> Result<(DeviceSpinor, SolveInfo), SolveError> {
     if !solver.even_odd {
@@ -107,7 +107,7 @@ pub(super) fn wilson(
     params: WilsonParams,
     u: &Field<f64, Gauge>,
     b: &V,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     quark: usize,
 ) -> Result<(f64, V, SolveInfo), CliError> {
     check_boundary(lat, &params.boundary)?;
@@ -129,7 +129,7 @@ pub(super) fn clover(
     params: CloverParams,
     u: &Field<f64, Gauge>,
     b: &V,
-    solver: &SolverConfig,
+    solver: Asked<'_>,
     quark: usize,
 ) -> Result<(f64, V, SolveInfo), CliError> {
     check_boundary(lat, &params.boundary)?;

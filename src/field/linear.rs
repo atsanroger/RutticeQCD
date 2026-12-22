@@ -69,6 +69,14 @@ impl<V: Vector, A: LinearFn<V> + ?Sized, F: FnMut(usize, &[f64])> LinearFn<V>
     }
 }
 
+impl<V: Vector, A: LinearOp<V> + ?Sized, F: FnMut(usize, &[f64])> LinearOp<V>
+    for Watched<'_, A, F>
+{
+    fn mult_dag(&mut self, out: &mut V, inp: &V) {
+        self.a.mult_dag(out, inp);
+    }
+}
+
 /// Make a temporary hold as many vectors as `like` does. Its content is lost when it has
 /// to change.
 pub fn fit<V: Vector>(tmp: &mut V, like: &V) {
@@ -147,6 +155,9 @@ impl<A: LinearOp<V>, V: Vector> LinearFn<V> for Adjoint<A> {
     fn mult(&mut self, out: &mut V, inp: &V) {
         self.0.mult_dag(out, inp);
     }
+    fn solver_step(&mut self, iteration: usize, relative: &[f64]) {
+        self.0.solver_step(iteration, relative);
+    }
 }
 
 impl<A: LinearOp<V>, V: Vector> LinearOp<V> for Adjoint<A> {
@@ -189,6 +200,9 @@ impl<A: LinearOp<V>, V: Vector> LinearFn<V> for Normal<A, V> {
             *d = C64::new(n, 0.0);
         }
         self.a.mult_dag(out, &self.tmp);
+    }
+    fn solver_step(&mut self, iteration: usize, relative: &[f64]) {
+        self.a.solver_step(iteration, relative);
     }
 }
 

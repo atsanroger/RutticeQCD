@@ -287,12 +287,22 @@ impl MultigridSetup {
     }
 }
 
+/// The start of the message of the panic of a solve that failed: the trajectory cannot go on
+/// (`app::hmc` makes it the error of the run).
+pub(crate) const SOLVE_FAILED: &str = "a solve of HMC failed";
+
+/// The result of the solve `what`, which must have converged: a force or an energy of a solution
+/// short of its tolerance would make the trajectory wrong.
+pub(super) fn converged<T>(result: Result<T, SolveError>, what: &str) -> T {
+    result.unwrap_or_else(|e| panic!("{SOLVE_FAILED} ({what}): {e}"))
+}
+
 /// The cost of an action's solves, kept until it is taken (`MdAction::take_cost`).
 #[derive(Default)]
 pub(super) struct CostMeter {
     cost: super::SolveCost,
     /// The multigrid's seconds and counts when the cost was last taken.
-    seen: (super::Seconds, usize, usize),
+    seen: (super::Seconds, [usize; 3]),
 }
 
 impl CostMeter {
@@ -307,12 +317,13 @@ impl CostMeter {
     pub(super) fn take(&mut self, pre: &Preconditioner) -> super::SolveCost {
         let mut cost = std::mem::take(&mut self.cost);
         if let Preconditioner::DomainWallMultigrid(s) = pre {
-            let (seconds, rebuilds, reuses) = self.seen;
+            let (seconds, [rebuilds, reuses, finished_by_cg]) = self.seen;
             cost.setup_seconds = s.seconds.setup - seconds.setup;
             cost.rebuild_seconds = s.seconds.rebuild - seconds.rebuild;
             cost.rebuilds = s.rebuilds - rebuilds;
             cost.reuses = s.reuses - reuses;
-            self.seen = (s.seconds, s.rebuilds, s.reuses);
+            cost.finished_by_cg = s.finished_by_cg - finished_by_cg;
+            self.seen = (s.seconds, [s.rebuilds, s.reuses, s.finished_by_cg]);
         }
         cost
     }
@@ -330,10 +341,10 @@ pub(crate) fn cg_after_multigrid<V: Vector>(
 ) -> Result<SolveInfo, SolveError> {
     let done = match result {
         Err(SolveError::NotConverged(info)) => {
-            eprintln!(
-                "the multigrid of HMC did not converge (|r|²/|b|² {:.1e}); CG finishes the solve",
+            crate::notice::warn(format_args!(
+                "the multigrid of HMC did not converge (|r|^2/|b|^2 {:.1e}); CG finishes the solve",
                 info.residual_sqr.iter().fold(0.0_f64, |m, r| m.max(*r))
-            );
+            ));
             info.iterations
         }
         // A breakdown of GCR or FGMRES (a direction that vanished, a value not finite): CG from
@@ -345,10 +356,10 @@ pub(crate) fn cg_after_multigrid<V: Vector>(
             if !finite {
                 *z = z.zeros_like();
             }
-            eprintln!(
+            crate::notice::warn(format_args!(
                 "the multigrid of HMC broke down ({what}); CG finishes the solve from {}",
                 if finite { "the solution so far" } else { "0" }
-            );
+            ));
             iterations
         }
         _ => return result,

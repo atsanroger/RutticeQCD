@@ -13,10 +13,10 @@
 //! device as well: the CPU has the four-dimensional source, the random right-hand sides and
 //! the contractions.
 
-use super::log::item;
+use super::log::{item, StepLog};
 use super::mdwf::{
     solve_sources, stall_rounds, write_results, Attempt, Built, SetupLog, SolveRecord, SolveTable,
-    SourceFields, StepLog,
+    SourceFields,
 };
 use super::memory_line;
 use super::params::{Params, PrecisionType, PreconditionerType, SolverType};

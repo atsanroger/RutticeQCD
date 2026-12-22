@@ -7,7 +7,9 @@
 //! `Builder_Integrator`), so a run can be repeated there.
 
 use super::config::{BoundaryConfig, GaugeFormat, GaugeSmearingConfig};
+use super::hmc_log;
 use super::hmc_params::{is_hmc_text, HmcParams};
+use super::log::{block, item};
 use super::CliError;
 use crate::fermion::{Clover, CloverParams, Mdwf, MdwfParams, Wilson, WilsonParams};
 use crate::fermion::{SingleAll, SingleEven};
@@ -47,6 +49,11 @@ pub struct HmcConfig {
     /// What the file gives but the run does not use, printed after the header.
     pub(crate) notes: Vec<String>,
     pub output: HmcOutput,
+    /// A row of numbers for each trajectory goes here (`Output.file`); relative to the parameter
+    /// file's directory.
+    pub(crate) data_file: Option<PathBuf>,
+    /// The parameter file, for the log.
+    pub(crate) input: Option<PathBuf>,
     /// The Wilson flow measured along the run.
     pub flow: Option<FlowMonitor>,
     /// The domain-wall operators of the fermion actions on the device, with their solves and
@@ -334,154 +341,6 @@ impl HmcSolver {
     }
 }
 
-/// One line of the choices of an action that ran, after the header of the output.
-fn action_summary(action: &ActionConfig) -> String {
-    let fermion = |f: &HmcFermion| match f {
-        HmcFermion::Wilson { kappa, .. } => format!("Wilson kappa {kappa}"),
-        HmcFermion::Clover { kappa, csw, .. } => format!("clover kappa {kappa} csw {csw}"),
-        HmcFermion::DomainWall {
-            ls, m5, mass, b, c, ..
-        } => format!("domain-wall Ls {ls} M5 {m5} mass {mass} b {b} c {c}"),
-    };
-    let links = |smeared: bool| if smeared { "smeared" } else { "thin" };
-    let eo = |even_odd: bool| if even_odd { "even-odd" } else { "full lattice" };
-    match action {
-        ActionConfig::Plaquette { beta, level } => format!("plaquette beta {beta}, level {level}"),
-        ActionConfig::Rectangle {
-            beta,
-            c_plaq,
-            c_rect,
-            level,
-        } => format!("rectangle beta {beta} c_plaq {c_plaq} c_rect {c_rect}, level {level}"),
-        ActionConfig::TwoFlavor {
-            fermion: f,
-            level,
-            smeared,
-            even_odd,
-            solver,
-        } => format!(
-            "two flavors, {}, {}, {} links, level {level}; {}",
-            fermion(f),
-            eo(*even_odd),
-            links(*smeared),
-            solver.summary(false)
-        ),
-        ActionConfig::TwoFlavorRatio {
-            fermion: f,
-            denominator,
-            level,
-            smeared,
-            even_odd,
-            solver,
-        } => format!(
-            "ratio, {} over {}, {}, {} links, level {level}; {}",
-            fermion(f),
-            denominator
-                .as_ref()
-                .map_or("Pauli-Villars".to_string(), fermion),
-            eo(*even_odd),
-            links(*smeared),
-            solver.summary(false)
-        ),
-        ActionConfig::Rational {
-            fermion: f,
-            level,
-            poles,
-            bounds,
-            power,
-            smeared,
-            solver,
-            ..
-        } => format!(
-            "rational power {}/{}, {poles} poles on [{}, {}], {}, {} links, level {level}; {}",
-            power[0],
-            power[1],
-            bounds[0],
-            bounds[1],
-            fermion(f),
-            links(*smeared),
-            solver.summary(true)
-        ),
-    }
-}
-
-impl HmcSolver {
-    /// The solver, its stops and its preconditioner, as `action_summary` writes them; `rational`:
-    /// the solver of a `rational` action, multi-shift CG unless it asks for another.
-    fn summary(&self, rational: bool) -> String {
-        let kind = match self.kind {
-            None if rational => "multi-shift CG".to_string(),
-            Some(HmcSolverKind::Cg) if rational => "CG pole by pole".to_string(),
-            None | Some(HmcSolverKind::Cg) => "CG".to_string(),
-            Some(HmcSolverKind::Bicgstab) => "BiCGStab".to_string(),
-            Some(HmcSolverKind::Fgmres) => format!("FGMRES({})", self.restart),
-            Some(HmcSolverKind::Gcr) => format!("GCR({})", self.restart),
-            Some(HmcSolverKind::MultishiftCg) => "multi-shift CG".to_string(),
-        };
-        let mut s = format!(
-            "{kind}, tolerance^2 {:e} (energy {:e}), iterations {}, restarts {}",
-            self.tolerance_squared,
-            self.energy_tolerance_squared,
-            self.max_iterations,
-            self.max_restarts.map_or(10, |r| r.max(1))
-        );
-        if let Some(inner) = self.mixed {
-            s += &format!(", mixed precision inner {inner:e}");
-        }
-        if self.neff_alpha != 1.0 {
-            s += &format!(", Neff alpha {}", self.neff_alpha);
-        }
-        if self.initial_guess > 0 {
-            s += &format!(", initial guess from {} solves", self.initial_guess);
-        }
-        match (self.preconditioner, &self.multigrid) {
-            (Some(HmcPreconditioner::Chebyshev), _) => {
-                s += &format!(
-                    "; Chebyshev steps {} ratio {}",
-                    self.chebyshev.steps, self.chebyshev.ratio
-                );
-            }
-            (
-                Some(HmcPreconditioner::Multigrid),
-                Some(HmcMultigrid::Wilson {
-                    params,
-                    refresh_every,
-                    reuse,
-                }),
-            ) => {
-                s += &format!(
-                    "; multigrid block {:?}, refresh_interval {refresh_every}, reuse {}",
-                    params.block,
-                    reuse.map_or("none".to_string(), |r| r.to_string())
-                );
-            }
-            (
-                Some(HmcPreconditioner::Multigrid),
-                Some(HmcMultigrid::DomainWall {
-                    settings,
-                    refresh_every,
-                    inner_tolerance_squared,
-                    rebuild_growth,
-                    through_d,
-                }),
-            ) => {
-                s += &format!(
-                    "; multigrid block {:?}, number_of_test_vectors {}, dagger_solve {}, rebuild_iteration_growth {}, refresh_interval {refresh_every}, inner tolerance^2 {inner_tolerance_squared:e}",
-                    settings.block,
-                    2 * settings.test_vectors,
-                    if *through_d { "Through_D" } else { "Gamma5_cycle" },
-                    match rebuild_growth {
-                        0.0 => "0 (no cache)".to_string(),
-                        g => g.to_string(),
-                    }
-                );
-            }
-            _ => s += "; no preconditioner",
-        }
-        s
-    }
-}
-
 impl HmcSolver {
     pub(super) fn asks_for(&self, p: HmcPreconditioner) -> bool {
         self.preconditioner == Some(p)
@@ -676,7 +535,14 @@ impl HmcConfig {
             Some("toml") => HmcParams::from_toml(&text)?,
             _ => HmcParams::from_yaml(&text)?,
         };
-        Self::checked(params)
+        let mut config = Self::checked(params)?;
+        config.input = Some(path.to_path_buf());
+        Ok(config)
+    }
+
+    /// The section of action `i` in the file.
+    pub(super) fn action_name(&self, i: usize) -> &str {
+        self.action_names.get(i).map_or("action", String::as_str)
     }
 
     pub fn from_yaml(text: &str) -> Result<Self, CliError> {
@@ -957,7 +823,7 @@ impl HmcConfig {
     }
 
     /// The blocks of the multigrids must divide the lattice of a process (`local`).
-    fn check_blocks(&self, local: [usize; NDim]) -> Result<(), CliError> {
+    pub(super) fn check_blocks(&self, local: [usize; NDim]) -> Result<(), CliError> {
         for (i, a) in self.actions.iter().enumerate() {
             let solver = match a {
                 ActionConfig::TwoFlavor { solver, .. }
@@ -1741,20 +1607,24 @@ fn mdwf_params(f: &HmcFermion) -> MdwfParams {
 pub struct HmcReport {
     /// (trajectory number, ΔH, accepted, plaquette after it).
     pub trajectories: Vec<(u32, f64, bool, f64)>,
+    /// The solves of the trajectories.
+    pub(crate) solves: usize,
 }
 
-/// Run the HMC the file describes on the processes of `comm`; rank 0 prints a line per
-/// trajectory to `out`.
+/// Run the HMC the file describes on the processes of `comm`; rank 0 writes the log
+/// to `out`.
 pub fn run_on(
     config: &HmcConfig,
     base: &Path,
     out: &mut dyn Write,
     comm: Arc<dyn Comm>,
 ) -> Result<HmcReport, CliError> {
+    let started = Instant::now();
     let grid = super::grid_for(config.lattice, config.process_grid, comm.size())?;
     let lat = Lattice::new(config.lattice, grid, comm);
     config.check_blocks(lat.local)?;
-    let root = lat.comm.rank() == 0;
+    let mut sink = std::io::sink();
+    let out: &mut dyn Write = if lat.comm.rank() == 0 { out } else { &mut sink };
     let u = match &config.start {
         StartConfig::File { file, format } => super::gauge_file(*format)?
             .read(&base.join(file), &lat)
@@ -1793,11 +1663,11 @@ pub fn run_on(
             use crate::backend::cuda_bridge::DeviceLinks;
             let hmc = make_device(config, &lat, base, scheme)?;
             let u = <DeviceLinks as LinkField>::from_host(&u);
-            return chain(config, base, out, root, u, hmc, plaquette_start);
+            return chain(config, base, out, u, hmc, (plaquette_start, started));
         }
     }
     let hmc = make(config.terms(&lat, base)?);
-    chain(config, base, out, root, u, hmc, plaquette_start)
+    chain(config, base, out, u, hmc, (plaquette_start, started))
 }
 
 /// Rank 0 writes the state of `rng` to `path`; every process returns the outcome, so that none
@@ -1842,21 +1712,38 @@ fn make_device(
     Ok(hmc)
 }
 
+/// `run` of the molecular dynamics, where a solve that fails is an error that names the action. The
+/// solves are of all processes together, so that every process returns it.
+fn unless_a_solve_fails<U: LinkField, R>(
+    config: &HmcConfig,
+    hmc: &mut Hmc<'_, U>,
+    run: impl FnOnce(&mut Hmc<'_, U>) -> R,
+) -> Result<R, CliError> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut *hmc)));
+    result.map_err(|payload| match super::hmc_solve_failed(&*payload) {
+        Some(message) => {
+            let name = config.action_name(hmc.active);
+            CliError::NotConverged(format!("{name}: {message}"))
+        }
+        None => std::panic::resume_unwind(payload),
+    })
+}
+
 /// The trajectories of the run from the links `u`, on the host or on a device; the flow and
-/// the saved configurations from a copy on the host.
+/// the saved configurations from a copy on the host. `out` writes on rank 0 only.
 fn chain<U: LinkField>(
     config: &HmcConfig,
     base: &Path,
     out: &mut dyn Write,
-    root: bool,
     mut u: U,
     mut hmc: Hmc<'_, U>,
-    plaquette_start: f64,
+    (plaquette_start, started): (f64, Instant),
 ) -> Result<HmcReport, CliError> {
     let io = |e| CliError::Io {
         path: PathBuf::from("<stdout>"),
         source: e,
     };
+    let lat = u.lattice().clone();
     let first = config.hmc.first_trajectory;
     let mut rng = match &config.hmc.random_state {
         // Every process reads the state: they all draw the same numbers.
@@ -1872,45 +1759,48 @@ fn chain<U: LinkField>(
         }
         None => Mseries::new(first),
     };
-    if root {
-        writeln!(
-            out,
-            "# HMC on {:?}, {} actions, plaquette {plaquette_start:.15}",
-            config.lattice,
-            config.actions.len()
-        )
-        .map_err(io)?;
-        for (i, action) in config.actions.iter().enumerate() {
-            let name = config.action_names.get(i).map_or("action", String::as_str);
-            writeln!(out, "# {name}: {}", action_summary(action)).map_err(io)?;
+    hmc_log::write_head(config, out, lat.grid, plaquette_start).map_err(io)?;
+    let data_path = config.data_file.as_ref().map(|file| base.join(file));
+    // Rank 0 writes the file; a failure stops every process.
+    let on_file = |result: std::io::Result<()>| -> Result<(), CliError> {
+        let mut failures = [f64::from(u8::from(result.is_err()))];
+        lat.comm.sum(&mut failures);
+        let failed = failures[0] > 0.0;
+        match (result, failed) {
+            (Err(source), _) => Err(CliError::Io {
+                path: data_path.clone().unwrap_or_default(),
+                source,
+            }),
+            (Ok(()), true) => Err(CliError::Run("Output.file could not be written".into())),
+            (Ok(()), false) => Ok(()),
         }
-        for note in &config.notes {
-            writeln!(out, "# note: {note}").map_err(io)?;
-        }
-        writeln!(
-            out,
-            "# trajectory  plaquette  dH  exp(-dH)  accepted  seconds"
-        )
-        .map_err(io)?;
+    };
+    let mut data = None;
+    if let Some(path) = &data_path {
+        on_file(match lat.comm.rank() {
+            0 => hmc_log::DataFile::open(path, config.flow.is_some()).map(|f| data = Some(f)),
+            _ => Ok(()),
+        })?;
     }
     // The reversibility checks, from the first configuration, with random numbers of their own.
     let mut check_rng = Mseries::new(first.wrapping_add(0x5eed_0000));
+    if config.hmc.reversibility_checks > 0 {
+        block(out, "Reversibility").map_err(io)?;
+    }
     for k in 0..config.hmc.reversibility_checks {
         let start = Instant::now();
-        let r = hmc.reversibility(&u, &mut check_rng);
-        if root {
-            writeln!(
-                out,
-                "# reversibility {}: dH {:+.6e}, H back - H {:+.3e}, max |dU| {:.3e}, max |dP| {:.3e} ({:.1} s)",
-                k + 1,
-                r.delta_h,
-                r.delta_h_back,
-                r.max_link,
-                r.max_momentum,
-                start.elapsed().as_secs_f64()
-            )
-            .map_err(io)?;
-        }
+        let r = unless_a_solve_fails(config, &mut hmc, |hmc| {
+            hmc.reversibility(&u, &mut check_rng)
+        })?;
+        let line = format!(
+            "dH {:+.6e} | H back - H {:+.3e} | max |dU| {:.3e} | max |dP| {:.3e} | {:.1} s",
+            r.delta_h,
+            r.delta_h_back,
+            r.max_link,
+            r.max_momentum,
+            start.elapsed().as_secs_f64()
+        );
+        item(out, &format!("Check {}", k + 1), line).map_err(io)?;
     }
     // The cost of the solves is that of each trajectory: what the checks cost is left out.
     for term in hmc.terms.iter_mut() {
@@ -1918,70 +1808,67 @@ fn chain<U: LinkField>(
     }
     let mut report = HmcReport {
         trajectories: Vec::new(),
+        solves: 0,
     };
-    let (mut accepted, mut exp_sum) = (0usize, 0.0);
+    let mut averages = hmc_log::Averages::default();
+    let (mut seconds_all, mut work_all) = (0.0, crate::meter::Counts::default());
     let mut flowed: Vec<AtT0> = Vec::new();
+    hmc_log::trajectory_head(out).map_err(io)?;
     for k in 0..config.hmc.trajectories {
         let n = first + k as u32 + 1;
         let counted = crate::meter::Counts::now();
         let start = Instant::now();
-        let t = hmc.trajectory(&mut u, &mut rng);
+        let t = match unless_a_solve_fails(config, &mut hmc, |hmc| hmc.trajectory(&mut u, &mut rng))
+        {
+            Ok(t) => t,
+            Err(e) => {
+                let seconds = start.elapsed().as_secs_f64();
+                writeln!(out, "  {n:>8}  FAILED after {seconds:.1} s: {e}").map_err(io)?;
+                return Err(e);
+            }
+        };
         let seconds = start.elapsed().as_secs_f64();
         let work = crate::meter::Counts::now().since(&counted);
-        accepted += usize::from(t.accepted);
-        exp_sum += (-t.delta_h).exp();
-        if root {
-            writeln!(
-                out,
-                "{n:8}  {:.15}  {:+.6e}  {:.6}  {}  {:.1}",
-                t.plaquette,
-                t.delta_h,
-                (-t.delta_h).exp(),
-                u8::from(t.accepted),
-                seconds
-            )
-            .map_err(io)?;
-            writeln!(out, "#   trajectory {n}: {}", work.line(seconds)).map_err(io)?;
-        }
-        for (i, term) in hmc.terms.iter_mut().enumerate() {
-            let Some(c) = term.action.take_cost() else {
-                continue;
-            };
-            if root {
-                let name = config.action_names.get(i).map_or("action", String::as_str);
-                let multigrid = match c.rebuilds + c.reuses {
-                    0 => String::new(),
-                    _ => format!(
-                        "; multigrid setup {:.2} s, rebuild {:.2} s, {} rebuilds, {} reuses",
-                        c.setup_seconds, c.rebuild_seconds, c.rebuilds, c.reuses
-                    ),
-                };
-                writeln!(
-                    out,
-                    "# cost {n:8} {name}: {} solves, {} iterations, {:.2} s{multigrid}",
-                    c.solves, c.iterations, c.seconds
-                )
-                .map_err(io)?;
-            }
-        }
+        averages.add(&t);
+        seconds_all += seconds;
+        work_all.add(&work);
+        let costs: Vec<(&str, crate::hmc::SolveCost)> = hmc
+            .terms
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(i, term)| Some((config.action_name(i), term.action.take_cost()?)))
+            .collect();
+        report.solves += costs.iter().map(|c| c.1.solves).sum::<usize>();
+        let work = work.over_processes(lat.comm.as_ref());
+        hmc_log::trajectory(out, n, &t, (seconds, &work), &costs).map_err(io)?;
         report
             .trajectories
             .push((n, t.delta_h, t.accepted, t.plaquette));
+        let mut flow_columns = config.flow.map(|_| [f64::NAN; 4]);
         if let Some(m) = config.flow.filter(|m| (k + 1) % m.interval == 0) {
             // The flow of a copy: the chain goes on from `u`.
             let mut v = u.to_host();
             let at = flow_to_t0(&mut v, &m.flow, m.t_max);
-            if root {
-                writeln!(
-                    out,
-                    "# flow {n:8}  t0/a^2 t Q_clover Q_imp  {}",
-                    super::flow::t0_columns(at.as_ref())
-                )
-                .map_err(io)?;
+            let text = match &at {
+                Some(a) => format!(
+                    "t0/a^2 {:.6} | t {:.4} | Q_clover {:+.6} | Q_imp {:+.6}",
+                    a.t0, a.t, a.q_clover, a.q_improved
+                ),
+                None => format!("t^2 E did not reach t0 up to t = {}", m.t_max),
+            };
+            writeln!(out, "    {:<11}: {text}", "Flow").map_err(io)?;
+            if let Some(a) = &at {
+                flow_columns = Some([a.t0, a.t, a.q_clover, a.q_improved]);
             }
             if k + 1 > m.skip {
                 flowed.extend(at);
             }
+        }
+        if data_path.is_some() {
+            on_file(match &mut data {
+                Some(file) => file.row(n, &t, seconds, &costs, flow_columns),
+                None => Ok(()),
+            })?;
         }
         if let (Some(every), Some(file)) = (config.output.save_every, &config.output.file) {
             if (k + 1) % every == 0 || k + 1 == config.hmc.trajectories {
@@ -1992,26 +1879,41 @@ fn chain<U: LinkField>(
                     .map_err(CliError::Gauge)?;
                 if let Some(file) = &config.output.random_state {
                     let path = base.join(file.replace("{n}", &format!("{n:06}")));
-                    save_random_state(&path, &rng, u.lattice().comm.as_ref())?;
+                    save_random_state(&path, &rng, lat.comm.as_ref())?;
                 }
             }
         }
     }
-    if root {
-        let n = config.hmc.trajectories.max(1) as f64;
-        writeln!(
-            out,
-            "# acceptance {:.3}, <exp(-dH)> {:.4}",
-            accepted as f64 / n,
-            exp_sum / n
-        )
-        .map_err(io)?;
-        if let Some(m) = config.flow {
-            if m.skip > 0 {
-                writeln!(out, "# without the first {} trajectories:", m.skip).map_err(io)?;
-            }
-            super::flow::gamma_lines(out, &flowed, m.interval, "trajectories").map_err(io)?;
+    averages.write(out).map_err(io)?;
+    if let Some(m) = config.flow {
+        if m.skip > 0 {
+            let skipped = format!("without the first {} trajectories", m.skip);
+            item(out, "Flow", skipped).map_err(io)?;
         }
+        super::flow::gamma_lines(out, "  ", &flowed, m.interval, "trajectories").map_err(io)?;
     }
+    #[cfg(feature = "cuda-bridge")]
+    let device = config.device.then(|| {
+        let whole = crate::backend::cuda_bridge::device_info().map(|d| d.memory);
+        (crate::backend::cuda_bridge::device_memory().1, whole)
+    });
+    #[cfg(not(feature = "cuda-bridge"))]
+    let device = None;
+    let total = started.elapsed().as_secs_f64();
+    let count = averages.trajectories;
+    super::log::Performance {
+        timing: vec![
+            (format!("Trajectories ({count})"), seconds_all),
+            ("Start / flow / IO".to_string(), total - seconds_all),
+        ],
+        total,
+        part: "Trajectory",
+        seconds: seconds_all,
+        work: &work_all,
+        sweeps: None,
+        device,
+    }
+    .write(out, lat.comm.as_ref())
+    .map_err(io)?;
     Ok(report)
 }

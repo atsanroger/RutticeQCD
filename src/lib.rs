@@ -18,6 +18,7 @@ mod diag;
 mod env;
 mod field;
 mod lattice;
+mod notice;
 
 pub use comm::{
     opposite_face, Comm, CommBuffers, DeviceExchange, ExchangeSpec, LocalComm, SingleComm, FACES,

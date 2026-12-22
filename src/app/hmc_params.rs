@@ -45,7 +45,7 @@
 //! propagator files (`MultiGrid_Level1`, `Setup`, `Smoother`, the coarse solvers), and
 //! `MultiGrid_HMC` for what only HMC has: when the multigrid is set up again.
 
-use super::config::GaugeFormat;
+use super::config::{GaugeFormat, OutputConfig};
 use super::hmc::{
     ActionConfig, FlowMonitor, HmcBlock, HmcChebyshev, HmcConfig, HmcFermion, HmcMultigrid,
     HmcOutput, HmcPreconditioner, HmcSolver, HmcSolverKind, IntegratorConfig, SchemeConfig,
@@ -127,6 +127,9 @@ pub(crate) struct HmcParams {
     pub(crate) action_f_5: Option<FermionActionBlock>,
     #[serde(rename = "Action_F_6")]
     pub(crate) action_f_6: Option<FermionActionBlock>,
+    /// `file`: a row of numbers for each trajectory.
+    #[serde(rename = "Output", default)]
+    pub output: OutputConfig,
     /// The Wilson flow measured every `measurement_interval` trajectories.
     #[serde(rename = "GradientFlow")]
     pub(crate) gradient_flow: Option<FlowBlock>,
@@ -635,7 +638,7 @@ impl HmcParams {
             ));
         }
         if self.main.verbose_level != super::params::VerboseLevel::General {
-            notes.push("Main.verbose_level: HMC prints the same at every level".into());
+            notes.push("Main.verbose_level: HMC prints the cost of the solves of each action, not their steps".into());
         }
         if self.main.simd_lanes != 4 {
             notes
@@ -768,6 +771,8 @@ impl HmcParams {
                 format: GaugeFormat::from(run.gauge_config_type_output),
                 random_state: run.rand_filename_output.clone(),
             },
+            data_file: self.output.file.clone(),
+            input: None,
             flow: self.gradient_flow.map(FlowBlock::to_config).transpose()?,
             device,
         })

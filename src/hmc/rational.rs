@@ -8,7 +8,7 @@
 //! reproduces to the last digit.
 
 use super::fermion_action::Gamma5;
-use super::solve::{Hermitian, Shifted};
+use super::solve::{converged, Hermitian, Shifted};
 use super::{ForceOp, LinkField, Links, Mseries};
 use super::{NormalSolver, Preconditioner};
 use crate::fermion::{Bound, Variant};
@@ -170,9 +170,7 @@ impl<O: ForceOp> Rational<O> {
 
     /// r(D†D) b = a0 b + Σ_k res_k x_k, in Bridge++'s order of the sum.
     fn apply(&mut self, r: &RationalApprox, b: &O::Field, stop: Stop) -> O::Field {
-        let xs = self
-            .shifted(r, b, stop, false)
-            .expect("the multi-shift solve converges");
+        let xs = converged(self.shifted(r, b, stop, false), "the multi-shift solve");
         let mut out = b.zeros_like();
         out.copy_from(b);
         out.scale(&[r.norm]);
@@ -214,9 +212,10 @@ impl<O: ForceOp> Rational<O> {
         let phi = self.phi.take().expect("pseudofermions drawn");
         let r = self.md.clone();
         let v = levels.last().unwrap_or(links.thin);
-        let xs = self
-            .shifted(&r, &phi, self.stop_md, true)
-            .expect("the multi-shift solve for the force converges");
+        let xs = converged(
+            self.shifted(&r, &phi, self.stop_md, true),
+            "the multi-shift solve for the force",
+        );
         self.phi = Some(phi);
         let mut m = links.thin.zeros_like();
         let mut work = self.op.work();

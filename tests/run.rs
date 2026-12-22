@@ -446,8 +446,8 @@ fn test_prop_every_solver_choice_gives_the_same_correlator() {
     ruttice::app::run_file(&file, &mut printed).unwrap();
     let printed = String::from_utf8(printed).unwrap();
     assert!(
-        printed.contains("# Wilson: κ = 0.12")
-            && printed.contains("# plaquette")
+        printed.contains("Wilson, kappa = 0.12")
+            && printed.contains("  Plaquette  : ")
             && printed
                 .lines()
                 .any(|l| l.split_whitespace().take(3).eq(["11", "PS", "0"])),
@@ -596,10 +596,10 @@ fn test_mg_the_clover_multigrid_takes_the_iterations_it_took() {
     let solved = |printed: &str| -> (usize, f64) {
         let line = printed
             .lines()
-            .find(|l| l.split_whitespace().take(3).eq(["#", "solve", "1"]))
+            .find(|l| l.starts_with("  quark 1 "))
             .unwrap_or_else(|| panic!("no solve line in\n{printed}"));
         let field = |i: usize| line.split_whitespace().nth(i).unwrap();
-        (field(3).parse().unwrap(), field(5).parse().unwrap())
+        (field(2).parse().unwrap(), field(4).parse().unwrap())
     };
     let gmres = with(
         &with(
@@ -697,11 +697,13 @@ fn test_mg_the_multigrid_example_runs_clover_fermions() {
     ruttice::app::run_file(&file, &mut printed).unwrap();
     let printed = String::from_utf8(printed).unwrap();
     assert!(
-        printed.contains("# Clover: κ = 0.12, c_SW = 1"),
+        printed.contains("Clover, kappa = 0.12, c_SW = 1"),
         "{printed}"
     );
     assert!(
-        printed.contains("# preconditioned by the multigrid of the whole lattice: [2, 2, 2, 2] blocks, 8 test vectors, 4 setup iterations"),
+        printed.contains("  Block      : [2, 2, 2, 2]")
+            && printed.contains("  Basis      : 8 test vectors")
+            && printed.contains("  Setup      : 4 iterations"),
         "{printed}"
     );
     let pion: Vec<f64> = printed
@@ -1158,7 +1160,7 @@ GradientFlow:
     let flow_lines = |text: &str| -> Vec<String> {
         text.lines()
             .filter(|l| {
-                l.starts_with("# flow") || l.starts_with("# t0/a^2") || l.starts_with("# Q_")
+                l.starts_with("    Flow ") || l.starts_with("  t0/a^2") || l.starts_with("  Q_")
             })
             .map(str::to_string)
             .collect()
@@ -1174,11 +1176,11 @@ GradientFlow:
     .unwrap();
     let one = flow_lines(&String::from_utf8(one).unwrap());
     assert_eq!(
-        one.iter().filter(|l| l.starts_with("# flow")).count(),
+        one.iter().filter(|l| l.starts_with("    Flow ")).count(),
         3,
         "{one:?}"
     );
-    assert!(one.iter().any(|l| l.starts_with("# t0/a^2")), "{one:?}");
+    assert!(one.iter().any(|l| l.starts_with("  t0/a^2")), "{one:?}");
 
     let config = HmcConfig::from_yaml(&yaml("[1, 1, 2, 2]")).unwrap();
     let split = LocalComm::run([4, 4, 4, 8], [1, 1, 2, 2], |lat| {
@@ -1204,13 +1206,10 @@ GradientFlow:
     )
     .unwrap();
     let text = String::from_utf8(out).unwrap();
-    assert!(
-        text.contains("# without the first 2 trajectories:"),
-        "{text}"
-    );
+    assert!(text.contains("without the first 2 trajectories"), "{text}");
     // Two measurements give no error: from two points the Γ-method's variance of the mean,
     // Γ(0) + 2Γ(1), is not positive.
-    let t0: Vec<&str> = text.lines().filter(|l| l.starts_with("# t0/a^2")).collect();
+    let t0: Vec<&str> = text.lines().filter(|l| l.starts_with("  t0/a^2")).collect();
     assert!(
         !t0.is_empty()
             && t0
@@ -2181,6 +2180,186 @@ fn test_mg_the_verbose_level_prints_the_steps() {
     }
 }
 
+/// The program as the command line calls it: its exit code and what it prints.
+fn program(args: &[&str]) -> (u8, String) {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let mut out = Vec::new();
+    let comm = std::sync::Arc::new(ruttice::SingleComm);
+    let code = ruttice::app::command_line(&args, comm, &mut out);
+    (code, String::from_utf8(out).unwrap())
+}
+
+/// `--version` names the version and the features. `--check` accepts every parameter file of
+/// `examples/` this program can run, refuses a wrong key, and says where the links are missing.
+#[test]
+fn test_the_version_and_the_check_of_a_file() {
+    for flag in ["-V", "--version"] {
+        let (code, printed) = program(&[flag]);
+        assert_eq!(code, 0);
+        assert!(printed.starts_with("RutticeQCD ") && printed.contains("cuda-bridge"));
+    }
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&examples).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "yaml") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        // The multigrid section of another file (`Main` is not there).
+        if !text.lines().any(|l| l.starts_with("Main")) {
+            continue;
+        }
+        if text.contains("cuda_bridge") && !cfg!(feature = "cuda-bridge") {
+            continue;
+        }
+        let (code, printed) = program(&["--check", path.to_str().unwrap()]);
+        assert_eq!(code, 0, "{}", path.display());
+        assert!(printed.contains(": OK ("), "{printed}");
+        checked += 1;
+    }
+    assert!(checked >= 5, "{checked} files");
+
+    let dir = scratch("check");
+    let file = dir.join("moved.yaml");
+    let wilson = std::fs::read_to_string(examples.join("wilson_pion.yaml")).unwrap();
+    std::fs::write(&file, &wilson).unwrap();
+    let (code, printed) = program(&["--check", file.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert!(
+        printed.contains("[WARN] the gauge configuration"),
+        "{printed}"
+    );
+    std::fs::write(
+        &file,
+        with(&wilson, "hopping_parameter", "hoping_parameter"),
+    )
+    .unwrap();
+    assert_eq!(program(&["--check", file.to_str().unwrap()]).0, 1);
+}
+
+/// A domain-wall solve cut short: a `[WARN]` line, counted in the last line, and exit code 2. A
+/// run that cannot start ends with a `FAILED` line and exit code 1.
+#[test]
+fn test_warnings_are_counted_and_failures_have_a_last_line() {
+    let dir = scratch("warnings");
+    let file = dir.join("run.yaml");
+    let whole = mdwf_mg_yaml('S');
+    std::fs::write(&file, &whole).unwrap();
+    let (code, printed) = program(&[file.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert!(
+        printed.contains("all converged | 0 warnings | wall"),
+        "{printed}"
+    );
+
+    let start = whole.find("Solver:").unwrap();
+    let (head, solver) = whole.split_at(start);
+    let line = solver
+        .lines()
+        .find(|l| l.contains("convergence_criterion_squared"))
+        .unwrap();
+    let hard = "  convergence_criterion_squared : 1.0e-60";
+    let solver = solver.replacen(line, hard, 1);
+    std::fs::write(&file, format!("{head}{solver}")).unwrap();
+    let (code, printed) = program(&[file.to_str().unwrap()]);
+    assert_eq!(code, 2, "{printed}");
+    let warnings = printed.lines().filter(|l| l.starts_with("[WARN] ")).count();
+    assert!(warnings >= 1, "{printed}");
+    let s = if warnings == 1 { "" } else { "s" };
+    assert!(
+        printed.contains(&format!("NOT converged | {warnings} warning{s} | wall")),
+        "{printed}"
+    );
+
+    let wilson = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/wilson_pion.yaml");
+    std::fs::copy(wilson, &file).unwrap();
+    let (code, printed) = program(&[file.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(printed.contains("\nFAILED: "), "{printed}");
+}
+
+/// `Output.file` of HMC: a row of numbers for each trajectory under a line of names, the rows of
+/// the next run after those of the first. A solve that does not converge ends the run with the
+/// name of its action, the rows of before kept.
+#[test]
+fn test_hmc_writes_its_data_and_names_the_action_that_fails() {
+    use ruttice::app::hmc::{run_on, HmcConfig};
+    let dir = scratch("hmc_data");
+    let yaml = |iterations: usize| {
+        format!(
+            "Main:
+  lattice_size : [4, 4, 4, 4]
+HMC:
+  gauge_config_status : Hot_start
+  seed_for_random_number : 5
+  number_of_trajectories : 2
+HMC_General:
+  trajectory_length : 0.1
+Builder_Integrator:
+  integrator : Leapfrog
+  number_of_steps : [2]
+Action_G:
+  action_type : Action_G_Plaq
+  beta : 5.5
+Action_F_1:
+  action_type : Standard
+  level_of_action : 0
+  Fopr:
+    fermion_type : Wilson
+    hopping_parameter : 0.1
+  Solver:
+    solver_type : CG
+    convergence_criterion_squared : 1.0e-20
+    maximum_number_of_iteration : {iterations}
+    maximum_number_of_restart : 1
+Output:
+  file : hmc.dat
+"
+        )
+    };
+    let run = |iterations: usize| {
+        let config = HmcConfig::from_yaml(&yaml(iterations)).unwrap();
+        let mut out = Vec::new();
+        let comm = std::sync::Arc::new(ruttice::SingleComm);
+        let result = run_on(&config, &dir, &mut out, comm);
+        (result, String::from_utf8(out).unwrap())
+    };
+    let rows = || -> Vec<Vec<f64>> {
+        let text = std::fs::read_to_string(dir.join("hmc.dat")).unwrap();
+        text.lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| l.split_whitespace().map(|x| x.parse().unwrap()).collect())
+            .collect()
+    };
+    let (first, log) = run(1000);
+    let first = first.unwrap();
+    assert_eq!(
+        log.matches("ACCEPTED").count() + log.matches("REJECTED").count(),
+        2
+    );
+    assert_eq!(rows().len(), 2);
+    for (row, t) in rows().iter().zip(&first.trajectories) {
+        assert_eq!(row.len(), 8, "{row:?}");
+        assert_eq!(row[0], f64::from(t.0));
+        assert!((row[1] - t.3).abs() < 1e-14, "{row:?}, {t:?}");
+        assert!(
+            row[6] > 0.0 && row[7] > 0.0,
+            "solves and iterations: {row:?}"
+        );
+    }
+    run(1000).0.unwrap();
+    assert_eq!(rows().len(), 4);
+    let (failed, log) = run(2);
+    let error = match failed {
+        Ok(_) => panic!("converged in two iterations"),
+        Err(e) => e.to_string(),
+    };
+    assert!(error.contains("Action_F_1"), "{error}");
+    assert!(log.contains("FAILED"), "{log}");
+    assert_eq!(rows().len(), 4);
+}
+
 /// HMC with the domain-wall multigrid on the 4^3x8 test configuration, Möbius (1.5, 0.5) at
 /// m = 0.01, trajectories of length 1 in two fermion steps with the cache rebuilt at 1.1 times
 /// the iterations: with `Gamma5_cycle` two trajectories, which the rebuild from stale test
@@ -2292,7 +2471,7 @@ fn test_hmc_the_domain_wall_multigrid_takes_the_iterations_it_took() {
         let printed = String::from_utf8(printed).unwrap();
         let count: usize = printed
             .lines()
-            .filter(|l| l.starts_with("# cost"))
+            .filter(|l| l.starts_with("    Action_F_"))
             .filter_map(|l| {
                 let w: Vec<&str> = l.split_whitespace().collect();
                 let i = w.iter().position(|x| x.starts_with("iterations"))?;

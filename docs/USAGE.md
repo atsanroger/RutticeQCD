@@ -9,10 +9,20 @@ A parameter file has the sections and keys of a Bridge++ parameter file, in YAML
 `.yml`) or TOML (`.toml`). Keywords (the values of choices) are read in any case and with or
 without `_`: `BiCGStab`, `bicgstab` and `BICG_STAB` are the same. A key that does not exist
 is an error when the file is read, with the alternatives; a key that is there but not used
-by the run is named in a note (`note: …` after the parameters; in an HMC run `# note: …` after
-the lines of the actions). A key that would make the run differ from what the file states (an
+by the run is named in a note (a line `Note` after the parameters). A key that would make the run differ from what the file states (an
 HMC Pauli-Villars mass other than 1, a clover coefficient with `fermion_type : Wilson`) is an
 error with the key named and the fix.
+
+`ruttice --check FILE` reads a parameter file and says whether it can run, for the number of
+processes the file asks for. It needs no GPU and does not read the links, so it runs on a login node
+before the job is queued. The exit code is 1 where the file is refused. A gauge configuration that
+is not there gives a `[WARN]` line only, since an earlier job may write it. `ruttice --version`
+prints the version, the git commit, the features and the compiler flags.
+
+In the log a line that begins with `[WARN]` is something to look at: a solve that did not converge,
+a solve of HMC that CG had to finish, faces between processes that travel through the host though
+nobody asked for it, or test vectors that were nearly dependent. The last line counts them. `[INFO]`
+says what the program chose, as the way the faces travel.
 
 The commented examples show every key ([examples/README.md](../examples/README.md) says where to
 begin and which configuration each reads):
@@ -33,7 +43,7 @@ The sections of a file that solves for propagators:
 
 | Section | What it holds |
 |---|---|
-| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (domain-wall runs: how much of the solves is printed, see [below](#the-residuals-of-every-step)) |
+| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (propagator runs: how much of the solves is printed, see [below](#the-residuals-of-every-step)) |
 | `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`) |
 | `GaugeFixing` | optional: `gauge_fixing_type : Coulomb` and its parameters (Bridge++'s keys; `iteration_to_reset` a multiple of `interval_of_measurement`, since a reset uses the violation measured at that sweep) |
 | `GaugeSmearing` | optional: `smear_type` (`Stout`, `APE`), `rho_uniform`, `number_of_smearing`, `spatial_only`; APE also `convergence_criterion` (1e-15) and `maximum_number_of_iteration` (100) of its projection to SU(3), refused with stout |
@@ -43,7 +53,7 @@ The sections of a file that solves for propagators:
 | `Solver` | `solver_type`, `operator_type`, the stopping rule, `preconditioner_type` |
 | `MultiGrid` | the multigrid, used with `preconditioner_type : MG` |
 | `Measure` | Wilson and clover: `channels` (`all`, or a list), `momenta`, `proton`, `three_point` |
-| `Output` | Wilson and clover: `file`, to write the table to as well |
+| `Output` | `file`: Wilson and clover, the table of the correlators; an eigensolver run, the eigenvalues; HMC, a row of numbers for each trajectory |
 
 `Solver.operator_type` says where the system is solved, for the fine lattice and for the
 coarse lattice of the multigrid alike: `Even_odd` (the default) solves the Schur complement
@@ -58,10 +68,10 @@ and `GaugeSmearing` are the sections of the propagator files. See the two exampl
 
 ### The residuals of every step
 
-`Main.verbose_level` chooses what a domain-wall run prints of its solves, on the CPU and the
-device alike. The lines appear while the solver runs.
+`Main.verbose_level` chooses what a propagator run prints of its solves, for every kind of
+fermion, on the CPU and the device alike. The lines appear while the solver runs.
 
-| `verbose_level` | Outer solver | Coarse solves of the multigrid |
+| `verbose_level` | Outer solver | Coarse solves of the domain-wall multigrid |
 |---|---|---|
 | `General` (default), `Crucial` | one row per solve | nothing |
 | `Detailed` | every step | one line per solve: its iterations and last residual |
@@ -78,8 +88,23 @@ device alike. The lines appear while the solver runs.
 coarse lines stand before the outer step they lead to. Each residual is the solver's own, of the
 system it works on. With `tikhonov_epsilon` the Pauli-Villars factor is solved by CG on
 (A†A + ε) x = A†b, and the residual is that of this equation. With several right-hand sides a line
-has one number for each vector the solver still works on, so a converged vector may drop out. The
-solves of the multigrid setup are not printed.
+has one number for each vector the solver still works on, so a converged vector may drop out;
+with more than four vectors the line has the largest. The coarse solves of the multigrid setup and
+of the Wilson and clover multigrid are not printed. HMC prints the solves, iterations and seconds
+of each action after every trajectory, not the steps.
+
+### The data of an HMC run
+
+`Output.file` of an HMC file names a data file for plots and analysis. Its lines are the numbers
+of the trajectory, the plaquette, ΔH, exp(−ΔH), 1 or 0 for accepted, the seconds, the solves and
+the iterations. With `GradientFlow` t0/a², t, Q_clover and Q_imp follow (`nan` where the flow was
+not measured). Each line is on the disk when its trajectory is over. A run never removes lines: it
+adds a line of names that begins with `#` and then its own. After a restart from an earlier
+configuration the later line of a trajectory is the valid one.
+
+A solve of HMC that does not reach its tolerance ends the run, since the trajectory would be wrong.
+The log names the action, and the program exits with 2. A solve that the multigrid does not bring
+to its tolerance is finished by CG, and the line of the action counts it.
 
 ### What is computed
 
@@ -294,14 +319,14 @@ operators (`Fine`), the coarse operators and the setup of the multigrids (`Coars
 and prolongation (`Transfer`), vector operations, copies and casts (`Vector`), what is made of the
 links alone (`Gauge`: plaquettes, the gauge actions and forces, smearing and its chain rule, the
 algebra of links and momenta in HMC, the clover blocks) and the fermion forces (`Force`), each in
-single or double precision. The Wilson and clover reports give it on a `# perf` line per quark,
-after the table of `# solve` lines (iterations, restarts, residual, seconds, peak memory), with
-the kinds in lower case; the domain-wall solve lines and the `#   trajectory` lines give it
-inline and add how many counts were made. The flops of the operators are
+single or double precision. The block `[Performance]` at the end of the log gives it, and HMC adds
+a line `Work` to each trajectory. The file of `Output` for Wilson and clover has it on a `# perf`
+line per quark, after its `# solve` lines, with the kinds in lower case. The flops of the operators are
 Bridge++'s counts, the rest the arithmetic of the code (a product of two 3 × 3 complex matrices
 198, a sum 18, as QUDA); the bytes are a model (QUDA's: every value a kernel reads from memory,
 no caches), so the intensity is an estimate to place a run on a roofline before measuring it with
-Nsight Compute. On several processes the numbers are those of the first process.
+Nsight Compute. On several processes the log has the sum over them, the file of `Output` the
+numbers of the first process.
 
 Every kernel and every operation of the CPU counts itself. The same file reports the same work of
 every kind on the CPU and on the device for Wilson and clover fermions (to the iterations the

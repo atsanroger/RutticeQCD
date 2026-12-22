@@ -3,8 +3,8 @@
 //! (`params`): what `ruttice` runs for `fermion_type: Mobius` (and the example
 //! `mdwf_pv_eo_mg`, which can choose the seeds of random right-hand sides).
 
-use super::log::{block, item};
-use super::params::{Backend, Params, PrecisionType, PreconditionerType, SolverType, VerboseLevel};
+use super::log::{block, item, StepLog};
+use super::params::{Backend, Params, PrecisionType, PreconditionerType, SolverType};
 use super::Outcome;
 use crate::fermion::{
     EoForm, FermionOp, Mdwf, MdwfLayout, PvEvenOdd, SingleEven, SingleOperator, Variant,
@@ -1044,87 +1044,6 @@ impl SetupLog {
     }
 }
 
-/// The steps of a solve in the log as they are made: of the outer solver from `Detailed` on, with
-/// one line for each coarse solve, and with every step of those for `Paranoiac`.
-pub(super) struct StepLog<'o> {
-    /// The right-hand sides and the solver.
-    name: String,
-    level: VerboseLevel,
-    coarse: Option<Rc<CoarseSteps>>,
-    out: &'o mut dyn Write,
-}
-
-impl<'o> StepLog<'o> {
-    /// `tries`: the solves of these right-hand sides before this one that were corrections.
-    pub(super) fn new(
-        params: &Params,
-        label: &str,
-        tries: usize,
-        coarse: Option<Rc<CoarseSteps>>,
-        out: &'o mut dyn Write,
-    ) -> Self {
-        let level = params.main.verbose_level;
-        let correction = match tries {
-            0 => String::new(),
-            n => format!(" correction {n}"),
-        };
-        let log = Self {
-            name: format!("{label}{correction} {}", params.solver.solver_type),
-            level,
-            coarse,
-            out,
-        };
-        if let (true, Some(coarse)) = (log.on(), &log.coarse) {
-            coarse.record();
-        }
-        log
-    }
-
-    fn on(&self) -> bool {
-        matches!(self.level, VerboseLevel::Detailed | VerboseLevel::Paranoiac)
-    }
-
-    /// A step of the outer solver, after the coarse solves that led to it.
-    pub(super) fn step(&mut self, iteration: usize, relative: &[f64]) {
-        if !self.on() {
-            return;
-        }
-        self.coarse_solves();
-        // A closed pipe is seen by the lines of the run itself.
-        let _ = writeln!(
-            self.out,
-            "    {} step {iteration:4}: |r|^2/|b|^2 {}",
-            self.name,
-            values(relative)
-        );
-        let _ = self.out.flush();
-    }
-
-    /// The coarse solves since the last line.
-    pub(super) fn coarse_solves(&mut self) {
-        let solves = self.coarse.as_ref().map_or(Vec::new(), |c| c.take());
-        for solve in solves {
-            let name = format!("      coarse {:<2} {}", solve.factor, solve.solver);
-            if self.level == VerboseLevel::Paranoiac {
-                for (iteration, relative) in &solve.steps {
-                    let _ = writeln!(self.out, "{name} step {iteration:4}: {}", values(relative));
-                }
-            } else if let Some((iterations, relative)) = solve.steps.last() {
-                let _ = writeln!(
-                    self.out,
-                    "{name}: {iterations} iterations, |r|^2/|b|^2 {}",
-                    values(relative)
-                );
-            }
-        }
-    }
-}
-
-fn values(relative: &[f64]) -> String {
-    let texts: Vec<String> = relative.iter().map(|x| format!("{x:.3e}")).collect();
-    texts.join(" ")
-}
-
 /// The table of the solves in the log, and their sums for the last blocks.
 #[derive(Default)]
 pub(super) struct SolveTable {
@@ -1189,6 +1108,12 @@ impl SolveTable {
             record.worst
         )?;
         self.outcome.add(converged);
+        if !converged {
+            crate::notice::warn(format_args!(
+                "{label} did not converge: |Dx-b|^2/|b|^2 = {:.2e}, asked for {tolerance:e}",
+                record.worst
+            ));
+        }
         self.rows.push((nv, iterations, coarse));
         self.solving += seconds;
         self.all += record.start.elapsed().as_secs_f64();
@@ -1215,8 +1140,7 @@ impl SolveTable {
         )
     }
 
-    /// The block of the times, the work and the memory of the run, which began at `start`. Every
-    /// process calls it: the work is summed over them.
+    /// The last block of a run that began at `start`. Every process calls it.
     pub(super) fn performance(
         &self,
         out: &mut dyn Write,
@@ -1224,88 +1148,27 @@ impl SolveTable {
         start: Instant,
         device: Option<(usize, Option<usize>)>,
     ) -> std::io::Result<()> {
-        let work = self.work.over_processes(comm);
-        let ranks = comm.size();
         let total = start.elapsed().as_secs_f64();
         let vectors: usize = self.rows.iter().map(|r| r.0).sum();
-        block(out, "Performance")?;
-        writeln!(out, "  Timing")?;
-        let mut time = |name: &str, s: f64| {
-            writeln!(
-                out,
-                "    {name:<18}: {s:>8.2} s   ({:>4.1}%)",
-                100.0 * s / total
-            )
-        };
+        let mut timing = Vec::new();
         if let Some(s) = self.setup {
-            time("MG Setup", s)?;
+            timing.push(("MG Setup".to_string(), s));
         }
-        time(&format!("Solve ({vectors} RHS)"), self.all)?;
-        time("Measure / IO", total - self.all - self.setup.unwrap_or(0.0))?;
-        writeln!(out, "    {:<18}: {total:>8.2} s", "Total")?;
-
-        let (flops, bytes) = (work.total_flops(), work.total_bytes());
-        let of = |a: f64, b: f64| if b > 0.0 { a / b } else { 0.0 };
-        let who = match ranks {
-            1 => "1 rank".to_string(),
-            n => format!("all {n} ranks"),
-        };
-        writeln!(
-            out,
-            "\n  Solve Throughput ({who}; byte model = min kernel traffic)"
-        )?;
-        let rate = |by: f64| {
-            format!(
-                "{:.2e} Flop | {:>7.1} GFlop/s | {:>7.1} GB/s",
-                flops / by,
-                of(flops / by, self.all) * 1e-9,
-                of(bytes / by, self.all) * 1e-9
-            )
-        };
-        let intensity = of(flops, bytes);
-        writeln!(
-            out,
-            "    {:<18}: {} | {intensity:.2} Flop/B",
-            "Total",
-            rate(1.0)
-        )?;
-        if ranks > 1 {
-            writeln!(out, "    {:<18}: {}", "Per rank", rate(ranks as f64))?;
+        timing.push((format!("Solve ({vectors} RHS)"), self.all));
+        timing.push((
+            "Measure / IO".to_string(),
+            total - self.all - self.setup.unwrap_or(0.0),
+        ));
+        super::log::Performance {
+            timing,
+            total,
+            part: "Solve",
+            seconds: self.all,
+            work: &self.work,
+            sweeps: (self.sweeps > 0).then(|| self.sweeps as f64 / self.rows.len().max(1) as f64),
+            device,
         }
-
-        if self.sweeps > 0 {
-            let average = self.sweeps as f64 / self.rows.len().max(1) as f64;
-            writeln!(
-                out,
-                "    {:<18}: {average:.1} per right-hand side",
-                "Wilson sweeps"
-            )?;
-        }
-
-        writeln!(
-            out,
-            "\n  Solve Flop Breakdown (share by work and precision)"
-        )?;
-        for (kind, precision, f, b) in work.kinds() {
-            writeln!(
-                out,
-                "    {:<8} {precision:<9}: {:>5.1}%   ({:.2} Flop/B)",
-                format!("{kind:?}"),
-                100.0 * of(f, flops),
-                of(f, b)
-            )?;
-        }
-
-        writeln!(out, "\n  Memory (rank 0)")?;
-        let gib = |bytes: usize| bytes as f64 / (1u64 << 30) as f64;
-        if let Some((peak, whole)) = device {
-            let whole = whole.map_or(String::new(), |w| format!(" / {:.2} GiB", gib(w)));
-            writeln!(out, "    {:<18}: {:>6.2} GiB{whole}", "GPU peak", gib(peak))?;
-        }
-        if let Some((_, peak)) = super::memory_usage() {
-            writeln!(out, "    {:<18}: {peak:>6.2} GiB", "Host RSS peak")?;
-        }
-        Ok(())
+        .write(out, comm)
     }
 }
 

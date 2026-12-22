@@ -12,7 +12,7 @@
 //!   X = (η, −T_oo⁻¹ M_oe η),   Y = (ζ, −T_oo⁻† (M_eo)† ζ),
 
 use super::fermion_action::{CloverInsertion, ForceOp, Gamma5};
-use super::solve::{cg_after_multigrid, chebyshev_cg, Pre};
+use super::solve::{cg_after_multigrid, chebyshev_cg, converged, Pre};
 use super::{Chrono, LinkField, Links, MdAction, Mseries};
 use super::{NormalSolver, Preconditioner};
 use crate::fermion::{AfterQ, Dagger, EoForm, EvenOdd, OnParity, Schur, SchurFactor};
@@ -527,9 +527,10 @@ impl<O: EvenOddForceOp> TwoFlavorEo<O> {
     pub fn hamiltonian(&mut self, links: &Links<O::Links>) -> f64 {
         self.set_links(links);
         let lat = LinkField::lattice(links.thin);
-        let v = self
-            .solve(lat, self.stop_h, false)
-            .expect("the solve for the energy converges");
+        let v = converged(
+            self.solve(lat, self.stop_h, false),
+            "the solve for the energy",
+        );
         let mut d = [C64::ZERO];
         v.dot(self.phi.as_ref().expect("drawn"), &mut d);
         d[0].re + self.det_term(lat)
@@ -538,9 +539,10 @@ impl<O: EvenOddForceOp> TwoFlavorEo<O> {
     pub fn force(&mut self, links: &Links<O::Links>) -> O::Links {
         let levels = self.set_links(links);
         let lat = LinkField::lattice(links.thin);
-        let eta = self
-            .solve(lat, self.stop_md, true)
-            .expect("the solve for the force converges");
+        let eta = converged(
+            self.solve(lat, self.stop_md, true),
+            "the solve for the force",
+        );
         let like_odd = self.op.new_half(lat, Parity::Odd);
         let mut zeta = eta.zeros_like();
         Schur::new(&self.op, Parity::Even, &eta, &like_odd).mult(&mut zeta, &eta);
@@ -770,6 +772,7 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
                     )
                     .expect("an operator with the domain-wall multigrid");
                 // K only now: during the multigrid solve its fields would be idle.
+                setup.finished_by_cg += usize::from(result.is_err());
                 cg_after_multigrid(&mut schur(), result, z, b, stop)
             }
             Preconditioner::Multigrid(_) => unreachable!("refused by with_preconditioner"),
@@ -791,7 +794,7 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
         let pre_and_kind = (&mut self.preconditioner, kind);
         let ops = (&self.op, Some(&self.pv));
         let start = std::time::Instant::now();
-        let info = match (self.neff.as_ref(), self.single.as_mut()) {
+        let solved = match (self.neff.as_ref(), self.single.as_mut()) {
             #[allow(non_snake_case)]
             (Some(Q), single) => {
                 assert!(
@@ -824,8 +827,8 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
                 super::mixed_normal(&mut k, single.as_mut(), &mut z, v1, stop)
             }
             (None, None) => Self::solve(self.solver, ops, lat, pre_and_kind, &mut z, v1, stop),
-        }
-        .expect("the solve with the operator converges");
+        };
+        let info = converged(solved, "the solve with the operator");
         self.meter.add(start, info.iterations);
         self.last_iterations = info.iterations;
         if md {
@@ -867,8 +870,10 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             _ => self.solver,
         };
         let start = std::time::Instant::now();
-        let info = Self::solve(solver, ops, lat, none, &mut v1, &v2, self.stop_h)
-            .expect("the solve with the denominator converges");
+        let info = converged(
+            Self::solve(solver, ops, lat, none, &mut v1, &v2, self.stop_h),
+            "the solve with the denominator",
+        );
         self.meter.add(start, info.iterations);
         let k1 = Self::factor(&self.pv, lat, &v1, Dagger::No);
         self.phi = Some(Self::gamma5(&self.pv, &k1));

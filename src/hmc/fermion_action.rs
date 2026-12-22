@@ -1,7 +1,7 @@
 //! Two flavors of fermions in HMC: the pseudofermion action S = φ† (D†D)⁻¹ φ and its force,
 //! for operators of Wilson type made of (optionally smeared) links.
 
-use super::solve::{chebyshev_cg, Pre};
+use super::solve::{chebyshev_cg, converged, Pre};
 use super::{traceless_antihermitian, Chrono, LinkField, Links, MdAction, Mseries};
 use super::{MultigridSetup, NormalSolver, Preconditioner};
 use crate::fermion::{Bound, FermionOp, HopTerms, Variant};
@@ -524,6 +524,7 @@ pub(super) fn normal_solve<O: ForceOp>(
                     stop,
                 )
                 .expect("an operator with the domain-wall multigrid");
+            setup.finished_by_cg += usize::from(result.is_err());
             super::solve::cg_after_multigrid(&mut d, result, z, b, stop)
         }
     }
@@ -686,9 +687,7 @@ impl<O: ForceOp> TwoFlavor<O> {
     /// S = φ† (D†D)⁻¹ φ.
     pub fn hamiltonian(&mut self, links: &Links<O::Links>) -> f64 {
         self.set_links(links);
-        let v = self
-            .solve(self.stop_h, false)
-            .expect("the solve for the energy converges");
+        let v = converged(self.solve(self.stop_h, false), "the solve for the energy");
         let mut d = [C64::ZERO];
         v.dot(self.phi.as_ref().expect("drawn"), &mut d);
         d[0].re
@@ -696,9 +695,7 @@ impl<O: ForceOp> TwoFlavor<O> {
 
     pub fn force(&mut self, links: &Links<O::Links>) -> O::Links {
         let levels = self.set_links(links);
-        let eta = self
-            .solve(self.stop_md, true)
-            .expect("the solve for the force converges");
+        let eta = converged(self.solve(self.stop_md, true), "the solve for the force");
         let mut zeta = eta.zeros_like();
         let mut work = self.op.work();
         self.op.mult(&mut work, &mut zeta, &eta, Variant::D);
@@ -810,8 +807,10 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
     ) -> (O::Field, usize) {
         let (mut rb, mut z, mut x) = (b.zeros_like(), b.zeros_like(), b.zeros_like());
         op.right(&mut rb, b);
-        let info = normal_solve((op, pv), solver, pre, single, kind, &mut z, &rb, stop)
-            .expect("the solve converges");
+        let info = converged(
+            normal_solve((op, pv), solver, pre, single, kind, &mut z, &rb, stop),
+            "the solve",
+        );
         op.right(&mut x, &z);
         (x, info.iterations)
     }
