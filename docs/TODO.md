@@ -932,6 +932,12 @@ single 25.1, 12.5; single with P in half precision 22.3, 9.6. Ls 8, 24 basis vec
 double 130, 79; single 119, 39.5. Wilson (Ls 1) with 12 vectors: 26.1, 26.9. Open: a site of
 Wilson has only 24 reals per product, so it needs sums over several sites.
 
+### 21a''. CPU: norms and inner products (done 2026-12-23)
+
+`norm_block` keeps eight partial sums and `dot_block` one per lane, in registers. Without lanes the
+inner product keeps the plain loop: a register would first have to sort the pairs into real and
+imaginary parts. Measured with 2 threads while another job used 12 of the 24 cores.
+
 ### 21b. CPU: the memory of a run (user, 2026-12-22, not started)
 
 After the performance work: measure the peak memory of a domain-wall solve and of the multigrid
