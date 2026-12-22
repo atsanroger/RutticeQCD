@@ -1,6 +1,6 @@
 use super::{Basis, MultigridError};
 use crate::fermion::{HopTerms, Variant};
-use crate::kernel::{Cplx, Number, Real};
+use crate::kernel::{Cplx, Lane, LaneOf, Number, Real};
 use crate::numerics::invert_complex;
 use crate::{
     fit, for_sites, Boundary, Coarse, CommBuffers, Direction, Field, Lattice, LinearFn, LinearOp,
@@ -80,33 +80,85 @@ struct EvenOdd<T> {
     inverse: Vec<T>,
 }
 
-/// `acc += M v` for every vector: `m` a dim × dim block (row-major, re and im), the vectors'
-/// components in `(in_re, in_im)`. A plain multiply-add the compiler can vectorize; each row
-/// of the block is read once and used for all the vectors.
+/// Lanes of the sums of `two_dots`.
+const LANES: usize = 8;
+
+/// `(Σ_k m_k a_k, Σ_k m_k b_k)` of real numbers, each in two registers of partial sums. The order
+/// of the additions depends on the length only.
 #[inline(always)]
-fn add_block<T: Storage>(
-    dim: usize,
-    m: &[T],
-    (in_re, in_im): (&[T::Compute], &[T::Compute]),
-    (acc_re, acc_im): (&mut [T::Compute], &mut [T::Compute]),
-) {
-    let nv = in_re.len() / dim;
-    let zero = T::Compute::ZERO;
-    for row in 0..dim {
-        let m_row = &m[2 * dim * row..2 * dim * (row + 1)];
-        for k in 0..nv {
-            let (x_re, x_im) = (
-                &in_re[k * dim..(k + 1) * dim],
-                &in_im[k * dim..(k + 1) * dim],
-            );
-            let (mut s_re, mut s_im) = (zero, zero);
-            for col in 0..dim {
-                let (a, b) = (m_row[2 * col].load(), m_row[2 * col + 1].load());
-                s_re = s_re + a * x_re[col] - b * x_im[col];
-                s_im = s_im + a * x_im[col] + b * x_re[col];
-            }
-            acc_re[k * dim + row] += s_re;
-            acc_im[k * dim + row] += s_im;
+fn two_dots<T: Storage>(m: &[T], a: &[T::Compute], b: &[T::Compute]) -> (T::Compute, T::Compute) {
+    type Sum<T> = <<T as Storage>::Compute as LaneOf<LANES>>::Lane;
+    let ((m, m_rest), (a, a_rest), (b, b_rest)) = (
+        m.as_chunks::<LANES>(),
+        a.as_chunks::<LANES>(),
+        b.as_chunks::<LANES>(),
+    );
+    let mut sum_a = [Sum::<T>::ZERO; 2];
+    let mut sum_b = [Sum::<T>::ZERO; 2];
+    for ((m, a), b) in m.chunks(2).zip(a.chunks(2)).zip(b.chunks(2)) {
+        for (k, ((m, a), b)) in m.iter().zip(a).zip(b).enumerate() {
+            let m = Sum::<T>::from_array(m.map(T::load));
+            sum_a[k] += m * Lane::from_array(*a);
+            sum_b[k] += m * Lane::from_array(*b);
+        }
+    }
+    let total = |sum: [Sum<T>; 2]| {
+        let s = (sum[0] + sum[1]).to_array();
+        ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
+    };
+    let (mut total_a, mut total_b) = (total(sum_a), total(sum_b));
+    for ((m, a), b) in m_rest.iter().zip(a_rest).zip(b_rest) {
+        total_a += m.load() * *a;
+        total_b += m.load() * *b;
+    }
+    (total_a, total_b)
+}
+
+/// The vectors a block is applied to, in the two forms that make a complex product real sums:
+/// with m = (re, im) of each element of a row as it is stored,
+///
+///   Re Σ m x = Σ (m_re, m_im) · (x_re, −x_im),    Im Σ m x = Σ (m_re, m_im) · (x_im, x_re).
+struct BlockInput<C> {
+    for_re: Vec<C>,
+    for_im: Vec<C>,
+}
+
+impl<C: Real> BlockInput<C> {
+    /// Room for `n` complex numbers.
+    fn new(n: usize) -> Self {
+        Self {
+            for_re: vec![C::ZERO; 2 * n],
+            for_im: vec![C::ZERO; 2 * n],
+        }
+    }
+
+    /// Set x_j = `at(j)`, given as (re, im).
+    #[inline(always)]
+    fn set(&mut self, at: impl Fn(usize) -> (C, C)) {
+        let for_re = self.for_re.as_chunks_mut::<2>().0;
+        let for_im = self.for_im.as_chunks_mut::<2>().0;
+        for (j, (for_re, for_im)) in for_re.iter_mut().zip(for_im).enumerate() {
+            let (re, im) = at(j);
+            *for_re = [re, -im];
+            *for_im = [im, re];
+        }
+    }
+}
+
+/// `acc += M x` for one dense block M (`dim × dim`, row-major, (re, im) pairs) and every vector of
+/// `x`, `acc` complex numbers as (re, im). A row of the block is read once and used for all the
+/// vectors.
+#[inline(always)]
+fn add_block<T: Storage>(dim: usize, m: &[T], x: &BlockInput<T::Compute>, acc: &mut [T::Compute]) {
+    for (row, m) in m.chunks_exact(2 * dim).enumerate() {
+        let vectors = x
+            .for_re
+            .chunks_exact(2 * dim)
+            .zip(x.for_im.chunks_exact(2 * dim));
+        for ((for_re, for_im), acc) in vectors.zip(acc.chunks_exact_mut(2 * dim)) {
+            let (re, im) = two_dots::<T>(m, for_re, for_im);
+            acc[2 * row] += re;
+            acc[2 * row + 1] += im;
         }
     }
 }
@@ -430,21 +482,13 @@ impl<T: Storage> CoarseOp<T> {
         let (dim, matrix) = (self.dim, 2 * self.dim * self.dim);
         let site_len = inp.site_len();
         for_sites(out.slab_mut(0), site_len, |x, out| {
-            let m = &inv[x * matrix..(x + 1) * matrix];
-            for (out, v) in out
-                .chunks_exact_mut(2 * dim)
-                .zip(inp.site(0, x).chunks_exact(2 * dim))
-            {
-                for row in 0..dim {
-                    let mut s = Cplx::ZERO;
-                    for col in 0..dim {
-                        let k = 2 * (dim * row + col);
-                        s += Cplx::new(m[k].load(), m[k + 1].load())
-                            * Cplx::new(v[2 * col].load(), v[2 * col + 1].load());
-                    }
-                    out[2 * row] = T::store(s.re);
-                    out[2 * row + 1] = T::store(s.im);
-                }
+            let v = inp.site(0, x);
+            let mut input = BlockInput::new(v.len() / 2);
+            input.set(|j| (v[2 * j].load(), v[2 * j + 1].load()));
+            let mut acc = vec![T::Compute::ZERO; v.len()];
+            add_block::<T>(dim, &inv[x * matrix..(x + 1) * matrix], &input, &mut acc);
+            for (o, a) in out.iter_mut().zip(&acc) {
+                *o = T::store(*a);
             }
         });
     }
@@ -748,15 +792,18 @@ impl<T: Storage> CoarseOp<T> {
             }
             let n = out.len() / 2;
             let zero = T::Compute::ZERO;
-            let (mut acc_re, mut acc_im) = (vec![zero; n], vec![zero; n]);
-            let (mut in_re, mut in_im) = (vec![zero; n], vec![zero; n]);
+            let mut acc = vec![zero; 2 * n];
+            let mut input = BlockInput::new(n);
             let mut add = |m: &[T], v: &[T], minus: bool| {
-                for j in 0..n {
+                input.set(|j| {
                     let (re, im) = (v[2 * j].load(), v[2 * j + 1].load());
-                    in_re[j] = if minus { -re } else { re };
-                    in_im[j] = if minus { -im } else { im };
-                }
-                add_block::<T>(dim, m, (&in_re, &in_im), (&mut acc_re, &mut acc_im));
+                    if minus {
+                        (-re, -im)
+                    } else {
+                        (re, im)
+                    }
+                });
+                add_block::<T>(dim, m, &input, &mut acc);
             };
             if let Some(d) = diag_of {
                 add(
@@ -779,23 +826,18 @@ impl<T: Storage> CoarseOp<T> {
                 }
             }
             if let Some(b) = base {
-                let b = b.site(0, x);
-                for j in 0..n {
-                    acc_re[j] += b[2 * j].load();
-                    acc_im[j] += b[2 * j + 1].load();
+                for (a, b) in acc.iter_mut().zip(b.site(0, x)) {
+                    *a += b.load();
                 }
             }
             if inverse {
-                in_re.copy_from_slice(&acc_re);
-                in_im.copy_from_slice(&acc_im);
-                acc_re.fill(zero);
-                acc_im.fill(zero);
+                input.set(|j| (acc[2 * j], acc[2 * j + 1]));
+                acc.fill(zero);
                 let m = &eo.inverse[x * matrix..(x + 1) * matrix];
-                add_block::<T>(dim, m, (&in_re, &in_im), (&mut acc_re, &mut acc_im));
+                add_block::<T>(dim, m, &input, &mut acc);
             }
-            for j in 0..n {
-                out[2 * j] = T::store(acc_re[j]);
-                out[2 * j + 1] = T::store(acc_im[j]);
+            for (o, a) in out.iter_mut().zip(&acc) {
+                *o = T::store(*a);
             }
         });
     }
@@ -879,27 +921,31 @@ impl<T: Storage> CoarseOp<T> {
                 terms[d + 1] = (&self.links[at..at + matrix], v);
             }
 
-            // The sums of the nine terms for every vector, in the compute type, real and imaginary
-            // parts apart; the inputs are loaded once per term with Γ5 already applied, so the
-            // inner loop is a plain multiply-add the compiler can vectorize.
-            let nv = out.len() / (2 * dim);
-            let zero = T::Compute::ZERO;
-            let (mut acc_re, mut acc_im) = (vec![zero; nv * dim], vec![zero; nv * dim]);
-            let (mut in_re, mut in_im) = (vec![zero; nv * dim], vec![zero; nv * dim]);
+            // The sums of the nine terms for every vector, in the compute type; the inputs are
+            // loaded once per term with Γ5 already applied.
+            let n = out.len() / 2;
+            let mut acc = vec![T::Compute::ZERO; 2 * n];
+            let mut input = BlockInput::new(n);
+            let negate = |j: usize| gamma5 && j % dim >= half;
             for (m, v) in terms {
-                for j in 0..nv * dim {
+                input.set(|j| {
                     let (re, im) = (v[2 * j].load(), v[2 * j + 1].load());
-                    let negate = gamma5 && j % dim >= half;
-                    in_re[j] = if negate { -re } else { re };
-                    in_im[j] = if negate { -im } else { im };
-                }
-                add_block::<T>(dim, m, (&in_re, &in_im), (&mut acc_re, &mut acc_im));
+                    if negate(j) {
+                        (-re, -im)
+                    } else {
+                        (re, im)
+                    }
+                });
+                add_block::<T>(dim, m, &input, &mut acc);
             }
-            for j in 0..nv * dim {
-                let negate = gamma5 && j % dim >= half;
-                let (re, im) = (acc_re[j], acc_im[j]);
-                out[2 * j] = T::store(if negate { -re } else { re });
-                out[2 * j + 1] = T::store(if negate { -im } else { im });
+            for (j, (o, a)) in out
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(acc.as_chunks::<2>().0)
+                .enumerate()
+            {
+                *o = a.map(|x| T::store(if negate(j) { -x } else { x }));
             }
         });
     }
@@ -940,5 +986,46 @@ impl<T: Storage> LinearOp<Field<T, Coarse>> for CoarseOp<T> {
         t.copy_from(out);
         self.apply(out, &t, true);
         self.scratch = Some(t);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `add_block` against the complex product written out, for sizes that fill the registers and
+    /// sizes that leave a rest, on two vectors.
+    fn check<T: Storage>(dim: usize, tolerance: f64) {
+        let number = |k: usize| T::Compute::from_f64(((k * 37 + 11) % 101) as f64 / 50.0 - 1.0);
+        let m: Vec<T> = (0..2 * dim * dim).map(|k| T::store(number(k))).collect();
+        let x: Vec<T::Compute> = (0..4 * dim).map(|k| number(3 * k + 5)).collect();
+        let mut input = BlockInput::new(2 * dim);
+        input.set(|j| (x[2 * j], x[2 * j + 1]));
+        let mut acc = vec![T::Compute::ONE; 4 * dim];
+        add_block::<T>(dim, &m, &input, &mut acc);
+        let c64 = |re: T::Compute, im: T::Compute| C64::new(re.to_f64(), im.to_f64());
+        for vector in 0..2 {
+            for row in 0..dim {
+                let mut want = C64::new(1.0, 1.0);
+                for col in 0..dim {
+                    let (k, j) = (2 * (dim * row + col), 2 * (vector * dim + col));
+                    want += c64(m[k].load(), m[k + 1].load()) * c64(x[j], x[j + 1]);
+                }
+                let at = 2 * (vector * dim + row);
+                let got = c64(acc[at], acc[at + 1]);
+                assert!(
+                    (got - want).norm_sqr().sqrt() < tolerance * dim as f64,
+                    "dim {dim}, vector {vector}, row {row}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_block_times_vectors_is_the_complex_product() {
+        for dim in [1, 3, 4, 8, 10, 13, 20, 64] {
+            check::<f64>(dim, 1e-14);
+            check::<f32>(dim, 1e-6);
+        }
     }
 }

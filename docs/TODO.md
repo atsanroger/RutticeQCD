@@ -820,6 +820,12 @@ for the device, to put the items below in order.
    nine 2n_v × 2n_v blocks as a small complex GEMV per neighbor, vectorized (or a small GEMM
    when several right-hand sides are solved together), the neighbor fields kept in cache by
    the site order.
+   **Partly done 2026-12-22**: a row of a block times a vector is two real dot products of the row
+   as it is stored, Re = m · (x_re, −x_im) and Im = m · (x_im, x_re), each in two registers of 8
+   lanes (`two_dots` in `coarse.rs`). The matrices are stored as before. `coarse_bench` (16⁴, 4⁴
+   blocks, double, 2 threads, native): dim 64 15.5 → 8.6 ms, dim 32 6.9 → 3.3 ms, 12 right-hand
+   sides at dim 64 159 → 37.8 ms. Not measured in a whole multigrid run. The same serial sums are
+   left in `restrict_site`, `dot` and `norm_sqr`.
 7. **The levels below and the small coarse solves.** On the device the last level was a single
    block until each output got a warp; on the CPU the analogue is rayon overhead on tiny
    levels: below a size threshold, serial. The dense inverse of the last level and the |H|⁻¹
@@ -901,6 +907,17 @@ precision, c, α and vectors). Xeon Silver 4310, 2 threads, `target-cpu=native`,
 | double, 4 lanes | 0, 1 | 33.3, 24.1 | 158.2, 135.8 |
 | double, 4 lanes | 0.5, 0.6 | 63.2, 27.2 | 222.0, 146.8 |
 | single, 8 lanes | 0.5, 1 | 25.3, 13.7 | 99.4, 74.5 |
+
+### 21b. CPU: the memory of a run (user, 2026-12-22, not started)
+
+After the performance work: measure the peak memory of a domain-wall solve and of the multigrid
+(setup and solve apart), list the fields, links, P and coarse matrices behind it, then decide what
+to share or drop. To look at first:
+- `MdwfHalfWork` has kept B φ, one field on half the sites, since item 21. `PvEvenOdd` holds two such
+  works (quark and Pauli-Villars) that are never used at the same time and could share it.
+- `share_links` sets the links again in the SIMD layouts, so the quark and the Pauli-Villars
+  operator each keep a copy; in the usual layout they share one.
+- `CoarseOp` keeps the inverses of the diagonal blocks for both parities.
 
 ### 22. The work report: complete (2026-10-25)
 
