@@ -198,13 +198,16 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     }
 
     /// `out = D_pq inp` (or `(D†)_pq inp`) of the plain operator (α = 1), then `then` on each site
-    /// of it while the sweep has it in the cache: `out = [from −] Q' [C⁻¹] D_pq Q inp` in one pass
-    /// over the fields, Q at α = `alpha_in` and Q' at α = `alpha_out` (`neff_q`, 1 for none; Q on the input only
+    /// of it while the sweep has it in the cache: `out = [from −] Q' [C⁻¹] D_pq Q inp`, Q at
+    /// α = `alpha_in` and Q' at α = `alpha_out` (`neff_q`, 1 for none; Q on the input only
     /// without `dagger`).
+    ///
+    /// Without `dagger` a first pass makes B Q inp. The eight neighbor terms of the sweep then read
+    /// it, where each would have to make it again from three spinors.
     #[allow(clippy::too_many_arguments)]
     fn hop_plain(
         &self,
-        work: &mut WilsonWork<T>,
+        work: &mut MdwfHalfWork<T, L>,
         out: &mut HalfSpinorField<T, L>,
         inp: &HalfSpinorField<T, L>,
         to: Parity,
@@ -250,11 +253,12 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             } else {
                 None
             };
-        // The fifth dimension in the sweep, which counts the hops and the fields: B on every
-        // neighbor each neighbor term reads (eight times a spinor), or B† on the result; C⁻¹, Q and the
-        // subtraction on the result, `from` read as well.
-        let factor = super::site::flops::factor(ls, fifth.y != 0.0, fifth.neff_alpha != 1.0);
-        let mut per_spinor = if adjoint { factor } else { 8.0 * factor };
+        // The fifth dimension in the sweep, which counts the hops and the fields: B† on the result
+        // (`apply_factor` counts B), C⁻¹, Q and the subtraction, `from` read as well.
+        let mut per_spinor = 0.0;
+        if adjoint {
+            per_spinor += super::site::flops::factor(ls, fifth.y != 0.0, false);
+        }
         if then.site_inv {
             per_spinor += super::site::flops::site_inv_in_place(ls);
         }
@@ -271,8 +275,17 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             per_spinor,
             f64::from(u8::from(read_from)),
         );
-        let before = (!adjoint).then_some(fifth);
-        L::hop_fifth(&self.wilson, work, out, inp, to, dagger, before, after);
+        let MdwfHalfWork { wilson, factored } = work;
+        let inp = if adjoint {
+            inp
+        } else {
+            let made = factored.get_or_insert_with(|| inp.zeros_like());
+            fit(made, inp);
+            made.set_parity(inp.parity());
+            Self::apply_factor(&fifth, made, inp);
+            &*made
+        };
+        L::hop_after(&self.wilson, wilson, out, inp, to, dagger, after);
     }
 }
 
@@ -358,11 +371,11 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> LinearOp<HalfSpinorField<T, L>
     }
 }
 
-/// Scratch space of the even-odd blocks of `Mdwf`: that of the Wilson kernel (Neff's Q goes
-/// into the sweeps, with no field of its own).
+/// Scratch space of the even-odd blocks of `Mdwf`: that of the Wilson kernel and one field.
 pub struct MdwfHalfWork<T: Storage, L: Layout = Aos> {
     wilson: WilsonWork<T>,
-    layout: std::marker::PhantomData<L>,
+    /// B Q of the input of a hop, made when it is first needed.
+    factored: Option<HalfSpinorField<T, L>>,
 }
 
 impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
@@ -384,7 +397,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> EvenOdd<Field<T, Spinor, Half,
     fn even_odd_work(&self) -> MdwfHalfWork<T, L> {
         MdwfHalfWork {
             wilson: L::work_of(&self.wilson),
-            layout: std::marker::PhantomData,
+            factored: None,
         }
     }
 
@@ -397,15 +410,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> EvenOdd<Field<T, Spinor, Half,
         dagger: Dagger,
     ) {
         let alphas = self.neff_alphas_around(dagger, false);
-        self.hop_plain(
-            &mut work.wilson,
-            out,
-            inp,
-            to,
-            dagger,
-            Then::NOTHING,
-            alphas,
-        );
+        self.hop_plain(work, out, inp, to, dagger, Then::NOTHING, alphas);
     }
 
     fn diag(
@@ -420,8 +425,8 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> EvenOdd<Field<T, Spinor, Half,
         self.mult_site(out, inp, self.params.mass, dagger == Dagger::Yes);
     }
 
-    /// In one pass over the fields (the hop, and C⁻¹ and the subtraction on its result while
-    /// the sweep has it in the cache), Neff's Q in the same pass.
+    /// The hop, and C⁻¹, Neff's Q and the subtraction on its result while the sweep has it in the
+    /// cache.
     fn hop_then(
         &self,
         work: &mut MdwfHalfWork<T, L>,
@@ -433,7 +438,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> EvenOdd<Field<T, Spinor, Half,
         _scratch: &mut Field<T, Spinor, Half, L>,
     ) {
         let alphas = self.neff_alphas_around(dagger, then.site_inv);
-        self.hop_plain(&mut work.wilson, out, inp, to, dagger, then, alphas);
+        self.hop_plain(work, out, inp, to, dagger, then, alphas);
     }
 
     /// The Q of the first hop and the Q⁻¹ of the second cancel: `inp − Q⁻¹ C⁻¹ M B C⁻¹ M B Q inp`
@@ -458,9 +463,8 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> EvenOdd<Field<T, Spinor, Half,
             site_inv: true,
             from: Some(inp),
         };
-        let kernel = &mut work.wilson;
-        self.hop_plain(kernel, o2, inp, Parity::Odd, dagger, Then::INVERSE, first);
-        self.hop_plain(kernel, out, o2, Parity::Even, dagger, inverse, second);
+        self.hop_plain(work, o2, inp, Parity::Odd, dagger, Then::INVERSE, first);
+        self.hop_plain(work, out, o2, Parity::Even, dagger, inverse, second);
     }
 
     fn diag_inv(

@@ -333,8 +333,7 @@ every kind on the CPU and on the device for Wilson and clover fermions (to the i
 solvers take, which may differ by a few), where both do the same arithmetic; but for:
 
 - domain-wall fermions: the device applies the fifth dimension as dense Ls × Ls products (96 Ls
-  Flop a spinor), the CPU by its structure (the hop Y and the substitution for C⁻¹), recomputing
-  the factor b − c Y on each of the eight neighbor terms of the hops;
+  Flop a spinor), the CPU by its structure (the hop Y and the substitution for C⁻¹);
 - ln det T of even-odd clover HMC, which the CPU recomputes from twelve columns of T (counted
   under `Gauge`) and the device takes from the blocks it made;
 - the setup of the Wilson and clover multigrid, whose coarse operator the two make in other ways;

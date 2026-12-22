@@ -36,17 +36,16 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         &self.params
     }
 
-    /// The even-odd hop with what goes around it within a site in the same sweep: `out =
-    /// after(M_(to, other) before(inp))`, or `after(M†_(to, other) inp)` with `Dagger::Yes`.
+    /// The even-odd hop with what follows it within a site in the same sweep: `out =
+    /// after(M_(to, other) inp)`, or `after(M†_(to, other) inp)` with `Dagger::Yes`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn even_odd_hop_fifth(
+    pub(crate) fn even_odd_hop_after(
         &self,
         work: &mut WilsonWork<T>,
         out: &mut Field<T, Spinor, Half>,
         inp: &Field<T, Spinor, Half>,
         to: Parity,
         dagger: Dagger,
-        before: Option<Fifth>,
         after: After<'_, T>,
     ) {
         let eo = self
@@ -57,19 +56,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         assert_eq!(out.parity(), to, "output field has the wrong parity");
         assert_eq!(inp.parity(), to.flip(), "input field has the wrong parity");
         let g5 = dagger == Dagger::Yes;
-        let pre = match before {
-            Some(fifth) => {
-                assert!(!g5, "the factor goes before the kernel of M, not of M†");
-                assert_eq!(
-                    inp.copies() % fifth.ls,
-                    0,
-                    "the fields hold ls spinors per vector"
-                );
-                Pre::Fifth(fifth)
-            }
-            None => Pre::gamma5(g5),
-        };
-        let ends = (pre, Post::gamma5(g5));
+        let ends = (Pre::gamma5(g5), Post::gamma5(g5));
         self.sweep(
             work,
             &eo.to[to.index()],
@@ -292,11 +279,9 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         pre: Pre,
     ) -> SiteSpinor<T::Compute> {
         let all = inp.site(0, site);
-        pre.spinor::<T::Compute, G>(r, |k| {
-            load_spinor::<T>(stored_spinor(
-                &all[k * NColorSpinorReals..(k + 1) * NColorSpinorReals],
-            ))
-        })
+        pre.spinor::<_, G>(load_spinor::<T>(stored_spinor(
+            &all[r * NColorSpinorReals..(r + 1) * NColorSpinorReals],
+        )))
     }
 
     /// The link U_mu at a full-lattice site.

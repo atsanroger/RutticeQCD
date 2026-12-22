@@ -144,17 +144,16 @@ pub trait MdwfLayout<T: Storage>: WilsonLayout<T> {
         to: Parity,
         dagger: Dagger,
     );
-    /// The hop with the factor in the fifth dimension on its input (`before`) and `after` on
-    /// each site (block) of the result, in the same sweep (`WilsonOp::even_odd_hop_fifth`).
+    /// The hop with `after` on each site (block) of the result, in the same sweep
+    /// (`WilsonOp::even_odd_hop_after`).
     #[allow(clippy::too_many_arguments)]
-    fn hop_fifth<G: GammaRepre>(
+    fn hop_after<G: GammaRepre>(
         w: &WilsonOp<T, G, UnitDiag, Self>,
         work: &mut WilsonWork<T>,
         out: &mut Field<T, Spinor, Half, Self>,
         inp: &Field<T, Spinor, Half, Self>,
         to: Parity,
         dagger: Dagger,
-        before: Option<Fifth>,
         after: After<'_, T>,
     );
 }
@@ -217,17 +216,16 @@ impl<T: Storage> MdwfLayout<T> for Aos {
         EvenOdd::hop(w, work, out, inp, to, dagger);
     }
     #[allow(clippy::too_many_arguments)]
-    fn hop_fifth<G: GammaRepre>(
+    fn hop_after<G: GammaRepre>(
         w: &WilsonOp<T, G, UnitDiag, Self>,
         work: &mut WilsonWork<T>,
         out: &mut Field<T, Spinor, Half>,
         inp: &Field<T, Spinor, Half>,
         to: Parity,
         dagger: Dagger,
-        before: Option<Fifth>,
         after: After<'_, T>,
     ) {
-        w.even_odd_hop_fifth(work, out, inp, to, dagger, before, after);
+        w.even_odd_hop_after(work, out, inp, to, dagger, after);
     }
 }
 
@@ -307,17 +305,16 @@ where
         EvenOdd::hop(w, work, out, inp, to, dagger);
     }
     #[allow(clippy::too_many_arguments)]
-    fn hop_fifth<G: GammaRepre>(
+    fn hop_after<G: GammaRepre>(
         w: &WilsonOp<T, G, UnitDiag, Self>,
         work: &mut WilsonWork<T>,
         out: &mut Field<T, Spinor, Half, Self>,
         inp: &Field<T, Spinor, Half, Self>,
         to: Parity,
         dagger: Dagger,
-        before: Option<Fifth>,
         after: After<'_, T>,
     ) {
-        w.even_odd_hop_fifth(work, out, inp, to, dagger, before, after);
+        w.even_odd_hop_after(work, out, inp, to, dagger, after);
     }
 }
 

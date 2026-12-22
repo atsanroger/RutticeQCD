@@ -886,15 +886,21 @@ multi-RHS multigrid on CPUs, the `qc` library): a coarse link applied to one vec
 already gives Coarse single 0.98 Flop/byte; the 12 columns of a point source would give about 10
 (2M = 64, estimated, not measured). No gain for HMC, one right-hand side a solve.
 
-### 21. CPU domain-wall: the factor b − c Y once, not on eight neighbor terms (found 2026-10-25)
+### 21. CPU domain-wall: the factor b − c Y once, not on eight neighbor terms (done 2026-12-22)
 
-The even-odd hops of the CPU apply B = (4 − M5)(b − c Y) to the input as the sweep reads it
-(`Pre::Fifth`): every neighbor term reads a neighbor and makes its B again, 8 × 312 Flop a spinor beside
-the hops' 1320, more than the hops themselves (counted since 607d923; the device does one dense
-Ls × Ls product, 768 at Ls 8). B made once on the input field, then plain hops, does an eighth of
-that work, for one more field of memory and one more pass over it. Whether it is faster depends
-on whether the sweep is bound by memory or by arithmetic there: measure on 12⁴ and 16⁴ first
-(rules of item 19).
+The even-odd hops of the CPU applied B = (4 − M5)(b − c Y) to the input as the sweep read it, so
+every neighbor term made it again: 8 × 312 Flop a spinor beside the hops' 1320. Now a first pass
+makes B φ and the hops read it (`Mdwf::hop_plain`, `apply_factor`). It costs one field on half the
+sites for each `MdwfHalfWork`. The checksums are the same bit for bit (27 combinations of layout,
+precision, c, α and vectors). Xeon Silver 4310, 2 threads, `target-cpu=native`, 16⁴, Ls 8:
+
+| layout | c, α | hop before, after (ms) | Ã before, after (ms) |
+|---|---|---|---|
+| double, sites | 0.5, 1 | 100.8, 48.3 | 376.6, 270.7 |
+| double, 4 lanes | 0.5, 1 | 46.4, 25.5 | 187.4, 142.4 |
+| double, 4 lanes | 0, 1 | 33.3, 24.1 | 158.2, 135.8 |
+| double, 4 lanes | 0.5, 0.6 | 63.2, 27.2 | 222.0, 146.8 |
+| single, 8 lanes | 0.5, 1 | 25.3, 13.7 | 99.4, 74.5 |
 
 ### 22. The work report: complete (2026-10-25)
 

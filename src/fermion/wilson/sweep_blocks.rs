@@ -215,9 +215,8 @@ where
     #[inline(always)]
     fn at(&self, block: usize) -> SiteSpinor<LaneType<T, W>> {
         let base = block * self.copies;
-        self.pre.spinor::<LaneType<T, W>, G>(self.r, |k| {
-            load_block_spinor::<T, W>(&self.spinors[base + k])
-        })
+        self.pre
+            .spinor::<_, G>(load_block_spinor::<T, W>(&self.spinors[base + self.r]))
     }
 
     /// `h` with the lanes that come from the neighboring process replaced by what
@@ -353,34 +352,21 @@ where
         &self.params
     }
 
-    /// `even_odd_hop_fifth` for fields in blocks; `after` is called once per block.
+    /// `even_odd_hop_after` for fields in blocks; `after` is called once per block.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn even_odd_hop_fifth(
+    pub(crate) fn even_odd_hop_after(
         &self,
         work: &mut WilsonWork<T>,
         out: &mut BlockField<T, Half, W>,
         inp: &BlockField<T, Half, W>,
         to: Parity,
         dagger: Dagger,
-        before: Option<Fifth>,
         after: After<'_, T>,
     ) {
         assert_eq!(out.parity(), to, "output field has the wrong parity");
         assert_eq!(inp.parity(), to.flip(), "input field has the wrong parity");
         let g5 = dagger == Dagger::Yes;
-        let pre = match before {
-            Some(fifth) => {
-                assert!(!g5, "the factor goes before the kernel of M, not of M†");
-                assert_eq!(
-                    inp.copies() % fifth.ls,
-                    0,
-                    "the fields hold ls spinors per vector"
-                );
-                Pre::Fifth(fifth)
-            }
-            None => Pre::gamma5(g5),
-        };
-        let ends = (pre, Post::gamma5(g5));
+        let ends = (Pre::gamma5(g5), Post::gamma5(g5));
         let geo = self.parity_geometry(to);
         self.block_sweep(work, geo, out, inp, Diagonal::Absent, ends, after);
     }
@@ -536,9 +522,10 @@ where
                     };
                     let o = o.as_chunks_mut::<NHalfColorSpinorReals>().0;
                     for (r, o) in o.iter_mut().enumerate() {
-                        let psi = pre.spinor::<T::Compute, G>(r, |k| {
-                            lane_spinor::<T, W>(&spinors[block * copies + k], lane)
-                        });
+                        let psi = pre.spinor::<_, G>(lane_spinor::<T, W>(
+                            &spinors[block * copies + r],
+                            lane,
+                        ));
                         let h = match &link {
                             Some(link) => {
                                 transport(&G::GAMMA[mu], sign, &psi, link, link_use, phase)

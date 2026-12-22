@@ -264,6 +264,30 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         }
     }
 
+    /// `out = fifth inp` on every site, in a pass of its own.
+    pub(super) fn apply_factor<S: Sites>(
+        fifth: &Fifth,
+        out: &mut Field<T, Spinor, S, L>,
+        inp: &Field<T, Spinor, S, L>,
+    ) {
+        let (ls, sp) = (fifth.ls, NColorSpinorReals * L::LANES);
+        assert!(inp.ls() == ls && out.same_shape(inp));
+        let per_spinor = flops::factor(ls, fifth.y != 0.0, fifth.neff_alpha != 1.0);
+        count_fifth::<T>(out.num_sites(), out.copies(), per_spinor, 2.0);
+        let site_len = out.block_len();
+        for_sites(out.slab_mut(0), site_len, |x, o| {
+            let vectors = o.chunks_exact_mut(ls * sp);
+            for (o, v) in vectors.zip(block(inp, x).chunks_exact(ls * sp)) {
+                let at = |s_5th: usize| L::load(&v[s_5th * sp..(s_5th + 1) * sp]);
+                for (s_5th, reals) in o.chunks_exact_mut(sp).enumerate() {
+                    let (below, above) = (at((s_5th + ls - 1) % ls), at((s_5th + 1) % ls));
+                    let result = fifth.apply::<L::Num, G>(s_5th, &below, &at(s_5th), &above);
+                    L::store(&result, reals);
+                }
+            }
+        });
+    }
+
     /// `fifth` on the spinors of one site, `ls` per vector, in place: for the result of a
     /// sweep of the Wilson kernel while it is in the cache. A spinor is read before it is
     /// overwritten; the first and the last of a vector are kept for the wrap-around.

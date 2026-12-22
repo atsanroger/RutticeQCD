@@ -8,6 +8,10 @@
 - `simd_lanes : 2` is no longer slower than the usual layout. The hop of the domain-wall operator on
   8⁴ × 8 takes 4.4 ms (55 ms before). The compiler had made gather instructions from the loops over
   lanes, which are slow on processors with the microcode against Gather Data Sampling.
+- The even-odd hop of the domain-wall operator on the CPU makes the factor (4 − M5)(b − c Y) of its
+  input once, not on each of the eight neighbor terms. The results are the same bit for bit. On
+  16⁴ × 8 with 2 threads and 4 lanes the hop takes 25.5 ms (46.4 ms before) and Ã 142 ms (187 ms);
+  with α = 0.6, Ã takes 147 ms (222 ms). It needs one more field on half the sites per operator.
 
 ## 0.11.0 (2026-12-22)
 

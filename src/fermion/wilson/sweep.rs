@@ -292,8 +292,6 @@ impl Fifth {
 pub(super) enum Pre {
     Plain,
     Gamma5,
-    /// The factor, from the spinors s − 1, s, s + 1 of the same site.
-    Fifth(Fifth),
 }
 
 impl Pre {
@@ -305,27 +303,12 @@ impl Pre {
         }
     }
 
-    /// Spinor `r` of a site, `at(k)` reading spinor k of that site.
+    /// The spinor the hops read, from the spinor `psi` of the input.
     #[inline(always)]
-    pub(super) fn spinor<N: Number, G: GammaRepre>(
-        self,
-        r: usize,
-        at: impl Fn(usize) -> SiteSpinor<N>,
-    ) -> SiteSpinor<N> {
+    pub(super) fn spinor<N: Number, G: GammaRepre>(self, psi: SiteSpinor<N>) -> SiteSpinor<N> {
         match self {
-            Pre::Plain => at(r),
-            Pre::Gamma5 => G::GAMMA5.apply(&at(r)),
-            Pre::Fifth(f) => {
-                let ls = f.ls;
-                let s_5th = r % ls;
-                let base = r - s_5th;
-                f.apply::<N, G>(
-                    s_5th,
-                    &at(base + (s_5th + ls - 1) % ls),
-                    &at(r),
-                    &at(base + (s_5th + 1) % ls),
-                )
-            }
+            Pre::Plain => psi,
+            Pre::Gamma5 => G::GAMMA5.apply(&psi),
         }
     }
 }
@@ -372,7 +355,7 @@ impl<T: Storage, G: GammaRepre> Input<'_, T, G> {
     pub(super) fn local(&self, site: usize) -> SiteSpinor<T::Compute> {
         let base = site * self.copies;
         self.pre
-            .spinor::<T::Compute, G>(self.r, |k| load_spinor::<T>(&self.spinors[base + k]))
+            .spinor::<_, G>(load_spinor::<T>(&self.spinors[base + self.r]))
     }
 
     /// Position in a face buffer of spinor `r` of received site `index`.
