@@ -8,7 +8,7 @@
 
 use super::{write_on_root, FilePrecision, IoError, LINK_REALS};
 use crate::gauge::plaquette;
-use crate::{Boundary, Field, Gauge, Lattice, Stencil, ND};
+use crate::{Boundary, Field, Gauge, Lattice, NDim, Stencil};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -48,7 +48,7 @@ pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, 
         })
     };
     let required = |key: &str| value(key).ok_or(IoError::Format(format!("NERSC: no {key}")));
-    let mut dims = [0; ND];
+    let mut dims = [0; NDim];
     for (mu, d) in dims.iter_mut().enumerate() {
         let text = required(&format!("DIMENSION_{}", mu + 1))?;
         *d = text
@@ -75,7 +75,7 @@ pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, 
     };
     let data = &bytes[end + END.len()..];
     let (real, link) = (precision.bytes(), rows * 6);
-    let expected = ND * lat.num_global_sites() * link;
+    let expected = NDim * lat.num_global_sites() * link;
     if data.len() != expected * real {
         return Err(IoError::Count {
             expected,
@@ -120,10 +120,10 @@ pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, 
             continue;
         };
         // The field keeps the direction outermost; the file keeps the site outermost.
-        for mu in 0..ND {
+        for mu in 0..NDim {
             let to = &mut out[LINK_REALS * (site + num_sites * mu)..][..LINK_REALS];
             for (c, v) in to[..link].iter_mut().enumerate() {
-                *v = load((global * ND + mu) * link + c);
+                *v = load((global * NDim + mu) * link + c);
             }
             if rows == 2 {
                 third_row(to);
@@ -137,7 +137,7 @@ pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, 
     for (key, found, tolerance) in [
         (
             "PLAQUETTE",
-            plaquette(&u, &Stencil::nearest(lat, [Boundary::Periodic; ND])),
+            plaquette(&u, &Stencil::nearest(lat, [Boundary::Periodic; NDim])),
             1e-5,
         ),
         ("LINK_TRACE", link_trace(&u), 1e-6),
@@ -166,14 +166,14 @@ pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, 
 fn link_trace(u: &Field<f64, Gauge>) -> f64 {
     let lat = u.lattice();
     let mut sum = [0.0];
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for site in 0..lat.num_sites() {
             let m = u.site(mu, site);
             sum[0] += m[0] + m[8] + m[16];
         }
     }
     lat.comm.sum(&mut sum);
-    sum[0] / (3 * ND * lat.num_global_sites()) as f64
+    sum[0] / (3 * NDim * lat.num_global_sites()) as f64
 }
 
 /// Write a gauge configuration in the NERSC format: whole matrices, big-endian doubles.
@@ -181,7 +181,7 @@ pub fn write_nersc(path: &Path, u: &Field<f64, Gauge>) -> Result<(), IoError> {
     let lat = u.lattice();
     // The sum of 32-bit words does not depend on their order: every process adds its own.
     let mut words = 0u32;
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for site in 0..lat.num_sites() {
             for x in u.site(mu, site) {
                 let b = x.to_be_bytes();
@@ -195,7 +195,7 @@ pub fn write_nersc(path: &Path, u: &Field<f64, Gauge>) -> Result<(), IoError> {
     lat.comm.sum(&mut sums);
     let checksum = (sums[0] % 4294967296.0) as u32;
     let link_trace = link_trace(u);
-    let plaq = plaquette(u, &Stencil::nearest(lat, [Boundary::Periodic; ND]));
+    let plaq = plaquette(u, &Stencil::nearest(lat, [Boundary::Periodic; NDim]));
     let [lx, ly, lz, lt] = lat.global;
     let header = format!(
         "BEGIN_HEADER\nHDR_VERSION = 1.0\nDATATYPE = 4D_SU3_GAUGE_3x3\nSTORAGE_FORMAT = 1.0\n\
@@ -240,7 +240,7 @@ mod tests {
         // The same links as two rows in single precision, little-endian, written here.
         let mut data = Vec::new();
         for site in 0..lat.num_sites() {
-            for mu in 0..ND {
+            for mu in 0..NDim {
                 for x in &u.site(mu, site)[..12] {
                     data.extend((*x as f32).to_le_bytes());
                 }
@@ -283,10 +283,10 @@ mod tests {
     fn the_plaquette_of_the_header_catches_the_wrong_byte_order() {
         let lat = Lattice::single_node([2, 2, 2, 4]);
         let u = random_gauge(&lat, 41);
-        let plaq = plaquette(&u, &Stencil::nearest(&lat, [Boundary::Periodic; ND]));
+        let plaq = plaquette(&u, &Stencil::nearest(&lat, [Boundary::Periodic; NDim]));
         let mut data = Vec::new();
         for site in 0..lat.num_sites() {
-            for mu in 0..ND {
+            for mu in 0..NDim {
                 for x in u.site(mu, site) {
                     data.extend((*x as f32).to_be_bytes());
                 }

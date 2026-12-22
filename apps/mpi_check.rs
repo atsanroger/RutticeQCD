@@ -10,12 +10,12 @@ use ruttice::fermion::{solve_even_odd, Bound, FermionOp, Variant, Wilson, Wilson
 use ruttice::gauge::random_gauge;
 use ruttice::solver::{solve_cgne, Cg, Stop};
 use ruttice::{local_part, random_spinor};
-use ruttice::{Boundary, Field, Gauge, Lattice, Spinor, Storage, Vector, ND};
+use ruttice::{Boundary, Field, Gauge, Lattice, NDim, Spinor, Storage, Vector};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-const GLOBAL: [usize; ND] = [4, 4, 4, 8];
-const BOUNDARY: [Boundary; ND] = [
+const GLOBAL: [usize; NDim] = [4, 4, 4, 8];
+const BOUNDARY: [Boundary; NDim] = [
     Boundary::Phase(0.6, 0.8),
     Boundary::Periodic,
     Boundary::Dirichlet,
@@ -55,7 +55,7 @@ fn main() -> ExitCode {
         .skip(1)
         .filter_map(|a| a.parse().ok())
         .collect();
-    let Ok(grid) = <[usize; ND]>::try_from(args) else {
+    let Ok(grid) = <[usize; NDim]>::try_from(args) else {
         eprintln!("usage: ruttice-mpi-check PX PY PZ PT");
         return ExitCode::from(2);
     };
@@ -190,18 +190,18 @@ fn main() -> ExitCode {
                 len: [0; FACES],
             };
             spec.neighbor_ranks[3] = (me + 1) % size;
-            spec.neighbor_ranks[ND + 3] = (me + size - 1) % size;
+            spec.neighbor_ranks[NDim + 3] = (me + size - 1) % size;
             spec.len[3] = 3;
-            spec.len[ND + 3] = 3;
+            spec.len[NDim + 3] = 3;
             let mut ex = lat.comm.comm_buffers_f32(&spec);
             ex.send_buffer(3).fill(me as f32);
-            ex.send_buffer(ND + 3).fill(me as f32 + 0.5);
+            ex.send_buffer(NDim + 3).fill(me as f32 + 0.5);
             ex.start();
             ex.wait();
             // Forward face: what the next rank sent backward; backward face: what the one
             // before sent forward.
             let ok = ex.recv_buffer(3) == [spec.neighbor_ranks[3] as f32 + 0.5; 3]
-                && ex.recv_buffer(ND + 3) == [spec.neighbor_ranks[ND + 3] as f32; 3];
+                && ex.recv_buffer(NDim + 3) == [spec.neighbor_ranks[NDim + 3] as f32; 3];
             let mut wrong = [f64::from(u8::from(!ok))];
             lat.comm.sum(&mut wrong);
             report(

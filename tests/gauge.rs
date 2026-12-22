@@ -8,9 +8,9 @@ use ruttice::gauge::{random_gauge, random_su3};
 use ruttice::io::read_bridge_text;
 use ruttice::kernel::ColorMatrix;
 use ruttice::TestRng;
-use ruttice::{Boundary, Field, Gauge, Lattice, Stencil, ND};
+use ruttice::{Boundary, Field, Gauge, Lattice, NDim, Stencil};
 
-const PERIODIC: [Boundary; ND] = [Boundary::Periodic; ND];
+const PERIODIC: [Boundary; NDim] = [Boundary::Periodic; NDim];
 
 fn su3_defect(m: &ColorMatrix<f64>) -> f64 {
     let p = m.mul(&m.adj());
@@ -85,7 +85,7 @@ fn test_gauge_bridge_gauge_lex_plaquette() {
     let u = read_bridge_text(&path, &lat).unwrap();
 
     let mut worst = 0.0f64;
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for site in 0..lat.num_sites() {
             worst = worst.max(su3_defect(&link(&u, mu, site)));
         }

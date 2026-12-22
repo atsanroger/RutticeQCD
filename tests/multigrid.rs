@@ -19,15 +19,15 @@ use ruttice::solver::preconditioner::multigrid::{
 use ruttice::solver::{BiCgStab, Convert, Fgmres, Solve, Solver, Stop};
 use ruttice::{assemble, local_part, random_spinor, LocalComm, TestRng};
 use ruttice::{
-    Boundary, Coarse, ConvertFrom, Field, Gauge, Lattice, LinearFn, LinearOp, Spinor, Storage,
-    Vector, C64, ND,
+    Boundary, Coarse, ConvertFrom, Field, Gauge, Lattice, LinearFn, LinearOp, NDim, Spinor,
+    Storage, Vector, C64,
 };
 use std::sync::Arc;
 
 type V64 = Field<f64, Spinor>;
 type C64Field = Field<f64, Coarse>;
 
-const MIXED: [Boundary; ND] = [
+const MIXED: [Boundary; NDim] = [
     Boundary::Periodic,
     Boundary::Antiperiodic,
     Boundary::Periodic,
@@ -238,7 +238,7 @@ fn test_mg_dependent_test_vectors_are_reported() {
 }
 
 /// `D_c c = R D P c` for a random coarse vector.
-fn check_galerkin<F: HopTerms<V64>>(op: &F, block: [usize; ND], seed: u64) -> f64 {
+fn check_galerkin<F: HopTerms<V64>>(op: &F, block: [usize; NDim], seed: u64) -> f64 {
     let lat = lattice();
     let agg = Aggregation::new(&lat, block);
     let basis = basis64(&agg, &random_spinor(&lat, 4, seed)).unwrap();
@@ -657,7 +657,7 @@ fn test_multigrid_on_the_bridge_configuration() {
     let params = CloverParams {
         kappa: 0.13,
         csw: 1.1,
-        boundary: [Boundary::Periodic; ND],
+        boundary: [Boundary::Periodic; NDim],
     };
     let mut op = Clover::<f64>::new(&lat, params);
     op.set_gauge(&u).unwrap();

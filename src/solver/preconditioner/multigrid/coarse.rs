@@ -4,13 +4,13 @@ use crate::kernel::{Cplx, Number, Real};
 use crate::numerics::invert_complex;
 use crate::{
     fit, for_sites, Boundary, Coarse, CommBuffers, Direction, Field, Lattice, LinearFn, LinearOp,
-    Source, Spinor, Stencil, Storage, Vector, C64, FACES, ND,
+    NDim, Source, Spinor, Stencil, Storage, Vector, C64, FACES,
 };
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The eight hopping directions, in the order the coarse links are stored (the order of the
 /// faces and neighbor terms of `Stencil`: forward 0..4, backward 4..8).
-const DIRECTIONS: [(usize, Direction); 2 * ND] = [
+const DIRECTIONS: [(usize, Direction); 2 * NDim] = [
     (0, Direction::Forward),
     (1, Direction::Forward),
     (2, Direction::Forward),
@@ -25,8 +25,8 @@ const DIRECTIONS: [(usize, Direction); 2 * ND] = [
 /// the links (`CoarseOp::neighbors` without an operator, for coarse operators made elsewhere);
 /// on one process.
 #[cfg(feature = "cuda-bridge")]
-pub(crate) fn coarse_neighbors(lat: &Lattice) -> Vec<[usize; 2 * ND]> {
-    let stencil = Stencil::nearest(lat, [Boundary::Periodic; ND]);
+pub(crate) fn coarse_neighbors(lat: &Lattice) -> Vec<[usize; 2 * NDim]> {
+    let stencil = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
     (0..lat.num_sites())
         .map(|x| {
             DIRECTIONS.map(|(mu, dir)| match stencil.source(x, mu, dir) {
@@ -193,7 +193,7 @@ impl<T: Storage> CoarseOp<T> {
         let n_coarse = lat.num_sites();
         let matrix = 2 * dim * dim;
         let mut diag = vec![T::default(); n_coarse * matrix];
-        let mut links = vec![T::default(); 2 * ND * n_coarse * matrix];
+        let mut links = vec![T::default(); 2 * NDim * n_coarse * matrix];
         let one = T::store(T::Compute::ONE);
         let adjoint_from_gamma5 = right.is_none();
 
@@ -238,7 +238,7 @@ impl<T: Storage> CoarseOp<T> {
             // P† of each hop where it comes from another block, in the order of DIRECTIONS
             // whatever order `each_hop` takes them in.
             let mut neighbors: Vec<Field<T, Coarse>> =
-                (0..2 * ND).map(|_| unit.zeros_like()).collect();
+                (0..2 * NDim).map(|_| unit.zeros_like()).collect();
             let coefficient = vec![op.hop_coefficient(); nv];
             let faces = |mu: usize, dir: Direction, x: usize| agg.crosses(x, mu, dir);
             op.each_hop(work, &mut out, &phi, &faces, &mut |mu, dir, hop| {
@@ -264,7 +264,7 @@ impl<T: Storage> CoarseOp<T> {
         };
 
         Ok(Self {
-            stencil: Stencil::nearest(&lat, [Boundary::Periodic; ND]),
+            stencil: Stencil::nearest(&lat, [Boundary::Periodic; NDim]),
             lat,
             dim,
             diag,
@@ -290,9 +290,9 @@ impl<T: Storage> CoarseOp<T> {
     pub fn from_parts(lat: &Arc<Lattice>, dim: usize, diag: Vec<T>, links: Vec<T>) -> Self {
         let matrix = 2 * dim * dim;
         assert_eq!(diag.len(), lat.num_sites() * matrix);
-        assert_eq!(links.len(), 2 * ND * lat.num_sites() * matrix);
+        assert_eq!(links.len(), 2 * NDim * lat.num_sites() * matrix);
         Self {
-            stencil: Stencil::nearest(lat, [Boundary::Periodic; ND]),
+            stencil: Stencil::nearest(lat, [Boundary::Periodic; NDim]),
             lat: lat.clone(),
             dim,
             diag,
@@ -321,15 +321,15 @@ impl<T: Storage> CoarseOp<T> {
         let agg = basis.aggregation();
         let lat = agg.coarse_lattice().clone();
         assert_eq!(
-            lat.grid, [1; ND],
+            lat.grid, [1; NDim],
             "probing a coarse operator on more than one process is not implemented"
         );
-        let stencil = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+        let stencil = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
         let dim = basis.coarse_dim();
         let n_coarse = lat.num_sites();
         let matrix = 2 * dim * dim;
         let mut diag = vec![T::default(); n_coarse * matrix];
-        let mut links = vec![T::default(); 2 * ND * n_coarse * matrix];
+        let mut links = vec![T::default(); 2 * NDim * n_coarse * matrix];
         let one = T::store(T::Compute::ONE);
         // Sources of one color are `colors[mu]` apart in direction mu: three, or a
         // divisor of the extent above that, or the whole extent when it is small.
@@ -363,7 +363,7 @@ impl<T: Storage> CoarseOp<T> {
             let sources: Vec<usize> = (0..n_coarse)
                 .filter(|site| {
                     let x = lat.coords(*site);
-                    (0..ND).all(|mu| x[mu] % colors[mu] == want[mu])
+                    (0..NDim).all(|mu| x[mu] % colors[mu] == want[mu])
                 })
                 .collect();
             for column in 0..dim {
@@ -530,7 +530,7 @@ impl<T: Storage> CoarseOp<T> {
                 .collect()
         };
         CoarseOp {
-            stencil: Stencil::nearest(&self.lat, [Boundary::Periodic; ND]),
+            stencil: Stencil::nearest(&self.lat, [Boundary::Periodic; NDim]),
             lat: self.lat.clone(),
             dim: self.dim,
             diag: convert(&self.diag),
@@ -566,10 +566,10 @@ impl<T: Storage> CoarseOp<T> {
         for_sites(out.slab_mut(0), site_len, |x, out| {
             out.fill(T::default());
             // (the block applied as its conjugate transpose, the field it multiplies)
-            let mut terms: [(&[T], &[T]); 2 * ND + 1] =
-                [(&self.diag[x * matrix..(x + 1) * matrix], inp.site(0, x)); 2 * ND + 1];
+            let mut terms: [(&[T], &[T]); 2 * NDim + 1] =
+                [(&self.diag[x * matrix..(x + 1) * matrix], inp.site(0, x)); 2 * NDim + 1];
             for (d, (mu, dir)) in DIRECTIONS.into_iter().enumerate() {
-                let back = (d + ND) % (2 * ND);
+                let back = (d + NDim) % (2 * NDim);
                 terms[d + 1] = match self.stencil.source(x, mu, dir) {
                     Source::Local { site, .. } => {
                         let at = (back * n_coarse + site) * matrix;
@@ -630,7 +630,7 @@ impl<T: Storage> CoarseOp<T> {
         let neighbor_copy_links = self.exchange_links();
         let mut links = vec![T::default(); self.links.len()];
         for (d, (mu, dir)) in DIRECTIONS.into_iter().enumerate() {
-            let back = (d + ND) % (2 * ND);
+            let back = (d + NDim) % (2 * NDim);
             for x in 0..n_coarse {
                 let from = match self.stencil.source(x, mu, dir) {
                     Source::Local { site, .. } => {
@@ -647,7 +647,7 @@ impl<T: Storage> CoarseOp<T> {
             }
         }
         Self {
-            stencil: Stencil::nearest(&self.lat, [Boundary::Periodic; ND]),
+            stencil: Stencil::nearest(&self.lat, [Boundary::Periodic; NDim]),
             lat: self.lat.clone(),
             dim,
             diag,
@@ -703,7 +703,7 @@ impl<T: Storage> CoarseOp<T> {
 
     /// The sites the eight hops of site `x` come from, in the order of the links; on one
     /// process.
-    pub fn neighbor_sites(&self, x: usize) -> [usize; 2 * ND] {
+    pub fn neighbor_sites(&self, x: usize) -> [usize; 2 * NDim] {
         DIRECTIONS.map(|(mu, dir)| match self.stencil.source(x, mu, dir) {
             Source::Local { site, .. } => site,
             _ => panic!("a coarse lattice on one process"),
@@ -868,8 +868,8 @@ impl<T: Storage> CoarseOp<T> {
 
         for_sites(out.slab_mut(0), site_len, |x, out| {
             // (matrix, the field it multiplies)
-            let mut terms: [(&[T], &[T]); 2 * ND + 1] =
-                [(&self.diag[x * matrix..(x + 1) * matrix], inp.site(0, x)); 2 * ND + 1];
+            let mut terms: [(&[T], &[T]); 2 * NDim + 1] =
+                [(&self.diag[x * matrix..(x + 1) * matrix], inp.site(0, x)); 2 * NDim + 1];
             for (d, (mu, dir)) in DIRECTIONS.into_iter().enumerate() {
                 let at = (d * n_coarse + x) * matrix;
                 let v = match self.stencil.source(x, mu, dir) {

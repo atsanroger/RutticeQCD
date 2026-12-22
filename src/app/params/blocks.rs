@@ -66,9 +66,9 @@ pub struct Params {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MainBlock {
-    pub lattice_size: [usize; ND],
+    pub lattice_size: [usize; NDim],
     #[serde(default = "one_grid")]
-    pub grid_size: [usize; ND],
+    pub grid_size: [usize; NDim],
     #[serde(default = "cpu")]
     pub backend: Backend,
     /// Sites per SIMD register with `backend: simd`.
@@ -91,13 +91,13 @@ impl MainBlock {
                     .into(),
             ));
         }
-        if self.grid_size != [1; ND] {
+        if self.grid_size != [1; NDim] {
             if !several {
                 return Err(invalid(
                     "Main.backend cuda_bridge: this run is on one process on the device so far (the domain-wall solves without the multigrid and the eigensolvers of domain-wall fermions run on several); leave Main.grid_size out".into(),
                 ));
             }
-            let local: Vec<usize> = (0..ND)
+            let local: Vec<usize> = (0..NDim)
                 .map(|mu| self.lattice_size[mu] / self.grid_size[mu].max(1))
                 .collect();
             if local.iter().any(|l| l % 2 != 0) {
@@ -152,7 +152,7 @@ pub struct FoprBlock {
     pub coefficient_c: f64,
     /// [x, y, z, t]: 1 periodic, −1 antiperiodic, 0 Dirichlet (Wilson and clover).
     #[serde(default = "antiperiodic_time")]
-    pub boundary_condition: [i32; ND],
+    pub boundary_condition: [i32; NDim],
     /// Neff's α (1: the plain operator). It cancels in `operator_type: PV_right`.
     #[serde(default = "unit")]
     pub neff_alpha: f64,
@@ -384,7 +384,7 @@ pub struct SourceBlock {
     pub source_type: SourceType,
     /// [x, y, z, t]
     #[serde(default)]
-    pub source_position: [usize; ND],
+    pub source_position: [usize; NDim],
     /// `Exponential`: the wave function exp(−slope r^power).
     pub slope: Option<f64>,
     pub power: Option<f64>,
@@ -674,7 +674,7 @@ impl Default for SmootherBlock {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LevelBlock {
-    pub block_size: [usize; ND],
+    pub block_size: [usize; NDim],
     /// 32 by default for domain-wall fermions, 16 (Bridge++) for Wilson and clover.
     pub number_of_test_vectors: Option<usize>,
     /// Wilson and clover: the coarse operator multiplied by the inverses of its diagonal
@@ -789,7 +789,7 @@ impl FoprBlock {
     }
 
     /// The boundary conditions as the internal parameter structures hold them.
-    pub(in crate::app) fn boundary_config(&self) -> [BoundaryConfig; ND] {
+    pub(in crate::app) fn boundary_config(&self) -> [BoundaryConfig; NDim] {
         self.boundary().map(|b| match b {
             Boundary::Antiperiodic => BoundaryConfig::Antiperiodic,
             Boundary::Dirichlet => BoundaryConfig::Dirichlet,
@@ -797,7 +797,7 @@ impl FoprBlock {
         })
     }
 
-    pub(super) fn boundary(&self) -> [Boundary; ND] {
+    pub(super) fn boundary(&self) -> [Boundary; NDim] {
         self.boundary_condition.map(|b| match b {
             0 => Boundary::Dirichlet,
             b if b < 0 => Boundary::Antiperiodic,
@@ -812,8 +812,8 @@ fn local() -> SourceType {
 fn one() -> usize {
     1
 }
-fn one_grid() -> [usize; ND] {
-    [1; ND]
+fn one_grid() -> [usize; NDim] {
+    [1; NDim]
 }
 fn cpu() -> Backend {
     Backend::Cpu
@@ -836,7 +836,7 @@ fn mobius_b() -> f64 {
 fn mobius_c() -> f64 {
     0.5
 }
-fn antiperiodic_time() -> [i32; ND] {
+fn antiperiodic_time() -> [i32; NDim] {
     [1, 1, 1, -1]
 }
 fn two() -> usize {

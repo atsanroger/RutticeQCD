@@ -7,14 +7,14 @@ use super::{Aggregation, CycleParts, Multigrid, MultigridError, SetupHooks};
 use crate::fermion::{Mdwf, MdwfAt, PvPreconditioned, SiteInverse, Variant};
 use crate::kernel::GammaRepre;
 use crate::solver::{largest_magnitude, Chebyshev, Fgmres, Polynomial, Solve, Stop};
-use crate::{Adjoint, Field, Lattice, LinearFn, Spinor, Storage, ND};
+use crate::{Adjoint, Field, Lattice, LinearFn, NDim, Spinor, Storage};
 use std::sync::Arc;
 
 /// Parameters of the domain-wall multigrid.
 #[derive(Clone, Copy, Debug)]
 pub struct MdwfMultigridParams {
     /// Size of the aggregates in space-time.
-    pub block: [usize; ND],
+    pub block: [usize; NDim],
     /// Test vectors; the coarse lattice carries twice as many components per site.
     pub num_test_vectors: usize,
     /// Rounds of improving the test vectors with the cycle itself after the first setup.
@@ -65,7 +65,7 @@ impl MdwfMultigridParams {
     /// The settings of the working note for its 12^4 test (blocks of 3^4 there): 8 test
     /// vectors, no setup iterations, GMRES(4) as the smoother stopping at a residual of
     /// 1e-3, GMRES(5) with at most two cycles on the coarse lattice stopping at 1e-2.
-    pub fn note(block: [usize; ND]) -> Self {
+    pub fn note(block: [usize; NDim]) -> Self {
         Self {
             block,
             num_test_vectors: 8,

@@ -68,7 +68,7 @@ impl Geometry {
         inp_full: Option<Vec<u32>>,
     ) -> Self {
         let from_buffer = |site: usize| {
-            (0..ND).any(|mu| {
+            (0..NDim).any(|mu| {
                 [Direction::Forward, Direction::Backward]
                     .into_iter()
                     .any(|dir| matches!(stencil.source(site, mu, dir), Source::Buffer { .. }))
@@ -86,14 +86,14 @@ impl Geometry {
         }
     }
 
-    pub(super) fn full(lat: &Lattice, boundary: [Boundary; ND]) -> Self {
+    pub(super) fn full(lat: &Lattice, boundary: [Boundary; NDim]) -> Self {
         Self::new(0, Stencil::nearest(lat, boundary), None, None)
     }
 
     /// Output on the sites of parity `to`, input on the other parity.
     pub(super) fn parity(
         lat: &Lattice,
-        boundary: [Boundary; ND],
+        boundary: [Boundary; NDim],
         index: &EvenOddIndex,
         to: Parity,
     ) -> Self {
@@ -133,7 +133,7 @@ pub(super) fn count_sweep<T: Storage, D: DiagTerm<T>>(
     rows: usize,
 ) {
     let (flops, spinors) = if present {
-        let (nc, ns) = (crate::kernel::NC, crate::kernel::NS);
+        let (nc, ns) = (crate::kernel::NColor, crate::kernel::NSpin);
         let wilson = nc * ns * (4 + 6 * (4 * nc + 2) + 2 * (4 * nc + 1));
         ((wilson + D::FLOPS_PER_SITE) as f64, 10.0)
     } else {
@@ -148,11 +148,11 @@ pub(super) fn count_sweep<T: Storage, D: DiagTerm<T>>(
 }
 
 /// Counts the site-diagonal block (or its inverse) applied alone, as in the even-odd solves:
-/// its count without the additions into the hops (`DiagTerm::FLOPS_PER_SITE` less `2 Nc Nd`;
-/// for clover Bridge++'s `Nc Nd (2 + 48 Nc)`, as the device counts it), one spinor read and one
+/// its count without the additions into the hops (`DiagTerm::FLOPS_PER_SITE` less `2 NColor NSpin`;
+/// for clover Bridge++'s `NColor NSpin (2 + 48 NColor)`, as the device counts it), one spinor read and one
 /// written a copy, the 72 reals of the two blocks once a site.
 pub(super) fn count_site_block<T: Storage, D: DiagTerm<T>>(sites: usize, copies: usize) {
-    let (nc, ns) = (crate::kernel::NC, crate::kernel::NS);
+    let (nc, ns) = (crate::kernel::NColor, crate::kernel::NSpin);
     let flops = D::FLOPS_PER_SITE.saturating_sub(2 * nc * ns) as f64;
     let n = (sites * copies) as f64;
     let size = std::mem::size_of::<T>();
@@ -193,7 +193,7 @@ pub(super) enum Hop<'a, T: Storage, R: LinkRepr> {
 
 /// A factor that acts within a site and tridiagonally in the fifth dimension: `a φ_s + y (Y φ)_s`,
 /// or with Y† (`dagger`), at mass `mass`, on fields with `ls` spinors per site and vector; with
-/// `q` ≠ 1 on Q φ (`neff_q`, Neff's α = `q`) instead of φ.
+/// `neff_alpha` ≠ 1 on Q φ (`neff_q`, Q of Neff's α) instead of φ.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fifth {
     pub ls: usize,
@@ -201,7 +201,7 @@ pub struct Fifth {
     pub y: f64,
     pub mass: f64,
     pub dagger: bool,
-    pub q: f64,
+    pub neff_alpha: f64,
 }
 
 /// (Q φ)_s of Neff's Q at α = `a`: P- + a P+ at s = 0, a inside, P+ + a P- at s = ls − 1 (Q⁻¹
@@ -264,15 +264,19 @@ impl Fifth {
         above: &SiteSpinor<N>,
     ) -> SiteSpinor<N> {
         let number = <N as Number>::from_f64;
-        if self.q != 1.0 {
+        if self.neff_alpha != 1.0 {
             let ls = self.ls;
-            let q = |k: usize, p: &SiteSpinor<N>| neff_q::<N, G>(self.q, k, ls, p);
+            let q = |k: usize, p: &SiteSpinor<N>| neff_q::<N, G>(self.neff_alpha, k, ls, p);
             let (b, h, a) = (
                 q((s + ls - 1) % ls, below),
                 q(s, here),
                 q((s + 1) % ls, above),
             );
-            return Fifth { q: 1.0, ..*self }.apply::<N, G>(s, &b, &h, &a);
+            return Fifth {
+                neff_alpha: 1.0,
+                ..*self
+            }
+            .apply::<N, G>(s, &b, &h, &a);
         }
         let result = SiteSpinor::zero().sub_scaled(number(-self.a), here);
         if self.y == 0.0 {
@@ -425,12 +429,12 @@ impl<T: Storage> LinkStore<T> {
     }
 }
 
-pub(super) const FULL_LINK_REALS: usize = 2 * NC * NC;
+pub(super) const FULL_LINK_REALS: usize = 2 * NColor * NColor;
 /// Links converted per task when the operator's copy is filled. It is filled by the
 /// threads of the pool so that its pages are spread over the memory nodes like those of
 /// the fields (`Cpu::alloc`).
 pub(super) const LINKS_PER_TASK: usize = 1024;
-pub(super) const TWO_ROW_REALS: usize = 2 * 2 * NC;
+pub(super) const TWO_ROW_REALS: usize = 2 * 2 * NColor;
 
 /// One way of keeping a link. The sweeps are generic over it, so the choice costs nothing
 /// in the site loop; it is made once per sweep from the operator's `LinkFormat`.
@@ -459,9 +463,9 @@ impl LinkRepr for FullLinks {
     #[inline(always)]
     fn load<T: Storage>(s: &Self::Stored<T>) -> ColorMatrix<T::Compute> {
         let mut m = ColorMatrix::zero();
-        for a in 0..NC {
-            for b in 0..NC {
-                let k = 2 * (a * NC + b);
+        for a in 0..NColor {
+            for b in 0..NColor {
+                let k = 2 * (a * NColor + b);
                 m.0[a][b] = Cplx::new(s[k].load(), s[k + 1].load());
             }
         }
@@ -484,8 +488,8 @@ impl LinkRepr for TwoRowLinks {
     fn load<T: Storage>(s: &Self::Stored<T>) -> ColorMatrix<T::Compute> {
         let mut m = ColorMatrix::zero();
         for a in 0..2 {
-            for b in 0..NC {
-                let k = 2 * (a * NC + b);
+            for b in 0..NColor {
+                let k = 2 * (a * NColor + b);
                 m.0[a][b] = Cplx::new(s[k].load(), s[k + 1].load());
             }
         }
@@ -503,8 +507,8 @@ impl LinkRepr for TwoRowLinks {
 pub(super) fn su3_deviation(u: &ColorMatrix<f64>) -> f64 {
     let product = u.mul(&u.adj());
     let mut worst = 0.0f64;
-    for a in 0..NC {
-        for b in 0..NC {
+    for a in 0..NColor {
+        for b in 0..NColor {
             let want = if a == b { Cplx::ONE } else { Cplx::ZERO };
             worst = worst.max((product.0[a][b] - want).norm_sqr().sqrt());
         }
@@ -528,7 +532,7 @@ pub fn links_in_su3(u: &Field<f64, Gauge>) -> bool {
 /// What is the same for every site of a sweep: the gauge field and, for each neighbor term, the
 /// phase of a hop across the boundary of the global lattice.
 pub(super) struct Fixed<'a, T: Storage, R: LinkRepr> {
-    pub(super) links: [&'a [R::Stored<T>]; ND],
+    pub(super) links: [&'a [R::Stored<T>]; NDim],
     pub(super) phase: [Option<Cplx<T::Compute>>; FACES],
 }
 
@@ -569,10 +573,10 @@ pub(super) fn load_half<T: Storage>(buffer: &[T], slot: usize) -> HalfSpinor<T::
         [slot * HALF_SPINOR_REALS..(slot + 1) * HALF_SPINOR_REALS]
         .try_into()
         .expect("the range has the length of a half spinor");
-    let mut h = HalfSpinor([[Cplx::ZERO; NC]; 2]);
+    let mut h = HalfSpinor([[Cplx::ZERO; NColor]; 2]);
     for a in 0..2 {
-        for c in 0..NC {
-            let k = 2 * (NC * a + c);
+        for c in 0..NColor {
+            let k = 2 * (NColor * a + c);
             h.0[a][c] = Cplx::new(s[k].load(), s[k + 1].load());
         }
     }
@@ -582,8 +586,8 @@ pub(super) fn load_half<T: Storage>(buffer: &[T], slot: usize) -> HalfSpinor<T::
 #[inline(always)]
 pub(super) fn store_half<T: Storage>(h: &HalfSpinor<T::Compute>, s: &mut [T; HALF_SPINOR_REALS]) {
     for a in 0..2 {
-        for c in 0..NC {
-            let k = 2 * (NC * a + c);
+        for c in 0..NColor {
+            let k = 2 * (NColor * a + c);
             s[k] = T::store(h.0[a][c].re);
             s[k + 1] = T::store(h.0[a][c].im);
         }
@@ -599,9 +603,9 @@ pub(super) fn stored_spinor<T>(s: &[T]) -> &[T; SPINOR_REALS] {
 #[inline(always)]
 pub(super) fn load_spinor<T: Storage>(s: &[T; SPINOR_REALS]) -> SiteSpinor<T::Compute> {
     let mut psi = SiteSpinor::zero();
-    for a in 0..NS {
-        for c in 0..NC {
-            let k = 2 * (NC * a + c);
+    for a in 0..NSpin {
+        for c in 0..NColor {
+            let k = 2 * (NColor * a + c);
             psi.0[a][c] = Cplx::new(s[k].load(), s[k + 1].load());
         }
     }
@@ -611,9 +615,9 @@ pub(super) fn load_spinor<T: Storage>(s: &[T; SPINOR_REALS]) -> SiteSpinor<T::Co
 #[inline(always)]
 pub(super) fn store_spinor<T: Storage>(p: &SiteSpinor<T::Compute>, s: &mut [T]) {
     let s: &mut [T; SPINOR_REALS] = s.try_into().expect("a spinor has 24 reals");
-    for a in 0..NS {
-        for c in 0..NC {
-            let k = 2 * (NC * a + c);
+    for a in 0..NSpin {
+        for c in 0..NColor {
+            let k = 2 * (NColor * a + c);
             s[k] = T::store(p.0[a][c].re);
             s[k + 1] = T::store(p.0[a][c].im);
         }

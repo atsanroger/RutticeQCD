@@ -575,7 +575,7 @@ impl DeviceParities {
         let parity = half.parity.expect("a field on one parity");
         assert!(full.is(half, half.ls, None), "not the same lattice and Ls");
         assert_eq!(half.vectors, full.vectors, "another number of vectors");
-        let geometry = geometry(&full.lat, [Boundary::Periodic; ND], full.ls);
+        let geometry = geometry(&full.lat, [Boundary::Periodic; NDim], full.ls);
         crate::solver::preconditioner::multigrid::count::copy(
             half.lattice() * half.vectors,
             std::mem::size_of::<T>(),

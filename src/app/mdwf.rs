@@ -19,7 +19,7 @@ use crate::solver::preconditioner::multigrid::{
 use crate::solver::{largest_magnitude, Chebyshev, Convert, SolveError, SolveInfo};
 use crate::{
     random_spinor, Aos, Aosoa, Comm, ConvertFrom, EvenOddIndex, Field, Gauge, Half, Lattice,
-    Lexical, LinearFn, Parity, SingleComm, Spinor, Storage, Vector, C64, ND,
+    Lexical, LinearFn, NDim, Parity, SingleComm, Spinor, Storage, Vector, C64,
 };
 use std::cell::{Cell, RefCell};
 use std::error::Error;
@@ -214,7 +214,7 @@ pub fn run_on(
         }
     }
     let size = params.main.lattice_size;
-    let requested = (params.main.grid_size != [1; ND]).then_some(params.main.grid_size);
+    let requested = (params.main.grid_size != [1; NDim]).then_some(params.main.grid_size);
     let grid = super::grid_for(size, requested, comm.size())?;
     let lat = Lattice::new(size, grid, comm);
     // Gauge smearing: the operators are made of the smeared links (stout on the device for
@@ -1002,7 +1002,7 @@ where
 /// The meson correlators of the propagator `prop` from a source at `position`, and the residual
 /// mass from it and the field at the middle of the fifth dimension `mid`.
 pub(super) fn write_measurements(
-    position: [usize; ND],
+    position: [usize; NDim],
     nt: usize,
     prop: &F,
     mid: &F,

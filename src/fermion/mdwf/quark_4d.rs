@@ -45,7 +45,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         self.combine(
             out,
             &[(b, 1.0, 0.0), (v, -c * (4.0 - m5), 0.0)],
-            (false, false),
+            Combine::PLAIN,
             self.params.mass,
         );
     }

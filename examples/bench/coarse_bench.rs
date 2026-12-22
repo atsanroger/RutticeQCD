@@ -15,7 +15,7 @@
 use ruttice::fermion::{FermionOp, HopTerms, Wilson, WilsonParams};
 use ruttice::gauge::random_gauge;
 use ruttice::solver::preconditioner::multigrid::{Aggregation, Basis, CoarseOp};
-use ruttice::{random_spinor, Boundary, Lattice, LinearFn, LinearOp, Vector, ND};
+use ruttice::{random_spinor, Boundary, Lattice, LinearFn, LinearOp, NDim, Vector};
 use std::time::Instant;
 
 fn main() {
@@ -24,20 +24,20 @@ fn main() {
     let (l, block, n, reps) = (arg(0, 16), arg(1, 4), arg(2, 32), arg(3, 20));
     // Right-hand sides applied at once (each block is read once for all of them).
     let rhs = arg(4, 1);
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let u = random_gauge(&lat, 7);
     let mut op = Wilson::<f64>::new(
         &lat,
         WilsonParams {
             kappa: 0.12,
-            boundary: [Boundary::Periodic; ND],
+            boundary: [Boundary::Periodic; NDim],
         },
     );
     op.set_gauge(&u).expect("gauge");
     let v = random_spinor(&lat, n, 11);
     let mut g5 = v.zeros_like();
     op.mult_gamma5(&mut op.work(), &mut g5, &v);
-    let agg = Aggregation::new(&lat, [block; ND]);
+    let agg = Aggregation::new(&lat, [block; NDim]);
     let basis = Basis::<f64>::from_vectors(&agg, &v, &g5).expect("basis");
     let mut c = CoarseOp::build(&op, &mut op.work(), &basis);
     let dim = c.dim();

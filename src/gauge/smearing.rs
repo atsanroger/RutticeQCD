@@ -5,22 +5,28 @@ use super::link;
 use super::paths::Extended;
 use crate::kernel::{ColorMatrix, Cplx};
 use crate::lattice::for_sites::reduce_sites_mut;
-use crate::{for_sites, Field, Gauge, ND};
+use crate::{for_sites, Field, Gauge, NDim};
 use rayon::prelude::*;
 
 /// ρ_μν: the weight of the staples in the μν plane in the new U_μ (ρ_μμ is used by APE only).
-pub(crate) type Weights = [[f64; ND]; ND];
+pub(crate) type Weights = [[f64; NDim]; NDim];
 
 /// The same weight in every plane.
 pub fn uniform(rho: f64) -> Weights {
-    [[rho; ND]; ND]
+    [[rho; NDim]; NDim]
 }
 
 /// The weight in the spatial planes only: the time links stay as they are and the spatial
 /// links take spatial staples only (to smear the links a smeared source is built from).
 pub fn spatial(rho: f64) -> Weights {
     core::array::from_fn(|mu| {
-        core::array::from_fn(|nu| if mu < ND - 1 && nu < ND - 1 { rho } else { 0.0 })
+        core::array::from_fn(|nu| {
+            if mu < NDim - 1 && nu < NDim - 1 {
+                rho
+            } else {
+                0.0
+            }
+        })
     })
 }
 
@@ -121,11 +127,11 @@ fn staples_of(
     rho: &Weights,
 ) -> Field<f64, Gauge> {
     let mut sum = Field::<f64, Gauge>::gauge(lat);
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for_sites(sum.slab_mut(mu), 18, |x, out| {
             let e = ext.at(x);
             let mut c = ColorMatrix::zero();
-            for nu in (0..ND).filter(|nu| *nu != mu) {
+            for nu in (0..NDim).filter(|nu| *nu != mu) {
                 let r = rho[mu][nu];
                 if r == 0.0 {
                     continue;
@@ -340,7 +346,7 @@ impl Stout {
         super::count::stout_step(u.num_sites(), &self.rho);
         let c = weighted_staples(u, &self.rho);
         let mut v = Field::<f64, Gauge>::gauge(u.lattice());
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for_sites(v.slab_mut(mu), 18, |x, out| {
                 let ux = link(u, mu, x);
                 StoutExp::new(&link(&c, mu, x), &ux)
@@ -366,7 +372,7 @@ impl Stout {
         // Σ' exp(iQ) + C† iΛ, and iΘ = iΛ U.
         let mut sigma = Field::<f64, Gauge>::gauge(lat);
         let mut itheta = Field::<f64, Gauge>::gauge(lat);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             let s = sigma.slab_mut(mu);
             let t = itheta.slab_mut(mu);
             s.as_chunks_mut::<18>()
@@ -384,11 +390,11 @@ impl Stout {
         }
         // The terms from the links whose staples contain U_μ(x).
         let et = Extended::new(&itheta, 1);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for_sites(sigma.slab_mut(mu), 18, |x, out| {
                 let mut acc = ColorMatrix::from_reals(out);
                 let e = eu.at(x);
-                for nu in (0..ND).filter(|nu| *nu != mu) {
+                for nu in (0..NDim).filter(|nu| *nu != mu) {
                     let r = self.rho[mu][nu];
                     if r == 0.0 {
                         continue;
@@ -430,7 +436,7 @@ impl Ape {
         super::count::ape_step(u.num_sites(), &self.rho);
         let c = weighted_staples(u, &self.rho);
         let mut v = Field::<f64, Gauge>::gauge(lat);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             let keep = 1.0 - self.rho[mu][mu];
             let a: Vec<ColorMatrix<f64>> = (0..u.num_sites())
                 .map(|x| link(&c, mu, x).add(&link(u, mu, x).scale(keep)))
@@ -543,7 +549,7 @@ mod tests {
         let u = random_gauge(&lat, 7);
         // Close to the identity, so that the plaquette is that of a rough but ordered field.
         let mut w = Field::<f64, Gauge>::gauge(&lat);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for_sites(w.slab_mut(mu), 18, |x, out| {
                 let m = link(&u, mu, x);
                 let a = traceless_antihermitian(&m).scale(0.3);
@@ -556,14 +562,14 @@ mod tests {
                 e.write_reals(out);
             });
         }
-        let st = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+        let st = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
         let p0 = plaquette(&w, &st);
         for smear in [
             Smear::Stout(Stout::uniform(0.1)),
             Smear::Ape(Ape::uniform(0.1, 1e-14, 100)),
         ] {
             let v = GaugeSmearing { smear, steps: 2 }.apply(&w);
-            for mu in 0..ND {
+            for mu in 0..NDim {
                 for x in 0..v.num_sites() {
                     assert!(is_su3(&link(&v, mu, x)), "{smear:?}");
                 }
@@ -573,7 +579,7 @@ mod tests {
         }
         // Spatial weights leave the time links alone.
         let v = Stout { rho: spatial(0.1) }.apply(&w);
-        assert_eq!(v.slab(ND - 1), w.slab(ND - 1));
+        assert_eq!(v.slab(NDim - 1), w.slab(NDim - 1));
     }
 
     /// The sum that stops APE's projection, and so the number of sweeps, does not depend on

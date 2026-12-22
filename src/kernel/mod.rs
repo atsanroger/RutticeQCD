@@ -7,15 +7,16 @@ pub use lanes::LaneOf;
 pub use lanes::{Lane, Lanes};
 
 pub(crate) use spin::{
-    hermitian6_mul, project, sink_spinor, transport, transport_half, HalfSpinor, LinkUse, Sign,
-    HALF_SPINOR_REALS, HERMITIAN6_REALS, NS,
+    hermitian6_mul, project, sink_spinor, transport, transport_half, HalfSpinor, LinkUse, NSpin,
+    Sign, HALF_SPINOR_REALS, HERMITIAN6_REALS,
 };
 pub use spin::{Dirac, Gamma, GammaRepre, Spinor, Unit, SPINOR_REALS};
 
 use core::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
-/// Number of colors. Fixed at compile time.
-pub(crate) const NC: usize = 3;
+/// Number of colors, fixed at compile time; `NColor` as in cuda_bridge (`base/constant.h`).
+#[allow(non_upper_case_globals)]
+pub(crate) const NColor: usize = 3;
 
 /// What the kernels compute with: a real number, or several of them in lanes
 /// (`lanes::Lane`), with the arithmetic the kernels need and nothing else.
@@ -183,35 +184,35 @@ impl<T: Number> AddAssign for Cplx<T> {
 
 /// A 3x3 complex matrix in color space, row-major. Not necessarily in SU(3).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ColorMatrix<T>(pub [[Cplx<T>; NC]; NC]);
+pub struct ColorMatrix<T>(pub [[Cplx<T>; NColor]; NColor]);
 
 const _: () = assert!(
-    NC == 3,
+    NColor == 3,
     "mul_vec and adj_mul_vec are written out for three colors"
 );
 
 impl<T: Number> ColorMatrix<T> {
     #[inline(always)]
     pub fn zero() -> Self {
-        Self([[Cplx::ZERO; NC]; NC])
+        Self([[Cplx::ZERO; NColor]; NColor])
     }
 
     #[inline(always)]
     pub fn identity() -> Self {
         let mut m = Self::zero();
-        for a in 0..NC {
+        for a in 0..NColor {
             m.0[a][a] = Cplx::ONE;
         }
         m
     }
 
-    /// Build from `2 * NC * NC` reals: element (a, b) is at `2 * (a * NC + b)`, real part first.
+    /// Build from `2 * NColor * NColor` reals: element (a, b) is at `2 * (a * NColor + b)`, real part first.
     #[inline(always)]
     pub fn from_reals(v: &[T]) -> Self {
         let mut m = Self::zero();
-        for a in 0..NC {
-            for b in 0..NC {
-                let k = 2 * (a * NC + b);
+        for a in 0..NColor {
+            for b in 0..NColor {
+                let k = 2 * (a * NColor + b);
                 m.0[a][b] = Cplx::new(v[k], v[k + 1]);
             }
         }
@@ -220,9 +221,9 @@ impl<T: Number> ColorMatrix<T> {
 
     #[inline(always)]
     pub fn write_reals(&self, v: &mut [T]) {
-        for a in 0..NC {
-            for b in 0..NC {
-                let k = 2 * (a * NC + b);
+        for a in 0..NColor {
+            for b in 0..NColor {
+                let k = 2 * (a * NColor + b);
                 v[k] = self.0[a][b].re;
                 v[k + 1] = self.0[a][b].im;
             }
@@ -233,10 +234,10 @@ impl<T: Number> ColorMatrix<T> {
     #[inline(always)]
     pub fn mul(&self, o: &Self) -> Self {
         let mut m = Self::zero();
-        for a in 0..NC {
-            for b in 0..NC {
+        for a in 0..NColor {
+            for b in 0..NColor {
                 let mut s = Cplx::ZERO;
-                for k in 0..NC {
+                for k in 0..NColor {
                     s += self.0[a][k] * o.0[k][b];
                 }
                 m.0[a][b] = s;
@@ -249,8 +250,8 @@ impl<T: Number> ColorMatrix<T> {
     #[inline(always)]
     pub fn adj(&self) -> Self {
         let mut m = Self::zero();
-        for a in 0..NC {
-            for b in 0..NC {
+        for a in 0..NColor {
+            for b in 0..NColor {
                 m.0[a][b] = self.0[b][a].conj();
             }
         }
@@ -259,7 +260,7 @@ impl<T: Number> ColorMatrix<T> {
 
     /// `self * v`.
     #[inline(always)]
-    pub(crate) fn mul_vec(&self, v: &[Cplx<T>; NC]) -> [Cplx<T>; NC] {
+    pub(crate) fn mul_vec(&self, v: &[Cplx<T>; NColor]) -> [Cplx<T>; NColor] {
         let m = &self.0;
         [
             m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
@@ -270,7 +271,7 @@ impl<T: Number> ColorMatrix<T> {
 
     /// `self^† * v`, without forming the adjoint.
     #[inline(always)]
-    pub(crate) fn adj_mul_vec(&self, v: &[Cplx<T>; NC]) -> [Cplx<T>; NC] {
+    pub(crate) fn adj_mul_vec(&self, v: &[Cplx<T>; NColor]) -> [Cplx<T>; NColor] {
         let m = &self.0;
         [
             m[0][0].conj() * v[0] + m[1][0].conj() * v[1] + m[2][0].conj() * v[2],
@@ -303,7 +304,7 @@ impl<T: Number> ColorMatrix<T> {
     #[inline(always)]
     pub fn trace(&self) -> Cplx<T> {
         let mut s = Cplx::ZERO;
-        for a in 0..NC {
+        for a in 0..NColor {
             s += self.0[a][a];
         }
         s
@@ -335,8 +336,8 @@ mod tests {
         let b = a.mul(&a).adj();
         let lhs = a.mul(&b).adj();
         let rhs = b.adj().mul(&a.adj());
-        for i in 0..NC {
-            for j in 0..NC {
+        for i in 0..NColor {
+            for j in 0..NColor {
                 assert!((lhs.0[i][j] - rhs.0[i][j]).norm_sqr() < 1e-24);
             }
         }
@@ -355,7 +356,7 @@ mod tests {
             col.0[b][0] = *z;
         }
         let (p, q) = (a.mul(&col), a.adj().mul(&col));
-        for b in 0..NC {
+        for b in 0..NColor {
             assert_eq!(a.mul_vec(&v)[b], p.0[b][0]);
             assert_eq!(a.adj_mul_vec(&v)[b], q.0[b][0]);
         }

@@ -7,8 +7,8 @@
 
 use super::three_point::{Flavor, Sink, SiteMatrix};
 use super::{element, slice_sum, Propagator};
-use crate::kernel::{Cplx, Gamma, GammaRepre, Unit, NC, NS};
-use crate::{Field, Spinor, Storage, C64, ND};
+use crate::kernel::{Cplx, Gamma, GammaRepre, NColor, NSpin, Unit};
+use crate::{Field, NDim, Spinor, Storage, C64};
 use std::marker::PhantomData;
 
 /// The permutations of the colors (a, b, c) with the sign of ε_abc, in Bridge++'s order.
@@ -36,19 +36,23 @@ type At = (usize, usize);
 /// subtracted).
 #[inline(always)]
 fn proton_terms(projection: &Gamma, cg5: &Gamma, mut term: impl FnMut(Unit, f64, At, At, At)) {
-    for alpha in 0..NS {
+    for alpha in 0..NSpin {
         // The source spin of the third quark; its sink spin is alpha.
         let alpha_p = projection.col[alpha];
-        for a1p in 0..NS {
+        for a1p in 0..NSpin {
             let a2p = cg5.col[a1p];
             let spins = projection.val[alpha].mul(cg5.val[a1p]);
             for ([c1p, c2p, c3p], outer) in EPSILON {
-                let (k1, k2, k3) = (c1p + NC * a1p, c2p + NC * a2p, c3p + NC * alpha_p);
-                for d1 in 0..NS {
+                let (k1, k2, k3) = (
+                    c1p + NColor * a1p,
+                    c2p + NColor * a2p,
+                    c3p + NColor * alpha_p,
+                );
+                for d1 in 0..NSpin {
                     let d2 = cg5.col[d1];
                     let unit = spins.mul(cg5.val[d1]);
                     for ([a, b, c], inner) in EPSILON {
-                        let (i1, i2, i3) = (a + NC * d1, b + NC * d2, c + NC * alpha);
+                        let (i1, i2, i3) = (a + NColor * d1, b + NColor * d2, c + NColor * alpha);
                         let sign = outer * inner;
                         term(unit, sign, (i1, k1), (i2, k2), (i3, k3));
                         term(unit, -sign, (i1, k3), (i2, k2), (i3, k1));
@@ -62,7 +66,7 @@ fn proton_terms(projection: &Gamma, cg5: &Gamma, mut term: impl FnMut(Unit, f64,
 /// An element of a propagator site by sink index `color + 3 spin` and source vector.
 #[inline(always)]
 fn at<T: Storage>(site: &[T], (i, k): At) -> C64 {
-    element(site, i / NC, i % NC, k)
+    element(site, i / NColor, i % NColor, k)
 }
 
 /// The proton two-point function C(t) = Σ_x e^{+i p·(x − x0)} Σ_{αα'} Γ_{αα'} ⟨N_α(x) N̄_α'(x0)⟩,
@@ -74,7 +78,7 @@ pub fn proton_correlator<G: GammaRepre, T: Storage>(
     prop_d: &Field<T, Spinor>,
     projection: &Gamma,
     n: [i64; 3],
-    source_position: [usize; ND],
+    source_position: [usize; NDim],
 ) -> Vec<C64> {
     let (u, d) = (Propagator::new(prop_u), Propagator::new(prop_d));
     assert_eq!(u.num_sites(), d.num_sites());
@@ -103,7 +107,7 @@ impl<G: GammaRepre> Sink for ProtonSink<G> {
         &self,
         props: [&Field<f64, Spinor>; 2],
         n: [i64; 3],
-        source_position: [usize; ND],
+        source_position: [usize; NDim],
     ) -> Vec<C64> {
         let mut sum = vec![Cplx::ZERO; props[0].lattice().global[3]];
         for (g, w) in &self.projection {

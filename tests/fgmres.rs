@@ -10,14 +10,14 @@ use ruttice::solver::{
     BiCgStab, Cg, Convert, Fgmres, Gcr, Minres, Solve, SolveError, Solver, Stop,
 };
 use ruttice::{
-    Boundary, ConvertFrom, Field, Gauge, Lattice, LinearFn, Normal, Spinor, Vector, C64, ND,
+    Boundary, ConvertFrom, Field, Gauge, Lattice, LinearFn, NDim, Normal, Spinor, Vector, C64,
 };
 use std::sync::Arc;
 
 type V64 = Field<f64, Spinor>;
 type V32 = Field<f32, Spinor>;
 
-const TIME_ANTIPERIODIC: [Boundary; ND] = [
+const TIME_ANTIPERIODIC: [Boundary; NDim] = [
     Boundary::Periodic,
     Boundary::Periodic,
     Boundary::Periodic,

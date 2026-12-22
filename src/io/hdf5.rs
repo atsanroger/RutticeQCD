@@ -2,7 +2,7 @@
 //! feature `hdf5`, which needs the HDF5 library.
 
 use super::{write_on_root, IoError, LINK_REALS};
-use crate::{Field, Gauge, Lattice, ND};
+use crate::{Field, Gauge, Lattice, NDim};
 use ::hdf5::{File, Hyperslab, Selection, SliceOrIndex};
 use ndarray::{ArrayD, ArrayViewD, IxDyn};
 use std::path::Path;
@@ -13,8 +13,8 @@ fn failed(e: ::hdf5::Error) -> IoError {
 }
 
 /// The shape of the dataset of a lattice with these extents.
-fn shape(dims: [usize; ND]) -> [usize; 8] {
-    [dims[3], dims[2], dims[1], dims[0], ND, 3, 3, 2]
+fn shape(dims: [usize; NDim]) -> [usize; 8] {
+    [dims[3], dims[2], dims[1], dims[0], NDim, 3, 3, 2]
 }
 
 /// Read the dataset `dataset` of an HDF5 file as the gauge configuration of `lat`.
@@ -29,7 +29,7 @@ pub fn read_hdf5(
     let expected = shape(lat.global);
     if found != expected {
         return match found[..] {
-            [lt, lz, ly, lx, ND, 3, 3, 2] => Err(IoError::Lattice {
+            [lt, lz, ly, lx, NDim, 3, 3, 2] => Err(IoError::Lattice {
                 file: [lx, ly, lz, lt],
                 expected: lat.global,
             }),
@@ -41,11 +41,11 @@ pub fn read_hdf5(
 
     // The part of this process: a range of sites in each direction, everything of a site.
     let (o, l) = (lat.origin, lat.local);
-    let mut ranges: Vec<SliceOrIndex> = (0..ND)
+    let mut ranges: Vec<SliceOrIndex> = (0..NDim)
         .rev()
         .map(|mu| SliceOrIndex::from(o[mu]..o[mu] + l[mu]))
         .collect();
-    ranges.extend([ND, 3, 3, 2].map(|n| SliceOrIndex::from(0..n)));
+    ranges.extend([NDim, 3, 3, 2].map(|n| SliceOrIndex::from(0..n)));
     let part: ArrayD<f64> = data
         .read_slice(Selection::from(Hyperslab::from(ranges)))
         .map_err(failed)?;
@@ -55,7 +55,11 @@ pub fn read_hdf5(
     let out = u.as_mut_slice();
     // The part comes in the order of its shape, which is the order of the local sites.
     for (k, value) in part.iter().enumerate() {
-        let (site, mu, c) = (k / (ND * LINK_REALS), k / LINK_REALS % ND, k % LINK_REALS);
+        let (site, mu, c) = (
+            k / (NDim * LINK_REALS),
+            k / LINK_REALS % NDim,
+            k % LINK_REALS,
+        );
         out[c + LINK_REALS * (site + num_sites * mu)] = *value;
     }
     Ok(u)

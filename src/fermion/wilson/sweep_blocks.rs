@@ -40,7 +40,7 @@ impl<const W: usize> BlockGeometry<W> {
         }
     }
 
-    fn full(lat: &Lattice, boundary: [Boundary; ND]) -> Option<Self> {
+    fn full(lat: &Lattice, boundary: [Boundary; NDim]) -> Option<Self> {
         let stencil = BlockStencil::new(lat, boundary)?;
         Some(Self::new(0, stencil, None, None))
     }
@@ -48,7 +48,7 @@ impl<const W: usize> BlockGeometry<W> {
     /// Output on the blocks of parity `to`, input on the other parity.
     fn parity(
         lat: &Lattice,
-        boundary: [Boundary; ND],
+        boundary: [Boundary; NDim],
         index: &EvenOddIndex,
         to: Parity,
     ) -> Option<Self> {
@@ -118,9 +118,9 @@ where
     T::Compute: LaneOf<W>,
 {
     let mut psi = SiteSpinor::zero();
-    for a in 0..NS {
-        for c in 0..NC {
-            let k = 2 * (NC * a + c);
+    for a in 0..NSpin {
+        for c in 0..NColor {
+            let k = 2 * (NColor * a + c);
             psi.0[a][c] = Cplx::new(load_lanes::<T, W>(&s[k]), load_lanes::<T, W>(&s[k + 1]));
         }
     }
@@ -134,9 +134,9 @@ fn store_block_spinor<T: Storage, const W: usize>(
 ) where
     T::Compute: LaneOf<W>,
 {
-    for a in 0..NS {
-        for c in 0..NC {
-            let k = 2 * (NC * a + c);
+    for a in 0..NSpin {
+        for c in 0..NColor {
+            let k = 2 * (NColor * a + c);
             s[k] = p.0[a][c].re.to_array().map(T::store);
             s[k + 1] = p.0[a][c].im.to_array().map(T::store);
         }
@@ -149,9 +149,9 @@ where
     T::Compute: LaneOf<W>,
 {
     let mut m = ColorMatrix::zero();
-    for a in 0..NC {
-        for b in 0..NC {
-            let k = 2 * (a * NC + b);
+    for a in 0..NColor {
+        for b in 0..NColor {
+            let k = 2 * (a * NColor + b);
             m.0[a][b] = Cplx::new(load_lanes::<T, W>(&s[k]), load_lanes::<T, W>(&s[k + 1]));
         }
     }
@@ -165,9 +165,9 @@ fn lane_spinor<T: Storage, const W: usize>(
     lane: usize,
 ) -> SiteSpinor<T::Compute> {
     let mut psi = SiteSpinor::zero();
-    for a in 0..NS {
-        for c in 0..NC {
-            let k = 2 * (NC * a + c);
+    for a in 0..NSpin {
+        for c in 0..NColor {
+            let k = 2 * (NColor * a + c);
             psi.0[a][c] = Cplx::new(s[k][lane].load(), s[k + 1][lane].load());
         }
     }
@@ -181,9 +181,9 @@ fn lane_link<T: Storage, const W: usize>(
     lane: usize,
 ) -> ColorMatrix<T::Compute> {
     let mut m = ColorMatrix::zero();
-    for a in 0..NC {
-        for b in 0..NC {
-            let k = 2 * (a * NC + b);
+    for a in 0..NColor {
+        for b in 0..NColor {
+            let k = 2 * (a * NColor + b);
             m.0[a][b] = Cplx::new(s[k][lane].load(), s[k + 1][lane].load());
         }
     }
@@ -231,8 +231,8 @@ where
     ) -> HalfSpinor<LaneType<T, W>> {
         let mut out = *h;
         for a in 0..2 {
-            for c in 0..NC {
-                let k = 2 * (NC * a + c);
+            for c in 0..NColor {
+                let k = 2 * (NColor * a + c);
                 let (mut re, mut im) = (h.0[a][c].re.to_array(), h.0[a][c].im.to_array());
                 for lane in 0..W {
                     if lanes[lane] != NOT_RECEIVED {
@@ -283,7 +283,7 @@ impl<V: Lane<W>, const W: usize> EdgeLanes<V, W> {
     fn rotate(&self, h: &HalfSpinor<V>) -> HalfSpinor<V> {
         let mut out = *h;
         for a in 0..2 {
-            for c in 0..NC {
+            for c in 0..NColor {
                 let z = h.0[a][c];
                 out.0[a][c] = Cplx::new(z.re.permute(&self.from), z.im.permute(&self.from));
             }
@@ -449,18 +449,18 @@ where
         inverse: bool,
     ) -> SiteSpinor<LaneType<T, W>> {
         let sites = &self.state.sites[full_block];
-        let zero = [[[<T::Compute as Number>::from_f64(0.0); W]; NC]; NS];
+        let zero = [[[<T::Compute as Number>::from_f64(0.0); W]; NColor]; NSpin];
         let (mut re, mut im) = (zero, zero);
-        for a in 0..NS {
-            for c in 0..NC {
+        for a in 0..NSpin {
+            for c in 0..NColor {
                 re[a][c] = phi.0[a][c].re.to_array();
                 im[a][c] = phi.0[a][c].im.to_array();
             }
         }
         for lane in 0..W {
             let mut one = SiteSpinor::zero();
-            for a in 0..NS {
-                for c in 0..NC {
+            for a in 0..NSpin {
+                for c in 0..NColor {
                     one.0[a][c] = Cplx::new(re[a][c][lane], im[a][c][lane]);
                 }
             }
@@ -470,16 +470,16 @@ where
             } else {
                 self.diag.apply(site, &one)
             };
-            for a in 0..NS {
-                for c in 0..NC {
+            for a in 0..NSpin {
+                for c in 0..NColor {
                     re[a][c][lane] = result.0[a][c].re;
                     im[a][c][lane] = result.0[a][c].im;
                 }
             }
         }
         let mut out = SiteSpinor::zero();
-        for a in 0..NS {
-            for c in 0..NC {
+        for a in 0..NSpin {
+            for c in 0..NColor {
                 out.0[a][c] = Cplx::new(Lane::from_array(re[a][c]), Lane::from_array(im[a][c]));
             }
         }
@@ -505,7 +505,7 @@ where
         let exchange = work.exchange(geo.id, copies, &self.lat, || {
             stencil.exchange_spec(copies * HALF_SPINOR_REALS)
         });
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for send in [Direction::Forward, Direction::Backward] {
                 // What leaves through a face serves the neighbor terms pointing the other way.
                 let serves = match send {
@@ -570,7 +570,7 @@ where
         let stencil = &geo.stencil;
         assert_eq!(
             self.state.links.len(),
-            ND * stencil.blocks().num_blocks(),
+            NDim * stencil.blocks().num_blocks(),
             "set_gauge must be called before the operator is applied"
         );
         assert_eq!(

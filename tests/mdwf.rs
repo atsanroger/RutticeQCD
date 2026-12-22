@@ -22,13 +22,14 @@ use ruttice::solver::{
 };
 use ruttice::{
     assemble, extract_parity, insert_parity, local_part, random_spinor, Boundary, Field, Gauge,
-    Half, Lattice, LinearFn, LinearOp, LocalComm, Normal, Parity, Spinor, Storage, Vector, C64, ND,
+    Half, Lattice, LinearFn, LinearOp, LocalComm, NDim, Normal, Parity, Spinor, Storage, Vector,
+    C64,
 };
 use std::sync::Arc;
 
 type V = Field<f64, Spinor>;
 
-const BOUNDARY: [Boundary; ND] = [
+const BOUNDARY: [Boundary; NDim] = [
     Boundary::Periodic,
     Boundary::Periodic,
     Boundary::Periodic,
@@ -313,7 +314,7 @@ fn test_op_parts_add_up_to_the_operator() {
     let psi = random(&lat, MOBIUS.ls, 1, 102);
     let mut work = op.work();
     let mut hops = psi.zeros_like();
-    for mu in 0..ND {
+    for mu in 0..NDim {
         op.hop_forward(&mut work, mu, &mut hops, &psi);
         op.hop_backward(&mut work, mu, &mut hops, &psi);
     }

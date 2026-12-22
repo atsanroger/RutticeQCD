@@ -43,7 +43,7 @@ use crate::solver::{
 };
 use crate::{
     Aosoa, Blocks, Boundary, Comm, ConvertFrom, EvenOddIndex, Field, Gauge, Half, Lattice, Layout,
-    Lexical, LinearFn, SingleComm, Spinor, Stencil, Vector, C64, ND,
+    Lexical, LinearFn, NDim, SingleComm, Spinor, Stencil, Vector, C64,
 };
 use std::fmt;
 use std::io::Write;
@@ -250,7 +250,7 @@ pub(crate) fn load_links(
     let Some(g) = smearing else {
         return Ok(u);
     };
-    let st = Stencil::nearest(lat, [Boundary::Periodic; ND]);
+    let st = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
     let v = g.to_config().smearing().apply(&u);
     writeln!(
         out,
@@ -290,7 +290,7 @@ pub(crate) fn load_links_on_device(
         return Ok(u);
     };
     let v = last.to_host()?;
-    let st = Stencil::nearest(lat, [Boundary::Periodic; ND]);
+    let st = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
     writeln!(
         out,
         "gauge smearing {g:?} on the device: plaquette {:.15} → {:.15}",
@@ -323,8 +323,8 @@ fn invalid<T>(message: String) -> Result<T, CliError> {
 
 /// Split the lattice over `processes` processes: each prime factor goes to the direction
 /// whose local extent is largest among those it divides (the later direction on a tie).
-fn choose_grid(lattice: [usize; ND], processes: usize) -> Option<[usize; ND]> {
-    let (mut grid, mut local, mut left) = ([1; ND], lattice, processes);
+fn choose_grid(lattice: [usize; NDim], processes: usize) -> Option<[usize; NDim]> {
+    let (mut grid, mut local, mut left) = ([1; NDim], lattice, processes);
     let mut factors = Vec::new();
     let mut p = 2;
     while left > 1 {
@@ -336,7 +336,7 @@ fn choose_grid(lattice: [usize; ND], processes: usize) -> Option<[usize; ND]> {
         }
     }
     for p in factors.into_iter().rev() {
-        let mu = (0..ND)
+        let mu = (0..NDim)
             .filter(|mu| local[*mu].is_multiple_of(p))
             .max_by_key(|mu| local[*mu])?;
         grid[mu] *= p;
@@ -348,16 +348,16 @@ fn choose_grid(lattice: [usize; ND], processes: usize) -> Option<[usize; ND]> {
 /// The process grid for `lattice` on `processes` processes: `requested` if it fits,
 /// otherwise one chosen here.
 pub(crate) fn grid_for(
-    lattice: [usize; ND],
-    requested: Option<[usize; ND]>,
+    lattice: [usize; NDim],
+    requested: Option<[usize; NDim]>,
     processes: usize,
-) -> Result<[usize; ND], CliError> {
+) -> Result<[usize; NDim], CliError> {
     if lattice.contains(&0) {
         return invalid(format!("lattice extents must be positive, got {lattice:?}"));
     }
     match requested {
         Some(grid) => {
-            let fits = (0..ND).all(|mu| grid[mu] > 0 && lattice[mu].is_multiple_of(grid[mu]));
+            let fits = (0..NDim).all(|mu| grid[mu] > 0 && lattice[mu].is_multiple_of(grid[mu]));
             let needed: usize = grid.iter().product();
             if needed != processes {
                 // One process where several were asked for usually means the launcher
@@ -451,7 +451,8 @@ pub(crate) fn run_file_on(
 }
 
 /// Make the thread pool of this process with `threads` threads (`cpu_thread` of a
-/// parameter file). The pool is made once: asking for another size later is an error.
+/// parameter file), pinning its threads when `RUTTICE_PIN=1`. The pool is made once: asking
+/// for another size later is an error.
 fn set_threads(threads: Option<usize>) -> Result<(), CliError> {
     let Some(n) = threads else {
         return Ok(());
@@ -459,9 +460,7 @@ fn set_threads(threads: Option<usize>) -> Result<(), CliError> {
     if n == 0 {
         return invalid("cpu_thread: at least 1".to_string());
     }
-    let made = rayon::ThreadPoolBuilder::new()
-        .num_threads(n)
-        .build_global();
+    let made = crate::lattice::pool::init_global_pool(Some(n));
     match (made, rayon::current_num_threads()) {
         (Err(_), have) if have != n => invalid(format!(
             "cpu_thread {n}: the thread pool already has {have} threads"

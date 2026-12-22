@@ -12,8 +12,10 @@
 
 use super::{element, slice_sum, Propagator, NUM_SOURCES};
 use crate::gauge::link;
-use crate::kernel::{Cplx, Gamma, GammaRepre, Unit, NC, NS, SPINOR_REALS};
-use crate::{shift, Boundary, Direction, Field, Gauge, Spinor, Stencil, Storage, Vector, C64, ND};
+use crate::kernel::{Cplx, Gamma, GammaRepre, NColor, NSpin, Unit, SPINOR_REALS};
+use crate::{
+    shift, Boundary, Direction, Field, Gauge, NDim, Spinor, Stencil, Storage, Vector, C64,
+};
 
 /// A 12 × 12 complex matrix at one site: sink index `color + 3 spin`, source vector.
 pub type SiteMatrix = [[C64; NUM_SOURCES]; NUM_SOURCES];
@@ -33,7 +35,7 @@ pub trait Sink {
         &self,
         props: [&Field<f64, Spinor>; 2],
         n: [i64; 3],
-        source_position: [usize; ND],
+        source_position: [usize; NDim],
     ) -> Vec<C64>;
     /// Adds G_{ik} = ∂c/∂S_{ik}, the derivative of the contraction at one site by the
     /// propagator of the flavor the current acts on; `sites` are the two propagators there.
@@ -48,7 +50,7 @@ pub fn sequential_source<G: GammaRepre, K: Sink>(
     props: [&Field<f64, Spinor>; 2],
     t_sink: usize,
     n: [i64; 3],
-    source_position: [usize; ND],
+    source_position: [usize; NDim],
 ) -> Field<f64, Spinor> {
     let (p0, p1) = (Propagator::new(props[0]), Propagator::new(props[1]));
     let lat = p0.lattice();
@@ -69,12 +71,12 @@ pub fn sequential_source<G: GammaRepre, K: Sink>(
             .sum();
         let phase = Cplx::new(angle.cos(), -angle.sin());
         let out = eta.site_mut(0, site);
-        for s in 0..NS {
-            for c in 0..NC {
-                let from = c + NC * g5.col[s];
+        for s in 0..NSpin {
+            for c in 0..NColor {
+                let from = c + NColor * g5.col[s];
                 for k in 0..NUM_SOURCES {
                     let z = phase * g5.val[s].times(g[from][k].conj());
-                    let at = k * SPINOR_REALS + 2 * (c + NC * s);
+                    let at = k * SPINOR_REALS + 2 * (c + NColor * s);
                     out[at] = z.re;
                     out[at + 1] = z.im;
                 }
@@ -88,9 +90,9 @@ pub fn sequential_source<G: GammaRepre, K: Sink>(
 #[inline(always)]
 fn trace_with<T: Storage>(g5: &Gamma, x: &SiteMatrix, seq: &[T]) -> C64 {
     let mut sum = Cplx::ZERO;
-    for s in 0..NS {
-        for c in 0..NC {
-            let row = &x[c + NC * g5.col[s]];
+    for s in 0..NSpin {
+        for c in 0..NColor {
+            let row = &x[c + NColor * g5.col[s]];
             for (k, xk) in row.iter().enumerate() {
                 sum += g5.val[s].times(*xk * element(seq, s, c, k).conj());
             }
@@ -106,7 +108,7 @@ pub fn current_insertion<G: GammaRepre>(
     seq: &Field<f64, Spinor>,
     current: &Gamma,
     n: [i64; 3],
-    source_position: [usize; ND],
+    source_position: [usize; NDim],
 ) -> Vec<C64> {
     let (s, sigma) = (Propagator::new(prop), Propagator::new(seq));
     assert_eq!(s.num_sites(), sigma.num_sites());
@@ -114,9 +116,9 @@ pub fn current_insertion<G: GammaRepre>(
     slice_sum(s.lattice(), n, source_position, |site| {
         let sy = s.site(site);
         let mut x = [[Cplx::ZERO; NUM_SOURCES]; NUM_SOURCES];
-        for sp in 0..NS {
-            for c in 0..NC {
-                for (k, v) in x[c + NC * sp].iter_mut().enumerate() {
+        for sp in 0..NSpin {
+            for c in 0..NColor {
+                for (k, v) in x[c + NColor * sp].iter_mut().enumerate() {
                     *v = current.val[sp].times(element(sy, current.col[sp], c, k));
                 }
             }
@@ -128,11 +130,16 @@ pub fn current_insertion<G: GammaRepre>(
 /// The rows of (1 + sign γ) W S at one site, W a color matrix, S a propagator site:
 /// ((1 + sign γ) W S)_{(s,c),k} = (W S)_{(s,c),k} + sign γ.val[s] (W S)_{(γ.col[s], c),k}.
 #[inline(always)]
-fn spin_color_rows(gamma: &Gamma, sign: Unit, w: &[[C64; NC]; NC], s: &[f64]) -> SiteMatrix {
+fn spin_color_rows(
+    gamma: &Gamma,
+    sign: Unit,
+    w: &[[C64; NColor]; NColor],
+    s: &[f64],
+) -> SiteMatrix {
     let mut ws = [[Cplx::ZERO; NUM_SOURCES]; NUM_SOURCES];
-    for sp in 0..NS {
-        for c in 0..NC {
-            for (k, v) in ws[c + NC * sp].iter_mut().enumerate() {
+    for sp in 0..NSpin {
+        for c in 0..NColor {
+            for (k, v) in ws[c + NColor * sp].iter_mut().enumerate() {
                 for (cp, wc) in w[c].iter().enumerate() {
                     *v += *wc * element(s, sp, cp, k);
                 }
@@ -140,11 +147,11 @@ fn spin_color_rows(gamma: &Gamma, sign: Unit, w: &[[C64; NC]; NC], s: &[f64]) ->
         }
     }
     let mut out = ws;
-    for sp in 0..NS {
+    for sp in 0..NSpin {
         let (from, v) = (gamma.col[sp], sign.mul(gamma.val[sp]));
-        for c in 0..NC {
+        for c in 0..NColor {
             for k in 0..NUM_SOURCES {
-                out[c + NC * sp][k] += v.times(ws[c + NC * from][k]);
+                out[c + NColor * sp][k] += v.times(ws[c + NColor * from][k]);
             }
         }
     }
@@ -174,7 +181,7 @@ pub fn conserved_charge<G: GammaRepre>(
     let lat = s.lattice();
     let nt = lat.global[3];
     // S(y + 4) and Σ(y + 4); the boundary phase goes with the link below.
-    let st = Stencil::nearest(lat, [Boundary::Periodic; ND]);
+    let st = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
     let (mut s_up, mut sigma_up) = (prop.zeros_like(), seq.zeros_like());
     shift(&mut s_up, prop, &st, 3, Direction::Forward);
     shift(&mut sigma_up, seq, &st, 3, Direction::Forward);
@@ -186,7 +193,7 @@ pub fn conserved_charge<G: GammaRepre>(
         Boundary::Dirichlet => Cplx::ZERO,
     };
     let (g4, g5) = (G::GAMMA[3], G::GAMMA5);
-    slice_sum(lat, [0; 3], [0; ND], |site| {
+    slice_sum(lat, [0; 3], [0; NDim], |site| {
         let mut u = link(gauge, 3, site).0;
         if lat.global_coords(site)[3] == nt - 1 {
             for row in u.iter_mut() {
@@ -195,7 +202,7 @@ pub fn conserved_charge<G: GammaRepre>(
                 }
             }
         }
-        let u_dag: [[C64; NC]; NC] =
+        let u_dag: [[C64; NColor]; NColor] =
             std::array::from_fn(|a| std::array::from_fn(|b| u[b][a].conj()));
         // ū(y) (1 − γ4) U u(y + 4): the current takes S at y + 4, Σ at y.
         let forward = spin_color_rows(&g4, Unit::MinusOne, &u, s_up.site(site));

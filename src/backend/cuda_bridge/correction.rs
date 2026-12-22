@@ -263,7 +263,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
 
     /// `e` = the coarse correction of `r`, fields on the even sites.
     pub fn correct(&mut self, e: &mut DeviceSpinor<F>, r: &DeviceSpinor<F>) {
-        // The diagnostic of the paper's Sec. V.G (`diag::ghost_modes`): once, at the first
+        // The diagnostic of the paper's Appendix E (`diag::ghost_modes`): once, at the first
         // correction of the solve; the correction itself is unchanged.
         if let Some(k) = crate::diag::take_ghost_modes() {
             let found = self.low_modes_device(k, 8, 1e-8);
@@ -274,7 +274,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         self.correction.correct(e, r);
     }
 
-    /// The diagnostic of the paper's Sec. V.G (`diag::ghost_modes`): tells the true low modes
+    /// The diagnostic of the paper's Appendix E (`diag::ghost_modes`): tells the true low modes
     /// of the quark coarse operator from their wrong-wall images. Γ5 P = P σ3, so the image
     /// Γ5 (P w) of a coarse vector w is P (σ3 w). On the k orthonormal low directions V (`vz`,
     /// from `low_modes_device`) it forms three k×k matrices:

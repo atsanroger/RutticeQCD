@@ -2,8 +2,8 @@
 
 use super::three_point::{Sink, SiteMatrix};
 use super::{element, slice_sum, Propagator};
-use crate::kernel::{Cplx, Gamma, GammaRepre, Real, Unit, NC, NS};
-use crate::{reduce_sites_dyn, Field, Spinor, Storage, C64, ND};
+use crate::kernel::{Cplx, Gamma, GammaRepre, NColor, NSpin, Real, Unit};
+use crate::{reduce_sites_dyn, Field, NDim, Spinor, Storage, C64};
 use std::marker::PhantomData;
 
 /// Names of the meson channels `channel` knows, in the order they are printed: that of
@@ -58,7 +58,7 @@ pub fn meson_correlator<T: Storage>(
     source: &Gamma,
     gamma5: &Gamma,
 ) -> Vec<C64> {
-    meson_correlator_with_momentum(prop1, prop2, sink, source, gamma5, [0; 3], [0; ND])
+    meson_correlator_with_momentum(prop1, prop2, sink, source, gamma5, [0; 3], [0; NDim])
 }
 
 /// `meson_correlator` with the sink projected on momentum p = 2π n / L: each site weighted by
@@ -71,7 +71,7 @@ pub fn meson_correlator_with_momentum<T: Storage>(
     source: &Gamma,
     gamma5: &Gamma,
     n: [i64; 3],
-    source_position: [usize; ND],
+    source_position: [usize; NDim],
 ) -> Vec<C64> {
     let (s1, s2) = (Propagator::new(prop1), Propagator::new(prop2));
     assert_eq!(s1.num_sites(), s2.num_sites());
@@ -81,13 +81,13 @@ pub fn meson_correlator_with_momentum<T: Storage>(
         let mut c = Cplx::ZERO;
         // (A S)_{(a,i),k} = A.val[a] S_{(A.col[a], i), k}
         // (X B)_{r,(b,j)} = X_{r,(b',j)} B.val[b']  with  b = B.col[b']
-        for a in 0..NS {
-            for bp in 0..NS {
+        for a in 0..NSpin {
+            for bp in 0..NSpin {
                 let coefficient = a_mat.val[a].mul(b_mat.val[bp]);
-                for i in 0..NC {
-                    for j in 0..NC {
-                        let lhs = element(s1, a_mat.col[a], i, j + NC * bp);
-                        let rhs = element(s2, a, i, j + NC * b_mat.col[bp]);
+                for i in 0..NColor {
+                    for j in 0..NColor {
+                        let lhs = element(s1, a_mat.col[a], i, j + NColor * bp);
+                        let rhs = element(s2, a, i, j + NColor * b_mat.col[bp]);
                         c += coefficient.times(lhs * rhs.conj());
                     }
                 }
@@ -126,7 +126,7 @@ impl<G: GammaRepre> Sink for MesonSink<G> {
         &self,
         props: [&Field<f64, Spinor>; 2],
         n: [i64; 3],
-        source_position: [usize; ND],
+        source_position: [usize; NDim],
     ) -> Vec<C64> {
         let g5 = G::GAMMA5;
         meson_correlator_with_momentum(
@@ -146,13 +146,14 @@ impl<G: GammaRepre> Sink for MesonSink<G> {
         let g5 = G::GAMMA5;
         let (a, b) = (g5.mul(&self.sink), self.source.mul(&g5));
         let s2 = sites[1];
-        for sp in 0..NS {
+        for sp in 0..NSpin {
             let si = a.col[sp];
-            for ci in 0..NC {
-                for sk in 0..NS {
-                    for ck in 0..NC {
-                        let v = element(s2, sp, ci, ck + NC * b.col[sk]).conj();
-                        g[ci + NC * si][ck + NC * sk] += b.val[sk].times(a.val[sp].times(v));
+            for ci in 0..NColor {
+                for sk in 0..NSpin {
+                    for ck in 0..NColor {
+                        let v = element(s2, sp, ci, ck + NColor * b.col[sk]).conj();
+                        g[ci + NColor * si][ck + NColor * sk] +=
+                            b.val[sk].times(a.val[sp].times(v));
                     }
                 }
             }

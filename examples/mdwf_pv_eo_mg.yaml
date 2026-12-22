@@ -14,7 +14,8 @@
 Main:
   lattice_size  : [12, 12, 12, 12]
   grid_size     : [1, 1, 1, 1]
-  ## backend = {cpu, simd}: simd keeps simd_lanes sites (2, 4 or 8) in one SIMD register
+  ## backend = {cpu, simd, cuda_bridge}: simd keeps simd_lanes sites (2, 4 or 8) in one SIMD
+  ## register; cuda_bridge runs on the GPU (built with --features cuda-bridge)
   backend       : cpu
   simd_lanes    : 4
   ## verbose_level = {Crucial, General, Detailed, Paranoiac}
@@ -72,8 +73,9 @@ MultiGrid:
   basis_precision  : half
   ## basis = {Shared, Split}: one prolongation for the quark and Pauli-Villars factors, or a
   ## split pair (P_q of B s for the quark factor coarsened as P_q^dag D B^-1 P_q, B = b - cY,
-  ## and P_v for the Pauli-Villars factor). Shared at L_s = 8 in both setups; Split for setup
-  ## B at L_s = 16, where the shared basis stalls (MDWF_MULTIGRID_NOTE Sec. V.G).
+  ## and P_v for the Pauli-Villars factor). Shared at L_s = 8 in both setups and for setup S
+  ## at L_s = 16; Split for setup B at L_s = 16, where the shared basis stalls
+  ## (MDWF_MULTIGRID_NOTE Sec. V.E, the table in docs/USAGE.md).
   basis            : Shared
   Setup:
     ## Chebyshev-filtered subspace iteration on A^dag A, then the multigrid bootstrap
@@ -86,6 +88,9 @@ MultiGrid:
     ## bootstrap_minimum_gain it is the most rounds.
     bootstrap_number_of_rounds : auto
     # bootstrap_minimum_gain     : 4
+    ## with GCR as the solver, rounds are added while GCR stalls, up to this many in all
+    ## (the multigrid note's runs at L_s = 16 used 8)
+    # bootstrap_maximum_number_of_rounds : 8
     bootstrap_number_of_steps  : 4
     seed                       : 21
     ## low modes from a checkpoint file (study program mdwf_evenodd_coherence, tag mdwf-mg-studies) instead of the filter:
@@ -108,10 +113,12 @@ MultiGrid:
       solver_type                   : BiCGStab
       maximum_number_of_iteration   : 2000
       convergence_criterion_squared : 1.0e-2
-    ## the second factor P^dag D_PV^dag P (P^dag D^dag P with Normal_left):
-    ## {MINRES (not with Normal_left), BiCGStab, GCR}
+    ## the second factor P^dag D_PV^dag P (P^dag D^dag P with Normal_left): {CG, MINRES (not
+    ## with Normal_left), BiCGStab, GCR}. CG solves the regularized normal equations
+    ## (A^dag A + tikhonov_epsilon) w = A^dag g, A = P^dag D_PV^dag P, as the multigrid note does.
     Coarse_Solver_PV:
-      solver_type                   : MINRES
+      solver_type                   : CG
+      tikhonov_epsilon              : 1.0e-3
       maximum_number_of_iteration   : 2000
       convergence_criterion_squared : 1.0e-2
   ## Levels below the coarse lattice for the solves of P^dag D P (optional, up to

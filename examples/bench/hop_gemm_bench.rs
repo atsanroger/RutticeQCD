@@ -25,14 +25,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     use ruttice::fermion::{Dagger, EvenOdd, FermionOp, MdwfParams, SplitParity, Then};
     use ruttice::gauge::random_gauge;
     use ruttice::{
-        random_spinor, Boundary, ConvertFrom, Field, Lattice, Parity, Spinor, Vector, C64, ND,
+        random_spinor, Boundary, ConvertFrom, Field, Lattice, NDim, Parity, Spinor, Vector, C64,
     };
     use std::time::Instant;
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize, d: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     let (l, ls, reps) = (arg(0, 24), arg(1, 8), arg(2, 200));
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let u = random_gauge(&lat, 7);
     let params = MdwfParams {
         ls,

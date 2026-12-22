@@ -1,13 +1,13 @@
 //! Coulomb gauge fixing.
 
 use super::{link, shifted, BWD, FWD};
-use crate::kernel::{ColorMatrix, Cplx, NC};
-use crate::{for_sites, reduce_sites_dyn, Boundary, Field, Gauge, Lattice, Parity, Stencil, ND};
+use crate::kernel::{ColorMatrix, Cplx, NColor};
+use crate::{for_sites, reduce_sites_dyn, Boundary, Field, Gauge, Lattice, NDim, Parity, Stencil};
 use std::fmt;
 use std::sync::Arc;
 
 /// The Coulomb condition involves the spatial directions 0 .. TIME.
-const TIME: usize = ND - 1;
+const TIME: usize = NDim - 1;
 
 #[derive(Clone, Copy, Debug)]
 pub struct CoulombParams {
@@ -98,7 +98,7 @@ pub fn fix_coulomb(
             .is_multiple_of(params.measure_interval),
         "the reset interval must be a multiple of the measurement interval"
     );
-    let st = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+    let st = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
     let parity: Vec<Parity> = (0..lat.num_sites())
         .map(|x| Parity::of(lat.global_coords(x)))
         .collect();
@@ -171,7 +171,7 @@ pub fn coulomb_violation(u: &Field<f64, Gauge>, st: &Stencil) -> Vec<f64> {
     lat.comm.sum(&mut sigma);
     let slice_sites = lat.num_global_sites() / lat.global[TIME];
     for s in &mut sigma {
-        *s /= (ND * NC * slice_sites) as f64;
+        *s /= (NDim * NColor * slice_sites) as f64;
     }
     sigma
 }
@@ -181,7 +181,7 @@ pub fn coulomb_violation(u: &Field<f64, Gauge>, st: &Stencil) -> Vec<f64> {
 pub fn gauge_transform(u: &mut Field<f64, Gauge>, g: &Field<f64, Gauge>, st: &Stencil) {
     assert_eq!(g.outer(), 1, "one gauge transformation matrix per site");
     let mut out = Field::<f64, Gauge>::gauge(u.lattice());
-    for mu in 0..ND {
+    for mu in 0..NDim {
         let g_up = shifted(g, st, mu, FWD);
         let u_ref = &*u;
         for_sites(out.slab_mut(mu), 18, |x, o| {
@@ -256,14 +256,14 @@ fn maximize_trace(mut w: ColorMatrix<f64>) -> ColorMatrix<f64> {
 /// Project onto SU(3): normalize the first row, orthonormalize the second against it, and
 /// take the third as the complex conjugate of their cross product.
 fn reunitarize(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
-    type Row = [Cplx<f64>; NC];
+    type Row = [Cplx<f64>; NColor];
     let normalize = |r: Row| {
         let n = 1.0 / r.iter().map(|c| c.norm_sqr()).sum::<f64>().sqrt();
         r.map(|c| c.scale(n))
     };
     let r0 = normalize(m.0[0]);
     let mut overlap = Cplx::ZERO;
-    for k in 0..NC {
+    for k in 0..NColor {
         overlap += r0[k].conj() * m.0[1][k];
     }
     let r1 = normalize(core::array::from_fn(|k| m.0[1][k] - overlap * r0[k]));
@@ -278,8 +278,8 @@ fn reunitarize(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
 /// (M − M^†) with its trace removed.
 fn traceless_antihermitian(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
     let mut a = m.sub(&m.adj());
-    let tr = a.trace().scale(1.0 / NC as f64);
-    for c in 0..NC {
+    let tr = a.trace().scale(1.0 / NColor as f64);
+    for c in 0..NColor {
         a.0[c][c] = a.0[c][c] - tr;
     }
     a

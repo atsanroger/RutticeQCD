@@ -1,5 +1,5 @@
 use super::{Aggregation, MultigridError};
-use crate::kernel::{Cplx, Gamma, Number, Real, NC, NS, SPINOR_REALS};
+use crate::kernel::{Cplx, Gamma, NColor, NSpin, Number, Real, SPINOR_REALS};
 use crate::{
     for_sites, Coarse, EvenOddIndex, Field, Half, Sites, Spinor, Storage, Vector, C64, F16,
 };
@@ -32,11 +32,11 @@ pub struct Reflection(pub Gamma);
 /// `out = g inp` on one spinor (24 reals, the layout of [`crate::kernel::Spinor`]).
 #[inline(always)]
 fn spin_apply<C: Number>(g: &Gamma, inp: &[C], out: &mut [C]) {
-    for a in 0..NS {
-        for c in 0..NC {
-            let k = 2 * (c + NC * g.col[a]);
+    for a in 0..NSpin {
+        for c in 0..NColor {
+            let k = 2 * (c + NColor * g.col[a]);
             let z = g.val[a].times(Cplx::new(inp[k], inp[k + 1]));
-            let o = 2 * (c + NC * a);
+            let o = 2 * (c + NColor * a);
             out[o] = z.re;
             out[o + 1] = z.im;
         }

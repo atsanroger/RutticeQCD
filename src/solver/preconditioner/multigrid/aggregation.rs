@@ -1,4 +1,4 @@
-use crate::{Direction, Lattice, ND};
+use crate::{Direction, Lattice, NDim};
 use std::sync::Arc;
 
 /// The decomposition of a lattice into rectangular blocks. Each block is one site of the
@@ -6,7 +6,7 @@ use std::sync::Arc;
 pub struct Aggregation {
     fine: Arc<Lattice>,
     coarse: Arc<Lattice>,
-    block: [usize; ND],
+    block: [usize; NDim],
     block_volume: usize,
     /// Fine sites of coarse site c: `sites[c * block_volume..(c + 1) * block_volume]`.
     sites: Vec<u32>,
@@ -18,8 +18,8 @@ impl Aggregation {
     /// Every extent of the lattice on one process must be a multiple of the block size in
     /// that direction, so that no block is split between processes. The coarse lattice is
     /// split over the same process grid as the fine one.
-    pub fn new(fine: &Arc<Lattice>, block: [usize; ND]) -> Arc<Self> {
-        for mu in 0..ND {
+    pub fn new(fine: &Arc<Lattice>, block: [usize; NDim]) -> Arc<Self> {
+        for mu in 0..NDim {
             assert!(
                 block[mu] > 0 && fine.local[mu].is_multiple_of(block[mu]),
                 "block size {:?} does not divide the lattice {:?} on one process",
@@ -64,7 +64,7 @@ impl Aggregation {
         &self.coarse
     }
 
-    pub fn block(&self) -> [usize; ND] {
+    pub fn block(&self) -> [usize; NDim] {
         self.block
     }
 

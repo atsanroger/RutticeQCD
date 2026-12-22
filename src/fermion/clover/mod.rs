@@ -4,11 +4,11 @@ use super::wilson::{DiagTerm, WilsonOp, WilsonParams};
 use super::GaugeError;
 use crate::gauge::{field_strength, PLANES};
 use crate::kernel::{
-    hermitian6_mul, Cplx, Dirac, Gamma, GammaRepre, LaneOf, Number, Spinor as SiteSpinor, Unit,
-    HERMITIAN6_REALS, NC, NS,
+    hermitian6_mul, Cplx, Dirac, Gamma, GammaRepre, LaneOf, NColor, NSpin, Number,
+    Spinor as SiteSpinor, Unit, HERMITIAN6_REALS,
 };
 use crate::numerics::invert_complex;
-use crate::{Aosoa, Boundary, Field, Gauge, Lattice, Stencil, Storage, ND};
+use crate::{Aosoa, Boundary, Field, Gauge, Lattice, NDim, Stencil, Storage};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
@@ -17,7 +17,7 @@ pub struct CloverParams {
     pub kappa: f64,
     /// Clover coefficient c_SW.
     pub csw: f64,
-    pub boundary: [Boundary; ND],
+    pub boundary: [Boundary; NDim],
 }
 
 mod site;

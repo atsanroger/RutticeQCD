@@ -16,7 +16,7 @@ use super::*;
 use crate::fermion::{
     inverse_hops_twice_of, Dagger, EvenOdd, FermionOp, MdwfParams, Then, Variant,
 };
-use crate::kernel::NC;
+use crate::kernel::NColor;
 use crate::solver::preconditioner::multigrid::{CoarseOp, NeffQ};
 use crate::{Parity, Vector};
 use std::rc::Rc;
@@ -461,7 +461,11 @@ impl<T: DeviceReal> CudaMdwf<T> {
             if T::hop_gemm_fits(ls) {
                 count_hops(&self.geometry, inp, from.is_some(), 96.0 * ls as f64, 0.0);
                 let gauge = self.gauge.links.ptr.cast_const();
-                let fifth = [self.params.mass, b, c];
+                let fifth = FifthInHops {
+                    mass: self.params.mass,
+                    b,
+                    c,
+                };
                 // The faces of `inp` travel while the bulk is computed, then the boundary.
                 exchange.around(
                     &self.geometry,
@@ -714,7 +718,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         };
         let gauge = self.gauge.links.ptr.cast_const();
         // Bridge++'s count of the operator; eight neighbors, the spinor itself and the result.
-        let flops = (464 * NC + 240) as f64;
+        let flops = (464 * NColor + 240) as f64;
         count_fine::<T>(
             inp.sites(),
             ls * inp.vectors,
@@ -736,7 +740,11 @@ impl<T: DeviceReal> CudaMdwf<T> {
             }
             return;
         };
-        let fifth = [self.params.mass, self.params.b, self.params.c];
+        let fifth = FifthInHops {
+            mass: self.params.mass,
+            b: self.params.b,
+            c: self.params.c,
+        };
         exchange.around(
             &self.geometry,
             gauge,
@@ -988,9 +996,9 @@ impl<T: DeviceReal> FermionOp<DeviceSpinor<T>> for CudaMdwf<T> {
         }
     }
 
-    /// The count Bridge++ uses for its domain-wall operator, `(464 Nc + 240) Ls`.
+    /// The count Bridge++ uses for its domain-wall operator, `(464 NColor + 240) Ls`.
     fn flops_per_site(&self) -> usize {
-        (464 * NC + 240) * self.params.ls
+        (464 * NColor + 240) * self.params.ls
     }
 }
 
@@ -1103,7 +1111,7 @@ impl CudaMdwf<f64> {
         // hops of b = 1, c = 0 (the fields are taken as they are).
         let gauge = self.gauge.links.ptr.cast_const();
         let faces = self.exchange.as_ref().map(|h| {
-            let plain = [0.0, 1.0, 0.0];
+            let plain = FifthInHops::NONE;
             (
                 h.exchanged(&self.geometry, gauge, &w, plain, 1),
                 h.exchanged(&self.geometry, gauge, &g5zeta, plain, 2),

@@ -12,14 +12,14 @@ use ruttice::solver::{
     SolveError, SolveInfo, Solver, Stop,
 };
 use ruttice::{
-    Adjoint, Boundary, ConvertFrom, Field, Gauge, Lattice, LinearFn, Product, Spinor, Vector, ND,
+    Adjoint, Boundary, ConvertFrom, Field, Gauge, Lattice, LinearFn, NDim, Product, Spinor, Vector,
 };
 use std::sync::Arc;
 
 type V64 = Field<f64, Spinor>;
 type V32 = Field<f32, Spinor>;
 
-const ANTIPERIODIC: [Boundary; ND] = [Boundary::Antiperiodic; ND];
+const ANTIPERIODIC: [Boundary; NDim] = [Boundary::Antiperiodic; NDim];
 const PARAMS: WilsonParams = WilsonParams {
     kappa: 0.12,
     boundary: ANTIPERIODIC,

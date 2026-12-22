@@ -1,7 +1,7 @@
 //! The M-series random numbers of Bridge++ (`RandomNumbers_Mseries`): a lagged-Fibonacci generator
 //! x_n = x_(n−521) XOR x_(n−32) of 31-bit words (J. Makino, Parallel Computing 20 (1994) 1357).
 
-use crate::{Lattice, ND};
+use crate::{Lattice, NDim};
 
 const NP: usize = 521;
 const NQ: usize = 32;
@@ -179,7 +179,7 @@ impl Mseries {
                     pair[1] = b;
                 }
                 let mut rest = g;
-                let x: [usize; ND] = core::array::from_fn(|mu| {
+                let x: [usize; NDim] = core::array::from_fn(|mu| {
                     let c = rest % global[mu];
                     rest /= global[mu];
                     c

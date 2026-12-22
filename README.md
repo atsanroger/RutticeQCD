@@ -75,7 +75,8 @@ target/release/ruttice examples/wilson_pion.yaml
 ## Usage
 
 A parameter file has the sections and keys of a Bridge++ parameter file (YAML or TOML).
-Start from an example; each one is commented.
+Start from an example; each one is commented, and [examples/README.md](examples/README.md)
+says where to begin.
 
 | Example | What it runs |
 |---|---|
@@ -84,11 +85,13 @@ Start from an example; each one is commented.
 | [clover_mg.yaml](examples/clover_mg.yaml) | clover fermions with the multigrid |
 | [clover_measurements.yaml](examples/clover_measurements.yaml) | mesons at momenta, the proton, a three-point function |
 | [mdwf_pv_eo_mg.yaml](examples/mdwf_pv_eo_mg.yaml) | domain-wall fermions with the multigrid |
+| [mdwf_pv_eo_mg_ls16.yaml](examples/mdwf_pv_eo_mg_ls16.yaml) | the same at L_s = 16 on the GPU, the split basis of setup B |
+| [mdwf_pv_eo_mg_small.yaml](examples/mdwf_pv_eo_mg_small.yaml) | domain-wall multigrid on the GPU on the 4³ × 8 configuration, a check in seconds |
 | [hmc_domainwall_pv.yaml](examples/hmc_domainwall_pv.yaml) | HMC, two flavors of domain-wall fermions |
 | [hmc_clover_rhmc_nf2p1.yaml](examples/hmc_clover_rhmc_nf2p1.yaml) | HMC, 2 + 1 flavors of clover fermions (RHMC) |
 
-All of them run as they are on the configuration in `examples/`, except the domain-wall
-multigrid, which wants a larger one: give your own with `Gauge.config_filename_input`, or take
+All of them run as they are on the configuration in `examples/`, except `mdwf_pv_eo_mg.yaml`
+and `mdwf_pv_eo_mg_ls16.yaml`, which want larger ones (12⁴ and 24⁴): give your own with `Gauge.config_filename_input`, or take
 one from [this Google Drive folder](https://drive.google.com/drive/folders/1-OUysaybUd8ViKQbliD7gu7_wPPNpM4S?usp=drive_link),
 which has several quenched configurations at β = 6.0.
 

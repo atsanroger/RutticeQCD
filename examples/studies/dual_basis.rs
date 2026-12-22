@@ -30,7 +30,7 @@ use ruttice::solver::preconditioner::multigrid::{
 };
 use ruttice::solver::{Gcr, SolveError, Solver, Stop};
 use ruttice::{
-    random_spinor, Boundary, EvenOddIndex, Field, Lattice, LinearFn, Parity, Spinor, Vector, ND,
+    random_spinor, Boundary, EvenOddIndex, Field, Lattice, LinearFn, NDim, Parity, Spinor, Vector,
 };
 use std::error::Error;
 use std::path::Path;
@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         pv_solver: CoarseKrylov::BiCgStab.into(),
         ..cycle
     };
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let u = ruttice::app::read_gauge_named(&args[1], Path::new(&args[2]), &lat)?;
     let v = match smear {
         true => GaugeSmearing {
@@ -103,7 +103,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let even = V::shape_half(&lat, 8, Parity::Even)?;
     let odd = V::shape_half(&lat, 8, Parity::Odd)?;
     let index = EvenOddIndex::new(&lat);
-    let agg = Aggregation::new(&lat, [4; ND]);
+    let agg = Aggregation::new(&lat, [4; NDim]);
     let low = LowModeParams::default();
     let quiet = &mut |_: Stage<'_, f64>| {};
     println!(

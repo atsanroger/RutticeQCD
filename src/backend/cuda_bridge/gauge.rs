@@ -50,7 +50,7 @@ impl DeviceLinks {
         let lat = u.lattice();
         let sites = lat.num_sites();
         let mut host = vec![0.0; padded(sites) * SITE_REALS];
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for x in 0..sites {
                 for (c, v) in u.site(mu, x)[..18].iter().enumerate() {
                     host[at(18 * mu + c, x, SITE_REALS)] = *v;
@@ -66,7 +66,7 @@ impl DeviceLinks {
     pub fn to_host(&self) -> Result<Field<f64, Gauge>, CudaError> {
         let host = self.data.download()?;
         let mut u = Field::<f64, Gauge>::gauge(&self.lat);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for x in 0..self.lat.num_sites() {
                 for (c, v) in u.site_mut(mu, x)[..18].iter_mut().enumerate() {
                     *v = host[at(18 * mu + c, x, SITE_REALS)];
@@ -104,33 +104,33 @@ impl DeviceLinks {
             };
         }
         let local = self.lat.local;
-        let d: [usize; ND] = dims.depth.map(|x| x as usize);
+        let d: [usize; NDim] = dims.depth.map(|x| x as usize);
         assert!(
-            (0..ND).all(|mu| local[mu] >= d[mu]),
+            (0..NDim).all(|mu| local[mu] >= d[mu]),
             "a local extent {local:?} smaller than the depth of the extension {depth}"
         );
-        let ext: [usize; ND] = core::array::from_fn(|mu| local[mu] + 2 * d[mu]);
+        let ext: [usize; NDim] = core::array::from_fn(|mu| local[mu] + 2 * d[mu]);
         let mut extended = must(DeviceBuffer::<f64>::zeros(
             padded(ext.iter().product()) * SITE_REALS,
         ));
         // SAFETY: the local field and the extended one of these extents.
         unsafe { bridge_cuda_links_extend(extended.ptr, self.data.ptr, &dims, STREAM) };
-        for mu in 0..ND {
+        for mu in 0..NDim {
             if d[mu] == 0 {
                 continue;
             }
             let layers = d[mu]
-                * (0..ND)
+                * (0..NDim)
                     .filter(|&nu| nu != mu)
                     .map(|nu| ext[nu])
                     .product::<usize>();
             let len = padded(layers) * SITE_REALS;
             let buffers = |faces: [usize; 2]| -> Vec<Option<DeviceBuffer<f64>>> {
-                (0..2 * ND)
+                (0..2 * NDim)
                     .map(|f| faces.contains(&f).then(|| must(DeviceBuffer::zeros(len))))
                     .collect()
             };
-            let (forward, backward) = (mu, ND + mu);
+            let (forward, backward) = (mu, NDim + mu);
             let (send, recv) = (buffers([forward, backward]), buffers([forward, backward]));
             let layers_of = |buf: &DeviceBuffer<f64>,
                              first: usize,

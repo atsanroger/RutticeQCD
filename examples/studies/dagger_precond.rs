@@ -66,8 +66,8 @@ mod device {
     };
     use ruttice::solver::{Gcr, SolveError, Solver, Stop};
     use ruttice::{
-        random_spinor, Boundary, EvenOddIndex, Field, Lattice, LinearFn, Parity, Spinor, Vector,
-        C64, ND,
+        random_spinor, Boundary, EvenOddIndex, Field, Lattice, LinearFn, NDim, Parity, Spinor,
+        Vector, C64,
     };
     use std::cell::{Cell, RefCell};
     use std::error::Error;
@@ -164,7 +164,7 @@ mod device {
         };
         let l: usize = args[0].parse()?;
         // --dims X,Y,Z,T for a lattice other than L^4 (L is then ignored).
-        let dims: [usize; ND] = match args.iter().position(|a| a == "--dims") {
+        let dims: [usize; NDim] = match args.iter().position(|a| a == "--dims") {
             Some(i) => {
                 let v: Vec<usize> = args
                     .get(i + 1)
@@ -174,7 +174,7 @@ mod device {
                     .collect::<Result<_, _>>()?;
                 v.try_into().map_err(|_| "--dims needs four extents")?
             }
-            None => [l; ND],
+            None => [l; NDim],
         };
         // --levels 1: the levels below the coarse lattice of the 24^3x48 runs, super-blocks
         // 2 and 3 refined by one round of four steps, in the bootstrap from its second round
@@ -261,7 +261,7 @@ mod device {
         let even = V::shape_half(&lat, 8, Parity::Even)?;
         let odd = V::shape_half(&lat, 8, Parity::Odd)?;
         let index = EvenOddIndex::new(&lat);
-        let agg = Aggregation::new(&lat, [4; ND]);
+        let agg = Aggregation::new(&lat, [4; NDim]);
         let quiet = &mut |_: Stage<'_, f64>| {};
         println!(
             "# {dims:?} M5 {m5} stout {smear}, m {quark}, Ls 8, b 1.5 c 0.5; 32 vectors, blocks 4^4, Chebyshev {} on [hi/{}, hi]; levels below {super_blocks:?}",

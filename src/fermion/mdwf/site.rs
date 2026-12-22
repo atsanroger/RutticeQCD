@@ -75,7 +75,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         out: &mut Field<T, Spinor, S, L>,
         inp: &Field<T, Spinor, S, L>,
     ) {
-        self.combine(out, &[(inp, 1.0, 0.0)], (false, true), self.params.mass);
+        self.combine(out, &[(inp, 1.0, 0.0)], Combine::GAMMA5, self.params.mass);
     }
 
     /// `out = Q inp`, or `Q⁻¹ inp` with `inverse`: Q_0 = P- + α P+, Q_s = α inside,
@@ -89,7 +89,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     ) {
         assert!(inp.ls() == self.params.ls && out.same_shape(inp));
         let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
-        let a = if inverse {
+        let alpha = if inverse {
             1.0 / self.alpha
         } else {
             self.alpha
@@ -104,21 +104,21 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
                     .zip(from.chunks_exact(sp))
                     .enumerate()
                 {
-                    let q = neff_q::<L::Num, G>(a, s, ls, &L::load(in_reals));
+                    let q = neff_q::<L::Num, G>(alpha, s, ls, &L::load(in_reals));
                     L::store(&q, out_reals);
                 }
             }
         });
     }
 
-    /// Q at α = `a` (`neff_q`) on the spinors of one site, `ls` per vector, in place: for a
+    /// Q at α = `alpha` (`neff_q`) on the spinors of one site, `ls` per vector, in place: for a
     /// result in the cache, in the pass that made it.
     #[inline(always)]
-    pub(super) fn q_in_place(a: f64, site: &mut [T], ls: usize) {
+    pub(super) fn q_in_place(alpha: f64, site: &mut [T], ls: usize) {
         let sp = SPINOR_REALS * L::LANES;
         for v in site.chunks_exact_mut(ls * sp) {
             for (s, reals) in v.chunks_exact_mut(sp).enumerate() {
-                let q = neff_q::<L::Num, G>(a, s, ls, &L::load(reals));
+                let q = neff_q::<L::Num, G>(alpha, s, ls, &L::load(reals));
                 L::store(&q, reals);
             }
         }
@@ -144,14 +144,18 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
 
     /// `out_s = Σ_k a_k x_k,s + Σ_k y_k (Y x_k)_s` for the spinors of every site and vector: each
     /// `(field, a, y)` of `terms` contributes its spinor times `a` and its hop in the fifth
-    /// dimension (Y, or Y† if `dagger`) times `y`.
+    /// dimension (Y, or Y† with `how.y_dagger`) times `y`; with `how.then_gamma5` Γ5 of the sum.
     pub(super) fn combine<S: Sites>(
         &self,
         out: &mut Field<T, Spinor, S, L>,
         terms: &[Term<'_, T, S, L>],
-        (dagger, reflect): (bool, bool),
+        how: Combine,
         mass: f64,
     ) {
+        let Combine {
+            y_dagger: dagger,
+            then_gamma5: reflect,
+        } = how;
         let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
         let number = <L::Num as Number>::from_f64;
         let per_spinor: f64 = terms.iter().map(|(_, _, y)| flops::term(*y != 0.0)).sum();
@@ -188,6 +192,32 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             }
         });
     }
+}
+
+/// How `combine` makes its sum: the hop in the fifth dimension Y or Y†, and Γ5 = γ5 R (R
+/// reverses the fifth dimension) applied to the sum or not.
+#[derive(Clone, Copy)]
+pub(super) struct Combine {
+    pub(super) y_dagger: bool,
+    pub(super) then_gamma5: bool,
+}
+
+impl Combine {
+    /// Y, no Γ5.
+    pub(super) const PLAIN: Self = Self {
+        y_dagger: false,
+        then_gamma5: false,
+    };
+    /// Y†, no Γ5.
+    pub(super) const Y_DAGGER: Self = Self {
+        y_dagger: true,
+        then_gamma5: false,
+    };
+    /// Γ5 of the sum.
+    pub(super) const GAMMA5: Self = Self {
+        y_dagger: false,
+        then_gamma5: true,
+    };
 }
 
 /// The constants of the substitution along s for C⁻¹ at one mass (see `mult_site_inv`).
@@ -307,17 +337,25 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         assert!(inp.ls() == self.params.ls && out.same_shape(inp));
         let (d_plus, d_minus) = self.site_coefficients();
         if !self.has_alpha() {
-            self.combine(out, &[(inp, d_plus, d_minus)], (dagger, false), mass);
+            self.combine(
+                out,
+                &[(inp, d_plus, d_minus)],
+                Combine {
+                    y_dagger: dagger,
+                    then_gamma5: false,
+                },
+                mass,
+            );
             return;
         }
         // C^(α) = C Q and (C Q)† = Q C†.
         let mut t = inp.zeros_like();
         if dagger {
-            self.combine(&mut t, &[(inp, d_plus, d_minus)], (true, false), mass);
+            self.combine(&mut t, &[(inp, d_plus, d_minus)], Combine::Y_DAGGER, mass);
             self.mult_q(out, &t, false);
         } else {
             self.mult_q(&mut t, inp, false);
-            self.combine(out, &[(&t, d_plus, d_minus)], (false, false), mass);
+            self.combine(out, &[(&t, d_plus, d_minus)], Combine::PLAIN, mass);
         }
     }
 
@@ -348,7 +386,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         assert!(inp.ls() == self.params.ls && out.same_shape(inp));
         let (b5, mass) = ((self.params.b, -self.params.c), self.params.mass);
         match inverse {
-            false => self.combine(out, &[(inp, b5.0, b5.1)], (false, false), mass),
+            false => self.combine(out, &[(inp, b5.0, b5.1)], Combine::PLAIN, mass),
             true => self.site_inv_plain(out, inp, mass, false, (1.0, 1.0), b5),
         }
     }

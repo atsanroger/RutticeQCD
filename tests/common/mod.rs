@@ -6,7 +6,7 @@
 
 use ruttice::gauge::{link, set_link};
 use ruttice::kernel::{ColorMatrix, Spinor as SiteSpinor, SPINOR_REALS};
-use ruttice::{Direction, Field, Gauge, Kind, Sites, Source, Spinor, Stencil, ND};
+use ruttice::{Direction, Field, Gauge, Kind, NDim, Sites, Source, Spinor, Stencil};
 use std::path::PathBuf;
 
 /// Environment variable naming a directory that holds the Bridge++ test inputs
@@ -33,7 +33,7 @@ pub fn gauge_transform(
     st: &Stencil,
 ) -> Field<f64, Gauge> {
     let mut out = Field::<f64, Gauge>::gauge(u.lattice());
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for site in 0..u.num_sites() {
             let Source::Local { site: n, .. } = st.source(site, mu, Direction::Forward) else {
                 panic!("gauge_transform needs periodic neighbors");

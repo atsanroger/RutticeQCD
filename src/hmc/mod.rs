@@ -38,7 +38,7 @@ pub use mseries::Mseries;
 
 use crate::gauge::set_link;
 use crate::kernel::{ColorMatrix, Cplx};
-use crate::{for_sites, Field, Gauge, Lattice, ND};
+use crate::{for_sites, Field, Gauge, Lattice, NDim};
 use std::sync::Arc;
 
 /// Conjugate momenta for every link: iP = i Σ_a 2 h_a T^a, with T^a = λ^a/2 the generators of
@@ -47,7 +47,7 @@ use std::sync::Arc;
 pub fn draw_momenta(lat: &Arc<Lattice>, rng: &mut Mseries) -> Field<f64, Gauge> {
     let mut p = Field::<f64, Gauge>::gauge(lat);
     let r = 1.0 / 3.0_f64.sqrt();
-    rng.gauss_lex_global(lat, 8, ND, |mu, x, h| {
+    rng.gauss_lex_global(lat, 8, NDim, |mu, x, h| {
         // P = Σ h_a λ^a; iP is stored.
         let p_mat = [
             [
@@ -102,7 +102,7 @@ pub(crate) fn reunitarize(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
 /// U ← exp(ε iP) U: u ← U + ε/(n − k) iP u for k = 0 … n − 1 (the Taylor series to order n,
 /// nested), then made unitary again (Bridge++'s `mult_exp_Field_G`).
 pub fn exp_update(eps: f64, p: &Field<f64, Gauge>, u: &mut Field<f64, Gauge>, n: usize) {
-    for mu in 0..ND {
+    for mu in 0..NDim {
         let pm = p.slab(mu);
         for_sites(u.slab_mut(mu), 18, |x, out| {
             let u0 = ColorMatrix::from_reals(out);
@@ -120,7 +120,7 @@ pub fn exp_update(eps: f64, p: &Field<f64, Gauge>, u: &mut Field<f64, Gauge>, n:
 pub fn cold_start(lat: &Arc<Lattice>) -> Field<f64, Gauge> {
     let mut u = Field::<f64, Gauge>::gauge(lat);
     let one = ColorMatrix::identity();
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for x in 0..lat.num_sites() {
             set_link(&mut u, mu, x, &one);
         }
@@ -325,7 +325,7 @@ mod tests {
             // dS = Re tr X M for δV = X V: M = −(β/3) V Σ(V)†.
             let sigma = staples(v);
             let mut m = Field::<f64, Gauge>::gauge(&lat);
-            for mu in 0..ND {
+            for mu in 0..NDim {
                 for_sites(m.slab_mut(mu), 18, |x, out| {
                     link(v, mu, x)
                         .mul(&link(&sigma, mu, x).adj())
@@ -521,7 +521,7 @@ mod tests {
         let params = CloverParams {
             kappa: 0.13,
             csw: 2.0,
-            boundary: [Boundary::Periodic; ND],
+            boundary: [Boundary::Periodic; NDim],
         };
         let stop = Stop::simple(1e-30, 1000);
         let mut a = TwoFlavorEo::new(Clover::<f64>::new(&lat, params), None, stop, stop)
@@ -855,7 +855,7 @@ mod tests {
     }
 
     #[cfg(test)]
-    fn op_heavy(lat: &Arc<Lattice>, boundary: [Boundary; ND]) -> crate::fermion::Clover<f64> {
+    fn op_heavy(lat: &Arc<Lattice>, boundary: [Boundary; NDim]) -> crate::fermion::Clover<f64> {
         crate::fermion::Clover::<f64>::new(
             lat,
             crate::fermion::CloverParams {
@@ -874,7 +874,7 @@ mod tests {
         let u0 = random_gauge(&lat, 43);
         let params = WilsonParams {
             kappa: 0.125,
-            boundary: [Boundary::Periodic; ND],
+            boundary: [Boundary::Periodic; NDim],
         };
         let stop = Stop::simple(1e-24, 2000);
         let p = draw_momenta(&lat, &mut Mseries::new(2));

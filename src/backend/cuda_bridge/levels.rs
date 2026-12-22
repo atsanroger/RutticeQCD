@@ -385,26 +385,26 @@ fn dense_of<T: LevelReal>(
     let (sites, global) = (lat.num_sites(), global_order(lat));
     let (diag, links) = (last.diag_f64().download()?, probed.links.download()?);
     let mut all_diag = vec![0.0; total * matrix];
-    let mut all_links = vec![0.0; 2 * ND * total * matrix];
+    let mut all_links = vec![0.0; 2 * NDim * total * matrix];
     for t in 0..sites {
         let g = global[t];
         all_diag[g * matrix..(g + 1) * matrix].copy_from_slice(&diag[t * matrix..(t + 1) * matrix]);
-        for d in 0..2 * ND {
+        for d in 0..2 * NDim {
             let (from, to) = ((d * sites + t) * matrix, (d * total + g) * matrix);
             all_links[to..to + matrix].copy_from_slice(&links[from..from + matrix]);
         }
     }
     lat.comm.sum(&mut all_diag);
     lat.comm.sum(&mut all_links);
-    let mut neighbors = vec![0u32; 2 * ND * total];
+    let mut neighbors = vec![0u32; 2 * NDim * total];
     for g in 0..total {
         let c = lat.global_site_coords(g);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             let (mut f, mut b) = (c, c);
             f[mu] = (c[mu] + 1) % lat.global[mu];
             b[mu] = (c[mu] + lat.global[mu] - 1) % lat.global[mu];
             neighbors[mu * total + g] = site_index(&f, &lat.global) as u32;
-            neighbors[(ND + mu) * total + g] = site_index(&b, &lat.global) as u32;
+            neighbors[(NDim + mu) * total + g] = site_index(&b, &lat.global) as u32;
         }
     }
     dense_from(
@@ -537,8 +537,8 @@ fn dense_apply_here<T: LevelReal>(
     out
 }
 
-fn site_index(c: &[usize; ND], ext: &[usize; ND]) -> usize {
-    (0..ND).rev().fold(0, |s, mu| s * ext[mu] + c[mu])
+fn site_index(c: &[usize; NDim], ext: &[usize; NDim]) -> usize {
+    (0..NDim).rev().fold(0, |s, mu| s * ext[mu] + c[mu])
 }
 
 /// The super-blocks and local vectors of one level (`Level` of the CPU).
@@ -579,7 +579,7 @@ impl<T: LevelReal> Level<T> {
             parent.comm.clone(),
         );
         let blocks = lat.num_sites();
-        let block_volume = super_block.pow(ND as u32);
+        let block_volume = super_block.pow(NDim as u32);
         // The sites of every super-block in the order of their global index above.
         let mut sites: Vec<Vec<(usize, usize)>> = vec![Vec::with_capacity(block_volume); blocks];
         for x in 0..parent.num_sites() {
@@ -723,16 +723,16 @@ fn probe<T: LevelReal>(
     let total = lat.num_sites();
     let (neighbors, copies) = CoarseNeighborCopies::tables(lat)?;
     // A direction of extent 1 is in the block; of extent 2 its two hops are the same one.
-    let used = (0..2 * ND)
+    let used = (0..2 * NDim)
         .filter(|&d| {
-            let e = ext[d % ND];
-            !(e == 1 || (e == 2 && d >= ND))
+            let e = ext[d % NDim];
+            !(e == 1 || (e == 2 && d >= NDim))
         })
         .fold(0u32, |m, d| m | (1 << d));
-    let graph_colors: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
+    let graph_colors: [usize; NDim] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
     let n_graph_colors: usize = graph_colors.iter().product();
-    let graph_color = |c: [usize; ND]| {
-        (0..ND)
+    let graph_color = |c: [usize; NDim]| {
+        (0..NDim)
             .rev()
             .fold(0, |s, mu| s * graph_colors[mu] + c[mu] % graph_colors[mu]) as u32
     };
@@ -746,7 +746,7 @@ fn probe<T: LevelReal>(
     let neighbor_table = DeviceTable::from_host(&neighbors)?;
     let matrix = 2 * level_dim * level_dim;
     let diag = DeviceBuffer::<f64>::zeros(matrix * total)?;
-    let links = DeviceBuffer::<f64>::zeros(2 * ND * matrix * total)?;
+    let links = DeviceBuffer::<f64>::zeros(2 * NDim * matrix * total)?;
     let e = must(DeviceCoarse::<T>::zeros(total, level_dim, level_dim)).on(lat);
     let mut p = must(DeviceCoarse::<T>::zeros(
         level.parent_sites,
@@ -1137,8 +1137,8 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         let (sites, dim) = (self.sites(), self.dim());
         let (neighbors, odd) = self.tables();
         // Every hop is a permutation of the sites: Y = its inverse at X.
-        let mut from = vec![0u32; 2 * ND * sites];
-        for d in 0..2 * ND {
+        let mut from = vec![0u32; 2 * NDim * sites];
+        for d in 0..2 * NDim {
             for y in 0..sites {
                 from[d * sites + neighbors[d * sites + y] as usize] = y as u32;
             }
@@ -1165,7 +1165,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
                 links.ptr,
                 self.links().ptr,
                 from_table.ptr,
-                (2 * ND) as i32,
+                (2 * NDim) as i32,
                 sites as i32,
                 dim as i32,
             );
@@ -1189,8 +1189,8 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
             "coarse_adjoint_apply_kernel takes an even dimension"
         );
         let (sites, (neighbors, _)) = (self.sites(), self.tables());
-        let mut from = vec![0u32; 2 * ND * sites];
-        for d in 0..2 * ND {
+        let mut from = vec![0u32; 2 * NDim * sites];
+        for d in 0..2 * NDim {
             for y in 0..sites {
                 from[d * sites + neighbors[d * sites + y] as usize] = y as u32;
             }
@@ -1210,18 +1210,18 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         let (sites, dim) = (self.sites(), self.dim());
         let (neighbors, odd) = self.tables();
         let matrix = 2 * dim * dim;
-        let mut from = vec![0u32; 2 * ND * sites];
-        for d in 0..2 * ND {
-            let back = (d + ND) % (2 * ND);
+        let mut from = vec![0u32; 2 * NDim * sites];
+        for d in 0..2 * NDim {
+            let back = (d + NDim) % (2 * NDim);
             from[d * sites..(d + 1) * sites]
                 .copy_from_slice(&neighbors[back * sites..(back + 1) * sites]);
         }
         // The links of every site, all directions together, and those of the neighbor copies.
         let links = self.links().download()?;
-        let per_site = 2 * ND * matrix;
+        let per_site = 2 * NDim * matrix;
         let mut by_site = vec![0.0; sites * per_site];
         for x in 0..sites {
-            for d in 0..2 * ND {
+            for d in 0..2 * NDim {
                 let at = (d * sites + x) * matrix;
                 by_site[x * per_site + d * matrix..x * per_site + (d + 1) * matrix]
                     .copy_from_slice(&links[at..at + matrix]);
@@ -1229,7 +1229,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         }
         let neighbor_copy_links = copies.of_host(&by_site, per_site);
         let mut adjoint = vec![0.0; links.len()];
-        for d in 0..2 * ND {
+        for d in 0..2 * NDim {
             for x in 0..sites {
                 let y = from[d * sites + x] as usize;
                 let m = if y < sites {

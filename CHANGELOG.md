@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- `examples/` holds at its top the parameter files, the test configuration and `pion.rs`, with
+  `examples/README.md` as the way in; the programs that time kernels are in `examples/bench/`,
+  the diagnostics behind the notes in `examples/studies/`, declared in `Cargo.toml` under their
+  old names, so `cargo run --example NAME` is unchanged. New `mdwf_pv_eo_mg_small.yaml`: the
+  domain-wall multigrid on the GPU on the 4³ × 8 configuration of `examples/`, on one process
+  or two (9 GCR iterations on both, 1.5 s). `mdwf_pv_eo_mg.yaml` solves the Pauli–Villars factor
+  by the regularized CG of the note (`tikhonov_epsilon : 1.0e-3`, the default) in place of
+  MINRES, and so is the run of `mdwf_pv_eo_mg.toml`.
+- Names in the Rust code that a reader of lattice QCD would take for something else: the numbers
+  of colors, spin components and dimensions are `NColor`, `NSpin` and `NDim`, as in cuda_bridge
+  (`NC`, `NS`, `ND` before; `ruttice::NDim` in programs that use the library); Neff's α in
+  `Fifth` and the hops of `Mdwf` is `neff_alpha` (was `q`), and the matrix Q in `AfterQ` is `Q`,
+  as in the multigrid note; `b5_s` for B5 s (was `bs`); in `lifted_vectors` the field that holds
+  s and then t̂ is `lift`; the device's hops on several processes take the mass and (b, c) as
+  `FifthInHops` and κ apart (were arrays of three and four reals); `Mdwf::combine` takes
+  `Combine` (`PLAIN`, `Y_DAGGER`, `GAMMA5`) in place of two booleans. The fields of the
+  correction's steps say what each holds. USAGE has a table of the basis of each setup and L_s
+  of the multigrid note (setup S takes the shared basis at L_s = 16 too), and the sections of
+  the note are cited by their numbers in the built note (Sec. V.E, Appendix E).
 - The faces between processes may travel by a CUDA-aware MPI library from device memory
   (`DeviceMpiTransport`, `Comm::device_exchange`): used without NCCL where the library of every
   process answers 1 to `MPIX_Query_cuda_support` (looked up when the program runs, so other

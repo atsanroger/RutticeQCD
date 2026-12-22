@@ -12,12 +12,12 @@ use ruttice::measure::{
 };
 use ruttice::random_spinor;
 use ruttice::solver::{solve_cgne, Cg, Stop};
-use ruttice::{norm_sqr, Boundary, Field, Gauge, Lattice, LinearFn, Spinor, Vector, C64, ND};
+use ruttice::{norm_sqr, Boundary, Field, Gauge, Lattice, LinearFn, NDim, Spinor, Vector, C64};
 use std::sync::Arc;
 
 type V = Field<f64, Spinor>;
 
-const ANTIPERIODIC: [Boundary; ND] = [Boundary::Antiperiodic; ND];
+const ANTIPERIODIC: [Boundary; NDim] = [Boundary::Antiperiodic; NDim];
 
 fn wilson(lat: &Arc<Lattice>, u: &Field<f64, Gauge>) -> Wilson<f64> {
     let mut op = Wilson::new(
@@ -33,7 +33,12 @@ fn wilson(lat: &Arc<Lattice>, u: &Field<f64, Gauge>) -> Wilson<f64> {
 
 /// All twelve columns of the propagator from one point, by an even-odd preconditioned
 /// CGNE solve. Returns the propagator and the worst full-system residual over the columns.
-fn propagator(op: &Wilson<f64>, lat: &Arc<Lattice>, position: [usize; ND], stop: Stop) -> (V, f64) {
+fn propagator(
+    op: &Wilson<f64>,
+    lat: &Arc<Lattice>,
+    position: [usize; NDim],
+    stop: Stop,
+) -> (V, f64) {
     let b = point_source::<f64>(lat, position);
     let mut s = b.zeros_like();
     solve_even_odd(

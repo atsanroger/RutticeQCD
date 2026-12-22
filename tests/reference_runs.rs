@@ -20,14 +20,14 @@ use ruttice::measure::{
 };
 use ruttice::solver::{solve_cgne, Cg, Stop};
 use ruttice::{
-    fill, norm_sqr, Boundary, Field, Gauge, Lattice, Spinor, Stencil, Storage, Vector, C64, ND,
+    fill, norm_sqr, Boundary, Field, Gauge, Lattice, NDim, Spinor, Stencil, Storage, Vector, C64,
 };
 use std::sync::Arc;
 
 type V = Field<f64, Spinor>;
 
-const ANTIPERIODIC: [Boundary; ND] = [Boundary::Antiperiodic; ND];
-const TIME_ANTIPERIODIC: [Boundary; ND] = [
+const ANTIPERIODIC: [Boundary; NDim] = [Boundary::Antiperiodic; NDim];
+const TIME_ANTIPERIODIC: [Boundary; NDim] = [
     Boundary::Periodic,
     Boundary::Periodic,
     Boundary::Periodic,
@@ -142,7 +142,7 @@ fn test_ref_wilson_meson_channels() {
         },
     );
     op.set_gauge(&u).unwrap();
-    let s = propagator(&op, &point_source::<f64>(&lat, [0; ND]));
+    let s = propagator(&op, &point_source::<f64>(&lat, [0; NDim]));
     let n = compare(include_str!("data/bridge_spectrum_wilson.txt"), &[&s]);
     assert_eq!(n, 13 * 8);
 }
@@ -199,7 +199,7 @@ fn test_ref_clover_mesons_with_momentum() {
                 &source,
                 &Dirac::GAMMA5,
                 n,
-                [0; ND],
+                [0; NDim],
             );
             cache = Some((key.clone(), c));
         }
@@ -247,7 +247,8 @@ fn test_ref_clover_proton() {
     let mut worst = 0.0f64;
     for flavors in ["12", "11"] {
         let flavor = |i: usize| props[flavors.as_bytes()[i] as usize - b'1' as usize];
-        let proton = |g| proton_correlator::<Dirac, f64>(flavor(0), flavor(1), g, [0; 3], [0; ND]);
+        let proton =
+            |g| proton_correlator::<Dirac, f64>(flavor(0), flavor(1), g, [0; 3], [0; NDim]);
         let (unity, gamma4) = (proton(&identity), proton(&Dirac::GAMMA[3]));
         for f in rows.iter().filter(|f| f[0] == flavors) {
             let t: usize = f[2].parse().unwrap();
@@ -288,7 +289,7 @@ fn clover_two_flavors(lat: &Arc<Lattice>, u: &Field<f64, Gauge>) -> (V, V) {
             },
         );
         op.set_gauge(u).unwrap();
-        propagator(&op, &exponential_source::<f64>(lat, [0; ND], slope, 2.0))
+        propagator(&op, &exponential_source::<f64>(lat, [0; NDim], slope, 2.0))
     };
     (solve(0.12, 0.25), solve(0.115, 0.5))
 }
@@ -300,7 +301,7 @@ fn clover_two_flavors(lat: &Arc<Lattice>, u: &Field<f64, Gauge>) -> (V, V) {
 fn test_ref_clover_two_flavors_coulomb_gauge() {
     let lat = Lattice::single_node([4, 4, 4, 8]);
     let Some(mut u) = gauge(&lat) else { return };
-    let st = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+    let st = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
     let before = plaquette(&u, &st);
     let report = fix_coulomb(&mut u, &CoulombParams::default()).unwrap();
     // Bridge++ printed "converged at iter = 120" and a plaquette change of 4.9e-15.

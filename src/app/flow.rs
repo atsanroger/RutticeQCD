@@ -18,7 +18,7 @@
 use crate::gauge::flow::{flow_to_t0, AtT0, WilsonFlow, T0_LEVEL};
 use crate::gauge::plaquette;
 use crate::numerics::{gamma_method, GammaFailure};
-use crate::{Boundary, Comm, Lattice, Stencil, ND};
+use crate::{Boundary, Comm, Lattice, NDim, Stencil};
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
@@ -66,14 +66,14 @@ pub fn flow_measure(args: &[String], comm: Arc<dyn Comm>, out: &mut dyn Write) -
     if positional.len() < 6 || step.is_nan() || step <= 0.0 {
         return usage(out);
     }
-    let mut size = [0usize; ND];
-    for (mu, a) in positional[..ND].iter().enumerate() {
+    let mut size = [0usize; NDim];
+    for (mu, a) in positional[..NDim].iter().enumerate() {
         match a.parse() {
             Ok(l) if l > 0 => size[mu] = l,
             _ => return usage(out),
         }
     }
-    let Some(format) = super::gauge_format_named(&positional[ND]) else {
+    let Some(format) = super::gauge_format_named(&positional[NDim]) else {
         return usage(out);
     };
     let reader = match super::gauge_file(format) {
@@ -103,7 +103,7 @@ pub fn flow_measure(args: &[String], comm: Arc<dyn Comm>, out: &mut dyn Write) -
     );
     let mut code = 0;
     let mut found: Vec<AtT0> = Vec::new();
-    for (i, file) in positional[ND + 1..].iter().enumerate() {
+    for (i, file) in positional[NDim + 1..].iter().enumerate() {
         match measure_one(&lat, &*reader, Path::new(file), &flow, t_max) {
             Ok((plaq, at)) => {
                 let _ = writeln!(out, "{file}  {plaq:.15}  {}", t0_columns(at.as_ref()));
@@ -191,6 +191,6 @@ fn measure_one(
     t_max: f64,
 ) -> Result<(f64, Option<AtT0>), crate::io::IoError> {
     let mut u = reader.read(file, lat)?;
-    let plaq = plaquette(&u, &Stencil::nearest(lat, [Boundary::Periodic; ND]));
+    let plaq = plaquette(&u, &Stencil::nearest(lat, [Boundary::Periodic; NDim]));
     Ok((plaq, flow_to_t0(&mut u, flow, t_max)))
 }

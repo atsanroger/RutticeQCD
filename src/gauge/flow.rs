@@ -7,7 +7,7 @@ use super::smearing::traceless_antihermitian;
 use super::{plaquette, PLANES};
 use crate::hmc::{exp_update, PlaquetteAction};
 use crate::kernel::ColorMatrix;
-use crate::{reduce_sites, Boundary, Field, Gauge, Stencil, Vector, ND};
+use crate::{reduce_sites, Boundary, Field, Gauge, NDim, Stencil, Vector};
 
 /// The Wilson flow ∂_t V = Z(V) V, Z the force of the plaquette action at β = N_c (Bridge++
 /// fixes β so in `GradientFlow`), integrated by Lüscher's third-order Runge-Kutta scheme; the
@@ -89,7 +89,7 @@ pub fn flow_to_t0(u: &mut Field<f64, Gauge>, flow: &WilsonFlow, t_max: f64) -> O
 
 /// E = 36 (1 − ⟨plaquette⟩), the energy density from the plaquette (Bridge++ `E_plaq`).
 pub fn energy_density_plaq(u: &Field<f64, Gauge>) -> f64 {
-    let st = Stencil::nearest(u.lattice(), [Boundary::Periodic; ND]);
+    let st = Stencil::nearest(u.lattice(), [Boundary::Periodic; NDim]);
     36.0 * (1.0 - plaquette(u, &st))
 }
 
@@ -219,11 +219,11 @@ mod tests {
     fn clover_loops_close() {
         for rect in [false, true] {
             for path in clover_loops(1, 3, rect) {
-                let mut pos = [0i64; ND];
+                let mut pos = [0i64; NDim];
                 for (mu, f) in &path {
                     pos[*mu] += if *f { 1 } else { -1 };
                 }
-                assert_eq!(pos, [0; ND], "{path:?}");
+                assert_eq!(pos, [0; NDim], "{path:?}");
             }
         }
     }

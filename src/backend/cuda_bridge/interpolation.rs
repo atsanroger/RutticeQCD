@@ -98,10 +98,10 @@ pub struct DeviceBasis {
     pub(super) coarse_sites: usize,
     block_volume: usize,
     /// Sites of an aggregate in every direction.
-    pub(super) block: [i32; ND],
+    pub(super) block: [i32; NDim],
     /// The coarse lattice.
     pub(super) coarse: Arc<Lattice>,
-    dims: [i32; ND],
+    dims: [i32; NDim],
     /// γ5 of the fold and whether P is in half precision.
     fold: FoldSpec,
     /// P_v, the basis of the Pauli-Villars factor, when the basis is split; this one is then
@@ -581,7 +581,7 @@ impl DeviceBasis {
         faces: &AggregateFaces<T>,
         neighbor: usize,
     ) {
-        assert!(Arc::ptr_eq(&self.lat, &faces.lat) && faces.ls == self.ls && neighbor < 2 * ND);
+        assert!(Arc::ptr_eq(&self.lat, &faces.lat) && faces.ls == self.ls && neighbor < 2 * NDim);
         assert!((coarse.sites, coarse.dim) == (self.coarse_sites, 2 * self.n));
         assert_eq!(coarse.vectors, faces.vectors, "another number of vectors");
         let len = faces.offsets[neighbor + 1] - faces.offsets[neighbor];

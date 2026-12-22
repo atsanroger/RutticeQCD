@@ -16,7 +16,7 @@ fn device(e: CudaError) -> CliError {
 
 /// The boundaries the kernels take; on several processes, even local extents (the faces of
 /// the hops are cut on the sites of one parity).
-fn check_boundary(lat: &Lattice, boundary: &[Boundary; ND]) -> Result<(), CliError> {
+fn check_boundary(lat: &Lattice, boundary: &[Boundary; NDim]) -> Result<(), CliError> {
     if lat.comm.size() > 1 && lat.local.iter().any(|l| l % 2 != 0) {
         return invalid(format!(
             "Main.backend cuda_bridge on several processes: the local lattice {:?} must have even extents",

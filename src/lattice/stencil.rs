@@ -3,7 +3,7 @@ use crate::field::storage::Storage;
 use crate::field::{Aos, Cpu, Field, Kind, Sites};
 use crate::lattice::even_odd::{EvenOddIndex, Parity};
 use crate::lattice::for_sites::for_sites;
-use crate::lattice::{Lattice, ND};
+use crate::lattice::{Lattice, NDim};
 
 /// Boundary condition in one direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,7 +49,7 @@ pub struct Stencil {
     num_sites: usize,
     neighbor_sites: Vec<u32>,
     flags: Vec<u8>,
-    boundary: [Boundary; ND],
+    boundary: [Boundary; NDim],
     /// Rank on the other side of each face.
     neighbor_rank: [usize; FACES],
     /// Whether leaving through each face crosses the boundary of the global lattice.
@@ -65,19 +65,19 @@ impl Stencil {
     pub fn neighbor(mu: usize, dir: Direction) -> usize {
         match dir {
             Direction::Forward => mu,
-            Direction::Backward => ND + mu,
+            Direction::Backward => NDim + mu,
         }
     }
 
     /// All sites of the lattice; neighbors are full-lattice indices.
-    pub fn nearest(lat: &Lattice, boundary: [Boundary; ND]) -> Self {
+    pub fn nearest(lat: &Lattice, boundary: [Boundary; NDim]) -> Self {
         Self::build(lat, boundary, 0..lat.num_sites(), Some)
     }
 
     /// The sites of one parity; neighbors are indices within the opposite parity.
     pub(crate) fn nearest_parity(
         lat: &Lattice,
-        boundary: [Boundary; ND],
+        boundary: [Boundary; NDim],
         index: &EvenOddIndex,
         parity: Parity,
     ) -> Self {
@@ -93,13 +93,13 @@ impl Stencil {
     /// `None` if that field does not live on the site; it must increase with the site.
     fn build(
         lat: &Lattice,
-        boundary: [Boundary; ND],
+        boundary: [Boundary; NDim],
         sites: impl ExactSizeIterator<Item = usize>,
         input_index: impl Fn(usize) -> Option<usize>,
     ) -> Self {
         assert!(lat.num_sites() <= u32::MAX as usize);
         let neighbors =
-            (0..ND).flat_map(|mu| [(mu, Direction::Forward), (mu, Direction::Backward)]);
+            (0..NDim).flat_map(|mu| [(mu, Direction::Forward), (mu, Direction::Backward)]);
         let exchanged = |mu: usize| lat.grid[mu] > 1;
         let at_global_boundary: [bool; FACES] = {
             let mut at = [false; FACES];
@@ -162,9 +162,9 @@ impl Stencil {
             boundary,
             neighbor_rank: {
                 let mut rank = [lat.comm.rank(); FACES];
-                for mu in 0..ND {
+                for mu in 0..NDim {
                     rank[mu] = lat.neighbor_rank(mu, Direction::Forward);
-                    rank[ND + mu] = lat.neighbor_rank(mu, Direction::Backward);
+                    rank[NDim + mu] = lat.neighbor_rank(mu, Direction::Backward);
                 }
                 rank
             },
@@ -291,9 +291,9 @@ mod tests {
     #[test]
     fn forward_then_backward_returns() {
         let lat = Lattice::single_node([4, 2, 6, 8]);
-        let st = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+        let st = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
         for s in 0..lat.num_sites() {
-            for mu in 0..ND {
+            for mu in 0..NDim {
                 let Source::Local { site: f, .. } = st.source(s, mu, Direction::Forward) else {
                     panic!()
                 };
@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn wrap_flag_and_dirichlet() {
         let lat = Lattice::single_node([4, 4, 4, 8]);
-        let mut bc = [Boundary::Periodic; ND];
+        let mut bc = [Boundary::Periodic; NDim];
         bc[3] = Boundary::Dirichlet;
         let st = Stencil::nearest(&lat, bc);
         let last_x = lat.site([3, 1, 2, 5]);
@@ -340,7 +340,7 @@ mod tests {
     fn parity_stencil_agrees_with_the_full_one() {
         let lat = Lattice::single_node([4, 2, 6, 4]);
         let index = EvenOddIndex::new(&lat);
-        let mut bc = [Boundary::Antiperiodic; ND];
+        let mut bc = [Boundary::Antiperiodic; NDim];
         bc[1] = Boundary::Dirichlet;
         let full = Stencil::nearest(&lat, bc);
         for parity in [Parity::Even, Parity::Odd] {
@@ -348,7 +348,7 @@ mod tests {
             assert_eq!(half.num_sites(), lat.num_sites() / 2);
             for h in 0..half.num_sites() {
                 let site = index.full_site(parity, h);
-                for mu in 0..ND {
+                for mu in 0..NDim {
                     for dir in [Direction::Forward, Direction::Backward] {
                         let want = match full.source(site, mu, dir) {
                             Source::Local { site: n, wrapped } => {
@@ -368,14 +368,14 @@ mod tests {
     #[test]
     fn shift_moves_sites_and_round_trips() {
         let lat = Lattice::single_node([4, 2, 6, 4]);
-        let st = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+        let st = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
         let mut a = Field::<f64, Gauge>::gauge(&lat);
         for (i, x) in a.as_mut_slice().iter_mut().enumerate() {
             *x = i as f64;
         }
         let mut b = Field::<f64, Gauge>::gauge(&lat);
         let mut c = Field::<f64, Gauge>::gauge(&lat);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             shift(&mut b, &a, &st, mu, Direction::Forward);
             let x = [1, 1, 5, 3];
             let mut y = x;

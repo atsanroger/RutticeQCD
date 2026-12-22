@@ -26,7 +26,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         };
         let MdwfParams { m5, b, c, .. } = self.params;
         let height = 4.0 - m5;
-        let plain = (false, false);
+        let plain = Combine::PLAIN;
         match variant {
             // D ψ = ψ + Y ψ + W (b ψ - c Y ψ)
             Variant::D | Variant::Gamma5D => {
@@ -37,7 +37,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
                     // Γ5 goes on last, so it needs D ψ whole before it is reflected.
                     let d = scratch(d, inp);
                     self.combine(d, &[(inp, 1.0, 1.0), (v, height, 0.0)], plain, mass);
-                    self.combine(out, &[(d, 1.0, 0.0)], (false, true), mass);
+                    self.combine(out, &[(d, 1.0, 0.0)], Combine::GAMMA5, mass);
                 } else {
                     self.combine(out, &[(inp, 1.0, 1.0), (v, height, 0.0)], plain, mass);
                 }
@@ -49,10 +49,10 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
                 let terms = [(inp, 1.0, 1.0), (&*v, height * b, -height * c)];
                 if self.has_alpha() {
                     let d = scratch(d, inp);
-                    self.combine(d, &terms, (true, false), mass);
+                    self.combine(d, &terms, Combine::Y_DAGGER, mass);
                     self.mult_q(out, d, false);
                 } else {
-                    self.combine(out, &terms, (true, false), mass);
+                    self.combine(out, &terms, Combine::Y_DAGGER, mass);
                 }
             }
         }
@@ -201,7 +201,7 @@ impl<T: Storage, G: GammaRepre> HopTerms<Field<T, Spinor>> for Mdwf<T, G> {
         out: &mut Field<T, Spinor>,
         inp: &Field<T, Spinor>,
     ) {
-        self.combine(out, &[(inp, 1.0, 0.0)], (false, true), self.params.mass);
+        self.combine(out, &[(inp, 1.0, 0.0)], Combine::GAMMA5, self.params.mass);
     }
 
     fn hop_coefficient(&self) -> f64 {
@@ -221,7 +221,7 @@ impl<T: Storage, G: GammaRepre> HopTerms<Field<T, Spinor>> for Mdwf<T, G> {
     ) {
         let MdwfWork { wilson, fields } = work;
         let w = self.before_kernel(fields, inp);
-        for mu in 0..crate::ND {
+        for mu in 0..crate::NDim {
             for dir in [crate::Direction::Forward, crate::Direction::Backward] {
                 out.set_zero();
                 let keep = |x: usize| wanted(mu, dir, x);
@@ -264,9 +264,9 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         if self.has_alpha() {
             let qf = scratch(qf, inp);
             self.mult_q(qf, inp, false);
-            self.combine(w, &[(&*qf, b, -c)], (false, false), mass);
+            self.combine(w, &[(&*qf, b, -c)], Combine::PLAIN, mass);
         } else {
-            self.combine(w, &[(inp, b, -c)], (false, false), mass);
+            self.combine(w, &[(inp, b, -c)], Combine::PLAIN, mass);
         }
         w
     }

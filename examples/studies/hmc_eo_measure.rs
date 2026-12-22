@@ -7,7 +7,7 @@ use ruttice::hmc::{
     Hmc, Links, MdAction, Mseries, RectangleAction, Scheme, Term, TwoFlavor, TwoFlavorEo,
 };
 use ruttice::solver::Stop;
-use ruttice::{Boundary, Field, Gauge, Lattice, ND};
+use ruttice::{Boundary, Field, Gauge, Lattice, NDim};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -34,12 +34,12 @@ fn main() {
     let path = std::env::args().nth(1).expect("conf_04040408.txt");
     let small = Lattice::single_node([4, 4, 4, 8]);
     let u4 = ruttice::io::read_bridge_text(std::path::Path::new(&path), &small).unwrap();
-    let lat = Lattice::single_node([8; ND]);
+    let lat = Lattice::single_node([8; NDim]);
     let mut u0 = Field::<f64, Gauge>::gauge(&lat);
     for site in 0..lat.num_sites() {
         let (x, y, z, t) = (site % 8, (site / 8) % 8, (site / 64) % 8, site / 512);
         let from = x % 4 + 4 * (y % 4 + 4 * (z % 4 + 4 * t));
-        for mu in 0..ND {
+        for mu in 0..NDim {
             set_link(&mut u0, mu, site, &link(&u4, mu, from));
         }
     }

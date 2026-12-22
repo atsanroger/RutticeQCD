@@ -45,4 +45,4 @@ pub use lattice::for_sites::{min_sites_per_task, reduce_sites, stream_min_bytes}
 pub use lattice::parts::{assemble, local_part};
 pub(crate) use lattice::pool::schedule;
 pub use lattice::stencil::{shift, Boundary, Direction, Source, Stencil};
-pub use lattice::{Lattice, ND};
+pub use lattice::{Lattice, NDim};

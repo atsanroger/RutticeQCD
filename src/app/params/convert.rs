@@ -296,7 +296,7 @@ impl Params {
         self.main.check_cuda_bridge(dwf)?;
         let grid = self.main.grid_size;
         if dwf
-            && grid != [1; ND]
+            && grid != [1; NDim]
             && self.solver.preconditioner_type == PreconditionerType::Multigrid
         {
             if let Some(mg) = &self.multigrid {
@@ -512,7 +512,7 @@ impl Params {
             .map(|q| quark(&q.fopr, &q.source));
         Config {
             lattice: self.main.lattice_size,
-            process_grid: (self.main.grid_size != [1; ND]).then_some(self.main.grid_size),
+            process_grid: (self.main.grid_size != [1; NDim]).then_some(self.main.grid_size),
             gauge: GaugeConfig {
                 file: self.gauge.config_filename_input.clone(),
                 format: GaugeFormat::from(self.gauge.gauge_config_type_input),
@@ -700,9 +700,9 @@ impl MultigridBlock {
     }
 
     /// The block divides `lattice` and each level below the coarse lattice the one above.
-    fn check_levels(&self, at: &str, lattice: [usize; ND]) -> Result<(), CliError> {
+    fn check_levels(&self, at: &str, lattice: [usize; NDim]) -> Result<(), CliError> {
         let block = self.level1.block_size;
-        if (0..ND).any(|mu| block[mu] == 0 || !lattice[mu].is_multiple_of(block[mu])) {
+        if (0..NDim).any(|mu| block[mu] == 0 || !lattice[mu].is_multiple_of(block[mu])) {
             return Err(invalid(format!(
                 "{at}.MultiGrid_Level1.block_size {block:?} must divide the lattice {lattice:?}"
             )));
@@ -717,7 +717,7 @@ impl MultigridBlock {
                 "{at}: MultiGrid_Level3 needs MultiGrid_Level2, and MultiGrid_Level4 needs MultiGrid_Level3"
             )));
         }
-        let mut ext: Vec<usize> = (0..ND).map(|mu| lattice[mu] / block[mu]).collect();
+        let mut ext: Vec<usize> = (0..NDim).map(|mu| lattice[mu] / block[mu]).collect();
         for (k, &sb) in levels.iter().enumerate() {
             if sb == 0 || ext.iter().any(|e| e % sb != 0) {
                 return Err(invalid(format!(
@@ -736,7 +736,7 @@ impl MultigridBlock {
     pub(crate) fn check_domain_wall(
         &self,
         at: &str,
-        lattice: [usize; ND],
+        lattice: [usize; NDim],
         normal: bool,
     ) -> Result<(), CliError> {
         if let Some(key) = self.unused_by_domain_wall().first() {
@@ -810,7 +810,7 @@ impl MultigridBlock {
         &self,
         at: &str,
         name: FermionType,
-        lattice: [usize; ND],
+        lattice: [usize; NDim],
         notes: &mut Vec<String>,
     ) -> Result<(), CliError> {
         if self.smoother.smoother_type == Some(SmootherType::Chebyshev) {

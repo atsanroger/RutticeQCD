@@ -6,7 +6,7 @@
 use super::{draw_momenta, exp_update, kinetic_energy, smeared_force, Mseries};
 use super::{PlaquetteAction, RectangleAction};
 use crate::gauge::{plaquette, GaugeSmearing};
-use crate::{Boundary, Field, Gauge, Lattice, Stencil, ND};
+use crate::{Boundary, Field, Gauge, Lattice, NDim, Stencil};
 use std::sync::Arc;
 
 /// A field of 3 × 3 complex matrices, one for each link.
@@ -72,7 +72,7 @@ impl LinkField for Field<f64, Gauge> {
         exp_update(eps, p, self, order);
     }
     fn plaquette(&self) -> f64 {
-        let st = Stencil::nearest(Field::lattice(self), [Boundary::Periodic; ND]);
+        let st = Stencil::nearest(Field::lattice(self), [Boundary::Periodic; NDim]);
         plaquette(self, &st)
     }
     fn draw_momenta(lat: &Arc<Lattice>, rng: &mut Mseries) -> Self {

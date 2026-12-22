@@ -27,8 +27,8 @@ use ruttice::solver::preconditioner::multigrid::{
 };
 use ruttice::solver::{Gcr, Solver, Stop};
 use ruttice::{
-    extract_parity, random_spinor, Aos, Boundary, Field, Half, Lattice, LinearFn, Parity, Spinor,
-    Vector, C64, ND,
+    extract_parity, random_spinor, Aos, Boundary, Field, Half, Lattice, LinearFn, NDim, Parity,
+    Spinor, Vector, C64,
 };
 use std::error::Error;
 use std::path::Path;
@@ -108,7 +108,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (y, _) = pv_eo_low_modes(&op, &pv, &lat, LowModeParams::default());
     let vectors = value("--vectors", y.num_vectors() as f64)? as usize;
     let mut y = y.select(&(0..vectors).collect::<Vec<_>>());
-    let agg = Aggregation::new(&lat, [block; ND]);
+    let agg = Aggregation::new(&lat, [block; NDim]);
     let basis = pv_eo_bootstrap(&op, &pv, &agg, &mut y, BootstrapParams::default())?;
     println!(
         "# {l}^3x{nt} {}; M5 {m5}, m {mass}, stout 0.1x3: {smear}; blocks {block}^4, {vectors} vectors (P in half precision); coarse solves BiCGStab on the exact adjoints to 1e-24 in double precision",

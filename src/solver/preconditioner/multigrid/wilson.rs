@@ -5,7 +5,7 @@ use super::{Aggregation, Basis, CoarseOp, MultigridError, Sap, SignedMultilevel}
 use crate::fermion::{Bound, HopTerms, Variant};
 use crate::kernel::Number;
 use crate::solver::{BiCgStab, Fgmres, Solve, Solver, Stop};
-use crate::{Coarse, ConvertFrom, Field, Lattice, LinearFn, Spinor, Storage, Vector, C64, ND};
+use crate::{Coarse, ConvertFrom, Field, Lattice, LinearFn, NDim, Spinor, Storage, Vector, C64};
 use std::cell::{Cell, Ref, RefCell};
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use std::sync::Arc;
 pub struct MultigridParams {
     /// Size of the blocks: the aggregates of the coarse lattice and the blocks of the
     /// smoother.
-    pub block: [usize; ND],
+    pub block: [usize; NDim],
     /// Test vectors; the coarse lattice carries twice as many components per site.
     pub num_test_vectors: usize,
     /// Inverse iterations that improve the test vectors after the initial smoothing.
@@ -67,7 +67,7 @@ impl MultigridParams {
     /// The parameters of the Bridge++ test `test_alt_Multigrid.yaml`, with the given block
     /// size: 16 test vectors, 4 setup iterations, coarse solves to |r|²/|b|² < 2e-3 in at
     /// most 200 iterations, 4 SAP cycles with 6 minimal-residual steps per block.
-    pub fn bridge(block: [usize; ND]) -> Self {
+    pub fn bridge(block: [usize; NDim]) -> Self {
         Self {
             block,
             num_test_vectors: 16,

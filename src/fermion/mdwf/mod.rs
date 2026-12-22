@@ -33,12 +33,13 @@ use super::{
     Variant, Wilson, WilsonLayout, WilsonOp, WilsonParams, WilsonWork,
 };
 use crate::kernel::{
-    Cplx, Dirac, GammaRepre, Lane, LaneOf, Number, Spinor as SiteSpinor, NC, NS, SPINOR_REALS,
+    Cplx, Dirac, GammaRepre, Lane, LaneOf, NColor, NSpin, Number, Spinor as SiteSpinor,
+    SPINOR_REALS,
 };
 use crate::{
     extract_parity, fit, for_sites, insert_parity, Aos, Aosoa, Boundary, EvenOddIndex, Field,
-    Gauge, Half, Lattice, Layout, Lexical, LinearFn, LinearOp, Parity, Sites, Spinor, Storage,
-    Vector, C64, ND,
+    Gauge, Half, Lattice, Layout, Lexical, LinearFn, LinearOp, NDim, Parity, Sites, Spinor,
+    Storage, Vector, C64,
 };
 use std::sync::Arc;
 
@@ -53,7 +54,7 @@ pub struct MdwfParams {
     /// Möbius coefficients; (1, 0) is Shamir's operator.
     pub b: f64,
     pub c: f64,
-    pub boundary: [Boundary; ND],
+    pub boundary: [Boundary; NDim],
 }
 
 impl MdwfParams {
@@ -240,9 +241,9 @@ where
         let lanes = reals.as_chunks::<W>().0;
         let at = |k: usize| Lane::from_array(lanes[k].map(Storage::load));
         let mut p = SiteSpinor::zero();
-        for a in 0..NS {
-            for c in 0..NC {
-                let k = 2 * (c + NC * a);
+        for a in 0..NSpin {
+            for c in 0..NColor {
+                let k = 2 * (c + NColor * a);
                 p.0[a][c] = Cplx::new(at(k), at(k + 1));
             }
         }
@@ -251,9 +252,9 @@ where
     #[inline(always)]
     fn store(p: &SiteSpinor<Self::Num>, reals: &mut [T]) {
         let lanes = reals.as_chunks_mut::<W>().0;
-        for a in 0..NS {
-            for c in 0..NC {
-                let k = 2 * (c + NC * a);
+        for a in 0..NSpin {
+            for c in 0..NColor {
+                let k = 2 * (c + NColor * a);
                 lanes[k] = p.0[a][c].re.to_array().map(T::store);
                 lanes[k + 1] = p.0[a][c].im.to_array().map(T::store);
             }
@@ -399,9 +400,9 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         &self.params
     }
 
-    /// The count Bridge++ uses for its domain-wall operator, `(464 Nc + 240) Ls`.
+    /// The count Bridge++ uses for its domain-wall operator, `(464 NColor + 240) Ls`.
     pub fn flops_per_site(&self) -> usize {
-        (464 * crate::kernel::NC + 240) * self.params.ls
+        (464 * crate::kernel::NColor + 240) * self.params.ls
     }
 
     /// Neff's form D^(α) = D Q (see the top of the file); 1 is the plain operator.
@@ -429,9 +430,9 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
 #[inline(always)]
 fn load<T: Storage>(reals: &[T]) -> SiteSpinor<T::Compute> {
     let mut p = SiteSpinor::zero();
-    for a in 0..crate::kernel::NS {
-        for c in 0..NC {
-            let k = 2 * (c + NC * a);
+    for a in 0..crate::kernel::NSpin {
+        for c in 0..NColor {
+            let k = 2 * (c + NColor * a);
             p.0[a][c] = crate::kernel::Cplx::new(reals[k].load(), reals[k + 1].load());
         }
     }
@@ -440,9 +441,9 @@ fn load<T: Storage>(reals: &[T]) -> SiteSpinor<T::Compute> {
 
 #[inline(always)]
 fn store<T: Storage>(p: &SiteSpinor<T::Compute>, reals: &mut [T]) {
-    for a in 0..crate::kernel::NS {
-        for c in 0..NC {
-            let k = 2 * (c + NC * a);
+    for a in 0..crate::kernel::NSpin {
+        for c in 0..NColor {
+            let k = 2 * (c + NColor * a);
             reals[k] = T::store(p.0[a][c].re);
             reals[k + 1] = T::store(p.0[a][c].im);
         }
@@ -465,6 +466,7 @@ mod even_odd;
 mod lexical;
 mod quark_4d;
 mod site;
+use site::Combine;
 
 pub use even_odd::{MdwfHalfWork, PvEvenOdd};
 pub use lexical::{MdwfAt, PvPreconditioned, SiteInverse};

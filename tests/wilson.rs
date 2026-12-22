@@ -10,14 +10,14 @@ use ruttice::gauge::set_unit;
 use ruttice::gauge::{random_gauge, random_su3};
 use ruttice::io::read_bridge_text;
 use ruttice::kernel::{Cplx, Dirac, GammaRepre, Spinor as SiteSpinor, SPINOR_REALS};
-use ruttice::{dot, fill, norm_sqr, Boundary, Field, Gauge, Lattice, Spinor, ND};
+use ruttice::{dot, fill, norm_sqr, Boundary, Field, Gauge, Lattice, NDim, Spinor};
 use ruttice::{random_spinor, TestRng};
 use std::sync::Arc;
 
-const PERIODIC: [Boundary; ND] = [Boundary::Periodic; ND];
-const ANTIPERIODIC: [Boundary; ND] = [Boundary::Antiperiodic; ND];
+const PERIODIC: [Boundary; NDim] = [Boundary::Periodic; NDim];
+const ANTIPERIODIC: [Boundary; NDim] = [Boundary::Antiperiodic; NDim];
 /// One of each kind, to exercise every branch of the boundary handling.
-const MIXED: [Boundary; ND] = [
+const MIXED: [Boundary; NDim] = [
     Boundary::Phase(0.6, 0.8),
     Boundary::Periodic,
     Boundary::Dirichlet,
@@ -27,7 +27,7 @@ const MIXED: [Boundary; ND] = [
 fn wilson(
     lat: &Arc<Lattice>,
     kappa: f64,
-    boundary: [Boundary; ND],
+    boundary: [Boundary; NDim],
     u: &Field<f64, Gauge>,
 ) -> Wilson<f64> {
     let mut op = Wilson::new(lat, WilsonParams { kappa, boundary });
@@ -83,7 +83,7 @@ fn test_wilson_free_field_plane_wave() {
     let op = wilson(&lat, kappa, PERIODIC, &u);
 
     let n = [1.0, 2.0, 0.0, 3.0];
-    let p: [f64; ND] =
+    let p: [f64; NDim] =
         core::array::from_fn(|mu| 2.0 * std::f64::consts::PI * n[mu] / dims[mu] as f64);
     let mut rng = TestRng::new(3);
     let chi_reals: [f64; SPINOR_REALS] = core::array::from_fn(|_| rng.uniform());
@@ -98,13 +98,13 @@ fn test_wilson_free_field_plane_wave() {
     let mut want = Field::<f64, Spinor>::spinor(&lat, 1);
     for site in 0..lat.num_sites() {
         let x = lat.coords(site);
-        let phase: f64 = (0..ND).map(|mu| p[mu] * x[mu] as f64).sum();
+        let phase: f64 = (0..NDim).map(|mu| p[mu] * x[mu] as f64).sum();
         let wave = scaled(&chi, Cplx::new(phase.cos(), phase.sin()));
         wave.write_reals(psi.site_mut(0, site));
 
         let cos_sum: f64 = p.iter().map(|q| q.cos()).sum();
         let mut d = scaled(&wave, Cplx::new(1.0 - 2.0 * kappa * cos_sum, 0.0));
-        for mu in 0..ND {
+        for mu in 0..NDim {
             let g = Dirac::GAMMA[mu].apply(&wave);
             d = d.add(&scaled(&g, Cplx::new(0.0, 2.0 * kappa * p[mu].sin())));
         }
@@ -184,7 +184,7 @@ fn test_wilson_fused_kernel_equals_sum_of_hop_terms() {
         let mut work = op.work();
 
         let mut hops = Field::<f64, Spinor>::spinor(&lat, 2);
-        for mu in 0..ND {
+        for mu in 0..NDim {
             op.hop_forward(&mut work, mu, &mut hops, &psi);
             op.hop_backward(&mut work, mu, &mut hops, &psi);
         }

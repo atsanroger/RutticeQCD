@@ -15,7 +15,7 @@ use ruttice::gauge::random_gauge;
 use ruttice::kernel::{Dirac, LaneOf};
 use ruttice::{
     extract_parity, random_spinor, Aos, Aosoa, Boundary, ConvertFrom, Field, Gauge, Half, Lattice,
-    Layout, Lexical, LinearFn, Parity, Spinor, Vector, ND,
+    Layout, Lexical, LinearFn, NDim, Parity, Spinor, Vector,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -129,7 +129,7 @@ fn main() {
     let l = args.first().copied().unwrap_or(12);
     let ls = args.get(1).copied().unwrap_or(8);
     let nv = args.get(2).copied().unwrap_or(1);
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let u = random_gauge(&lat, 7);
     let flat = random_spinor(&lat, ls * nv, 8);
     let mut psi = Field::<f64, Spinor>::with_shape(&lat, 24, ls, nv, 1);

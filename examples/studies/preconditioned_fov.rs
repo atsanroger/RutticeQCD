@@ -26,8 +26,8 @@ use ruttice::solver::preconditioner::multigrid::{
     PvEoCycle, PvEoParams,
 };
 use ruttice::{
-    extract_parity, random_spinor, Boundary, Field, Half, Lattice, LinearFn, Parity, Spinor,
-    Vector, C64, ND,
+    extract_parity, random_spinor, Boundary, Field, Half, Lattice, LinearFn, NDim, Parity, Spinor,
+    Vector, C64,
 };
 use std::error::Error;
 use std::path::Path;
@@ -132,7 +132,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let (y, _) = pv_eo_low_modes(&op, &pv, &lat, LowModeParams::default());
     let mut y = y.select(&(0..vectors).collect::<Vec<_>>());
-    let agg = Aggregation::new(&lat, [block; ND]);
+    let agg = Aggregation::new(&lat, [block; NDim]);
     let basis = pv_eo_bootstrap(
         &op,
         &pv,

@@ -139,7 +139,7 @@ pub trait HopTerms<V>: FermionOp<V> {
     {
         // Every site: what is wanted is there.
         let _ = wanted;
-        for mu in 0..crate::ND {
+        for mu in 0..crate::NDim {
             for dir in [crate::Direction::Forward, crate::Direction::Backward] {
                 out.set_zero();
                 match dir {

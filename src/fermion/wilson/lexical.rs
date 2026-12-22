@@ -9,9 +9,9 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> FermionOp<Field<T, Spinor>> for 
     type Work = WilsonWork<T>;
 
     /// The hopping term and the unit diagonal are counted as Bridge++ counts its Wilson operator in
-    /// the Dirac representation: `Nc Nd (4 + 6 (4 Nc + 2) + 2 (4 Nc + 1))`, 1368 for three colors.
+    /// the Dirac representation: `NColor NSpin (4 + 6 (4 NColor + 2) + 2 (4 NColor + 1))`, 1368 for three colors.
     fn flops_per_site(&self) -> usize {
-        NC * NS * (4 + 6 * (4 * NC + 2) + 2 * (4 * NC + 1)) + D::FLOPS_PER_SITE
+        NColor * NSpin * (4 + 6 * (4 * NColor + 2) + 2 * (4 * NColor + 1)) + D::FLOPS_PER_SITE
     }
 
     fn work(&self) -> WilsonWork<T> {
@@ -162,7 +162,7 @@ where
     }
 
     fn flops_per_site(&self) -> usize {
-        NC * NS * (4 + 6 * (4 * NC + 2) + 2 * (4 * NC + 1)) + D::FLOPS_PER_SITE
+        NColor * NSpin * (4 + 6 * (4 * NColor + 2) + 2 * (4 * NColor + 1)) + D::FLOPS_PER_SITE
     }
 
     fn set_gauge(&mut self, u: &Field<f64, Gauge>) -> Result<(), GaugeError> {
@@ -172,7 +172,7 @@ where
         let blocks = self.state.full.stencil.blocks();
         let num_blocks = blocks.num_blocks();
         // Filled by the threads of the pool, like the fields (`Cpu::alloc`).
-        let links = (0..ND * num_blocks)
+        let links = (0..NDim * num_blocks)
             .into_par_iter()
             .with_min_len(LINKS_PER_TASK)
             .map(|i| {

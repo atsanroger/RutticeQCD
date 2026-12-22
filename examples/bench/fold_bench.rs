@@ -25,14 +25,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     use ruttice::gauge::random_gauge;
     use ruttice::solver::preconditioner::multigrid::{random_even, Aggregation};
     use ruttice::{
-        random_spinor, Boundary, EvenOddIndex, Field, Lattice, Parity, Spinor, Vector, ND,
+        random_spinor, Boundary, EvenOddIndex, Field, Lattice, NDim, Parity, Spinor, Vector,
     };
     use std::time::Instant;
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize, d: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     let (l, ls, n, reps) = (arg(0, 24), arg(1, 8), arg(2, 20), arg(3, 50));
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let u = random_gauge(&lat, 7);
     let params = MdwfParams {
         ls,
@@ -53,7 +53,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     pv.set_gauge(&u)?;
     let index = EvenOddIndex::new(&lat);
     let y = DeviceSpinor::<f32>::from_host_half(&random_even(&lat, &index, ls, n, 11), &index)?;
-    let agg = Aggregation::new(&lat, [4; ND]);
+    let agg = Aggregation::new(&lat, [4; NDim]);
     let start = Instant::now();
     let basis = DeviceBasis::pv_eo(&d, &pv, &agg, &y, true)?;
     println!("P made in {:.2} s", start.elapsed().as_secs_f64());

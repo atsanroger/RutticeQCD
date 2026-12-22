@@ -13,7 +13,8 @@ use crate::fermion::{EoForm, EvenOdd, Mdwf, PvEvenOdd, SplitParity};
 use crate::kernel::GammaRepre;
 use crate::solver::{largest_magnitude, Convert};
 use crate::{
-    ConvertFrom, EvenOddIndex, Field, Half, Lattice, LinearFn, Parity, Spinor, Storage, Vector, ND,
+    ConvertFrom, EvenOddIndex, Field, Half, Lattice, LinearFn, NDim, Parity, Spinor, Storage,
+    Vector,
 };
 use std::cell::Cell;
 use std::error::Error;
@@ -51,7 +52,7 @@ impl CoarseLevels {
 #[derive(Clone, Copy, Debug)]
 pub struct MdwfMultigridSettings {
     /// Aggregates of the coarse lattice.
-    pub block: [usize; ND],
+    pub block: [usize; NDim],
     /// Test vectors kept (P has twice as many columns).
     pub test_vectors: usize,
     pub(crate) low_modes: LowModeParams,
@@ -75,14 +76,15 @@ impl MdwfMultigridSettings {
     /// Why these settings cannot run on several processes on the device, if they cannot: an
     /// aggregate, and a super-block of every level below, must lie within the local lattice
     /// `local` of a process.
-    pub(crate) fn refused_on_several(&self, local: [usize; ND]) -> Option<String> {
-        if (0..ND).any(|mu| !local[mu].is_multiple_of(self.block[mu])) {
+    pub(crate) fn refused_on_several(&self, local: [usize; NDim]) -> Option<String> {
+        if (0..NDim).any(|mu| !local[mu].is_multiple_of(self.block[mu])) {
             return Some(format!(
                 "MultiGrid_Level1.block_size {:?} must divide the local lattice {local:?} of a process",
                 self.block
             ));
         }
-        let mut extent: [usize; ND] = core::array::from_fn(|mu| local[mu] / self.block[mu].max(1));
+        let mut extent: [usize; NDim] =
+            core::array::from_fn(|mu| local[mu] / self.block[mu].max(1));
         for (l, &sb) in self.levels.super_blocks[..self.levels.count]
             .iter()
             .enumerate()
@@ -99,7 +101,7 @@ impl MdwfMultigridSettings {
     }
 
     /// The settings of `cycle`, the cycle in double precision, P in half precision and shared, no levels.
-    pub fn new(block: [usize; ND], test_vectors: usize, cycle: PvEoParams) -> Self {
+    pub fn new(block: [usize; NDim], test_vectors: usize, cycle: PvEoParams) -> Self {
         Self {
             block,
             test_vectors,

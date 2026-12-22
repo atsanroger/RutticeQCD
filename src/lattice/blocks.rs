@@ -2,25 +2,25 @@
 
 use super::even_odd::{EvenOddIndex, Parity};
 use super::stencil::{Boundary, Direction, Stencil};
-use super::{Lattice, ND};
+use super::{Lattice, NDim};
 use crate::comm::{ExchangeSpec, FACES};
 
 /// The division of a lattice into blocks of `lanes` sites.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blocks {
-    local: [usize; ND],
+    local: [usize; NDim],
     /// Sub-lattices per direction; the product is the number of lanes.
-    split: [usize; ND],
+    split: [usize; NDim],
     /// Extent of one sub-lattice, which is also the lattice of the blocks.
-    reduced: [usize; ND],
+    reduced: [usize; NDim],
     lanes: usize,
 }
 
-fn lex(x: [usize; ND], dims: [usize; ND]) -> usize {
+fn lex(x: [usize; NDim], dims: [usize; NDim]) -> usize {
     x[0] + dims[0] * (x[1] + dims[1] * (x[2] + dims[2] * x[3]))
 }
 
-fn unlex(mut i: usize, dims: [usize; ND]) -> [usize; ND] {
+fn unlex(mut i: usize, dims: [usize; NDim]) -> [usize; NDim] {
     core::array::from_fn(|d| {
         let x = i % dims[d];
         i /= dims[d];
@@ -32,14 +32,14 @@ impl Blocks {
     /// `lanes` must be a power of two. The directions are halved in turn, the last one
     /// first, skipping those whose extent is no longer even; `None` if the lattice cannot
     /// be cut into that many equal sub-lattices.
-    pub fn new(local: [usize; ND], lanes: usize) -> Option<Self> {
+    pub fn new(local: [usize; NDim], lanes: usize) -> Option<Self> {
         if !lanes.is_power_of_two() {
             return None;
         }
-        let (mut split, mut reduced, mut have) = ([1; ND], local, 1);
+        let (mut split, mut reduced, mut have) = ([1; NDim], local, 1);
         while have < lanes {
             let before = have;
-            for mu in (0..ND).rev() {
+            for mu in (0..NDim).rev() {
                 if have < lanes && reduced[mu].is_multiple_of(2) {
                     split[mu] *= 2;
                     reduced[mu] /= 2;
@@ -67,12 +67,12 @@ impl Blocks {
     }
 
     /// Sub-lattices per direction.
-    pub fn split(&self) -> [usize; ND] {
+    pub fn split(&self) -> [usize; NDim] {
         self.split
     }
 
     /// Extent of the lattice of blocks.
-    pub(crate) fn reduced(&self) -> [usize; ND] {
+    pub(crate) fn reduced(&self) -> [usize; NDim] {
         self.reduced
     }
 
@@ -148,7 +148,7 @@ const EDGE: u32 = 1 << 31;
 impl<const W: usize> BlockStencil<W> {
     /// All blocks; neighbors are numbered among all blocks. `None` if the lattice cannot
     /// be cut into W sub-lattices.
-    pub fn new(lat: &Lattice, boundary: [Boundary; ND]) -> Option<Self> {
+    pub fn new(lat: &Lattice, boundary: [Boundary; NDim]) -> Option<Self> {
         let blocks = Blocks::new(lat.local, W)?;
         let covered = 0..blocks.num_blocks();
         Some(Self::build(lat, boundary, blocks, covered, Some))
@@ -158,7 +158,7 @@ impl<const W: usize> BlockStencil<W> {
     /// is the even-odd decomposition of the lattice of blocks (`Blocks::even_odd_index`).
     pub(crate) fn new_parity(
         lat: &Lattice,
-        boundary: [Boundary; ND],
+        boundary: [Boundary; NDim],
         index: &EvenOddIndex,
         parity: Parity,
     ) -> Option<Self> {
@@ -175,7 +175,7 @@ impl<const W: usize> BlockStencil<W> {
     /// live on the block.
     fn build(
         lat: &Lattice,
-        boundary: [Boundary; ND],
+        boundary: [Boundary; NDim],
         blocks: Blocks,
         covered: impl ExactSizeIterator<Item = usize>,
         input_index: impl Fn(usize) -> Option<usize>,
@@ -185,8 +185,8 @@ impl<const W: usize> BlockStencil<W> {
         assert!(blocks.num_blocks() < EDGE as usize);
         let neighbors = |neighbor: usize| {
             let (mu, dir) = (
-                neighbor % ND,
-                if neighbor < ND {
+                neighbor % NDim,
+                if neighbor < NDim {
                     Direction::Forward
                 } else {
                     Direction::Backward
@@ -196,7 +196,7 @@ impl<const W: usize> BlockStencil<W> {
             (mu, dir)
         };
         // One step in a periodic box, and whether it wrapped around.
-        let step = |x: [usize; ND], mu: usize, dir: Direction, dims: [usize; ND]| {
+        let step = |x: [usize; NDim], mu: usize, dir: Direction, dims: [usize; NDim]| {
             let mut y = x;
             let wrapped = match dir {
                 Direction::Forward => {
@@ -259,7 +259,7 @@ impl<const W: usize> BlockStencil<W> {
         let exchanged = |mu: usize| lat.grid[mu] > 1;
         let mut send: [Vec<(u32, u32)>; FACES] = Default::default();
         let (mut received_at, mut received) = (Vec::new(), Vec::<[u32; W]>::new());
-        if (0..ND).any(exchanged) {
+        if (0..NDim).any(exchanged) {
             received_at = vec![NOT_RECEIVED; n * Stencil::NEIGHBORS];
             let mut arrived = [0u32; FACES];
             for site in 0..lat.num_sites() {
@@ -410,15 +410,15 @@ mod tests {
             Boundary::Antiperiodic,
         ];
         let sites = Stencil::nearest(&lat, boundary);
-        fn check<const W: usize>(lat: &Lattice, boundary: [Boundary; ND], sites: &Stencil) {
+        fn check<const W: usize>(lat: &Lattice, boundary: [Boundary; NDim], sites: &Stencil) {
             use crate::lattice::stencil::Source;
             let st = BlockStencil::<W>::new(lat, boundary).unwrap();
             let blocks = st.blocks();
             for block in 0..blocks.num_blocks() {
                 for neighbor in 0..Stencil::NEIGHBORS {
                     let (mu, dir) = (
-                        neighbor % ND,
-                        [Direction::Forward, Direction::Backward][neighbor / ND],
+                        neighbor % NDim,
+                        [Direction::Forward, Direction::Backward][neighbor / NDim],
                     );
                     let (to, edge) = st.source(block, neighbor);
                     for lane in 0..W {
@@ -482,7 +482,7 @@ mod tests {
         fn compare<const W: usize>(
             st: &BlockStencil<W>,
             sites: &Stencil,
-            boundary: [Boundary; ND],
+            boundary: [Boundary; NDim],
             out_site: &dyn Fn(usize, usize) -> usize,
             inp_site: &dyn Fn(usize, usize) -> usize,
             site_index: &dyn Fn(usize) -> usize,
@@ -492,8 +492,8 @@ mod tests {
             assert_eq!(st.exchange_spec(12), sites.exchange_spec(12));
             for neighbor in 0..Stencil::NEIGHBORS {
                 let (mu, dir) = (
-                    neighbor % ND,
-                    [Direction::Forward, Direction::Backward][neighbor / ND],
+                    neighbor % NDim,
+                    [Direction::Forward, Direction::Backward][neighbor / NDim],
                 );
                 assert_eq!(
                     st.sends_across_boundary(neighbor),
@@ -554,7 +554,7 @@ mod tests {
                 }
             }
         }
-        fn check<const W: usize>(lat: &Lattice, boundary: [Boundary; ND]) {
+        fn check<const W: usize>(lat: &Lattice, boundary: [Boundary; NDim]) {
             let blocks = Blocks::new(lat.local, W).unwrap();
             let st = BlockStencil::<W>::new(lat, boundary).unwrap();
             let sites = Stencil::nearest(lat, boundary);

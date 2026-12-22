@@ -157,8 +157,9 @@ impl<O: SingleOperator> SingleEven<O> {
         let mut k = SchurFactor::new(&self.op, EoForm::Left, like, &odd);
         match &self.neff {
             Some(n) => {
-                let q = |out: &mut O::Half, inp: &O::Half, inverse| n.mult_q(out, inp, inverse);
-                let mut a = AfterQ::new(&mut k, &q, like);
+                #[allow(non_snake_case)]
+                let Q = |out: &mut O::Half, inp: &O::Half, inverse| n.mult_q(out, inp, inverse);
+                let mut a = AfterQ::new(&mut k, &Q, like);
                 run(&mut Normal::new(&mut a, like))
             }
             None => run(&mut Normal::new(&mut k, like)),

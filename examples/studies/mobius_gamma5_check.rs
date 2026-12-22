@@ -14,7 +14,7 @@ use ruttice::fermion::{FermionOp, HopTerms, Mdwf, MdwfParams, Variant};
 use ruttice::gauge::smearing::{uniform, Stout};
 use ruttice::gauge::{GaugeSmearing, Smear};
 use ruttice::hmc::LinkField;
-use ruttice::{random_spinor, Boundary, Field, Lattice, Spinor, Vector, C64, ND};
+use ruttice::{random_spinor, Boundary, Field, Lattice, NDim, Spinor, Vector, C64};
 use std::error::Error;
 use std::path::Path;
 
@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let l: usize = args[0].parse()?;
     let (m5, mass): (f64, f64) = (args[3].parse()?, args[4].parse()?);
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let u = ruttice::app::read_gauge_named(&args[1], Path::new(&args[2]), &lat)?;
     let v = match args[5] == "1" {
         true => GaugeSmearing {

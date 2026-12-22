@@ -14,7 +14,7 @@ use ruttice::gauge::plaquette;
 use ruttice::io::read_bridge_text;
 use ruttice::measure::{pion_correlator, point_source, NUM_SOURCES};
 use ruttice::solver::{solve_cgne, Cg, Stop};
-use ruttice::{Boundary, Lattice, LinearFn, Stencil, Vector, C64, ND};
+use ruttice::{Boundary, Lattice, LinearFn, NDim, Stencil, Vector, C64};
 use std::error::Error;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -27,8 +27,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(USAGE.into());
     }
     let path = PathBuf::from(&args[0]);
-    let mut dims = [0usize; ND];
-    for mu in 0..ND {
+    let mut dims = [0usize; NDim];
+    for mu in 0..NDim {
         dims[mu] = args[1 + mu].parse().map_err(|_| USAGE)?;
     }
     let kappa: f64 = args[5].parse().map_err(|_| USAGE)?;
@@ -38,16 +38,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let lat = Lattice::single_node(dims);
     let u = read_bridge_text(&path, &lat)?;
-    let periodic = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+    let periodic = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
     println!("lattice    {dims:?}");
     println!("plaquette  {:.15}", plaquette(&u, &periodic));
 
-    let boundary = [Boundary::Antiperiodic; ND];
+    let boundary = [Boundary::Antiperiodic; NDim];
     let mut op = Wilson::<f64>::new(&lat, WilsonParams { kappa, boundary });
     op.set_gauge(&u)?;
     let index = op.even_odd_index().ok_or("even-odd needs even extents")?;
 
-    let b = point_source::<f64>(&lat, [0; ND]);
+    let b = point_source::<f64>(&lat, [0; NDim]);
     let mut s = b.zeros_like();
     let stop = Stop {
         tolerance_sqr: 1e-28,

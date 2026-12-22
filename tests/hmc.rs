@@ -8,7 +8,7 @@ use ruttice::hmc::{
     cold_start, draw_momenta, exp_update, force_statistics, kinetic_energy, Hmc, Mseries,
     PlaquetteAction, Scheme, Term,
 };
-use ruttice::{Lattice, LocalComm, ND};
+use ruttice::{Lattice, LocalComm, NDim};
 
 mod common;
 
@@ -34,13 +34,13 @@ fn quenched(step: f64, steps: usize) -> Hmc<'static> {
 /// of Bridge++, on any process grid.
 #[test]
 fn test_hmc_momenta_are_those_of_bridge() {
-    let lat = Lattice::single_node([12; ND]);
+    let lat = Lattice::single_node([12; NDim]);
     let p = draw_momenta(&lat, &mut Mseries::new(0));
     let h = kinetic_energy(&p);
     eprintln!("H_kin {h:.8} (Bridge++ 331513.77780977)");
     assert!((h - 331513.77780977).abs() < 2e-7);
     for grid in [[1, 1, 1, 2], [2, 1, 3, 1]] {
-        let split = LocalComm::run([12; ND], grid, |lat| {
+        let split = LocalComm::run([12; NDim], grid, |lat| {
             kinetic_energy(&draw_momenta(&lat, &mut Mseries::new(0)))
         });
         for s in split {
@@ -53,7 +53,7 @@ fn test_hmc_momenta_are_those_of_bridge() {
 /// plaquette and is rejected; the second starts with these momenta.
 #[test]
 fn test_hmc_first_trajectories_are_those_of_bridge() {
-    let lat = Lattice::single_node([12; ND]);
+    let lat = Lattice::single_node([12; NDim]);
     let mut u = cold_start(&lat);
     let mut rng = Mseries::new(0);
     let step = 0.0015;
@@ -357,12 +357,12 @@ fn tiled_8888(path: &std::path::Path) -> ruttice::Field<f64, ruttice::Gauge> {
     use ruttice::gauge::{link, set_link};
     let small = Lattice::single_node([4, 4, 4, 8]);
     let u4 = ruttice::io::read_bridge_text(path, &small).unwrap();
-    let lat = Lattice::single_node([8; ND]);
+    let lat = Lattice::single_node([8; NDim]);
     let mut u = ruttice::Field::<f64, ruttice::Gauge>::gauge(&lat);
     for site in 0..lat.num_sites() {
         let (x, y, z, t) = (site % 8, (site / 8) % 8, (site / 64) % 8, site / 512);
         let from = x % 4 + 4 * (y % 4 + 4 * (z % 4 + 4 * t));
-        for mu in 0..ND {
+        for mu in 0..NDim {
             set_link(&mut u, mu, site, &link(&u4, mu, from));
         }
     }

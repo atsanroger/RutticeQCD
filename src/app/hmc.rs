@@ -25,7 +25,7 @@ use crate::numerics::{RationalApprox, RationalSpec};
 use crate::solver::preconditioner::multigrid::MdwfMultigridSettings;
 use crate::solver::preconditioner::multigrid::MultigridParams;
 use crate::solver::Stop;
-use crate::{Boundary, Comm, Field, Gauge, Lattice, Stencil, ND};
+use crate::{Boundary, Comm, Field, Gauge, Lattice, NDim, Stencil};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,8 +33,8 @@ use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub struct HmcConfig {
-    pub lattice: [usize; ND],
-    pub process_grid: Option<[usize; ND]>,
+    pub lattice: [usize; NDim],
+    pub process_grid: Option<[usize; NDim]>,
     /// Threads of each process; without it `RAYON_NUM_THREADS`, or every core.
     pub(crate) cpu_thread: Option<usize>,
     pub start: StartConfig,
@@ -169,12 +169,12 @@ pub enum ActionConfig {
 pub enum HmcFermion {
     Wilson {
         kappa: f64,
-        boundary: [BoundaryConfig; ND],
+        boundary: [BoundaryConfig; NDim],
     },
     Clover {
         kappa: f64,
         csw: f64,
-        boundary: [BoundaryConfig; ND],
+        boundary: [BoundaryConfig; NDim],
     },
     /// Möbius domain-wall fermions (b = 1, c = 0: Shamir's), the normalization of Bridge++.
     DomainWall {
@@ -183,7 +183,7 @@ pub enum HmcFermion {
         mass: f64,
         b: f64,
         c: f64,
-        boundary: [BoundaryConfig; ND],
+        boundary: [BoundaryConfig; NDim],
     },
 }
 
@@ -233,7 +233,7 @@ impl Default for HmcChebyshev {
 
 /// Why the multigrid of one of `actions` cannot run on several processes on the device with the
 /// local lattice `local`, if it cannot (`MdwfMultigridSettings::refused_on_several`).
-pub(crate) fn refused_on_several(actions: &[ActionConfig], local: [usize; ND]) -> Option<String> {
+pub(crate) fn refused_on_several(actions: &[ActionConfig], local: [usize; NDim]) -> Option<String> {
     actions.iter().find_map(|a| match a {
         ActionConfig::TwoFlavor { solver, .. } | ActionConfig::TwoFlavorRatio { solver, .. } => {
             match &solver.multigrid {
@@ -278,7 +278,7 @@ pub enum HmcMultigrid {
 
 impl HmcMultigrid {
     /// The aggregates of the coarse lattice.
-    pub fn block(&self) -> [usize; ND] {
+    pub fn block(&self) -> [usize; NDim] {
         match self {
             HmcMultigrid::Wilson { params, .. } => params.block,
             HmcMultigrid::DomainWall { settings, .. } => settings.block,
@@ -541,7 +541,11 @@ impl HmcSolver {
     }
 
     /// What is wrong with the preconditioner asked for, for an action of the given kind.
-    fn check_preconditioner(&self, lattice: [usize; ND], wilson_like: bool) -> Result<(), String> {
+    fn check_preconditioner(
+        &self,
+        lattice: [usize; NDim],
+        wilson_like: bool,
+    ) -> Result<(), String> {
         match self.preconditioner {
             None | Some(HmcPreconditioner::None) => Ok(()),
             Some(HmcPreconditioner::Chebyshev) => {
@@ -573,7 +577,7 @@ impl HmcSolver {
                     return Err("preconditioner_type MG needs a MultiGrid section".into());
                 };
                 let block = mg.block();
-                if (0..ND).any(|mu| block[mu] == 0 || !lattice[mu].is_multiple_of(block[mu])) {
+                if (0..NDim).any(|mu| block[mu] == 0 || !lattice[mu].is_multiple_of(block[mu])) {
                     return Err(format!(
                         "MultiGrid.MultiGrid_Level1.block_size {block:?} must divide the lattice {lattice:?}"
                     ));
@@ -639,7 +643,7 @@ fn md_iterations() -> usize {
     10000
 }
 
-fn boundary(b: &[BoundaryConfig; ND]) -> [Boundary; ND] {
+fn boundary(b: &[BoundaryConfig; NDim]) -> [Boundary; NDim] {
     b.map(Boundary::from)
 }
 
@@ -953,7 +957,7 @@ impl HmcConfig {
     }
 
     /// The blocks of the multigrids must divide the lattice of a process (`local`).
-    fn check_blocks(&self, local: [usize; ND]) -> Result<(), CliError> {
+    fn check_blocks(&self, local: [usize; NDim]) -> Result<(), CliError> {
         for (i, a) in self.actions.iter().enumerate() {
             let solver = match a {
                 ActionConfig::TwoFlavor { solver, .. }
@@ -968,7 +972,7 @@ impl HmcConfig {
                 continue;
             };
             let block = mg.block();
-            if (0..ND).any(|mu| !local[mu].is_multiple_of(block[mu])) {
+            if (0..NDim).any(|mu| !local[mu].is_multiple_of(block[mu])) {
                 return invalid(format!(
                     "{}.MultiGrid.MultiGrid_Level1.block_size {block:?} must divide the lattice {local:?} of a process",
                     self.action_names[i]
@@ -1655,7 +1659,7 @@ fn rational<O: ForceOp + 'static>(
     Box::new(a)
 }
 
-fn wilson(lat: &Arc<Lattice>, kappa: f64, b: &[BoundaryConfig; ND]) -> Wilson<f64> {
+fn wilson(lat: &Arc<Lattice>, kappa: f64, b: &[BoundaryConfig; NDim]) -> Wilson<f64> {
     Wilson::<f64>::new(
         lat,
         WilsonParams {
@@ -1665,7 +1669,7 @@ fn wilson(lat: &Arc<Lattice>, kappa: f64, b: &[BoundaryConfig; ND]) -> Wilson<f6
     )
 }
 
-fn clover(lat: &Arc<Lattice>, kappa: f64, csw: f64, b: &[BoundaryConfig; ND]) -> Clover<f64> {
+fn clover(lat: &Arc<Lattice>, kappa: f64, csw: f64, b: &[BoundaryConfig; NDim]) -> Clover<f64> {
     Clover::<f64>::new(
         lat,
         CloverParams {
@@ -1758,7 +1762,7 @@ pub fn run_on(
         StartConfig::Cold => cold_start(&lat),
         StartConfig::Hot { seed } => random_gauge(&lat, *seed),
     };
-    let st = Stencil::nearest(&lat, [Boundary::Periodic; ND]);
+    let st = Stencil::nearest(&lat, [Boundary::Periodic; NDim]);
     let plaquette_start = plaquette(&u, &st);
     let ig = &config.hmc.integrator;
     let scheme = match ig.scheme {

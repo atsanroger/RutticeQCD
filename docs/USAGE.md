@@ -14,7 +14,8 @@ the lines of the actions). A key that would make the run differ from what the fi
 HMC Pauli-Villars mass other than 1, a clover coefficient with `fermion_type : Wilson`) is an
 error with the key named and the fix.
 
-The commented examples show every key:
+The commented examples show every key ([examples/README.md](../examples/README.md) says where to
+begin and which configuration each reads):
 
 | File | What it runs |
 |---|---|
@@ -22,6 +23,8 @@ The commented examples show every key:
 | [examples/clover_two_flavors.yaml](../examples/clover_two_flavors.yaml) | clover fermions, two quarks, smeared sources, every channel |
 | [examples/clover_mg.yaml](../examples/clover_mg.yaml) | clover fermions with the multigrid |
 | [examples/mdwf_pv_eo_mg.yaml](../examples/mdwf_pv_eo_mg.yaml) | Möbius domain-wall fermions with the multigrid (and `.toml`: the same in TOML, the multigrid from a file of its own) |
+| [examples/mdwf_pv_eo_mg_ls16.yaml](../examples/mdwf_pv_eo_mg_ls16.yaml) | the same at L_s = 16 on the GPU: setup B of the multigrid note, the split basis |
+| [examples/mdwf_pv_eo_mg_small.yaml](../examples/mdwf_pv_eo_mg_small.yaml) | the domain-wall multigrid on the GPU on the 4³ × 8 configuration of `examples/`, on one process or two: a check in seconds |
 | [examples/hmc_domainwall_pv.yaml](../examples/hmc_domainwall_pv.yaml) | HMC: two flavors of domain-wall fermions over Pauli-Villars, stout links |
 | [examples/hmc_clover_rhmc_nf2p1.yaml](../examples/hmc_clover_rhmc_nf2p1.yaml) | HMC: 2 + 1 flavors of clover fermions, the strange quark by RHMC |
 
@@ -202,8 +205,19 @@ the outer solver in double precision either way; the prolongation in half precis
 `basis_precision : single`, which is most of its memory). The domain-wall multigrid makes one
 prolongation for both factors unless `MultiGrid.basis : Split`, which makes P_q of the B s lifts
 for the quark factor (coarsened as P_q† D B⁻¹ P_q, B = b − cY) and P_v of the t̂ lifts for the
-Pauli–Villars factor; `Shared` serves L_s = 8 in both setups of the multigrid note, `Split`
-setup B at L_s = 16 (its Sec. V.G). `Setup.filter_number_in_block`
+Pauli–Villars factor. Which basis each setup of the multigrid note needs (its Sec. V.E, Tables
+9 and 10; 4⁴ blocks, m = 0.001):
+
+| setup | M5, links | L_s = 8 | L_s = 16 |
+|---|---|---|---|
+| S | 1.0, stout 0.1 × 3 | `Shared`, 16 vectors | `Shared`, 16 vectors (`Split` stalls) |
+| B | 1.8, unsmeared | `Shared`, 16 vectors | `Split`, 20 vectors per factor (`Shared` stalls) |
+
+The vectors are those of `Setup.filter_number_of_vectors`; each gives the two lifts ŝ and t̂.
+
+At L_s = 8 both bases converge in both setups; at L_s = 16 on 24⁴ each converges in one setup
+only. `examples/mdwf_pv_eo_mg.yaml` is setup S at L_s = 8 and names the changes for setup B;
+`examples/mdwf_pv_eo_mg_ls16.yaml` is setup B at L_s = 16. `Setup.filter_number_in_block`
 vectors are filtered at a time: fewer take less memory. The bootstrap of the domain-wall
 multigrid ends by itself: after every round it measures the lowest Ritz value of Ã†Ã on the test
 vectors (printed on the device), and from the third round on a round begins by improving the

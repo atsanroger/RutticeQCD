@@ -9,14 +9,14 @@
 use super::{Dagger, EvenOdd, FermionOp, GaugeError, HopTerms, Variant};
 use crate::kernel::{
     project, sink_spinor, transport, transport_half, ColorMatrix, Cplx, Dirac, GammaRepre,
-    HalfSpinor, Lane, LaneOf, LinkUse, Number, Sign, Spinor as SiteSpinor, HALF_SPINOR_REALS, NC,
-    NS, SPINOR_REALS,
+    HalfSpinor, Lane, LaneOf, LinkUse, NColor, NSpin, Number, Sign, Spinor as SiteSpinor,
+    HALF_SPINOR_REALS, SPINOR_REALS,
 };
 use crate::{
     for_site_runs, for_sites, for_sites_as, for_sites_then, stream_fence, streams, Aos, Aosoa,
     BlockStencil, Boundary, CommBuffers, Direction, Edge, EvenOddIndex, ExchangeSpec, Field, Gauge,
-    Half, Lattice, Layout, Lexical, Parity, SiteRuns, Sites, Source, Spinor, Stencil, Storage,
-    Vector, FACES, ND, NOT_RECEIVED,
+    Half, Lattice, Layout, Lexical, NDim, Parity, SiteRuns, Sites, Source, Spinor, Stencil,
+    Storage, Vector, FACES, NOT_RECEIVED,
 };
 use rayon::prelude::*;
 use std::marker::PhantomData;
@@ -26,7 +26,7 @@ use std::sync::Arc;
 pub struct WilsonParams {
     /// Hopping parameter κ.
     pub kappa: f64,
-    pub boundary: [Boundary; ND],
+    pub boundary: [Boundary; NDim],
 }
 
 /// Scratch space for operators of Wilson type: the buffers of the face exchanges, one set

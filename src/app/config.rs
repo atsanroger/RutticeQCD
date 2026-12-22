@@ -9,17 +9,17 @@ use crate::solver::preconditioner::multigrid::{
     CoarseSolverChoice, MultigridParams, SmootherChoice,
 };
 use crate::solver::Stop;
-use crate::{Boundary, ND};
+use crate::{Boundary, NDim};
 use serde::Deserialize;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// Lattice extents [Lx, Ly, Lz, Lt].
-    pub lattice: [usize; ND],
+    pub lattice: [usize; NDim],
     /// Number of processes in each direction when the program runs on several. Their
     /// product must be the number of processes. Chosen automatically when absent.
-    pub process_grid: Option<[usize; ND]>,
+    pub process_grid: Option<[usize; NDim]>,
     pub gauge: GaugeConfig,
     /// Gauge smearing: the fermion operators are made of smeared links (stout or APE).
     /// Not to be confused with the smearing of quark sources (operator smearing), which is
@@ -190,12 +190,12 @@ pub struct QuarkConfig {
 pub enum FermionConfig {
     Wilson {
         kappa: f64,
-        boundary: [BoundaryConfig; ND],
+        boundary: [BoundaryConfig; NDim],
     },
     Clover {
         kappa: f64,
         csw: f64,
-        boundary: [BoundaryConfig; ND],
+        boundary: [BoundaryConfig; NDim],
     },
 }
 
@@ -220,12 +220,12 @@ impl From<BoundaryConfig> for Boundary {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SourceConfig {
     /// Unit sources at one site.
-    Point { position: [usize; ND] },
+    Point { position: [usize; NDim] },
     /// Smeared sources (source smearing, not gauge smearing) on the time slice of
     /// `position`: the wave function exp(-slope * r^power), normalized.
     /// Gauge dependent; see `gauge.fixing`.
     Exponential {
-        position: [usize; ND],
+        position: [usize; NDim],
         slope: f64,
         power: f64,
     },
@@ -259,7 +259,7 @@ pub struct SolverConfig {
 pub struct MultigridConfig {
     /// Block size [bx, by, bz, bt]: the aggregates of the coarse lattice and the blocks of
     /// the smoother. Must divide the lattice.
-    pub block: [usize; ND],
+    pub block: [usize; NDim],
     pub test_vectors: usize,
     pub setup_iterations: usize,
     /// The coarse solver.

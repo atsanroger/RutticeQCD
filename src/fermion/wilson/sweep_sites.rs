@@ -141,7 +141,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
     /// What `resolve` needs and does not change during a sweep.
     fn fixed<R: LinkRepr>(&self) -> Fixed<'_, T, R> {
         let mut phase = [None; FACES];
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for dir in [Direction::Forward, Direction::Backward] {
                 phase[Stencil::neighbor(mu, dir)] = self.boundary_phase(mu, dir);
             }
@@ -239,7 +239,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         let exchange = work.exchange(geo.id, copies, &self.lat, || {
             geo.stencil.exchange_spec(copies * HALF_SPINOR_REALS)
         });
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for send in [Direction::Forward, Direction::Backward] {
                 // What leaves through a face serves the neighbor terms pointing the other way.
                 let serves = match send {
@@ -422,9 +422,9 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         overlapped(exchange, geo.parts.as_ref(), |received, part| {
             let site = |x: usize, o: &mut [T]| {
                 // Geometry and links are resolved once per site and shared by all copies.
-                let forward: [_; ND] =
+                let forward: [_; NDim] =
                     core::array::from_fn(|mu| Self::resolve(geo, &fixed, x, mu, fwd));
-                let backward: [_; ND] =
+                let backward: [_; NDim] =
                     core::array::from_fn(|mu| Self::resolve(geo, &fixed, x, mu, bwd));
                 let x_full = geo.out_site(x);
 

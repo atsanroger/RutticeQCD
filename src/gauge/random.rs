@@ -2,7 +2,7 @@
 
 use super::set_link;
 use crate::kernel::{ColorMatrix, Cplx};
-use crate::{Field, Gauge, Lattice, TestRng, ND};
+use crate::{Field, Gauge, Lattice, NDim, TestRng};
 use std::sync::Arc;
 
 /// A random SU(3) matrix: two orthonormalized random rows, third row from their cross product.
@@ -39,7 +39,7 @@ pub fn random_su3(rng: &mut TestRng) -> ColorMatrix<f64> {
 pub fn random_gauge(lat: &Arc<Lattice>, seed: u64) -> Field<f64, Gauge> {
     let mut rng = TestRng::new(seed);
     let mut u = Field::<f64, Gauge>::gauge(lat);
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for global in 0..lat.num_global_sites() {
             let link = random_su3(&mut rng);
             if let Some(site) = lat.local_site(lat.global_site_coords(global)) {

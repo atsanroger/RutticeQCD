@@ -267,46 +267,47 @@ pub(crate) fn lifted_vectors<O, V, H, S, Y>(
         let nv = which.len();
         let minus = vec![-1.0; nv];
         let yj = y.chunk(which[0]..which[0] + nv);
-        let mut s = whole.zeros_with(nv);
-        let mut x_e = split.half_like(&s, Parity::Even);
-        let mut t = split.half_like(&s, Parity::Odd);
-        let mut x_o = t.zeros_like();
+        // `lift` holds s, then t̂ in the same fields.
+        let mut lift = whole.zeros_with(nv);
+        let mut x_e = split.half_like(&lift, Parity::Even);
+        let mut odd_work = split.half_like(&lift, Parity::Odd);
+        let mut x_o = odd_work.zeros_like();
         // s = (C_e⁻¹ y, −C_o⁻¹ D_oe C_e⁻¹ y)
         op.diag_inv(&mut work, &mut x_e, &yj, Parity::Even, Dagger::No);
-        op.hop(&mut work, &mut t, &x_e, Parity::Odd, Dagger::No);
-        op.diag_inv(&mut work, &mut x_o, &t, Parity::Odd, Dagger::No);
+        op.hop(&mut work, &mut odd_work, &x_e, Parity::Odd, Dagger::No);
+        op.diag_inv(&mut work, &mut x_o, &odd_work, Parity::Odd, Dagger::No);
         x_o.scale(&minus);
-        split.insert(&mut s, &x_e);
-        split.insert(&mut s, &x_o);
+        split.insert(&mut lift, &x_e);
+        split.insert(&mut lift, &x_o);
         if let Some(sites) = unit_sites {
-            to_unit_sites(&mut s, sites);
+            to_unit_sites(&mut lift, sites);
         }
-        visit(which[0], &s);
-        // t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s), in the fields of s
-        let mut ds = s.zeros_like();
-        op.mult(&mut full_work, &mut ds, &s, Variant::D);
+        visit(which[0], &lift);
+        // t̂ = (J† D s, −(D_PV†)_oo⁻¹ (D_PV†)_oe J† D s), in the fields of `lift`
+        let mut d_s = lift.zeros_like();
+        op.mult(&mut full_work, &mut d_s, &lift, Variant::D);
         match lifts {
             Lifts::S => continue,
             Lifts::SDs => {
                 if let Some(sites) = unit_sites {
-                    to_unit_sites(&mut ds, sites);
+                    to_unit_sites(&mut d_s, sites);
                 }
-                visit(n + which[0], &ds);
+                visit(n + which[0], &d_s);
                 continue;
             }
             Lifts::ST => {}
         }
-        split.extract(&mut x_e, &ds, Parity::Even);
-        drop(ds);
-        pv.hop(&mut work_pv, &mut t, &x_e, Parity::Odd, Dagger::Yes);
-        pv.diag_inv(&mut work_pv, &mut x_o, &t, Parity::Odd, Dagger::Yes);
+        split.extract(&mut x_e, &d_s, Parity::Even);
+        drop(d_s);
+        pv.hop(&mut work_pv, &mut odd_work, &x_e, Parity::Odd, Dagger::Yes);
+        pv.diag_inv(&mut work_pv, &mut x_o, &odd_work, Parity::Odd, Dagger::Yes);
         x_o.scale(&minus);
-        split.insert(&mut s, &x_e);
-        split.insert(&mut s, &x_o);
+        split.insert(&mut lift, &x_e);
+        split.insert(&mut lift, &x_o);
         if let Some(sites) = unit_sites {
-            to_unit_sites(&mut s, sites);
+            to_unit_sites(&mut lift, sites);
         }
-        visit(n + which[0], &s);
+        visit(n + which[0], &lift);
     }
 }
 
@@ -395,7 +396,7 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         let (mut builder, mut builder_v) = (new(columns), split.then(|| new(n)));
         let mut work = op.work();
         let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
-        let (mut g5, mut bs) = (whole.zeros_like(), whole.zeros_like());
+        let (mut g5, mut b5_s) = (whole.zeros_like(), whole.zeros_like());
         let sites = Some(lat.num_global_sites() as f64);
         lifted_vectors(
             (op, pv),
@@ -410,9 +411,9 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
                     bv.add(i - n, v, &g5);
                 }
                 (Some(_), true) => {
-                    op.mult_b5(&mut bs, v, false);
-                    op.mult_gamma5(&mut work, &mut g5, &bs);
-                    builder.add(i, &bs, &g5);
+                    op.mult_b5(&mut b5_s, v, false);
+                    op.mult_gamma5(&mut work, &mut g5, &b5_s);
+                    builder.add(i, &b5_s, &g5);
                 }
                 _ => {
                     op.mult_gamma5(&mut work, &mut g5, v);
@@ -451,15 +452,15 @@ pub fn pv_eo_coarse_vectors<F: Storage, G: GammaRepre>(
     };
     let mut restricted: Vec<Option<CoarseField>> = (0..columns).map(|_| None).collect();
     let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
-    let mut bs = whole.zeros_like();
+    let mut b5_s = whole.zeros_like();
     lifted_vectors((op, pv), &**index_of(op), &whole, y, 1, None, |i, v| {
         if split && i >= n {
             return;
         }
         let mut c = basis.coarse_field(1);
         if split {
-            op.mult_b5(&mut bs, v, false);
-            basis.restrict(&mut c, &bs);
+            op.mult_b5(&mut b5_s, v, false);
+            basis.restrict(&mut c, &b5_s);
         } else {
             basis.restrict(&mut c, v);
         }

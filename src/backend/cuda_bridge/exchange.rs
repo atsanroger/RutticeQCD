@@ -36,7 +36,7 @@ use std::rc::Rc;
 pub struct CommInfo {
     d_recv: [*const c_void; FACES],
     bc: [f64; FACES],
-    do_comm: [i32; ND],
+    do_comm: [i32; NDim],
     d_boundary: *const i32,
     boundary_sites: i32,
 }
@@ -60,7 +60,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         clover: *const Self,
         geometry: *const Geometry,
         kappa: f64,
-        fifth: [f64; 3],
+        fifth: FifthInHops,
         dagger: i32,
         out_even_odd: i32,
         vectors: i32,
@@ -81,7 +81,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         from: *const Self,
         matrix: *const Self,
         geometry: *const Geometry,
-        fifth: [f64; 3],
+        fifth: FifthInHops,
         dagger: i32,
         out_even_odd: i32,
         vectors: i32,
@@ -115,7 +115,7 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         inp: *const Self,
         gauge: *const Self,
         geometry: *const Geometry,
-        fifth: [f64; 3],
+        fifth: FifthInHops,
         dagger: i32,
         in_even_odd: i32,
         face: i32,
@@ -136,7 +136,8 @@ pub trait CommReal: Sized + Copy + Default + Send + 'static {
         inp: *const Self,
         gauge: *const Self,
         geometry: *const Geometry,
-        fifth: [f64; 4],
+        kappa: f64,
+        fifth: FifthInHops,
         block: *const i32,
         vectors: i32,
         info: *const CommInfo,
@@ -322,7 +323,8 @@ macro_rules! comm_real {
                 inp: *const $t,
                 gauge: *const $t,
                 geometry: *const Geometry,
-                [kappa, mass, b5, c5]: [f64; 4],
+                kappa: f64,
+                FifthInHops { mass, b: b5, c: c5 }: FifthInHops,
                 block: *const i32,
                 vectors: i32,
                 info: *const CommInfo,
@@ -410,7 +412,7 @@ macro_rules! comm_real {
                 clover: *const $t,
                 geometry: *const Geometry,
                 kappa: f64,
-                [mass, b5, c5]: [f64; 3],
+                FifthInHops { mass, b: b5, c: c5 }: FifthInHops,
                 dagger: i32,
                 out_even_odd: i32,
                 vectors: i32,
@@ -443,7 +445,7 @@ macro_rules! comm_real {
                 from: *const $t,
                 matrix: *const $t,
                 geometry: *const Geometry,
-                [mass, b5, c5]: [f64; 3],
+                FifthInHops { mass, b: b5, c: c5 }: FifthInHops,
                 dagger: i32,
                 out_even_odd: i32,
                 vectors: i32,
@@ -500,7 +502,7 @@ macro_rules! comm_real {
                 inp: *const $t,
                 gauge: *const $t,
                 geometry: *const Geometry,
-                [mass, b5, c5]: [f64; 3],
+                FifthInHops { mass, b: b5, c: c5 }: FifthInHops,
                 dagger: i32,
                 in_even_odd: i32,
                 face: i32,
@@ -1203,7 +1205,7 @@ fn travel<T: DeviceReal>(
 
 /// The ranks on the other side of the faces of the local lattice of `lat`.
 pub(super) fn neighbor_ranks(lat: &Lattice) -> [usize; FACES] {
-    Stencil::nearest(lat, [Boundary::Periodic; ND])
+    Stencil::nearest(lat, [Boundary::Periodic; NDim])
         .exchange_spec(1)
         .neighbor_ranks
 }
@@ -1333,7 +1335,7 @@ struct Exchange<T> {
 pub(super) struct CommExchange<T> {
     lat: Arc<Lattice>,
     /// Directions cut between processes.
-    do_comm: [bool; ND],
+    do_comm: [bool; NDim],
     /// The rank on the other side of each face.
     neighbor_ranks: [usize; FACES],
     /// What multiplies a neighbor term that arrives on each face: the boundary of the whole lattice where
@@ -1357,7 +1359,7 @@ fn factor(b: Boundary) -> f64 {
 impl<T: DeviceReal> CommExchange<T> {
     /// None on one process. The local extents are even and at least 2 in every direction (so a
     /// site has the parity of its global coordinates, and a face is a layer of its own).
-    pub(super) fn of(lat: &Arc<Lattice>, boundary: [Boundary; ND]) -> Option<Rc<Self>> {
+    pub(super) fn of(lat: &Arc<Lattice>, boundary: [Boundary; NDim]) -> Option<Rc<Self>> {
         if lat.comm.size() == 1 {
             return None;
         }
@@ -1368,8 +1370,8 @@ impl<T: DeviceReal> CommExchange<T> {
         );
         let do_comm = core::array::from_fn(|mu| lat.grid[mu] > 1);
         let bc = core::array::from_fn(|face| {
-            let mu = face % ND;
-            let edge = if face < ND {
+            let mu = face % NDim;
+            let edge = if face < NDim {
                 lat.origin[mu] + lat.local[mu] == lat.global[mu]
             } else {
                 lat.origin[mu] == 0
@@ -1403,8 +1405,8 @@ impl<T: DeviceReal> CommExchange<T> {
     /// another process, in the numbering of the output.
     fn boundary(&self, to: Option<Parity>) -> Vec<i32> {
         let [nx, ny, nz, nt] = self.lat.local;
-        let on = |x: [usize; ND]| {
-            (0..ND).any(|mu| self.do_comm[mu] && (x[mu] == 0 || x[mu] + 1 == self.lat.local[mu]))
+        let on = |x: [usize; NDim]| {
+            (0..NDim).any(|mu| self.do_comm[mu] && (x[mu] == 0 || x[mu] + 1 == self.lat.local[mu]))
         };
         let mut sites = Vec::new();
         for t in 0..nt {
@@ -1437,7 +1439,7 @@ impl<T: DeviceReal> CommExchange<T> {
         }
         let half = to.is_some();
         let len: [usize; FACES] = core::array::from_fn(|face| {
-            let mu = face % ND;
+            let mu = face % NDim;
             if self.do_comm[mu] {
                 12 * ls * vectors * self.sites_in_face(mu, half)
             } else {
@@ -1473,7 +1475,7 @@ impl<T: DeviceReal> CommExchange<T> {
         gauge: *const T,
         inp: &DeviceSpinor<T>,
         to: Option<Parity>,
-        fifth: [f64; 3],
+        fifth: FifthInHops,
         dagger: bool,
     ) -> CommInfo {
         let in_even_odd = parity_number(to.map(Parity::flip));
@@ -1522,7 +1524,7 @@ impl<T: DeviceReal> CommExchange<T> {
         gauge: *const T,
         inp: &DeviceSpinor<T>,
         to: Option<Parity>,
-        fifth: [f64; 3],
+        fifth: FifthInHops,
         dagger: bool,
         mut run: impl FnMut(&CommInfo, i32),
     ) {
@@ -1548,7 +1550,7 @@ impl<T: DeviceReal> CommExchange<T> {
         geometry: &Geometry,
         gauge: *const T,
         inp: &DeviceSpinor<T>,
-        fifth: [f64; 3],
+        fifth: FifthInHops,
         which: usize,
     ) -> CommInfo {
         let i = self.exchange(None, inp.vectors, inp.ls, which);

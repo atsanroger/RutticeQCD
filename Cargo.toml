@@ -67,14 +67,90 @@ required-features = ["mpi"]
 name = "mpirun"
 required-features = ["mpi"]
 
-# Examples on the device only.
+# Examples in examples/bench (timings of kernels and operators) and examples/studies (the
+# diagnostics behind the notes); cargo finds only those at the top of examples/ by itself.
+# examples/README.md says which is which.
+[[example]]
+name = "coarse_bench"
+path = "examples/bench/coarse_bench.rs"
+
+[[example]]
+name = "coarse_build_bench"
+path = "examples/bench/coarse_build_bench.rs"
+
+[[example]]
+name = "fold_bench"
+path = "examples/bench/fold_bench.rs"
+
+[[example]]
+name = "hop_gemm_bench"
+path = "examples/bench/hop_gemm_bench.rs"
+
+[[example]]
+name = "mdwf_layout_bench"
+path = "examples/bench/mdwf_layout_bench.rs"
+
+[[example]]
+name = "smear_bench"
+path = "examples/bench/smear_bench.rs"
+
+[[example]]
+name = "adjoint_cycle"
+path = "examples/studies/adjoint_cycle.rs"
+
+[[example]]
+name = "coarse_hermiticity"
+path = "examples/studies/coarse_hermiticity.rs"
+
+[[example]]
+name = "correction_exactness"
+path = "examples/studies/correction_exactness.rs"
+
+[[example]]
+name = "correction_spectrum"
+path = "examples/studies/correction_spectrum.rs"
+
+[[example]]
+name = "dagger_precond"
+path = "examples/studies/dagger_precond.rs"
+
 [[example]]
 name = "dminus_cost"
+path = "examples/studies/dminus_cost.rs"
 required-features = ["cuda-bridge"]
 
 [[example]]
 name = "dual_basis"
+path = "examples/studies/dual_basis.rs"
 required-features = ["cuda-bridge"]
+
+[[example]]
+name = "hmc_eo_measure"
+path = "examples/studies/hmc_eo_measure.rs"
+
+[[example]]
+name = "hmc_solve_cost"
+path = "examples/studies/hmc_solve_cost.rs"
+
+[[example]]
+name = "mdwf_pv_eo_mg"
+path = "examples/studies/mdwf_pv_eo_mg.rs"
+
+[[example]]
+name = "mobius_gamma5_check"
+path = "examples/studies/mobius_gamma5_check.rs"
+
+[[example]]
+name = "preconditioned_fov"
+path = "examples/studies/preconditioned_fov.rs"
+
+[[example]]
+name = "preconditioned_fov_device"
+path = "examples/studies/preconditioned_fov_device.rs"
+
+[[example]]
+name = "smeared_ildg"
+path = "examples/studies/smeared_ildg.rs"
 
 [[test]]
 name = "mpi_program"

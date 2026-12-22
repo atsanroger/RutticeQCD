@@ -282,7 +282,7 @@ impl<T: Storage, K: Kind, S: Sites, L: Layout, B: Backend> Field<T, K, S, L, B> 
 impl<T: Storage> Field<T, Gauge> {
     /// A gauge field: one link per direction per site, all zero.
     pub fn gauge(lat: &Arc<Lattice>) -> Self {
-        Self::with_shape(lat, 18, 1, 1, crate::lattice::ND)
+        Self::with_shape(lat, 18, 1, 1, crate::lattice::NDim)
     }
 }
 

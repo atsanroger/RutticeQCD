@@ -1,11 +1,11 @@
 use super::Aggregation;
 use crate::fermion::{HopTerms, Variant};
 use crate::kernel::{Number, Real};
-use crate::{for_sites, Direction, Field, LinearFn, Spinor, Storage, Vector, C64, ND};
+use crate::{for_sites, Direction, Field, LinearFn, NDim, Spinor, Storage, Vector, C64};
 use std::sync::Arc;
 
 /// The eight hopping directions.
-const DIRECTIONS: [(usize, Direction); 2 * ND] = [
+const DIRECTIONS: [(usize, Direction); 2 * NDim] = [
     (0, Direction::Forward),
     (1, Direction::Forward),
     (2, Direction::Forward),

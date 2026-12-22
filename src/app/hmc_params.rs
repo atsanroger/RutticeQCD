@@ -58,7 +58,7 @@ use super::params::{
 };
 use super::CliError;
 use crate::gauge::flow::WilsonFlow;
-use crate::{keyword_enum, ND};
+use crate::{keyword_enum, NDim};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -684,8 +684,8 @@ impl HmcParams {
         }
         let grid = self.main.grid_size;
         if device {
-            if grid != [1; ND] {
-                let local: Vec<usize> = (0..ND)
+            if grid != [1; NDim] {
+                let local: Vec<usize> = (0..NDim)
                     .map(|mu| self.main.lattice_size[mu] / grid[mu].max(1))
                     .collect();
                 if local.iter().any(|l| l % 2 != 0) {
@@ -694,7 +694,7 @@ impl HmcParams {
                     ));
                 }
             }
-            if grid != [1; ND] {
+            if grid != [1; NDim] {
                 let local = core::array::from_fn(|mu| self.main.lattice_size[mu] / grid[mu].max(1));
                 if let Some(why) = super::hmc::refused_on_several(&actions, local) {
                     return invalid(format!("Main.grid_size {grid:?}: {why}"));
@@ -738,7 +738,7 @@ impl HmcParams {
         }
         Ok(HmcConfig {
             lattice: self.main.lattice_size,
-            process_grid: (grid != [1; ND]).then_some(grid),
+            process_grid: (grid != [1; NDim]).then_some(grid),
             cpu_thread: self.main.cpu_thread,
             start,
             gauge_smearing: self.gauge_smearing.map(|g| g.to_config()),
@@ -833,7 +833,7 @@ impl FermionActionBlock {
     fn to_config(
         &self,
         name: &str,
-        lattice: [usize; ND],
+        lattice: [usize; NDim],
         notes: &mut Vec<String>,
     ) -> Result<ActionConfig, CliError> {
         let s = &self.solver;
@@ -1060,7 +1060,7 @@ impl FermionActionBlock {
         &self,
         mg: &MultigridBlock,
         name: &str,
-        lattice: [usize; ND],
+        lattice: [usize; NDim],
     ) -> Result<HmcMultigrid, CliError> {
         let at = format!("{name}.MultiGrid");
         let h = &self.multigrid_hmc.unwrap_or_default();

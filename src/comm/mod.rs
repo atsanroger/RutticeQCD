@@ -1,19 +1,19 @@
 //! Communication between the processes that share a lattice.
 
-use crate::lattice::{Lattice, ND};
+use crate::lattice::{Lattice, NDim};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// Number of faces of the local lattice. Faces are numbered like stencil neighbor terms: direction
-/// `mu` forward is `mu`, backward is `ND + mu`.
-pub const FACES: usize = 2 * ND;
+/// `mu` forward is `mu`, backward is `NDim + mu`.
+pub const FACES: usize = 2 * NDim;
 
 /// The face opposite to `face`.
 #[inline(always)]
 pub fn opposite_face(face: usize) -> usize {
-    (face + ND) % FACES
+    (face + NDim) % FACES
 }
 
 /// What one exchange moves: for every face, the rank on the other side and the number of
@@ -207,7 +207,7 @@ impl Drop for FailureFlag {
 impl LocalComm {
     /// Split a lattice of size `global` over a process grid, run `f` once per rank with
     /// that rank's lattice, each on its own thread, and return the results in rank order.
-    pub fn run<R, F>(global: [usize; ND], grid: [usize; ND], f: F) -> Vec<R>
+    pub fn run<R, F>(global: [usize; NDim], grid: [usize; NDim], f: F) -> Vec<R>
     where
         R: Send,
         F: Fn(Arc<Lattice>) -> R + Sync,
@@ -428,7 +428,7 @@ mod tests {
             len: [0; FACES],
         };
         spec.len[3] = 2;
-        spec.len[ND + 3] = 2;
+        spec.len[NDim + 3] = 2;
         lat.comm.comm_buffers_f64(&spec)
     }
 
@@ -448,12 +448,12 @@ mod tests {
             let mut ex = exchange_with_itself(&lat);
             ex.wait();
             ex.send_buffer(3).fill(1.0);
-            ex.send_buffer(ND + 3).fill(2.0);
+            ex.send_buffer(NDim + 3).fill(2.0);
             ex.start();
             ex.wait();
             ex.wait();
             assert_eq!(ex.recv_buffer(3), [2.0; 2]);
-            assert_eq!(ex.recv_buffer(ND + 3), [1.0; 2]);
+            assert_eq!(ex.recv_buffer(NDim + 3), [1.0; 2]);
         });
     }
 
@@ -466,19 +466,20 @@ mod tests {
                 neighbor_ranks: [me; FACES],
                 len: [0; FACES],
             };
-            for face in [3, ND + 3] {
+            for face in [3, NDim + 3] {
                 spec.neighbor_ranks[face] = 1 - me;
                 spec.len[face] = 2;
             }
             let mut ex = lat.comm.comm_buffers_f64(&spec);
             for round in 0..2 {
                 ex.send_buffer(3).fill((10 * me + round) as f64);
-                ex.send_buffer(ND + 3).fill((10 * me + round) as f64 + 0.5);
+                ex.send_buffer(NDim + 3)
+                    .fill((10 * me + round) as f64 + 0.5);
                 ex.start();
                 ex.wait();
                 let other = (10 * (1 - me) + round) as f64;
                 assert_eq!(ex.recv_buffer(3), [other + 0.5; 2]);
-                assert_eq!(ex.recv_buffer(ND + 3), [other; 2]);
+                assert_eq!(ex.recv_buffer(NDim + 3), [other; 2]);
             }
             me
         });

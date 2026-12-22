@@ -13,19 +13,19 @@ use ruttice::measure::{
     sequential_source, Flavor, MesonSink, ProtonSink, Sink,
 };
 use ruttice::solver::{solve_cgne, Cg, Stop};
-use ruttice::{Boundary, Field, Gauge, Lattice, Spinor, Vector, C64, ND};
+use ruttice::{Boundary, Field, Gauge, Lattice, NDim, Spinor, Vector, C64};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
 type V = Field<f64, Spinor>;
 
-const TIME_ANTIPERIODIC: [Boundary; ND] = [
+const TIME_ANTIPERIODIC: [Boundary; NDim] = [
     Boundary::Periodic,
     Boundary::Periodic,
     Boundary::Periodic,
     Boundary::Antiperiodic,
 ];
-const SOURCE: [usize; ND] = [1, 2, 3, 1];
+const SOURCE: [usize; NDim] = [1, 2, 3, 1];
 const T_SINK: usize = 5;
 const KAPPA: [f64; 2] = [0.12, 0.115];
 

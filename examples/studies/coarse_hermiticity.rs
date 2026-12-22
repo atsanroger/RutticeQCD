@@ -27,7 +27,7 @@ use ruttice::solver::preconditioner::multigrid::{
     pv_eo_bootstrap, pv_eo_low_modes, Aggregation, BootstrapParams, CoarseKrylov, CoarseOp,
     LowModeParams, PvEoParams,
 };
-use ruttice::{Boundary, Coarse, Field, Lattice, LinearFn, Vector, ND};
+use ruttice::{Boundary, Coarse, Field, Lattice, LinearFn, NDim, Vector};
 use std::error::Error;
 use std::path::Path;
 use std::time::Instant;
@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let (y, _) = pv_eo_low_modes(&op, &pv, &lat, LowModeParams::default());
     let mut y = y.select(&(0..vectors).collect::<Vec<_>>());
-    let agg = Aggregation::new(&lat, [block; ND]);
+    let agg = Aggregation::new(&lat, [block; NDim]);
     let basis = pv_eo_bootstrap(
         &op,
         &pv,

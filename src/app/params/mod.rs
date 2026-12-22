@@ -58,7 +58,7 @@ use crate::solver::preconditioner::multigrid::{
     BootstrapParams, CoarseKrylov, FactorSolve, LevelBootstrap, LowModeParams, PvEoParams,
 };
 use crate::solver::Stop;
-use crate::{Boundary, ND};
+use crate::{Boundary, NDim};
 use serde::Deserialize;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -426,7 +426,7 @@ convergence_criterion_squared = 1e-18
             assert_eq!(cycle.pv_solver, CoarseKrylov::Gcr { k: 2 }, "{name}");
             let mg = p.multigrid.as_ref().unwrap();
             assert_eq!(mg.coarse_precision(), PrecisionType::Double, "{name}");
-            assert_eq!(mg.level1.block_size, [2; ND], "{name}");
+            assert_eq!(mg.level1.block_size, [2; NDim], "{name}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -485,7 +485,7 @@ convergence_criterion_squared = 1e-18
         let mg = c.solver.multigrid.unwrap();
         assert_eq!(
             (mg.block, mg.test_vectors, mg.setup_iterations),
-            ([2; ND], 8, 4)
+            ([2; NDim], 8, 4)
         );
         assert_eq!(
             (mg.smoother, mg.smoother_cycles, mg.smoother_block_steps),
@@ -587,8 +587,11 @@ convergence_criterion_squared = 1e-18
         // The device example read on the CPU: everything but the backend.
         let split = include_str!("../../../examples/mdwf_pv_eo_mg_ls16.yaml")
             .replace("backend       : cuda_bridge", "backend       : cpu");
+        let small = include_str!("../../../examples/mdwf_pv_eo_mg_small.yaml")
+            .replace("backend       : cuda_bridge", "backend       : cpu");
         assert_eq!(basis(shared), BasisKind::Shared);
         assert_eq!(basis(&split), BasisKind::Split);
+        assert_eq!(basis(&small), BasisKind::Shared);
         assert_eq!(
             basis(&shared.replace("  basis            : Shared\n", "")),
             BasisKind::Shared

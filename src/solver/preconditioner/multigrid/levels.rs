@@ -4,7 +4,7 @@
 use super::{CoarseOp, MultigridError};
 use crate::kernel::{Number, Real};
 use crate::numerics::{hermitian_eigen, invert_complex};
-use crate::{Coarse, Field, LinearFn, LinearOp, Storage, Vector, C64, ND};
+use crate::{Coarse, Field, LinearFn, LinearOp, NDim, Storage, Vector, C64};
 
 /// `out = m v` for a dense row-major n × n m.
 fn mat_vec(m: &[C64], n: usize, v: &[C64]) -> Vec<C64> {
@@ -29,18 +29,18 @@ fn inverse(m: &[C64], n: usize) -> Result<Vec<C64>, MultigridError> {
         .collect())
 }
 
-fn site_coords(s: usize, ext: &[usize; ND]) -> [usize; ND] {
-    let mut c = [0; ND];
+fn site_coords(s: usize, ext: &[usize; NDim]) -> [usize; NDim] {
+    let mut c = [0; NDim];
     let mut r = s;
-    for mu in 0..ND {
+    for mu in 0..NDim {
         c[mu] = r % ext[mu];
         r /= ext[mu];
     }
     c
 }
 
-fn site_index(c: &[usize; ND], ext: &[usize; ND]) -> usize {
-    (0..ND).rev().fold(0, |s, mu| s * ext[mu] + c[mu])
+fn site_index(c: &[usize; NDim], ext: &[usize; NDim]) -> usize {
+    (0..NDim).rev().fold(0, |s, mu| s * ext[mu] + c[mu])
 }
 
 /// The global site of local site `x` of a coarse field, numbered like a lattice.
@@ -138,11 +138,11 @@ impl Level {
     /// The level from the sites of the level above (extent `parent_ext`, `parent_dim`
     /// components, the upper half of which have Γ5 = -1) and test vectors on it.
     fn build(
-        parent_ext: [usize; ND],
+        parent_ext: [usize; NDim],
         parent_dim: usize,
         super_block: usize,
         tests: &[Vec<C64>],
-    ) -> (Self, [usize; ND]) {
+    ) -> (Self, [usize; NDim]) {
         assert!(
             parent_ext.iter().all(|e| e % super_block == 0),
             "super-blocks of {super_block} do not divide the extent {parent_ext:?}"
@@ -211,7 +211,7 @@ impl Level {
 /// block per direction (0..4 forward, 4..8 backward), `level_dim × level_dim` row-major.
 struct LevelOp {
     level_dim: usize,
-    nbr: Vec<[usize; 2 * ND]>,
+    nbr: Vec<[usize; 2 * NDim]>,
     blocks: Vec<Vec<Vec<C64>>>,
     diag_inv: Vec<Vec<C64>>,
 }
@@ -222,7 +222,7 @@ impl LevelOp {
         let mut out = vec![C64::ZERO; v.len()];
         for (t, b) in self.blocks.iter().enumerate() {
             let mut acc = mat_vec(&b[0], level_dim, &v[t * level_dim..(t + 1) * level_dim]);
-            for d in 0..2 * ND {
+            for d in 0..2 * NDim {
                 if b[1 + d].is_empty() {
                     continue;
                 }
@@ -245,33 +245,33 @@ impl LevelOp {
     /// extent from 3 up (or the extent), share no neighbor.
     fn probe(
         level: &Level,
-        ext: [usize; ND],
+        ext: [usize; NDim],
         parent_len: usize,
         apply: &mut dyn FnMut(&[C64]) -> Vec<C64>,
     ) -> Result<(Self, usize), MultigridError> {
         let level_dim = level.level_dim;
         let total: usize = ext.iter().product();
-        let nbr: Vec<[usize; 2 * ND]> = (0..total)
+        let nbr: Vec<[usize; 2 * NDim]> = (0..total)
             .map(|s| {
                 let c = site_coords(s, &ext);
-                let mut n = [0; 2 * ND];
-                for mu in 0..ND {
+                let mut n = [0; 2 * NDim];
+                for mu in 0..NDim {
                     let (mut f, mut b) = (c, c);
                     f[mu] = (c[mu] + 1) % ext[mu];
                     b[mu] = (c[mu] + ext[mu] - 1) % ext[mu];
                     n[mu] = site_index(&f, &ext);
-                    n[ND + mu] = site_index(&b, &ext);
+                    n[NDim + mu] = site_index(&b, &ext);
                 }
                 n
             })
             .collect();
         let used = |d: usize| -> bool {
-            let e = ext[d % ND];
-            !(e == 1 || (e == 2 && d >= ND))
+            let e = ext[d % NDim];
+            !(e == 1 || (e == 2 && d >= NDim))
         };
         let mut blocks: Vec<Vec<Vec<C64>>> = (0..total)
             .map(|_| {
-                (0..=2 * ND)
+                (0..=2 * NDim)
                     .map(|k| {
                         if k == 0 || used(k - 1) {
                             vec![C64::ZERO; level_dim * level_dim]
@@ -282,7 +282,7 @@ impl LevelOp {
                     .collect()
             })
             .collect();
-        let colors: [usize; ND] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
+        let colors: [usize; NDim] = ext.map(|e| (3..=e).find(|k| e % k == 0).unwrap_or(e).max(1));
         let n_colors: usize = colors.iter().product();
         let mut applications = 0;
         for color in 0..n_colors {
@@ -295,7 +295,7 @@ impl LevelOp {
             let sources: Vec<usize> = (0..total)
                 .filter(|&s| {
                     let c = site_coords(s, &ext);
-                    (0..ND).all(|mu| c[mu] % colors[mu] == want[mu])
+                    (0..NDim).all(|mu| c[mu] % colors[mu] == want[mu])
                 })
                 .collect();
             for j in 0..level_dim {
@@ -312,11 +312,11 @@ impl LevelOp {
                         blocks[s][0][i * level_dim + j] = r[s * level_dim + i];
                     }
                     // A(t, s) with s = t + dir is stored at t = s - dir in direction dir.
-                    for d in 0..2 * ND {
+                    for d in 0..2 * NDim {
                         if !used(d) {
                             continue;
                         }
-                        let opposite = if d < ND { d + ND } else { d - ND };
+                        let opposite = if d < NDim { d + NDim } else { d - NDim };
                         let t = nbr[s][opposite];
                         for i in 0..level_dim {
                             blocks[t][1 + d][i * level_dim + j] = r[t * level_dim + i];
@@ -347,7 +347,7 @@ pub struct SignedMultilevel {
     levels: Vec<Level>,
     ops: Vec<LevelOp>,
     /// The lattice of each level's operator.
-    exts: Vec<[usize; ND]>,
+    exts: Vec<[usize; NDim]>,
     coarsest_inv: Vec<C64>,
     /// Applications of A_c to build it.
     pub setup_applications: usize,

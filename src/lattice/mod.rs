@@ -8,52 +8,53 @@ use crate::comm::{Comm, SingleComm};
 use crate::lattice::stencil::Direction;
 use std::sync::Arc;
 
-/// Number of space-time dimensions.
-pub const ND: usize = 4;
+/// Number of space-time dimensions, `NDim` as in cuda_bridge (`base/constant.h`).
+#[allow(non_upper_case_globals)]
+pub const NDim: usize = 4;
 
 /// A structured lattice. Sites are numbered lexicographically with x fastest:
 /// `site = x + Lx * (y + Ly * (z + Lz * t))`.
 pub struct Lattice {
     /// Size on this process.
-    pub local: [usize; ND],
-    pub global: [usize; ND],
+    pub local: [usize; NDim],
+    pub global: [usize; NDim],
     /// Process grid.
-    pub grid: [usize; ND],
+    pub grid: [usize; NDim],
     /// Global coordinates of local site 0.
-    pub origin: [usize; ND],
+    pub origin: [usize; NDim],
     /// Sub-lattices per direction for the SIMD layout; product is the lane count.
-    pub split: [usize; ND],
+    pub split: [usize; NDim],
     pub comm: Arc<dyn Comm>,
 }
 
 impl Lattice {
-    pub fn single_node(dims: [usize; ND]) -> Arc<Self> {
-        Self::new(dims, [1; ND], Arc::new(SingleComm))
+    pub fn single_node(dims: [usize; NDim]) -> Arc<Self> {
+        Self::new(dims, [1; NDim], Arc::new(SingleComm))
     }
 
     /// This process's part of a lattice of size `global` split over a process grid. Every
     /// extent must be a multiple of the number of processes in that direction.
-    pub fn new(global: [usize; ND], grid: [usize; ND], comm: Arc<dyn Comm>) -> Arc<Self> {
+    pub fn new(global: [usize; NDim], grid: [usize; NDim], comm: Arc<dyn Comm>) -> Arc<Self> {
         assert_eq!(
             comm.size(),
             grid.iter().product::<usize>(),
             "the process grid {grid:?} does not match the number of processes"
         );
         pool::setup();
-        for mu in 0..ND {
+        for mu in 0..NDim {
             assert!(
                 grid[mu] > 0 && global[mu] > 0 && global[mu].is_multiple_of(grid[mu]),
                 "the process grid {grid:?} does not divide the lattice {global:?}"
             );
         }
-        let local: [usize; ND] = core::array::from_fn(|mu| global[mu] / grid[mu]);
+        let local: [usize; NDim] = core::array::from_fn(|mu| global[mu] / grid[mu]);
         let position = grid_coords(grid, comm.rank());
         Arc::new(Self {
             local,
             global,
             grid,
             origin: core::array::from_fn(|mu| position[mu] * local[mu]),
-            split: [1; ND],
+            split: [1; NDim],
             comm,
         })
     }
@@ -63,13 +64,13 @@ impl Lattice {
     }
 
     #[inline]
-    pub fn site(&self, x: [usize; ND]) -> usize {
+    pub fn site(&self, x: [usize; NDim]) -> usize {
         x[0] + self.local[0] * (x[1] + self.local[1] * (x[2] + self.local[2] * x[3]))
     }
 
     #[inline]
-    pub fn coords(&self, mut site: usize) -> [usize; ND] {
-        let mut x = [0; ND];
+    pub fn coords(&self, mut site: usize) -> [usize; NDim] {
+        let mut x = [0; NDim];
         for (xd, l) in x.iter_mut().zip(self.local) {
             *xd = site % l;
             site /= l;
@@ -79,13 +80,13 @@ impl Lattice {
 
     /// Global coordinates of a local site.
     #[inline]
-    pub(crate) fn global_coords(&self, site: usize) -> [usize; ND] {
+    pub(crate) fn global_coords(&self, site: usize) -> [usize; NDim] {
         let x = self.coords(site);
         core::array::from_fn(|mu| self.origin[mu] + x[mu])
     }
 
     /// The coordinates of site `index` of the whole lattice, numbered with x fastest.
-    pub(crate) fn global_site_coords(&self, mut index: usize) -> [usize; ND] {
+    pub(crate) fn global_site_coords(&self, mut index: usize) -> [usize; NDim] {
         self.global.map(|l| {
             let x = index % l;
             index /= l;
@@ -95,16 +96,16 @@ impl Lattice {
 
     /// The number of the site with global coordinates `x` on the whole lattice, x fastest: the
     /// inverse of `global_site_coords`.
-    pub(crate) fn global_site_index(&self, x: [usize; ND]) -> usize {
-        (0..ND)
+    pub(crate) fn global_site_index(&self, x: [usize; NDim]) -> usize {
+        (0..NDim)
             .rev()
             .fold(0, |index, mu| index * self.global[mu] + x[mu])
     }
 
     /// The local site with the given global coordinates, if this process holds it.
-    pub(crate) fn local_site(&self, global: [usize; ND]) -> Option<usize> {
-        let mut x = [0; ND];
-        for mu in 0..ND {
+    pub(crate) fn local_site(&self, global: [usize; NDim]) -> Option<usize> {
+        let mut x = [0; NDim];
+        for mu in 0..NDim {
             x[mu] = global[mu].checked_sub(self.origin[mu])?;
             if x[mu] >= self.local[mu] {
                 return None;
@@ -119,12 +120,12 @@ impl Lattice {
     }
 
     /// Position of this process in the process grid.
-    pub(crate) fn grid_position(&self) -> [usize; ND] {
+    pub(crate) fn grid_position(&self) -> [usize; NDim] {
         core::array::from_fn(|mu| self.origin[mu] / self.local[mu])
     }
 
     /// Global coordinates of local site 0 on the process `rank`.
-    pub(crate) fn origin_of(&self, rank: usize) -> [usize; ND] {
+    pub(crate) fn origin_of(&self, rank: usize) -> [usize; NDim] {
         let position = grid_coords(self.grid, rank);
         core::array::from_fn(|mu| position[mu] * self.local[mu])
     }
@@ -151,8 +152,8 @@ impl Lattice {
     }
 }
 
-fn grid_coords(grid: [usize; ND], mut rank: usize) -> [usize; ND] {
-    let mut p = [0; ND];
+fn grid_coords(grid: [usize; NDim], mut rank: usize) -> [usize; NDim] {
+    let mut p = [0; NDim];
     for (pd, n) in p.iter_mut().zip(grid) {
         *pd = rank % n;
         rank /= n;

@@ -58,7 +58,7 @@ pub use wilson_multigrid::{device_multigrid, DeviceMultigrid, MultigridOperator,
 
 use crate::app::OUT_OF_DEVICE_MEMORY;
 use crate::fermion::GaugeError;
-use crate::{Boundary, Field, Gauge, Lattice, Parity, Stencil, ND};
+use crate::{Boundary, Field, Gauge, Lattice, NDim, Parity, Stencil};
 use ffi::*;
 use pinned::PinnedHost;
 use std::ffi::c_void;
@@ -530,7 +530,7 @@ fn padded(sites: usize) -> usize {
 /// The geometry the kernels take for fields of `ls` spinors per site on the local lattice of
 /// `lat` (on several processes the boundaries of the directions cut between them are those of
 /// `exchange::CommExchange`).
-fn geometry(lat: &Lattice, boundary: [Boundary; ND], ls: usize) -> Geometry {
+fn geometry(lat: &Lattice, boundary: [Boundary; NDim], ls: usize) -> Geometry {
     let sites = lat.num_sites();
     let bc = boundary.map(|b| match b {
         Boundary::Periodic => 1,
@@ -580,7 +580,7 @@ impl<T: DeviceReal> DeviceGauge<T> {
         // The rows of a link one after the other, the links of a site one after the other.
         let (reals, kept) = (rows * LINK_ROW, 6 * rows);
         let mut host = vec![0.0; padded(sites) * reals];
-        for mu in 0..ND {
+        for mu in 0..NDim {
             for x in 0..sites {
                 for (c, v) in u.site(mu, x)[..kept].iter().enumerate() {
                     host[at(kept * mu + c, x, reals)] = *v;
@@ -670,7 +670,7 @@ fn parity_number(parity: Option<Parity>) -> i32 {
 /// The fifth dimension in the hops of an operator: the mass and (b, c) of `b − c Y`. Those of a
 /// four-dimensional operator: no Y.
 #[derive(Clone, Copy)]
-struct FifthInHops {
+pub struct FifthInHops {
     mass: f64,
     b: f64,
     c: f64,
@@ -711,7 +711,7 @@ fn hops<T: DeviceReal>(
     assert_eq!(out.data.len, inp.data.len);
     assert!(clover.is_none() || (from.is_some() && ls == 1));
     out.parity = to;
-    // The clover term: Nc Nd (2 + 48 Nc) flops a spinor and the 2 Nc Nd additions that join it to
+    // The clover term: NColor NSpin (2 + 48 NColor) flops a spinor and the 2 NColor NSpin additions that join it to
     // the hops (as the CPU's `CloverDiag`), its 72 reals read once a site.
     let (site_flops, site_reals) = if clover.is_some() {
         ((12 * (2 + 48 * 3) + 2 * 12) as f64, 72.0)
@@ -751,7 +751,6 @@ fn hops<T: DeviceReal>(
         }
         return;
     };
-    let fifth = [fifth.mass, fifth.b, fifth.c];
     exchange.around(
         geometry,
         gauge,

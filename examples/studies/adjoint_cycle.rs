@@ -22,8 +22,8 @@ use ruttice::solver::preconditioner::multigrid::{
 };
 use ruttice::solver::{Gcr, Solver, Stop};
 use ruttice::{
-    extract_parity, random_spinor, Boundary, Field, Half, Lattice, LinearFn, Parity, Spinor,
-    Vector, C64, ND,
+    extract_parity, random_spinor, Boundary, Field, Half, Lattice, LinearFn, NDim, Parity, Spinor,
+    Vector, C64,
 };
 use std::error::Error;
 use std::path::Path;
@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let format = args.get(4).ok_or("FORMAT")?;
     let file = args.get(5).ok_or("FILE")?;
     let start = Instant::now();
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let mut u = ruttice::app::read_gauge_named(format, Path::new(file), &lat)?;
     if smear {
         let s = GaugeSmearing {

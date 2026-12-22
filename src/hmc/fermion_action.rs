@@ -6,9 +6,9 @@ use super::{traceless_antihermitian, Chrono, LinkField, Links, MdAction, Mseries
 use super::{MultigridSetup, NormalSolver, Preconditioner};
 use crate::fermion::{Bound, FermionOp, HopTerms, Variant};
 use crate::gauge::{link, GaugeSmearing};
-use crate::kernel::{ColorMatrix, Cplx, NC, NS};
+use crate::kernel::{ColorMatrix, Cplx, NColor, NSpin};
 use crate::solver::{SolveError, SolveInfo, Stop};
-use crate::{for_sites, Field, Gauge, Lattice, LinearFn, Normal, Spinor, Vector, C64, ND};
+use crate::{for_sites, Field, Gauge, Lattice, LinearFn, NDim, Normal, Spinor, Vector, C64};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -24,11 +24,11 @@ fn add_outer(m: &mut [f64], a: &Psi, b: &Psi, k: f64) {
         let (va, vb) = (&sa[per * x..per * (x + 1)], &sb[per * x..per * (x + 1)]);
         let mut acc = ColorMatrix::from_reals(out);
         for (va, vb) in va.as_chunks::<24>().0.iter().zip(vb.as_chunks::<24>().0) {
-            for s in 0..NS {
-                for i in 0..NC {
-                    let ai = Cplx::new(va[2 * (i + NC * s)], va[2 * (i + NC * s) + 1]);
-                    for j in 0..NC {
-                        let bj = Cplx::new(vb[2 * (j + NC * s)], -vb[2 * (j + NC * s) + 1]);
+            for s in 0..NSpin {
+                for i in 0..NColor {
+                    let ai = Cplx::new(va[2 * (i + NColor * s)], va[2 * (i + NColor * s) + 1]);
+                    for j in 0..NColor {
+                        let bj = Cplx::new(vb[2 * (j + NColor * s)], -vb[2 * (j + NColor * s) + 1]);
                         acc.0[i][j] += (ai * bj).scale(k);
                     }
                 }
@@ -68,7 +68,7 @@ pub(crate) fn kernel_derivative<O: HopTerms<Psi> + ?Sized>(
         op.mult_gamma5(&mut work, &mut g5_zeta, zeta);
         let mut m = Field::<f64, Gauge>::gauge(lat);
         let mut h = eta.zeros_like();
-        for mu in 0..ND {
+        for mu in 0..NDim {
             h.set_zero();
             op.hop_forward(&mut work, mu, &mut h, eta);
             add_outer(m.slab_mut(mu), &h, zeta, -2.0 * c);
@@ -119,16 +119,19 @@ impl CloverInsertion {
         let (sz, se) = (zeta.slab(0), eta.slab(0));
         for (plane, &(mu, nu)) in PLANES.iter().enumerate() {
             let g = Dirac::GAMMA[mu].mul(&Dirac::GAMMA[nu]);
-            for_sites(self.b[plane / ND].slab_mut(plane % ND), 18, |x, out| {
+            for_sites(self.b[plane / NDim].slab_mut(plane % NDim), 18, |x, out| {
                 let (z, e) = (&sz[24 * x..24 * (x + 1)], &se[24 * x..24 * (x + 1)]);
                 let mut a = ColorMatrix::zero();
-                for s in 0..NS {
+                for s in 0..NSpin {
                     let t = g.col[s];
-                    for i in 0..NC {
-                        let gi =
-                            g.val[s].times(Cplx::new(e[2 * (i + NC * t)], e[2 * (i + NC * t) + 1]));
-                        for j in 0..NC {
-                            let zj = Cplx::new(z[2 * (j + NC * s)], -z[2 * (j + NC * s) + 1]);
+                    for i in 0..NColor {
+                        let gi = g.val[s].times(Cplx::new(
+                            e[2 * (i + NColor * t)],
+                            e[2 * (i + NColor * t) + 1],
+                        ));
+                        for j in 0..NColor {
+                            let zj =
+                                Cplx::new(z[2 * (j + NColor * s)], -z[2 * (j + NColor * s) + 1]);
                             a.0[i][j] += gi * zj;
                         }
                     }
@@ -167,7 +170,7 @@ fn clover_leaves(u: &Field<f64, Gauge>, b: &[Field<f64, Gauge>; 2]) -> Field<f64
         (m, y)
     };
     let mut m = Field::<f64, Gauge>::gauge(lat);
-    for rho in 0..ND {
+    for rho in 0..NDim {
         for_sites(m.slab_mut(rho), 18, |y, out| {
             let e = eu.at(y);
             let mut acc = ColorMatrix::zero();
@@ -188,7 +191,7 @@ fn clover_leaves(u: &Field<f64, Gauge>, b: &[Field<f64, Gauge>; 2]) -> Field<f64
                         }
                         let cut = if forward { k } else { k + 1 };
                         let (w1, ex) = walk(e, &leaf[cut..]);
-                        let bx = eb[plane / ND].link(plane % ND, ex);
+                        let bx = eb[plane / NDim].link(plane % NDim, ex);
                         let (w2, _) = walk(ex, &leaf[..cut]);
                         let term = w1.mul(&bx).mul(&w2);
                         acc = if forward {
@@ -389,7 +392,7 @@ pub(super) fn draw(xi: &mut Psi, rng: &mut Mseries) {
 pub(crate) fn force_from(m: &Field<f64, Gauge>) -> Field<f64, Gauge> {
     crate::gauge::count::projections(m.num_sites());
     let mut f = Field::<f64, Gauge>::gauge(m.lattice());
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for_sites(f.slab_mut(mu), 18, |x, out| {
             traceless_antihermitian(&link(m, mu, x)).write_reals(out);
         });
@@ -414,14 +417,14 @@ pub fn smeared_force(
     let lat = u.lattice();
     // Σ' = V† M.
     let mut sigma = Field::<f64, Gauge>::gauge(lat);
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for_sites(sigma.slab_mut(mu), 18, |x, out| {
             link(v, mu, x).adj().mul(&link(m_v, mu, x)).write_reals(out);
         });
     }
     let sigma = smearing.chain(sigma, u, levels);
     let mut m = Field::<f64, Gauge>::gauge(lat);
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for_sites(m.slab_mut(mu), 18, |x, out| {
             link(u, mu, x).mul(&link(&sigma, mu, x)).write_reals(out);
         });

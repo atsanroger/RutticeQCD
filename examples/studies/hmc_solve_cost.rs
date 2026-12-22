@@ -20,7 +20,7 @@ use ruttice::gauge::{GaugeSmearing, Smear};
 use ruttice::hmc::{dwf_multigrid_normal_solve, DwfMultigridSetup, LinkField, Mseries};
 use ruttice::solver::preconditioner::multigrid::{CoarseKrylov, MdwfMultigridSettings, PvEoParams};
 use ruttice::solver::{Cg, Solver, Stop};
-use ruttice::{random_spinor, Boundary, Field, Gauge, Lattice, Normal, Spinor, Vector, ND};
+use ruttice::{random_spinor, Boundary, Field, Gauge, Lattice, NDim, Normal, Spinor, Vector};
 use std::error::Error;
 use std::path::Path;
 use std::time::Instant;
@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let inner = value("--inner", 1e-10)?;
     let eps = value("--eps", 0.05)?;
     let moves = value("--moves", 3.0)? as usize;
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let mut u = ruttice::app::read_gauge_named(&args[1], Path::new(&args[2]), &lat)?;
     let smearing = smear.then_some(GaugeSmearing {
         smear: Smear::Stout(Stout { rho: uniform(0.1) }),
@@ -99,7 +99,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         -inner.log10()
     );
     let mut setup = DwfMultigridSetup::new(
-        MdwfMultigridSettings::new([block; ND], vectors, cycle),
+        MdwfMultigridSettings::new([block; NDim], vectors, cycle),
         Stop::simple(inner, 4000),
     );
     let mut rng = Mseries::new(5);

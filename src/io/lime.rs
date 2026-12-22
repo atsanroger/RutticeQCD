@@ -2,7 +2,7 @@
 //! records of the SciDAC QIO library.
 
 use super::{write_on_root, FilePrecision, IoError, LINK_REALS};
-use crate::{Field, Gauge, Lattice, ND};
+use crate::{Field, Gauge, Lattice, NDim};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -175,7 +175,7 @@ impl Checksum {
 
 /// What the records before the binary data say about it.
 struct Layout {
-    dims: [usize; ND],
+    dims: [usize; NDim],
     precision: FilePrecision,
 }
 
@@ -192,7 +192,7 @@ fn layout(file: &mut (impl Read + Seek), records: &[Record]) -> Result<Layout, I
             "64" => FilePrecision::Double,
             other => return malformed(format!("ILDG precision {other:?} is not 32 or 64")),
         };
-        let mut dims = [0; ND];
+        let mut dims = [0; NDim];
         for (d, name) in dims.iter_mut().zip(["lx", "ly", "lz", "lt"]) {
             *d = number(required(&xml, name, ILDG_FORMAT)?, name)?;
         }
@@ -207,10 +207,10 @@ fn layout(file: &mut (impl Read + Seek), records: &[Record]) -> Result<Layout, I
     let listed: Vec<&str> = required(&xml, "dims", SCIDAC_FILE)?
         .split_whitespace()
         .collect();
-    if listed.len() != ND {
+    if listed.len() != NDim {
         return malformed(format!("{SCIDAC_FILE} lists {} extents", listed.len()));
     }
-    let mut dims = [0; ND];
+    let mut dims = [0; NDim];
     for (d, text) in dims.iter_mut().zip(listed) {
         *d = number(text, "dims")?;
     }
@@ -224,7 +224,7 @@ fn layout(file: &mut (impl Read + Seek), records: &[Record]) -> Result<Layout, I
     let colors = number(required(&xml, "colors", SCIDAC_RECORD)?, "colors")?;
     let count = number(required(&xml, "datacount", SCIDAC_RECORD)?, "datacount")?;
     let size = number(required(&xml, "typesize", SCIDAC_RECORD)?, "typesize")?;
-    if colors != 3 || count != ND || size != LINK_REALS * precision.bytes() {
+    if colors != 3 || count != NDim || size != LINK_REALS * precision.bytes() {
         return malformed(format!(
             "the SciDAC record holds {count} objects of {size} bytes with {colors} colors \
              per site, not the four links of a gauge field"
@@ -254,7 +254,7 @@ pub fn read_lime(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, I
         ));
     };
     let real = precision.bytes();
-    let site_bytes = ND * LINK_REALS * real;
+    let site_bytes = NDim * LINK_REALS * real;
     if data.len != (lat.num_global_sites() * site_bytes) as u64 {
         return malformed(format!(
             "the binary record has {} bytes, the lattice needs {}",
@@ -401,7 +401,7 @@ fn write(
     let lat = u.lattice();
     let [lx, ly, lz, _] = lat.global;
     let real = precision.bytes();
-    let site_bytes = ND * LINK_REALS * real;
+    let site_bytes = NDim * LINK_REALS * real;
     let len = (lat.num_global_sites() * site_bytes) as u64;
     // Rank 0 writes the file and computes the checksum as the slices come by.
     write_on_root(
@@ -421,7 +421,7 @@ fn write(
             let first = (t * lx * ly * lz) as u64;
             let mut bytes = vec![0u8; site_bytes];
             for (k, site) in slice
-                .as_chunks::<{ ND * LINK_REALS }>()
+                .as_chunks::<{ NDim * LINK_REALS }>()
                 .0
                 .iter()
                 .enumerate()
@@ -456,7 +456,7 @@ fn write(
 /// bytes). `lfn`: the logical file name of an ILDG file.
 fn begin(
     out: &mut impl Write,
-    dims: [usize; ND],
+    dims: [usize; NDim],
     precision: FilePrecision,
     flavor: Flavor,
     len: u64,
@@ -467,7 +467,7 @@ fn begin(
 
     // The first message describes the file, the second holds the field.
     let of_file = format!(
-        "{XML}<scidacFile><version>1.1</version><spacetime>{ND}</spacetime>\
+        "{XML}<scidacFile><version>1.1</version><spacetime>{NDim}</spacetime>\
          <dims>{lx} {ly} {lz} {lt} </dims><volfmt>0</volfmt></scidacFile>"
     );
     text_record(out, SCIDAC_FILE, &of_file, MESSAGE_BEGIN)?;
@@ -481,7 +481,7 @@ fn begin(
     let of_record = format!(
         "{XML}<scidacRecord><version>1.1</version><date>{}</date><recordtype>0</recordtype>\
          <datatype>QDP_{letter}3_ColorMatrix</datatype><precision>{letter}</precision>\
-         <colors>3</colors><typesize>{}</typesize><datacount>{ND}</datacount></scidacRecord>",
+         <colors>3</colors><typesize>{}</typesize><datacount>{NDim}</datacount></scidacRecord>",
         date(),
         LINK_REALS * real
     );

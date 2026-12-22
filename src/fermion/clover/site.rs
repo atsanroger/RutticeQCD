@@ -56,10 +56,12 @@ impl<T: Storage> CloverDiag<T> {
             core::array::from_fn(|k| s[HERMITIAN6_REALS + k].load());
 
         // Components along (e_a ± e_{a+2}), without the 1/√2.
-        let plus: [Cplx<T::Compute>; BLOCK] =
-            core::array::from_fn(|k| phi.0[k / NC][k % NC] + phi.0[k / NC + 2][k % NC]);
-        let minus: [Cplx<T::Compute>; BLOCK] =
-            core::array::from_fn(|k| phi.0[k / NC][k % NC] - phi.0[k / NC + 2][k % NC]);
+        let plus: [Cplx<T::Compute>; BLOCK] = core::array::from_fn(|k| {
+            phi.0[k / NColor][k % NColor] + phi.0[k / NColor + 2][k % NColor]
+        });
+        let minus: [Cplx<T::Compute>; BLOCK] = core::array::from_fn(|k| {
+            phi.0[k / NColor][k % NColor] - phi.0[k / NColor + 2][k % NColor]
+        });
         let (p, m) = (
             hermitian6_mul(&plus_block, &plus),
             hermitian6_mul(&minus_block, &minus),
@@ -69,8 +71,8 @@ impl<T: Storage> CloverDiag<T> {
         let half: T::Compute = Number::from_f64(0.5);
         let mut out = SiteSpinor::zero();
         for k in 0..BLOCK {
-            out.0[k / NC][k % NC] = (p[k] + m[k]).scale(half);
-            out.0[k / NC + 2][k % NC] = (p[k] - m[k]).scale(half);
+            out.0[k / NColor][k % NColor] = (p[k] + m[k]).scale(half);
+            out.0[k / NColor + 2][k % NColor] = (p[k] - m[k]).scale(half);
         }
         out
     }
@@ -87,11 +89,11 @@ impl<T: Storage> CloverDiag<T> {
             // -κ c_SW (γγ)_{a, col[a]} F_{ij}
             for a in 0..4 {
                 let b = gamma.col[a];
-                for i in 0..NC {
-                    for j in 0..NC {
-                        let fij = Cplx::new(fs[2 * (NC * i + j)], fs[2 * (NC * i + j) + 1]);
+                for i in 0..NColor {
+                    for j in 0..NColor {
+                        let fij = Cplx::new(fs[2 * (NColor * i + j)], fs[2 * (NColor * i + j) + 1]);
                         let z = gamma.val[a].times(fij).scale(self.kappa_csw);
-                        let k = 2 * (DENSE * (i + NC * a) + (j + NC * b));
+                        let k = 2 * (DENSE * (i + NColor * a) + (j + NColor * b));
                         t[k] -= z.re;
                         t[k + 1] -= z.im;
                     }
@@ -147,9 +149,9 @@ fn pack_hermitian(m: &[f64]) -> ([f64; HERMITIAN6_REALS], f64) {
 
 impl<T: Storage> DiagTerm<T> for CloverDiag<T> {
     const IS_UNIT: bool = false;
-    /// The count Bridge++ uses for its clover term, `Nc Nd (2 + 48 Nc)`, plus the
-    /// `2 Nc Nd` additions that combine it with the hopping term: 1776 for three colors.
-    const FLOPS_PER_SITE: usize = NC * NS * (2 + 48 * NC) + 2 * NC * NS;
+    /// The count Bridge++ uses for its clover term, `NColor NSpin (2 + 48 NColor)`, plus the
+    /// `2 NColor NSpin` additions that combine it with the hopping term: 1776 for three colors.
+    const FLOPS_PER_SITE: usize = NColor * NSpin * (2 + 48 * NColor) + 2 * NColor * NSpin;
 
     #[inline(always)]
     fn apply(&self, full_site: usize, phi: &SiteSpinor<T::Compute>) -> SiteSpinor<T::Compute> {
@@ -165,7 +167,7 @@ impl<T: Storage> DiagTerm<T> for CloverDiag<T> {
         crate::hmc::count::clover_blocks(lat.num_sites());
         // The field strength is built from the links alone; fermion boundary phases do not
         // enter it.
-        let f = field_strength(u, &Stencil::nearest(lat, [Boundary::Periodic; ND]));
+        let f = field_strength(u, &Stencil::nearest(lat, [Boundary::Periodic; NDim]));
         let n = lat.num_sites();
         let mut t = vec![T::default(); n * SITE_REALS];
         let mut t_inv = vec![T::default(); n * SITE_REALS];

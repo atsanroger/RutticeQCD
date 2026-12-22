@@ -20,12 +20,12 @@ pub use meson::{
 };
 pub use source::{exponential_source, point_source};
 
-use crate::kernel::{Cplx, GammaRepre, Real, NC, NS, SPINOR_REALS};
-use crate::{reduce_sites_dyn, Field, Lattice, Spinor, Storage, C64, ND};
+use crate::kernel::{Cplx, GammaRepre, NColor, NSpin, Real, SPINOR_REALS};
+use crate::{reduce_sites_dyn, Field, Lattice, NDim, Spinor, Storage, C64};
 use std::sync::Arc;
 
 /// Number of source components of a point-to-all propagator.
-pub const NUM_SOURCES: usize = NC * NS;
+pub const NUM_SOURCES: usize = NColor * NSpin;
 
 /// A point-to-all propagator: a field of `NUM_SOURCES` vectors, checked when made.
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ impl<'a, T: Storage> Propagator<'a, T> {
 /// Element of the propagator at one site: sink (spin `a`, color `i`), source vector `k`.
 #[inline(always)]
 pub(crate) fn element<T: Storage>(site: &[T], a: usize, i: usize, k: usize) -> C64 {
-    let at = k * SPINOR_REALS + 2 * (i + NC * a);
+    let at = k * SPINOR_REALS + 2 * (i + NColor * a);
     Cplx::new(site[at].load().to_f64(), site[at + 1].load().to_f64())
 }
 
@@ -70,7 +70,7 @@ pub(crate) fn element<T: Storage>(site: &[T], a: usize, i: usize, k: usize) -> C
 pub(crate) fn slice_sum(
     lat: &Lattice,
     n: [i64; 3],
-    origin: [usize; ND],
+    origin: [usize; NDim],
     f: impl Fn(usize) -> C64 + Sync,
 ) -> Vec<C64> {
     let nt = lat.global[3];

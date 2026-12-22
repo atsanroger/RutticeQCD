@@ -2,13 +2,13 @@
 
 use super::NUM_SOURCES;
 use crate::kernel::{Number, SPINOR_REALS};
-use crate::{Field, Lattice, Spinor, Storage, ND};
+use crate::{Field, Lattice, NDim, Spinor, Storage};
 use std::sync::Arc;
 
 /// Twelve unit sources at one site: vector `k` has a real 1 in component `k`. `position`
 /// is in global coordinates; the process that holds the site sets it.
-pub fn point_source<T: Storage>(lat: &Arc<Lattice>, position: [usize; ND]) -> Field<T, Spinor> {
-    for mu in 0..ND {
+pub fn point_source<T: Storage>(lat: &Arc<Lattice>, position: [usize; NDim]) -> Field<T, Spinor> {
+    for mu in 0..NDim {
         assert!(
             position[mu] < lat.global[mu],
             "source position outside the lattice"
@@ -28,11 +28,11 @@ pub fn point_source<T: Storage>(lat: &Arc<Lattice>, position: [usize; ND]) -> Fi
 /// component `k` at every site of the time slice of `position`.
 pub fn exponential_source<T: Storage>(
     lat: &Arc<Lattice>,
-    position: [usize; ND],
+    position: [usize; NDim],
     slope: f64,
     power: f64,
 ) -> Field<T, Spinor> {
-    for mu in 0..ND {
+    for mu in 0..NDim {
         assert!(
             position[mu] < lat.global[mu],
             "source position outside the lattice"

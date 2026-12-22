@@ -11,26 +11,26 @@ use ruttice::fermion::{
 use ruttice::gauge::{link, random_gauge, set_link};
 use ruttice::{
     assemble, extract_parity, insert_parity, local_part, random_spinor, Boundary, ConvertFrom,
-    Field, Gauge, Half, Lattice, LocalComm, Parity, Spinor, Storage, Vector, ND,
+    Field, Gauge, Half, Lattice, LocalComm, NDim, Parity, Spinor, Storage, Vector,
 };
 use std::sync::Arc;
 
 type V = Field<f64, Spinor>;
 
-const MIXED: [Boundary; ND] = [
+const MIXED: [Boundary; NDim] = [
     Boundary::Phase(0.6, 0.8),
     Boundary::Periodic,
     Boundary::Dirichlet,
     Boundary::Antiperiodic,
 ];
-const DIMS: [usize; ND] = [4, 4, 4, 8];
+const DIMS: [usize; NDim] = [4, 4, 4, 8];
 
 /// A gauge field whose links are products of two random SU(3) matrices. The links that
 /// `random_gauge` makes have a third row that is exactly the cross product of the other
 /// two, so rebuilding it would give back the same bits and test nothing.
 fn products(lat: &Arc<Lattice>, seed: u64) -> Field<f64, Gauge> {
     let (mut u, v) = (random_gauge(lat, seed), random_gauge(lat, seed + 5000));
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for site in 0..lat.num_sites() {
             let product = link(&u, mu, site).mul(&link(&v, mu, site));
             set_link(&mut u, mu, site, &product);
@@ -101,7 +101,7 @@ fn test_link_hopping_terms_and_even_odd_blocks_agree() {
         wilson::<f64>(&lat, &u, LinkFormat::Full),
         wilson::<f64>(&lat, &u, LinkFormat::TwoRows),
     );
-    for mu in 0..ND {
+    for mu in 0..NDim {
         let hops = |op: &Wilson<f64>| {
             let (mut f, mut b) = (psi.zeros_like(), psi.zeros_like());
             op.hop_forward(&mut op.work(), mu, &mut f, &psi);
@@ -135,7 +135,7 @@ fn test_link_clover_agrees_with_full_links() {
         let params = CloverParams {
             kappa: 0.12,
             csw: 1.3,
-            boundary: [Boundary::Antiperiodic; ND],
+            boundary: [Boundary::Antiperiodic; NDim],
         };
         let mut op = Clover::<f64>::new(&lat, params).with_link_format(format);
         op.set_gauge(&u).unwrap();

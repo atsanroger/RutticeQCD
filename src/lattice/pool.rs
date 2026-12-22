@@ -25,19 +25,31 @@ pub(crate) fn schedule() -> Schedule {
     })
 }
 
+/// Build the global rayon thread pool, pinning each thread to a processor in `allowed_cpus`
+/// when `RUTTICE_PIN=1`. `threads` sets the pool size when given (`Main.cpu_thread`).
+pub(crate) fn init_global_pool(threads: Option<usize>) -> Result<(), rayon::ThreadPoolBuildError> {
+    let mut builder = rayon::ThreadPoolBuilder::new();
+    if let Some(n) = threads {
+        builder = builder.num_threads(n);
+    }
+    if crate::env::switch("RUTTICE_PIN") {
+        let cpus = allowed_cpus();
+        if !cpus.is_empty() {
+            builder = builder.start_handler(move |index| pin_to(cpus[index % cpus.len()]));
+        }
+    }
+    builder.build_global()
+}
+
 /// Prepare the threads before the first loop: with `RUTTICE_PIN=1`, start the rayon pool
 /// with its threads pinned. Called when a lattice is made; later calls do nothing.
 pub fn setup() {
     static DONE: OnceLock<()> = OnceLock::new();
     DONE.get_or_init(|| {
         if crate::env::switch("RUTTICE_PIN") {
-            let cpus = allowed_cpus();
-            if !cpus.is_empty() {
-                // Fails if the pool exists already; the threads then stay as they are.
-                let _ = rayon::ThreadPoolBuilder::new()
-                    .start_handler(move |index| pin_to(cpus[index % cpus.len()]))
-                    .build_global();
-            }
+            // Fails if the pool exists already (for example from `Main.cpu_thread`, which
+            // already applied `RUTTICE_PIN`); the threads then stay as they are.
+            let _ = init_global_pool(None);
         }
     });
 }

@@ -3,20 +3,21 @@
 //! The Dirac-representation matrices use the same convention as Bridge++ so that results
 //! can be compared; only the matrix entries are taken from there.
 
-use super::{ColorMatrix, Cplx, Number, NC};
+use super::{ColorMatrix, Cplx, NColor, Number};
 
-/// Number of spin components.
-pub(crate) const NS: usize = 4;
+/// Number of Dirac spin components, `NSpin` as in cuda_bridge (`base/constant.h`).
+#[allow(non_upper_case_globals)]
+pub(crate) const NSpin: usize = 4;
 /// Reals in one spinor.
-pub const SPINOR_REALS: usize = 2 * NC * NS;
+pub const SPINOR_REALS: usize = 2 * NColor * NSpin;
 /// Reals in a half spinor.
 pub(crate) const HALF_SPINOR_REALS: usize = SPINOR_REALS / 2;
 
-pub(crate) type ColorVector<T> = [Cplx<T>; NC];
+pub(crate) type ColorVector<T> = [Cplx<T>; NColor];
 
-/// Spin outermost, color inside: component (s, c) is at real index `2 * (c + NC * s)`.
+/// Spin outermost, color inside: component (s, c) is at real index `2 * (c + NColor * s)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Spinor<T>(pub [ColorVector<T>; NS]);
+pub struct Spinor<T>(pub [ColorVector<T>; NSpin]);
 
 /// The two independent spin components of a projected spinor.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,15 +26,15 @@ pub(crate) struct HalfSpinor<T>(pub [ColorVector<T>; 2]);
 impl<T: Number> Spinor<T> {
     #[inline(always)]
     pub fn zero() -> Self {
-        Self([[Cplx::ZERO; NC]; NS])
+        Self([[Cplx::ZERO; NColor]; NSpin])
     }
 
     #[inline(always)]
     pub fn from_reals(v: &[T]) -> Self {
         let mut p = Self::zero();
-        for s in 0..NS {
-            for c in 0..NC {
-                let k = 2 * (c + NC * s);
+        for s in 0..NSpin {
+            for c in 0..NColor {
+                let k = 2 * (c + NColor * s);
                 p.0[s][c] = Cplx::new(v[k], v[k + 1]);
             }
         }
@@ -42,9 +43,9 @@ impl<T: Number> Spinor<T> {
 
     #[inline(always)]
     pub fn write_reals(&self, v: &mut [T]) {
-        for s in 0..NS {
-            for c in 0..NC {
-                let k = 2 * (c + NC * s);
+        for s in 0..NSpin {
+            for c in 0..NColor {
+                let k = 2 * (c + NColor * s);
                 v[k] = self.0[s][c].re;
                 v[k + 1] = self.0[s][c].im;
             }
@@ -54,8 +55,8 @@ impl<T: Number> Spinor<T> {
     #[inline(always)]
     pub fn add(&self, o: &Self) -> Self {
         let mut p = *self;
-        for s in 0..NS {
-            for c in 0..NC {
+        for s in 0..NSpin {
+            for c in 0..NColor {
                 p.0[s][c] += o.0[s][c];
             }
         }
@@ -66,8 +67,8 @@ impl<T: Number> Spinor<T> {
     #[inline(always)]
     pub fn sub_scaled(&self, k: T, o: &Self) -> Self {
         let mut p = *self;
-        for s in 0..NS {
-            for c in 0..NC {
+        for s in 0..NSpin {
+            for c in 0..NColor {
                 p.0[s][c] = p.0[s][c] - o.0[s][c].scale(k);
             }
         }
@@ -161,14 +162,14 @@ impl Unit {
 /// A gamma matrix with exactly one non-zero entry per row: `(γ ψ)_a = val[a] * ψ_{col[a]}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gamma {
-    pub col: [usize; NS],
-    pub val: [Unit; NS],
+    pub col: [usize; NSpin],
+    pub val: [Unit; NSpin],
 }
 
 impl Gamma {
     pub(crate) const IDENTITY: Gamma = Gamma {
         col: [0, 1, 2, 3],
-        val: [Unit::One; NS],
+        val: [Unit::One; NSpin],
     };
 
     /// The matrix multiplied by a fourth root of unity.
@@ -227,7 +228,7 @@ impl GammaRepre for Dirac {
     ];
     const GAMMA5: Gamma = Gamma {
         col: [2, 3, 0, 1],
-        val: [Unit::One; NS],
+        val: [Unit::One; NSpin],
     };
 }
 
@@ -260,7 +261,7 @@ pub(crate) enum LinkUse {
 fn surviving_rows(g: &Gamma, sign: Sign) -> [usize; 2] {
     let mut rows = [0; 2];
     let mut n = 0;
-    for a in 0..NS {
+    for a in 0..NSpin {
         if sign.times(g.val[a]) == Unit::One && n < 2 {
             rows[n] = a;
             n += 1;
@@ -353,7 +354,7 @@ pub(crate) fn sink_spinor<T: Number>(
         for k in 0..2 {
             let b = g.col[k];
             let u = sign.times(g.val[b]);
-            for c in 0..NC {
+            for c in 0..NColor {
                 acc.0[k][c] += h.0[k][c];
                 acc.0[b][c] += u.times(h.0[k][c]);
             }
@@ -361,7 +362,7 @@ pub(crate) fn sink_spinor<T: Number>(
     } else {
         let rows = surviving_rows(g, sign);
         for k in 0..2 {
-            for c in 0..NC {
+            for c in 0..NColor {
                 acc.0[rows[k]][c] += h.0[k][c];
             }
         }
@@ -390,7 +391,7 @@ mod tests {
 
     const IDENTITY: Gamma = Gamma {
         col: [0, 1, 2, 3],
-        val: [Unit::One; NS],
+        val: [Unit::One; NSpin],
     };
 
     fn negated(g: &Gamma) -> Gamma {
@@ -411,7 +412,7 @@ mod tests {
                 }
             }
             // Hermitian: val[col[r]] at row col[r] is the conjugate of val[r].
-            for r in 0..NS {
+            for r in 0..NSpin {
                 assert_eq!(g[mu].col[g[mu].col[r]], r);
                 assert_eq!(g[mu].val[g[mu].col[r]], g[mu].val[r].conj());
             }
@@ -459,7 +460,7 @@ mod tests {
         );
         let plain = project(g, Sign::Plus, &psi);
         for k in 0..2 {
-            for c in 0..NC {
+            for c in 0..NColor {
                 assert_eq!(minus.0[k][c], -plain.0[k][c]);
             }
         }

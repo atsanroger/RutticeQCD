@@ -4,7 +4,7 @@ use super::exchange::CommExchange;
 use super::*;
 use crate::fermion::{CloverParams, Dagger, EvenOdd, FermionOp, Variant, WilsonParams};
 use crate::hmc::{EvenOddForceOp, EvenOddHalves, ForceOp, Mseries};
-use crate::kernel::{NC, NS};
+use crate::kernel::{NColor, NSpin};
 use crate::solver::preconditioner::multigrid::CoarseOp;
 use crate::{Parity, Vector};
 use std::rc::Rc;
@@ -14,11 +14,11 @@ const CLOVER: usize = 72;
 
 /// What Bridge++ counts for one application of the Wilson operator at a site (as the
 /// operator on the CPU).
-const WILSON_FLOPS: usize = NC * NS * (4 + 6 * (4 * NC + 2) + 2 * (4 * NC + 1));
+const WILSON_FLOPS: usize = NColor * NSpin * (4 + 6 * (4 * NColor + 2) + 2 * (4 * NColor + 1));
 
-/// The same with the clover term, `Nc Nd (2 + 48 Nc)` and the `2 Nc Nd` additions that join it to
+/// The same with the clover term, `NColor NSpin (2 + 48 NColor)` and the `2 NColor NSpin` additions that join it to
 /// the hops (as the operator on the CPU).
-const CLOVER_FLOPS: usize = WILSON_FLOPS + NC * NS * (2 + 48 * NC) + 2 * NC * NS;
+const CLOVER_FLOPS: usize = WILSON_FLOPS + NColor * NSpin * (2 + 48 * NColor) + 2 * NColor * NSpin;
 
 /// Gaussian numbers of variance ½ for every real of a field of `ls` spinors a site, drawn on the
 /// host in Bridge++'s order (`hmc::fermion_action::draw`) and sent to the device.
@@ -57,7 +57,7 @@ fn hop_derivative_kernel(
     gamma5(&mut g5eta, eta, false);
     let m = must(DeviceLinks::zeros(&gauge.lat));
     let links = gauge.links.ptr.cast_const();
-    let plain = [0.0, 1.0, 0.0];
+    let plain = FifthInHops::NONE;
     let faces = exchange.map(|h| {
         (
             h.exchanged(geometry, links, eta, plain, 1),
@@ -451,7 +451,7 @@ impl<T: DeviceReal> CudaClover<T> {
         assert!(out.same_shape(inp) && inp.ls == 1);
         out.parity = inp.parity;
         let blocks = if inverse { &self.inverse } else { &self.term };
-        let flops = (NC * NS * (2 + 48 * NC)) as f64;
+        let flops = (NColor * NSpin * (2 + 48 * NColor)) as f64;
         count_fine::<T>(inp.sites(), inp.vectors, flops, 2.0, CLOVER as f64);
         // SAFETY: two spinor buffers on the sites the kernel is told, and the blocks of
         // every site of the lattice.

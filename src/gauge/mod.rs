@@ -1,9 +1,9 @@
 //! Gauge-field observables and operations: plaquette, field strength, gauge fixing,
 //! smearing (`smear`) and products of links along paths (`paths`).
 
-use crate::kernel::{ColorMatrix, Number, Real, NC};
+use crate::kernel::{ColorMatrix, NColor, Number, Real};
 use crate::{
-    for_sites, reduce_sites, shift, Boundary, Direction, Field, Gauge, Stencil, Storage, ND,
+    for_sites, reduce_sites, shift, Boundary, Direction, Field, Gauge, NDim, Stencil, Storage,
 };
 
 pub(crate) mod count;
@@ -48,7 +48,7 @@ pub fn set_link<T: Storage>(
 /// Set every link to the identity.
 pub fn set_unit<T: Storage>(u: &mut Field<T, Gauge>) {
     let id = ColorMatrix::identity();
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for site in 0..u.num_sites() {
             set_link(u, mu, site, &id);
         }
@@ -56,18 +56,18 @@ pub fn set_unit<T: Storage>(u: &mut Field<T, Gauge>) {
 }
 
 /// Average plaquette, normalized so that a unit gauge field gives 1:
-/// the mean over sites and the six planes of Re tr[U_mu(x) U_nu(x+mu) U_mu(x+nu)^† U_nu(x)^†] / Nc.
+/// the mean over sites and the six planes of Re tr[U_mu(x) U_nu(x+mu) U_mu(x+nu)^† U_nu(x)^†] / NColor.
 pub fn plaquette<T: Storage>(u: &Field<T, Gauge>, st: &Stencil) -> f64 {
     let lat = u.lattice();
     let num_sites = u.num_sites();
     assert_eq!(st.num_sites(), num_sites);
     count::plaquettes(num_sites);
     // up[mu] holds U(x + mu); zero where the stencil has no neighbor.
-    let up: [Field<T, Gauge>; ND] = core::array::from_fn(|mu| shifted(u, st, mu, FWD));
+    let up: [Field<T, Gauge>; NDim] = core::array::from_fn(|mu| shifted(u, st, mu, FWD));
     let sum = reduce_sites(num_sites, |x| {
         let mut s = 0.0;
-        for mu in 0..ND {
-            for nu in mu + 1..ND {
+        for mu in 0..NDim {
+            for nu in mu + 1..NDim {
                 let loop_ = link(u, mu, x)
                     .mul(&link(&up[mu], nu, x))
                     .mul(&link(&up[nu], mu, x).adj())
@@ -79,8 +79,8 @@ pub fn plaquette<T: Storage>(u: &Field<T, Gauge>, st: &Stencil) -> f64 {
     });
     let mut sum = [sum];
     lat.comm.sum(&mut sum);
-    let planes = ND * (ND - 1) / 2;
-    sum[0] / (lat.num_global_sites() * planes * NC) as f64
+    let planes = NDim * (NDim - 1) / 2;
+    sum[0] / (lat.num_global_sites() * planes * NColor) as f64
 }
 
 const FWD: Direction = Direction::Forward;
@@ -119,12 +119,12 @@ pub const PLANES: [(usize, usize); 6] = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3),
 /// The stencil must give a neighbor in every direction (no Dirichlet boundaries).
 pub fn field_strength(u: &Field<f64, Gauge>, st: &Stencil) -> Field<f64, Gauge> {
     assert!(
-        (0..ND).all(|mu| st.boundary(mu) != Boundary::Dirichlet),
+        (0..NDim).all(|mu| st.boundary(mu) != Boundary::Dirichlet),
         "field_strength needs a neighbor in every direction"
     );
     // The gauge field at x + d and at x - d.
-    let plus: [_; ND] = core::array::from_fn(|d| shifted(u, st, d, FWD));
-    let minus: [_; ND] = core::array::from_fn(|d| shifted(u, st, d, BWD));
+    let plus: [_; NDim] = core::array::from_fn(|d| shifted(u, st, d, FWD));
+    let minus: [_; NDim] = core::array::from_fn(|d| shifted(u, st, d, BWD));
     let mut f = Field::<f64, Gauge>::with_shape(u.lattice(), 18, 1, 1, PLANES.len());
     for (plane, (mu, nu)) in PLANES.into_iter().enumerate() {
         let (p_mu, p_nu, m_mu, m_nu) = (&plus[mu], &plus[nu], &minus[mu], &minus[nu]);

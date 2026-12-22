@@ -58,8 +58,8 @@ use ruttice::measure::chirality;
 use ruttice::solver::largest_magnitude;
 use ruttice::solver::preconditioner::multigrid::Aggregation;
 use ruttice::{
-    random_spinor, Boundary, Field, Lattice, LinearFn, LinearOp, Normal, Parity, Spinor, Vector,
-    C64, ND,
+    random_spinor, Boundary, Field, Lattice, LinearFn, LinearOp, NDim, Normal, Parity, Spinor,
+    Vector, C64,
 };
 use std::error::Error;
 use std::path::Path;
@@ -69,7 +69,7 @@ use std::time::Instant;
 const USAGE: &str = "usage: ruttice-low-modes LX LY LZ LT FORMAT FILE M5 MASS SMEAR WANTED [--single] [--ls N] [--b B] [--c C] [--degree D] [--lo R] [--keep K] [--dim M] [--tol T] [--restarts N] [--coherence N1,N2,...] [--block B] [--fov] [--fov-tol T]";
 
 struct Options {
-    dims: [usize; ND],
+    dims: [usize; NDim],
     format: String,
     file: String,
     m5: f64,
@@ -426,7 +426,7 @@ fn coherence<T: DeviceReal>(
     random: &DeviceSpinor<T>,
 ) -> Result<(), Box<dyn Error>> {
     let k = right.len();
-    let agg = Aggregation::new(lat, [o.block; ND]);
+    let agg = Aggregation::new(lat, [o.block; NDim]);
     let whole = DeviceSpinor::<T>::zeros_fifth(lat, o.ls)?;
     // u_j = Ã v_j / σ_j, normalized.
     let left: Vec<DeviceSpinor<T>> = right

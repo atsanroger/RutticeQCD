@@ -31,11 +31,11 @@ pub(super) struct CoarseNeighborCopies {
     /// direction is not cut. The same on the host.
     send: Vec<Option<(DeviceTable, usize)>>,
     send_host: Vec<Vec<u32>>,
-    first: [usize; 2 * ND],
-    count: [usize; 2 * ND],
+    first: [usize; 2 * NDim],
+    count: [usize; 2 * NDim],
     pub(super) neighbor_copy_sites: usize,
     /// The global coordinates of every neighbor copy.
-    pub(super) neighbor_copy_coords: Vec<[usize; ND]>,
+    pub(super) neighbor_copy_coords: Vec<[usize; NDim]>,
     /// The buffers of the exchanges and the neighbor copies, for each precision and number of vectors.
     kept: RefCell<Vec<(KeptKey, Box<dyn std::any::Any>)>>,
     /// The sites of the passes over all sites, the even and the odd ones (`sites_of`).
@@ -49,30 +49,31 @@ impl CoarseNeighborCopies {
     pub(super) fn tables(lat: &Arc<Lattice>) -> Result<(Vec<u32>, Option<Self>), CudaError> {
         let sites = lat.num_sites();
         let local = lat.local;
-        let do_comm: [bool; ND] = core::array::from_fn(|mu| lat.grid[mu] > 1);
-        let index = |c: [usize; ND]| c[0] + local[0] * (c[1] + local[1] * (c[2] + local[2] * c[3]));
-        let face = |c: [usize; ND], mu: usize| {
-            let d: Vec<usize> = (0..ND).filter(|&n| n != mu).collect();
+        let do_comm: [bool; NDim] = core::array::from_fn(|mu| lat.grid[mu] > 1);
+        let index =
+            |c: [usize; NDim]| c[0] + local[0] * (c[1] + local[1] * (c[2] + local[2] * c[3]));
+        let face = |c: [usize; NDim], mu: usize| {
+            let d: Vec<usize> = (0..NDim).filter(|&n| n != mu).collect();
             c[d[0]] + local[d[0]] * (c[d[1]] + local[d[1]] * c[d[2]])
         };
-        let count: [usize; 2 * ND] = core::array::from_fn(|f| {
-            if do_comm[f % ND] {
-                sites / local[f % ND]
+        let count: [usize; 2 * NDim] = core::array::from_fn(|f| {
+            if do_comm[f % NDim] {
+                sites / local[f % NDim]
             } else {
                 0
             }
         });
-        let mut first = [0; 2 * ND];
-        for f in 1..2 * ND {
+        let mut first = [0; 2 * NDim];
+        for f in 1..2 * NDim {
             first[f] = first[f - 1] + count[f - 1];
         }
-        let mut neighbor_sites = vec![0u32; 2 * ND * sites];
+        let mut neighbor_sites = vec![0u32; 2 * NDim * sites];
         let mut send: Vec<Vec<u32>> = count.iter().map(|&n| vec![0; n]).collect();
-        let mut neighbor_copy_coords = vec![[0; ND]; count.iter().sum()];
+        let mut neighbor_copy_coords = vec![[0; NDim]; count.iter().sum()];
         for x in 0..sites {
             let c = lat.coords(x);
-            for f in 0..2 * ND {
-                let (mu, forward) = (f % ND, f < ND);
+            for f in 0..2 * NDim {
+                let (mu, forward) = (f % NDim, f < NDim);
                 let edge = if forward {
                     c[mu] + 1 == local[mu]
                 } else {
@@ -109,7 +110,7 @@ impl CoarseNeighborCopies {
         // A pass over one parity computes the sites of the other one too (it sets them to
         // zero, coarse_apply_kernel): they read nothing and go with the inside.
         let reads_copy =
-            |x: usize| (0..2 * ND).any(|f| neighbor_sites[f * sites + x] as usize >= sites);
+            |x: usize| (0..2 * NDim).any(|f| neighbor_sites[f * sites + x] as usize >= sites);
         let odd = |x: usize| lat.global_coords(x).iter().sum::<usize>() % 2 == 1;
         let list = |keep: &dyn Fn(usize) -> bool| -> Result<SiteList, CudaError> {
             let s: Vec<u32> = (0..sites).filter(|&x| keep(x)).map(|x| x as u32).collect();
@@ -171,7 +172,7 @@ impl CoarseNeighborCopies {
         ex.start();
         ex.wait();
         let mut copies = vec![0.0; self.neighbor_copy_sites * per_site];
-        for f in 0..2 * ND {
+        for f in 0..2 * NDim {
             let n = self.count[f] * per_site;
             let at = self.first[f] * per_site;
             copies[at..at + n].copy_from_slice(ex.recv_buffer(f));

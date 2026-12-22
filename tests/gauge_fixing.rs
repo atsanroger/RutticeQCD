@@ -11,14 +11,14 @@ use ruttice::gauge::{
 };
 use ruttice::gauge::{random_gauge, random_su3};
 use ruttice::{assemble, local_part, TestRng};
-use ruttice::{reduce_sites, Boundary, Field, Gauge, Lattice, LocalComm, Stencil, ND};
+use ruttice::{reduce_sites, Boundary, Field, Gauge, Lattice, LocalComm, NDim, Stencil};
 use std::sync::Arc;
 
-const GLOBAL: [usize; ND] = [4, 4, 4, 8];
-const PERIODIC: [Boundary; ND] = [Boundary::Periodic; ND];
+const GLOBAL: [usize; NDim] = [4, 4, 4, 8];
+const PERIODIC: [Boundary; NDim] = [Boundary::Periodic; NDim];
 
 /// One process, one direction split, and several directions split, including time.
-const GRIDS: [[usize; ND]; 4] = [[1, 1, 1, 1], [2, 1, 1, 1], [1, 2, 1, 4], [2, 2, 2, 2]];
+const GRIDS: [[usize; NDim]; 4] = [[1, 1, 1, 1], [2, 1, 1, 1], [1, 2, 1, 4], [2, 2, 2, 2]];
 
 fn whole() -> Arc<Lattice> {
     Lattice::single_node(GLOBAL)
@@ -27,7 +27,7 @@ fn whole() -> Arc<Lattice> {
 /// Σ_x Σ_{i spatial} Re tr U_i(x): what Coulomb gauge fixing maximizes.
 fn spatial_trace(u: &Field<f64, Gauge>) -> f64 {
     reduce_sites(u.num_sites(), |x| {
-        (0..ND - 1).map(|i| link(u, i, x).trace().re).sum()
+        (0..NDim - 1).map(|i| link(u, i, x).trace().re).sum()
     })
 }
 
@@ -89,7 +89,7 @@ fn test_gaugefix_gauge_fixing_reports_failure() {
 /// Fix the gauge of `u` on every process of `grid` and put the result together.
 fn distributed_fix(
     u: &Field<f64, Gauge>,
-    grid: [usize; ND],
+    grid: [usize; NDim],
     params: &CoulombParams,
 ) -> (Field<f64, Gauge>, Option<usize>) {
     let parts = LocalComm::run(GLOBAL, grid, |lat| {
@@ -107,7 +107,7 @@ fn distributed_fix(
 fn test_gaugefix_same_result_on_several_processes() {
     let u = random_gauge(&whole(), 1);
     let params = CoulombParams::default();
-    let (reference, n) = distributed_fix(&u, [1; ND], &params);
+    let (reference, n) = distributed_fix(&u, [1; NDim], &params);
     assert!(n.is_some());
     for grid in GRIDS {
         let (fixed, m) = distributed_fix(&u, grid, &params);
@@ -131,7 +131,7 @@ fn test_gaugefix_resets_do_not_depend_on_the_process_grid() {
         naive_iterations: 20,
         ..CoulombParams::default()
     };
-    let (reference, n) = distributed_fix(&u, [1; ND], &params);
+    let (reference, n) = distributed_fix(&u, [1; NDim], &params);
     assert_eq!(n, None);
     assert!((plaquette(&reference, &st) - plaquette(&u, &st)).abs() < 1e-13);
     // Without the resets the result would differ.
@@ -139,7 +139,7 @@ fn test_gaugefix_resets_do_not_depend_on_the_process_grid() {
         reset_interval: 1000,
         ..params
     };
-    let (smooth, _) = distributed_fix(&u, [1; ND], &no_reset);
+    let (smooth, _) = distributed_fix(&u, [1; NDim], &no_reset);
     assert!(max_abs_diff(&smooth, &reference) > 1e-3);
     for grid in GRIDS {
         let (fixed, _) = distributed_fix(&u, grid, &params);

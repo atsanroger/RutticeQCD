@@ -13,7 +13,7 @@ use crate::kernel::Dirac;
 use crate::solver::preconditioner::multigrid::random_even;
 use crate::{
     random_fifth, random_spinor, Adjoint, Comm, Field, Gauge, Half, HermitianPart, Lattice,
-    LinearFn, LinearOp, Normal, Parity, Spinor, Vector, C64, ND,
+    LinearFn, LinearOp, NDim, Normal, Parity, Spinor, Vector, C64,
 };
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -591,7 +591,7 @@ pub fn run_on(
     let run = |e: std::io::Error| CliError::Run(e.to_string());
     let relative = |q: &PathBuf| file.parent().map_or(q.clone(), |d| d.join(q));
     let size = p.main.lattice_size;
-    let requested = (p.main.grid_size != [1; ND]).then_some(p.main.grid_size);
+    let requested = (p.main.grid_size != [1; NDim]).then_some(p.main.grid_size);
     let grid = super::grid_for(size, requested, comm.size())?;
     let lat = Lattice::new(size, grid, comm);
     // Stout smearing on the device for `cuda_bridge`, as for the propagators.

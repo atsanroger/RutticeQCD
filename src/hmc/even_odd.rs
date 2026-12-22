@@ -636,7 +636,7 @@ pub struct TwoFlavorRatioEo<O: EvenOddHalves> {
     meter: super::solve::CostMeter,
 }
 
-/// Neff's Q on the fields of one parity: `q(out, inp, inverse)`.
+/// Neff's Q on the fields of one parity: `Q(out, inp, inverse)`.
 pub(crate) type NeffHalfQ<H> = Box<dyn Fn(&mut H, &H, bool)>;
 
 impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
@@ -669,8 +669,9 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
     /// normal equations of K Q_e (`fermion::AfterQ`), z = Q_e ((K Q_e)†(K Q_e))⁻¹ Q_e b; the
     /// action and its force are those of K. Mixed precision (`with_single`) solves the same
     /// equations in single precision. Not with a preconditioner.
-    pub(crate) fn with_neff(mut self, q: NeffHalfQ<O::Half>) -> Self {
-        self.neff = Some(q);
+    #[allow(non_snake_case)]
+    pub(crate) fn with_neff(mut self, Q: NeffHalfQ<O::Half>) -> Self {
+        self.neff = Some(Q);
         self
     }
 
@@ -791,7 +792,8 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
         let ops = (&self.op, Some(&self.pv));
         let start = std::time::Instant::now();
         let info = match (self.neff.as_ref(), self.single.as_mut()) {
-            (Some(q), single) => {
+            #[allow(non_snake_case)]
+            (Some(Q), single) => {
                 assert!(
                     self.solver == NormalSolver::Cg
                         && matches!(pre_and_kind.0, Preconditioner::None),
@@ -799,16 +801,16 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
                 );
                 // z = Q_e y, (K Q_e)†(K Q_e) y = Q_e b.
                 let (mut b, mut y) = (v1.zeros_like(), z.zeros_like());
-                q(&mut b, v1, false);
-                q(&mut y, &z, true);
+                Q(&mut b, v1, false);
+                Q(&mut y, &z, true);
                 let odd = self.op.new_half(lat, Parity::Odd);
                 let mut k = SchurFactor::new(&self.op, EoForm::Left, v1, &odd);
-                let mut a = AfterQ::new(&mut k, q.as_ref(), v1);
+                let mut a = AfterQ::new(&mut k, Q.as_ref(), v1);
                 let info = match single {
                     Some(single) => super::mixed_normal(&mut a, single.as_mut(), &mut y, &b, stop),
                     None => self.solver.solve(&mut a, Pre::None, &mut y, &b, stop),
                 };
-                q(&mut z, &y, false);
+                Q(&mut z, &y, false);
                 info
             }
             (None, Some(single)) => {

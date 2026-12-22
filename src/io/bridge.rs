@@ -1,7 +1,7 @@
 //! The plain-text format of Bridge++: one real per line.
 
 use super::{write_on_root, IoError};
-use crate::{Field, Gauge, Lattice, ND};
+use crate::{Field, Gauge, Lattice, NDim};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -13,7 +13,7 @@ pub fn read_bridge_text(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Ga
     let text = std::fs::read_to_string(path).map_err(IoError::Read)?;
     let mut u = Field::<f64, Gauge>::gauge(lat);
     let num_sites = lat.num_sites();
-    let expected = ND * lat.num_global_sites() * 18;
+    let expected = NDim * lat.num_global_sites() * 18;
     let out = u.as_mut_slice();
     // The local site of the global site being read, if this process holds it.
     let mut local = None;
@@ -21,7 +21,7 @@ pub fn read_bridge_text(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Ga
     for token in text.split_ascii_whitespace() {
         if found < expected {
             // The field keeps the direction outermost; the file keeps the site outermost.
-            let (site, mu, c) = (found / (ND * 18), (found / 18) % ND, found % 18);
+            let (site, mu, c) = (found / (NDim * 18), (found / 18) % NDim, found % 18);
             if mu == 0 && c == 0 {
                 local = lat.local_site(lat.global_site_coords(site));
             }
@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn reads_in_field_order_and_checks_count() {
         let lat = Lattice::single_node([2, 2, 2, 2]);
-        let n = ND * 16 * 18;
+        let n = NDim * 16 * 18;
         let dir = std::env::temp_dir();
         let good = dir.join("ruttice_io_test_good.txt");
         let text: String = (0..n)

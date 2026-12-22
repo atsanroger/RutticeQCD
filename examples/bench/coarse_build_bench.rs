@@ -13,14 +13,14 @@
 use ruttice::fermion::{FermionOp, Mdwf, MdwfParams};
 use ruttice::gauge::random_gauge;
 use ruttice::solver::preconditioner::multigrid::{pv_eo_basis, random_even, Aggregation};
-use ruttice::{Boundary, Lattice, LinearFn, Vector, ND};
+use ruttice::{Boundary, Lattice, LinearFn, NDim, Vector};
 use std::time::Instant;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize, d: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     let (l, vectors, reps) = (arg(0, 8), arg(1, 16), arg(2, 2));
-    let lat = Lattice::single_node([l; ND]);
+    let lat = Lattice::single_node([l; NDim]);
     let u = random_gauge(&lat, 7);
     let params = MdwfParams {
         ls: 8,
@@ -50,7 +50,7 @@ fn main() {
         .expect("an even-odd decomposition")
         .clone();
     let y = random_even::<f64>(&lat, &index, params.ls, vectors, 11);
-    let agg = Aggregation::new(&lat, [4; ND]);
+    let agg = Aggregation::new(&lat, [4; NDim]);
     let basis = pv_eo_basis(&op, &pv, &agg, &y).expect("the basis");
 
     let mut seconds = Vec::new();

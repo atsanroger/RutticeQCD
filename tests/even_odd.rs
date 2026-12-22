@@ -12,22 +12,22 @@ use ruttice::random_spinor;
 use ruttice::solver::{solve_cgne, Cg, Stop};
 use ruttice::{
     extract_parity, fill, insert_parity, norm_sqr, Boundary, Field, Gauge, Half, Lattice, LinearFn,
-    LinearOp, Parity, Spinor, Vector, C64, ND,
+    LinearOp, NDim, Parity, Spinor, Vector, C64,
 };
 use std::sync::Arc;
 
 type V = Field<f64, Spinor>;
 type H = Field<f64, Spinor, Half>;
 
-const ANTIPERIODIC: [Boundary; ND] = [Boundary::Antiperiodic; ND];
-const MIXED: [Boundary; ND] = [
+const ANTIPERIODIC: [Boundary; NDim] = [Boundary::Antiperiodic; NDim];
+const MIXED: [Boundary; NDim] = [
     Boundary::Phase(0.6, 0.8),
     Boundary::Periodic,
     Boundary::Dirichlet,
     Boundary::Antiperiodic,
 ];
 
-fn wilson(lat: &Arc<Lattice>, boundary: [Boundary; ND], u: &Field<f64, Gauge>) -> Wilson<f64> {
+fn wilson(lat: &Arc<Lattice>, boundary: [Boundary; NDim], u: &Field<f64, Gauge>) -> Wilson<f64> {
     let mut op = Wilson::new(
         lat,
         WilsonParams {

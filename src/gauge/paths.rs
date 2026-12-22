@@ -3,7 +3,7 @@
 //! the links they meet.
 
 use crate::kernel::ColorMatrix;
-use crate::{opposite_face, Direction, Field, Gauge, Stencil, ND};
+use crate::{opposite_face, Direction, Field, Gauge, NDim, Stencil};
 use rayon::prelude::*;
 
 /// A step of a path of links: direction μ, forward (to x + μ̂, through U_μ(x)) or backward
@@ -11,14 +11,14 @@ use rayon::prelude::*;
 pub(crate) type Step = (usize, bool);
 
 const LINK: usize = 18;
-const SITE: usize = ND * LINK;
+const SITE: usize = NDim * LINK;
 
 /// The links of a gauge field (or any field of one color matrix per site and direction) on
 /// this process extended by `depth` sites around it.
 pub struct Extended {
     depth: usize,
-    ext: [usize; ND],
-    stride: [usize; ND],
+    ext: [usize; NDim],
+    stride: [usize; NDim],
     data: Vec<f64>,
     /// The extended index of every local site.
     inner: Vec<u32>,
@@ -32,12 +32,12 @@ impl Extended {
             local.iter().all(|l| *l >= depth),
             "a local extent {local:?} smaller than the depth of the extension {depth}"
         );
-        let ext: [usize; ND] = core::array::from_fn(|mu| local[mu] + 2 * depth);
-        let mut stride = [1; ND];
-        for mu in 1..ND {
+        let ext: [usize; NDim] = core::array::from_fn(|mu| local[mu] + 2 * depth);
+        let mut stride = [1; NDim];
+        for mu in 1..NDim {
             stride[mu] = stride[mu - 1] * ext[mu - 1];
         }
-        let index = |c: [usize; ND]| (0..ND).map(|mu| c[mu] * stride[mu]).sum::<usize>();
+        let index = |c: [usize; NDim]| (0..NDim).map(|mu| c[mu] * stride[mu]).sum::<usize>();
         let inner: Vec<u32> = (0..lat.num_sites())
             .map(|x| {
                 let c = lat.coords(x);
@@ -47,7 +47,7 @@ impl Extended {
         let mut data = vec![0.0; ext.iter().product::<usize>() * SITE];
         {
             // The interior, in parallel over the sites.
-            let slabs: [&[f64]; ND] = core::array::from_fn(|mu| u.slab(mu));
+            let slabs: [&[f64]; NDim] = core::array::from_fn(|mu| u.slab(mu));
             let ptr = SyncPtr(data.as_mut_ptr());
             inner.par_iter().enumerate().for_each(|(x, &e)| {
                 let ptr = &ptr;
@@ -73,7 +73,7 @@ impl Extended {
             inner,
         };
         if depth > 0 {
-            for mu in 0..ND {
+            for mu in 0..NDim {
                 me.fill(u, mu);
             }
         }
@@ -82,9 +82,9 @@ impl Extended {
 
     /// The extended indices of the sites with coordinate μ in `range` and, in the other
     /// directions, the full extent (directions before μ, already filled) or the interior.
-    fn slab(&self, local: [usize; ND], mu: usize, range: std::ops::Range<usize>) -> Vec<usize> {
+    fn slab(&self, local: [usize; NDim], mu: usize, range: std::ops::Range<usize>) -> Vec<usize> {
         let d = self.depth;
-        let ranges: [std::ops::Range<usize>; ND] = core::array::from_fn(|nu| {
+        let ranges: [std::ops::Range<usize>; NDim] = core::array::from_fn(|nu| {
             if nu == mu {
                 range.clone()
             } else if nu < mu {
@@ -145,7 +145,7 @@ impl Extended {
             Stencil::neighbor(mu, Direction::Forward),
             Stencil::neighbor(mu, Direction::Backward),
         );
-        let st = Stencil::nearest(lat, [crate::Boundary::Periodic; ND]);
+        let st = Stencil::nearest(lat, [crate::Boundary::Periodic; NDim]);
         let mut spec = st.exchange_spec(SITE);
         for f in 0..spec.len.len() {
             spec.len[f] = if f == fwd || f == bwd {
@@ -266,7 +266,7 @@ mod tests {
                 ] {
                     let mut e = ext.at(x);
                     let mut c = g;
-                    for mu in 0..ND {
+                    for mu in 0..NDim {
                         let o: i64 = off[mu];
                         for _ in 0..o.unsigned_abs() {
                             e = if o > 0 {
@@ -278,7 +278,7 @@ mod tests {
                         c[mu] = ((g[mu] as i64 + o).rem_euclid(global[mu] as i64)) as usize;
                     }
                     let site = wl.site(c);
-                    for mu in 0..ND {
+                    for mu in 0..NDim {
                         assert_eq!(ext.link(mu, e), link(whole, mu, site), "{g:?} + {off:?}");
                     }
                 }

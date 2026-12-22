@@ -33,7 +33,7 @@ pub struct Correlator {
 #[derive(Debug, Clone)]
 pub struct Report {
     /// Processes per direction.
-    pub grid: [usize; ND],
+    pub grid: [usize; NDim],
     pub plaquette: f64,
     /// The plaquette of the gauge-smeared links the operators are made of, if smeared.
     pub plaquette_smeared: Option<f64>,
@@ -46,15 +46,15 @@ pub struct Report {
 }
 
 /// The process grid to use: the one asked for if it fits, otherwise one chosen here.
-fn process_grid(config: &Config, processes: usize) -> Result<[usize; ND], CliError> {
+fn process_grid(config: &Config, processes: usize) -> Result<[usize; NDim], CliError> {
     grid_for(config.lattice, config.process_grid, processes)
 }
 
 /// Checks that do not need the gauge configuration.
-fn validate(config: &Config, grid: [usize; ND]) -> Result<Vec<String>, CliError> {
-    let local: [usize; ND] = core::array::from_fn(|mu| config.lattice[mu] / grid[mu]);
+fn validate(config: &Config, grid: [usize; NDim]) -> Result<Vec<String>, CliError> {
+    let local: [usize; NDim] = core::array::from_fn(|mu| config.lattice[mu] / grid[mu]);
     if config.solver.even_odd && local.iter().any(|l| l % 2 != 0) {
-        return if grid == [1; ND] {
+        return if grid == [1; NDim] {
             invalid(format!(
                 "Solver.operator_type Even_odd needs even lattice extents, got {:?}; use operator_type : Lexical",
                 config.lattice
@@ -119,7 +119,7 @@ fn validate(config: &Config, grid: [usize; ND]) -> Result<Vec<String>, CliError>
                 position
             }
         };
-        if (0..ND).any(|mu| position[mu] >= config.lattice[mu]) {
+        if (0..NDim).any(|mu| position[mu] >= config.lattice[mu]) {
             return invalid(format!(
                 "quark {}: source position {position:?} is outside the lattice {:?}",
                 i + 1,
@@ -170,7 +170,7 @@ fn u_and_d(config: &Config) -> (usize, usize) {
     (0, usize::from(config.quark.len() > 1))
 }
 
-fn source_position(q: &QuarkConfig) -> [usize; ND] {
+fn source_position(q: &QuarkConfig) -> [usize; NDim] {
     match q.source {
         SourceConfig::Point { position } | SourceConfig::Exponential { position, .. } => position,
     }
@@ -240,7 +240,11 @@ fn validate_measure(config: &Config) -> Result<(), CliError> {
 }
 
 /// Checks on the SIMD lanes (`Main.simd_lanes`) that do not need the gauge configuration.
-fn validate_simd(config: &Config, grid: [usize; ND], local: [usize; ND]) -> Result<(), CliError> {
+fn validate_simd(
+    config: &Config,
+    grid: [usize; NDim],
+    local: [usize; NDim],
+) -> Result<(), CliError> {
     let lanes = config.solver.simd;
     if lanes == 1 {
         return Ok(());
@@ -251,7 +255,7 @@ fn validate_simd(config: &Config, grid: [usize; ND], local: [usize; ND]) -> Resu
         ));
     }
     // On several processes it is the part of the lattice on one process that is cut.
-    let on_one = if grid == [1; ND] {
+    let on_one = if grid == [1; NDim] {
         String::new()
     } else {
         format!(" on each process (Main.grid_size {grid:?})")
@@ -396,7 +400,7 @@ where
 fn validate_multigrid(
     config: &Config,
     mg: &MultigridConfig,
-    grid: [usize; ND],
+    grid: [usize; NDim],
 ) -> Result<(), CliError> {
     // The cycle is not a fixed linear map: the outer solver must be a flexible one.
     if !matches!(
@@ -409,8 +413,8 @@ fn validate_multigrid(
         );
     }
     // A block may not be split between processes.
-    let local: [usize; ND] = core::array::from_fn(|mu| config.lattice[mu] / grid[mu]);
-    if (0..ND).any(|mu| mg.block[mu] == 0 || !local[mu].is_multiple_of(mg.block[mu])) {
+    let local: [usize; NDim] = core::array::from_fn(|mu| config.lattice[mu] / grid[mu]);
+    if (0..NDim).any(|mu| mg.block[mu] == 0 || !local[mu].is_multiple_of(mg.block[mu])) {
         return invalid(format!(
             "MultiGrid_Level1.block_size {:?} must divide the lattice {local:?} on one process",
             mg.block
@@ -662,7 +666,7 @@ pub fn run_on(config: &Config, base: &Path, comm: Arc<dyn Comm>) -> Result<Repor
     let gauge_path = base.join(&config.gauge.file);
     let format = gauge_file(config.gauge.format)?;
     let mut u = format.read(&gauge_path, &lat).map_err(CliError::Gauge)?;
-    let plaq = plaquette(&u, &Stencil::nearest(&lat, [Boundary::Periodic; ND]));
+    let plaq = plaquette(&u, &Stencil::nearest(&lat, [Boundary::Periodic; NDim]));
     let gauge_fixing_sweeps = match &config.gauge.fixing {
         None => None,
         Some(fixing) => Some(
@@ -677,7 +681,7 @@ pub fn run_on(config: &Config, base: &Path, comm: Arc<dyn Comm>) -> Result<Repor
         None => (u, None),
         Some(g) => {
             let v = g.smearing().apply(&u);
-            let p = plaquette(&v, &Stencil::nearest(&lat, [Boundary::Periodic; ND]));
+            let p = plaquette(&v, &Stencil::nearest(&lat, [Boundary::Periodic; NDim]));
             (v, Some(p))
         }
     };
@@ -780,7 +784,7 @@ fn protons(
     d: &V,
     quarks: (usize, usize),
     momenta: &[[i64; 3]],
-    x0: [usize; ND],
+    x0: [usize; NDim],
 ) -> Vec<Correlator> {
     let identity = Dirac::GAMMA[3].mul(&Dirac::GAMMA[3]);
     let mut out = Vec::new();
@@ -824,7 +828,7 @@ fn three_point(
     u: &Field<f64, Gauge>,
     props: &[V],
     t: &ThreePointConfig,
-    x0: [usize; ND],
+    x0: [usize; NDim],
 ) -> Result<(Vec<Correlator>, SolveReport), CliError> {
     let (iu, id) = u_and_d(config);
     let t_sink = (x0[3] + t.t_sink) % config.lattice[3];
@@ -919,7 +923,7 @@ fn sci(x: f64) -> String {
 /// the solves and, for each, its flops), then one line per quark pair, channel and time slice:
 /// `<i><j> <channel> <t> <re> <im>`, aligned, in the columns of Bridge++'s reference tables.
 pub fn write_report(report: &Report, config: &Config, out: &mut dyn Write) -> std::io::Result<()> {
-    if report.grid != [1; ND] {
+    if report.grid != [1; NDim] {
         writeln!(out, "# processes  {:?}", report.grid)?;
     }
     writeln!(out, "# plaquette  {:.15}", report.plaquette)?;

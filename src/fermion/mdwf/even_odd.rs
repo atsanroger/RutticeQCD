@@ -170,8 +170,8 @@ impl<'a, T: Storage, G: GammaRepre, L: MdwfLayout<T>> PvEvenOdd<'a, T, G, L> {
 impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     /// The factor in the fifth dimension that goes with the hop: B = (4 − M5)(b − c Y), on
     /// the input of the Wilson kernel for D_pq = M_pq B, on its output for
-    /// (D†)_pq = B† M†_pq; with `q` ≠ 1 B Q on the input (Q of Neff's α = `q`).
-    fn hop_factor(&self, dagger: Dagger, q: f64) -> Fifth {
+    /// (D†)_pq = B† M†_pq; with `neff_alpha` ≠ 1 B Q on the input (Q of Neff's α).
+    fn hop_factor(&self, dagger: Dagger, neff_alpha: f64) -> Fifth {
         let MdwfParams {
             ls, m5, b, c, mass, ..
         } = self.params;
@@ -182,13 +182,13 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             y: -height * c,
             mass,
             dagger: dagger == Dagger::Yes,
-            q,
+            neff_alpha,
         }
     }
 
-    /// Q on the input and on the output of a block of D^(α) = D Q for `hop_plain`: the hop is
+    /// Neff's α of Q on the input and on the output of a block of D^(α) = D Q for `hop_plain`: the hop is
     /// M B Q, its adjoint Q B† M†; after C^(α)⁻¹ (`site_inv`) Q⁻¹ C⁻¹ M B Q and C†⁻¹ B† M†.
-    fn q_around(&self, dagger: Dagger, site_inv: bool) -> (f64, f64) {
+    fn neff_alphas_around(&self, dagger: Dagger, site_inv: bool) -> (f64, f64) {
         match (dagger, site_inv) {
             (Dagger::No, false) => (self.alpha, 1.0),
             (Dagger::No, true) => (self.alpha, 1.0 / self.alpha),
@@ -199,7 +199,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
 
     /// `out = D_pq inp` (or `(D†)_pq inp`) of the plain operator (α = 1), then `then` on each site
     /// of it while the sweep has it in the cache: `out = [from −] Q' [C⁻¹] D_pq Q inp` in one pass
-    /// over the fields, Q at `q.0` and Q' at `q.1` (`neff_q`, 1 for none; Q on the input only
+    /// over the fields, Q at α = `alpha_in` and Q' at α = `alpha_out` (`neff_q`, 1 for none; Q on the input only
     /// without `dagger`).
     #[allow(clippy::too_many_arguments)]
     fn hop_plain(
@@ -210,7 +210,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         to: Parity,
         dagger: Dagger,
         then: Then<'_, HalfSpinorField<T, L>>,
-        (q_in, q_out): (f64, f64),
+        (alpha_in, alpha_out): (f64, f64),
     ) {
         assert_eq!(inp.ls(), self.params.ls, "the field has another Ls");
         if let Some(from) = then.from {
@@ -219,8 +219,11 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
         let constants = self.substitution(self.params.mass);
         let adjoint = dagger == Dagger::Yes;
-        assert!(!adjoint || q_in == 1.0, "Q on the input of the adjoint hop");
-        let fifth = self.hop_factor(dagger, q_in);
+        assert!(
+            !adjoint || alpha_in == 1.0,
+            "Q on the input of the adjoint hop"
+        );
+        let fifth = self.hop_factor(dagger, alpha_in);
         let after = |x: usize, o: &mut [T]| {
             if adjoint {
                 Self::factor_in_place(&fifth, o);
@@ -230,8 +233,8 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
                     Self::site_inv_in_place(&constants, v, ls, adjoint);
                 }
             }
-            if q_out != 1.0 {
-                Self::q_in_place(q_out, o, ls);
+            if alpha_out != 1.0 {
+                Self::q_in_place(alpha_out, o, ls);
             }
             if let Some(from) = then.from {
                 for (o, f) in o.iter_mut().zip(block(from, x)) {
@@ -241,21 +244,21 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         };
         // The hop alone leaves nothing to do after the kernel of M, which may then write its
         // result past the cache.
-        let after: After<'_, T> = if adjoint || then.site_inv || q_out != 1.0 || then.from.is_some()
-        {
-            Some(&after)
-        } else {
-            None
-        };
+        let after: After<'_, T> =
+            if adjoint || then.site_inv || alpha_out != 1.0 || then.from.is_some() {
+                Some(&after)
+            } else {
+                None
+            };
         // The fifth dimension in the sweep, which counts the hops and the fields: B on every
         // neighbor each neighbor term reads (eight times a spinor), or B† on the result; C⁻¹, Q and the
         // subtraction on the result, `from` read as well.
-        let factor = super::site::flops::factor(ls, fifth.y != 0.0, fifth.q != 1.0);
+        let factor = super::site::flops::factor(ls, fifth.y != 0.0, fifth.neff_alpha != 1.0);
         let mut per_spinor = if adjoint { factor } else { 8.0 * factor };
         if then.site_inv {
             per_spinor += super::site::flops::site_inv_in_place(ls);
         }
-        if q_out != 1.0 {
+        if alpha_out != 1.0 {
             per_spinor += super::site::flops::q(ls);
         }
         let read_from = then.from.is_some();
@@ -393,8 +396,16 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> EvenOdd<Field<T, Spinor, Half,
         to: Parity,
         dagger: Dagger,
     ) {
-        let q = self.q_around(dagger, false);
-        self.hop_plain(&mut work.wilson, out, inp, to, dagger, Then::NOTHING, q);
+        let alphas = self.neff_alphas_around(dagger, false);
+        self.hop_plain(
+            &mut work.wilson,
+            out,
+            inp,
+            to,
+            dagger,
+            Then::NOTHING,
+            alphas,
+        );
     }
 
     fn diag(
@@ -421,8 +432,8 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> EvenOdd<Field<T, Spinor, Half,
         then: Then<'_, Field<T, Spinor, Half, L>>,
         _scratch: &mut Field<T, Spinor, Half, L>,
     ) {
-        let q = self.q_around(dagger, then.site_inv);
-        self.hop_plain(&mut work.wilson, out, inp, to, dagger, then, q);
+        let alphas = self.neff_alphas_around(dagger, then.site_inv);
+        self.hop_plain(&mut work.wilson, out, inp, to, dagger, then, alphas);
     }
 
     /// The Q of the first hop and the Q⁻¹ of the second cancel: `inp − Q⁻¹ C⁻¹ M B C⁻¹ M B Q inp`

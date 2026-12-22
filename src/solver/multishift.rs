@@ -136,7 +136,7 @@ mod tests {
     use crate::fermion::{Bound, FermionOp, Variant, Wilson, WilsonParams};
     use crate::gauge::random_gauge;
     use crate::solver::{Cg, Solver};
-    use crate::{random_spinor, Boundary, Field, Lattice, Normal, Spinor, ND};
+    use crate::{random_spinor, Boundary, Field, Lattice, NDim, Normal, Spinor};
 
     /// Each shifted solution is that of CG on its own system, on D†D of the Wilson operator
     /// on a random gauge field, and the true residuals meet the tolerance.
@@ -148,7 +148,7 @@ mod tests {
             &lat,
             WilsonParams {
                 kappa: 0.12,
-                boundary: [Boundary::Periodic; ND],
+                boundary: [Boundary::Periodic; NDim],
             },
         );
         d.set_gauge(&u).unwrap();

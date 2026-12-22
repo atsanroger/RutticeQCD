@@ -1,5 +1,5 @@
 # Setup B of docs/mg_background/MDWF_MULTIGRID_NOTE.pdf at L_s = 16 (M5 = 1.8, bare links) on
-# a device, with the split basis that this setup needs at L_s = 16 (the note, Sec. V.G):
+# a device, with the split basis that this setup needs at L_s = 16 (the note, Sec. V.E):
 #
 #   cargo run --release --features cuda-bridge --bin ruttice -- examples/mdwf_pv_eo_mg_ls16.yaml
 #

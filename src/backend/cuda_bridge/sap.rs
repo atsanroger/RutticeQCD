@@ -220,7 +220,7 @@ pub struct DeviceBlocks<'a, O: BlockOperator<T>, T: DeviceReal> {
     n_blocks: usize,
     block_volume: usize,
     sites: usize,
-    extent: [i32; ND],
+    extent: [i32; NDim],
     /// The checkerboard of the block at the origin of this process.
     shift: i32,
     /// α of every block and vector.
@@ -241,7 +241,7 @@ impl<'a, O: BlockOperator<T>, T: DeviceReal> DeviceBlocks<'a, O, T> {
             .collect();
         let block = agg.block();
         let origin = fine.global_coords(0);
-        let shift = (0..ND).map(|mu| origin[mu] / block[mu]).sum::<usize>() % 2;
+        let shift = (0..NDim).map(|mu| origin[mu] / block[mu]).sum::<usize>() % 2;
         Ok(Self {
             op,
             work: op.work(),

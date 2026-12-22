@@ -16,7 +16,7 @@ use ruttice::kernel::{Dirac, GammaRepre, Spinor as SiteSpinor};
 use ruttice::solver::{solve_cgne, Cg, Stop};
 use ruttice::{
     dot, extract_parity, fill, insert_parity, norm_sqr, Boundary, Field, Gauge, Half, Lattice,
-    LinearFn, Parity, Spinor, Stencil, Vector, C64, ND,
+    LinearFn, NDim, Parity, Spinor, Stencil, Vector, C64,
 };
 use ruttice::{random_spinor, TestRng};
 use std::sync::Arc;
@@ -24,15 +24,15 @@ use std::sync::Arc;
 type V = Field<f64, Spinor>;
 type H = Field<f64, Spinor, Half>;
 
-const PERIODIC: [Boundary; ND] = [Boundary::Periodic; ND];
+const PERIODIC: [Boundary; NDim] = [Boundary::Periodic; NDim];
 /// Periodic in space, antiperiodic in time: what the Bridge++ clover tests use.
-const TIME_ANTIPERIODIC: [Boundary; ND] = [
+const TIME_ANTIPERIODIC: [Boundary; NDim] = [
     Boundary::Periodic,
     Boundary::Periodic,
     Boundary::Periodic,
     Boundary::Antiperiodic,
 ];
-const MIXED: [Boundary; ND] = [
+const MIXED: [Boundary; NDim] = [
     Boundary::Phase(0.6, 0.8),
     Boundary::Periodic,
     Boundary::Dirichlet,
@@ -42,7 +42,7 @@ const MIXED: [Boundary; ND] = [
 fn clover(
     lat: &Arc<Lattice>,
     csw: f64,
-    boundary: [Boundary; ND],
+    boundary: [Boundary; NDim],
     u: &Field<f64, Gauge>,
 ) -> Clover<f64> {
     let mut op = Clover::new(
@@ -207,7 +207,7 @@ fn test_clover_parts_and_blocks_reproduce_the_full_operator() {
 
     let mut work = op.work();
     let mut hops = psi.zeros_like();
-    for mu in 0..ND {
+    for mu in 0..NDim {
         op.hop_forward(&mut work, mu, &mut hops, &psi);
         op.hop_backward(&mut work, mu, &mut hops, &psi);
     }

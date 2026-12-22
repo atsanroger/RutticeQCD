@@ -1,0 +1,69 @@
+# Möbius domain-wall fermions with the multigrid on the GPU, on the 4^3 x 8 configuration of
+# this directory: a check in seconds that the device build, the multigrid and, with
+# grid_size [1, 1, 1, 2], several processes work, without a configuration to download.
+#
+#   cargo run --release --features cuda-bridge --bin ruttice -- examples/mdwf_pv_eo_mg_small.yaml
+#   mpirun -np 2 target/release/ruttice-mpi examples/mdwf_pv_eo_mg_small.yaml
+#       (built with --features cuda-bridge,mpi, grid_size [1, 1, 1, 2])
+#
+# The action is setup S of docs/mg_background/MDWF_MULTIGRID_NOTE.pdf (M5 = 1.0 on stout links
+# 0.1 x 3) and the multigrid that of examples/mdwf_pv_eo_mg.yaml, which explains every key,
+# with blocks of 2^4 sites and fewer test vectors for the small lattice. The mixed-precision
+# CGNE that the note compares with: in Solver, solver_type CG, operator_type Normal_left,
+# precision mixed, maximum_number_of_iteration 50000, and no preconditioner_type.
+
+Main:
+  lattice_size  : [4, 4, 4, 8]
+  grid_size     : [1, 1, 1, 1]
+  backend       : cuda_bridge
+Gauge:
+  gauge_config_type_input : Text
+  config_filename_input   : conf_04040408.txt
+Fopr:
+  fermion_type             : Domainwall_5din
+  gamma_matrix_type        : Dirac
+  quark_mass               : 0.01
+  quark_mass_PauliVillars  : 1.0
+  domain_wall_height       : 1.0
+  extent_of_5th_dimension  : 8
+  coefficient_b            : 1.5
+  coefficient_c            : 0.5
+  boundary_condition       : [1, 1, 1, -1]
+Solver:
+  solver_type                   : GCR
+  operator_type                 : PV_right
+  number_of_kept_directions     : 2
+  maximum_number_of_iteration   : 300
+  maximum_number_of_restart     : 0
+  convergence_criterion_squared : 1.0e-18
+  preconditioner_type           : MG
+MultiGrid:
+  coarse_precision : single
+  basis            : Shared
+  Setup:
+    filter_number_of_vectors   : 8
+    filter_number_of_rounds    : 2
+    filter_number_in_block     : 4
+    bootstrap_number_of_rounds : auto
+    bootstrap_number_of_steps  : 4
+    seed                       : 21
+  Smoother:
+    smoother_type   : Chebyshev
+    number_of_steps : 8
+    interval_ratio  : 10
+  MultiGrid_Level1:
+    block_size             : [2, 2, 2, 2]
+    number_of_test_vectors : 16
+    Coarse_Solver_D:
+      solver_type                   : BiCGStab
+      maximum_number_of_iteration   : 2000
+      convergence_criterion_squared : 1.0e-2
+    Coarse_Solver_PV:
+      solver_type                   : CG
+      tikhonov_epsilon              : 1.0e-3
+      maximum_number_of_iteration   : 2000
+      convergence_criterion_squared : 1.0e-2
+GaugeSmearing:
+  smear_type         : Stout
+  rho_uniform        : 0.1
+  number_of_smearing : 3

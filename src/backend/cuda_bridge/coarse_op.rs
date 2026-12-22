@@ -18,9 +18,9 @@ use super::interpolation::DeviceBasis;
 pub(super) struct AggregateFaces<T> {
     pub(super) data: DeviceBuffer<T>,
     /// Where the faces of each neighbor term start; the last entry the length.
-    pub(super) offsets: [usize; 2 * ND + 1],
+    pub(super) offsets: [usize; 2 * NDim + 1],
     /// Sites of the face of each neighbor term.
-    pub(super) sites: [usize; 2 * ND],
+    pub(super) sites: [usize; 2 * NDim],
     pub(super) lat: Arc<Lattice>,
     pub(super) ls: usize,
     pub(super) vectors: usize,
@@ -30,18 +30,18 @@ impl<T: DeviceReal> AggregateFaces<T> {
     /// The faces of `vectors` fields of `basis`'s lattice and blocks, not yet written.
     pub(super) fn new(basis: &DeviceBasis, vectors: usize) -> Result<Self, CudaError> {
         let (whole, ls) = (basis.lat.num_sites(), basis.ls);
-        let sites: [usize; 2 * ND] = std::array::from_fn(|neighbor| {
-            let b = basis.block[neighbor % ND] as usize;
+        let sites: [usize; 2 * NDim] = std::array::from_fn(|neighbor| {
+            let b = basis.block[neighbor % NDim] as usize;
             assert!(b > 0 && whole.is_multiple_of(b));
             whole / b
         });
-        let mut offsets = [0; 2 * ND + 1];
-        for neighbor in 0..2 * ND {
+        let mut offsets = [0; 2 * NDim + 1];
+        for neighbor in 0..2 * NDim {
             offsets[neighbor + 1] =
                 offsets[neighbor] + vectors * super::padded(sites[neighbor]) * ls * SPINOR;
         }
         Ok(Self {
-            data: DeviceBuffer::uninitialized(offsets[2 * ND])?,
+            data: DeviceBuffer::uninitialized(offsets[2 * NDim])?,
             offsets,
             sites,
             lat: basis.lat.clone(),
@@ -53,8 +53,8 @@ impl<T: DeviceReal> AggregateFaces<T> {
     /// Bytes of the faces of one field.
     pub(super) fn bytes_per_vector(basis: &DeviceBasis) -> usize {
         let whole = basis.lat.num_sites();
-        (0..2 * ND)
-            .map(|neighbor| super::padded(whole / basis.block[neighbor % ND] as usize))
+        (0..2 * NDim)
+            .map(|neighbor| super::padded(whole / basis.block[neighbor % NDim] as usize))
             .sum::<usize>()
             * basis.ls
             * SPINOR
@@ -132,7 +132,9 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
         // the others into their faces. On several processes the neighbor terms across a cut read the
         // faces of phi.
         let links_ptr = gauge.links.ptr.cast_const();
-        match exchange.map(|h| h.exchanged(geometry, links_ptr, &phi, [mass, b, c], 3)) {
+        match exchange
+            .map(|h| h.exchanged(geometry, links_ptr, &phi, FifthInHops { mass, b, c }, 3))
+        {
             // SAFETY: as below; the faces of the exchange are those of phi.
             Some(info) => unsafe {
                 T::hop_aggregate_faces_comm(
@@ -141,7 +143,8 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
                     phi.data.ptr,
                     links_ptr,
                     geometry,
-                    [kappa, mass, b, c],
+                    kappa,
+                    FifthInHops { mass, b, c },
                     basis.block.as_ptr(),
                     nv as i32,
                     &info,

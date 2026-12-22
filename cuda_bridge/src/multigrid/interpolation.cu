@@ -20,7 +20,10 @@ namespace {
         bridge_cuda::FoldGeometry g;
         g.neighbor = neighbor;
         for (int mu = 0; mu < 4; ++mu) g.block[mu] = (block != nullptr) ? block[mu] : 1;
-        g.nx = dims[0]; g.ny = dims[1]; g.nz = dims[2]; g.nt = dims[3];
+        g.nx = dims[0]; 
+        g.ny = dims[1]; 
+        g.nz = dims[2]; 
+        g.nt = dims[3];
         g.Ls = Ls;
         g.even_odd = even_odd;
         for (int a = 0; a < 4; ++a) {

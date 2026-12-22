@@ -6,7 +6,7 @@
 //!   note's Sec. IV (Table b5), in the device program of the domain-wall solves.
 //! - `RUTTICE_GHOST_DIAG=k`: at the first coarse correction of the solve, the k lowest
 //!   singular directions of the quark coarse operator, told into true low modes and
-//!   wrong-wall ghosts (Sec. V.G); the correction itself is unchanged.
+//!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
 //! - `RUTTICE_BASIS_LIFTS=st|sds|s`: the lifts P is made of (Table basischoice); `st`, the
 //!   default, is the method of the note.
 

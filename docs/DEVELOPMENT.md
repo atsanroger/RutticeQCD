@@ -12,7 +12,7 @@ One Cargo package, `ruttice`.
 | `src/` | the library, one directory per subject (below) |
 | `apps/` | the programs: `ruttice`, `ruttice-bench`, and with the feature `mpi` `ruttice-mpi`, `ruttice-bench-mpi` and `ruttice-mpi-check` |
 | `tests/` | the checks described above, one file per subject; `tests/data/` holds reference values |
-| `examples/` | the parameter-file examples, `pion.rs` (the library used directly), and programs that time kernels (`*_bench.rs`, `hmc_eo_measure.rs`) |
+| `examples/` | the parameter-file examples and `pion.rs` (the library used directly), listed in `examples/README.md`; `bench/` the programs that time kernels and operators, `studies/` the diagnostics behind the notes (declared in `Cargo.toml` by name) |
 | `docs/` | `COMPARISON.md`; `mg_background/`, the notes on the multigrid; `implementation/`, how the program is built: its architecture (`ARCHITECTURE.md`), writing a GPU kernel (`GPU_KERNELS.md`), every CUDA kernel (`KERNELS_NOTE`), several GPUs (`MULTI_GPU_NOTE`, with an evaluation of NVSHMEM) |
 
 | Directory under `src/` | Contents |
@@ -168,7 +168,7 @@ coarsening of D itself; `main` runs it by default, and the note uses it for ever
 L_s = 8 (32 test vectors). The second is P_q† D B5⁻¹ P_q, with B5 = b − cY and separate bases
 for the two factors (the split basis), chosen by `MultiGrid.basis : Split` (the default is
 `Shared`, [USAGE.md](USAGE.md)); the note uses it at L_s = 16 in setup B (M5 = 1.8, bare
-links), where the shared basis stalls, and compares the two at L_s = 8 and 16 (Sec. V.G). The
+links), where the shared basis stalls, and compares the two at L_s = 8 and 16 (Sec. V.E). The
 variables `RUTTICE_DSYM` and `RUTTICE_SPLIT` that chose it before stop a run. The bootstrap of
 the note is the automatic rule with rounds added where GCR stalls
 (`Setup.bootstrap_maximum_number_of_rounds : 8`, [USAGE.md](USAGE.md)).
@@ -196,4 +196,4 @@ Not there yet:
   configuration per volume
 
 The repository holds programs that time the kernels (`ruttice-bench`,
-`examples/*_bench.rs`), not timings: those depend on the machine.
+`examples/bench/`), not timings: those depend on the machine.

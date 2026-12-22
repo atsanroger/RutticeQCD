@@ -14,7 +14,7 @@ pub use hdf5::{read_hdf5, write_hdf5};
 pub use lime::{read_lime, write_ildg, write_scidac};
 pub use nersc::{read_nersc, write_nersc};
 
-use crate::{Field, Gauge, Lattice, ND};
+use crate::{Field, Gauge, Lattice, NDim};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -35,8 +35,8 @@ pub enum IoError {
     Format(String),
     /// The file is for another lattice.
     Lattice {
-        file: [usize; ND],
-        expected: [usize; ND],
+        file: [usize; NDim],
+        expected: [usize; NDim],
     },
     /// The data do not have the checksum recorded in the file.
     Checksum {
@@ -250,7 +250,7 @@ fn write_on_root<W>(
     let root = lat.comm.rank() == 0;
     let [lx, ly, lz, lt] = lat.global;
     let (local, origin) = (lat.local, lat.origin);
-    let site_reals = ND * LINK_REALS;
+    let site_reals = NDim * LINK_REALS;
     // A line of sites along x on one process: the pieces the slices are made of.
     let line = local[0] * site_reals;
 
@@ -269,7 +269,7 @@ fn write_on_root<W>(
                 for y in 0..local[1] {
                     for x in 0..local[0] {
                         let site = lat.site([x, y, z, t - origin[3]]);
-                        for mu in 0..ND {
+                        for mu in 0..NDim {
                             mine.extend_from_slice(u.site(mu, site));
                         }
                     }
@@ -319,9 +319,9 @@ mod tests {
     use crate::{local_part, LocalComm};
     use std::path::PathBuf;
 
-    const GLOBAL: [usize; ND] = [4, 6, 4, 8];
+    const GLOBAL: [usize; NDim] = [4, 6, 4, 8];
     /// Process grids that split the lattice in every direction, alone and together.
-    const GRIDS: [[usize; ND]; 5] = [
+    const GRIDS: [[usize; NDim]; 5] = [
         [2, 1, 1, 1],
         [1, 3, 1, 1],
         [1, 1, 2, 4],

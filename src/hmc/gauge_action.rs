@@ -6,7 +6,7 @@ use crate::gauge::paths::Extended;
 use crate::gauge::smearing::uniform;
 use crate::gauge::{plaquette, weighted_staples};
 use crate::kernel::ColorMatrix;
-use crate::{for_sites, Boundary, Field, Gauge, Stencil, ND};
+use crate::{for_sites, Boundary, Field, Gauge, NDim, Stencil};
 
 pub(crate) use crate::gauge::paths::Step;
 pub(crate) use crate::gauge::smearing::traceless_antihermitian;
@@ -29,8 +29,8 @@ impl PlaquetteAction {
     /// S_G (summed over all processes).
     pub fn action(&self, u: &Field<f64, Gauge>) -> f64 {
         let lat = u.lattice();
-        let st = Stencil::nearest(lat, [Boundary::Periodic; ND]);
-        let planes = (ND * (ND - 1) / 2) as f64;
+        let st = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
+        let planes = (NDim * (NDim - 1) / 2) as f64;
         self.beta * (1.0 - plaquette(u, &st)) * lat.num_global_sites() as f64 * planes
     }
 
@@ -43,8 +43,8 @@ impl PlaquetteAction {
         let ext = Extended::new(u, 1);
         let mut f = Field::<f64, Gauge>::gauge(u.lattice());
         let k = -self.beta / 3.0;
-        for mu in 0..ND {
-            let paths: Vec<[Step; 3]> = (0..ND)
+        for mu in 0..NDim {
+            let paths: Vec<[Step; 3]> = (0..NDim)
                 .filter(|nu| *nu != mu)
                 .flat_map(|nu| {
                     [
@@ -73,7 +73,7 @@ impl PlaquetteAction {
 pub fn force_statistics(f: &Field<f64, Gauge>) -> (f64, f64, f64) {
     let lat = f.lattice();
     let (mut sum, mut sum2, mut max) = (0.0, 0.0, 0.0_f64);
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for x in 0..f.num_sites() {
             let s: f64 = f.site(mu, x).iter().map(|v| v * v).sum();
             sum2 += s;
@@ -83,7 +83,7 @@ pub fn force_statistics(f: &Field<f64, Gauge>) -> (f64, f64, f64) {
     }
     let mut sums = [sum, sum2];
     lat.comm.sum(&mut sums);
-    let n = (lat.num_global_sites() * ND) as f64;
+    let n = (lat.num_global_sites() * NDim) as f64;
     let ave = sums[0] / n;
     // The largest is this process's.
     (ave, max, (sums[1] / n - ave * ave).sqrt())
@@ -128,8 +128,8 @@ impl RectangleAction {
         let mut sums = crate::lattice::for_sites::reduce_sites_n(u.num_sites(), |x| {
             let e = ext.at(x);
             let (mut p, mut r) = (0.0, 0.0);
-            for mu in 0..ND {
-                for nu in (0..ND).filter(|nu| *nu != mu) {
+            for mu in 0..NDim {
+                for nu in (0..NDim).filter(|nu| *nu != mu) {
                     if mu < nu {
                         p += ext
                             .walk(e, &[(mu, f), (nu, f), (mu, b), (nu, b)])
@@ -159,8 +159,8 @@ impl RectangleAction {
         let ext = Extended::new(u, 2);
         let mut f = Field::<f64, Gauge>::gauge(lat);
         let k = -self.beta / 3.0;
-        for mu in 0..ND {
-            let paths: Vec<(f64, Vec<Step>)> = (0..ND)
+        for mu in 0..NDim {
+            let paths: Vec<(f64, Vec<Step>)> = (0..NDim)
                 .filter(|nu| *nu != mu)
                 .flat_map(|nu| {
                     staple_paths(mu, nu)

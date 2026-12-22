@@ -223,7 +223,7 @@ split inside the dispatch.
 ### 5. Argument parsing of the examples
 
 - **Why.** Every example parses its command line with its own `value` closure and positional
-  arguments (`examples/preconditioned_fov_device.rs` has twenty options this way).
+  arguments (`examples/studies/preconditioned_fov_device.rs` has twenty options this way).
 - **How.** A small shared module for the examples (`#[path]` include), or the examples that are
   used as tools turned into `apps/` with a real parser.
 - **Effort.** Small to medium.
@@ -253,7 +253,7 @@ tests.
   each of the eight hops (nine applications of D a batch); now the hops of `HopTerms` like the
   smaller blocks, through `HopTerms::each_hop`, which `Mdwf` overrides to make w = b ψ − c Y ψ
   once for the eight and to compute each hop on the face it is restricted from only
-  (`WilsonOp::hop_term_where`). `examples/coarse_build_bench.rs` (8⁴, 4⁴ blocks, Ls 8, dim 64,
+  (`WilsonOp::hop_term_where`). `examples/bench/coarse_build_bench.rs` (8⁴, 4⁴ blocks, Ls 8, dim 64,
   24 threads): 6.0 s against 3.7 s a build, D_c the same bit for bit. Left (perf): the one
   application of D (15%), Q and the fifth dimension of w (21%), the hops (11%), the
   restrictions (10%).
@@ -1527,7 +1527,7 @@ none). Logs: ruttice_20261016/therm16/regcheck_20261106/REPORT.md. Left:
   P of the kept vectors, then a bootstrap). Decide whether one retry before CG is enough. The
   baseline of the cache after a retry is the retry's count, which may be low; not checked.
 - **`DwfMultigridSetup::new` keeps `rebuild_growth` 0** (the library default) while parameter
-  files default to 1.5; `examples/hmc_solve_cost.rs` and the unit tests in `src/hmc/mod.rs`
+  files default to 1.5; `examples/studies/hmc_solve_cost.rs` and the unit tests in `src/hmc/mod.rs`
   measure the no-cache mode only (the field is `pub(crate)`).
 - **`dagger_solve : Through_D` (D† through D, MG note Sec. IV.D) on quenched 24⁴ with GCR(8)**: the
   forward solve of the second sweep plateaus at |r|²/|b|² ≈ 7e-9 (inner tolerance 1e-10) where
@@ -1540,7 +1540,7 @@ none). Logs: ruttice_20261016/therm16/regcheck_20261106/REPORT.md. Left:
 
 ## Beyond SU(3) (evaluated 2026-11-09, not started)
 
-- **Colors as a parameter.** `NC = 3` (`src/kernel/mod.rs`, 19 files) and `Nc = 3`
+- **Colors as a parameter.** `NColor = 3` (`src/kernel/mod.rs`) and `NColor = 3`
   (`cuda_bridge/include/base/constant.h`) become a const generic N, one monomorphized copy per N
   (Grid fixes Nc at configure time, `Grid/qcd/QCD.h`: one build per Nc). Code valid for any N
   (hopping, `exp_update` by Taylor series) needs only the constant. SU(3)-only code picks its
@@ -1550,7 +1550,7 @@ none). Logs: ruttice_20261016/therm16/regcheck_20261106/REPORT.md. Left:
   SU(N) without smearing is the cheap first step.
 - **Heat bath and overrelaxation** for quenched configurations: none (overrelaxation exists only in
   gauge fixing). Natural to add with SU(N), by Cabibbo–Marinari SU(2) subgroups.
-- **Dimension**: `ND = 4` (`src/lattice/mod.rs`); also fixes the γ matrices and the fifth
+- **Dimension**: `NDim = 4` (`src/lattice/mod.rs`); also fixes the γ matrices and the fifth
   dimension of domain-wall fermions. Only when a project needs it.
 - **Python**: a separate crate on the public API (pyo3), as GPT is on Grid; not in ruttice.
 - **Quantum simulation** (Hamiltonian lattice gauge theory, tensor networks): a separate project;

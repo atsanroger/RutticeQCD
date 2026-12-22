@@ -2,7 +2,7 @@
 //! as big-endian doubles.
 
 use super::{write_on_root, IoError, LINK_REALS};
-use crate::{Field, Gauge, Lattice, ND};
+use crate::{Field, Gauge, Lattice, NDim};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -13,7 +13,7 @@ const REAL: usize = std::mem::size_of::<f64>();
 /// Read a gauge configuration in the binary format of Bridge++.
 pub fn read_binary(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, IoError> {
     let bytes = std::fs::read(path).map_err(IoError::Read)?;
-    let expected = ND * lat.num_global_sites() * LINK_REALS;
+    let expected = NDim * lat.num_global_sites() * LINK_REALS;
     if bytes.len() != expected * REAL {
         return Err(IoError::Count {
             expected,
@@ -24,7 +24,7 @@ pub fn read_binary(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>,
     let num_sites = lat.num_sites();
     let out = u.as_mut_slice();
     let (reals, _) = bytes.as_chunks::<REAL>();
-    let (sites, _) = reals.as_chunks::<{ ND * LINK_REALS }>();
+    let (sites, _) = reals.as_chunks::<{ NDim * LINK_REALS }>();
     for (global, links) in sites.iter().enumerate() {
         let Some(site) = lat.local_site(lat.global_site_coords(global)) else {
             continue;
@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn reads_in_field_order_and_checks_the_length() {
         let lat = Lattice::single_node([2, 2, 2, 2]);
-        let n = ND * 16 * LINK_REALS;
+        let n = NDim * 16 * LINK_REALS;
         let dir = std::env::temp_dir();
         let good = dir.join(format!("ruttice_io_binary_{}.dat", std::process::id()));
         let bytes: Vec<u8> = (0..n)

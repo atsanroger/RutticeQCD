@@ -14,18 +14,18 @@ use ruttice::solver::{solve_cgne, BiCgStab, Cg, Solver, Stop};
 use ruttice::{assemble, local_part, random_spinor};
 use ruttice::{
     extract_parity, insert_parity, shift, Boundary, ConvertFrom, Direction, Field, Gauge, Half,
-    Kind, Lattice, LocalComm, Parity, Spinor, Stencil, Storage, Vector, C64, ND,
+    Kind, Lattice, LocalComm, NDim, Parity, Spinor, Stencil, Storage, Vector, C64,
 };
 use std::sync::Arc;
 
 type V = Field<f64, Spinor>;
 type H = Field<f64, Spinor, Half>;
 
-const GLOBAL: [usize; ND] = [4, 4, 4, 8];
+const GLOBAL: [usize; NDim] = [4, 4, 4, 8];
 
 /// One process, one direction split, and several directions split. With two processes
 /// along a direction the neighbor is the same on both sides.
-const GRIDS: [[usize; ND]; 5] = [
+const GRIDS: [[usize; NDim]; 5] = [
     [1, 1, 1, 1],
     [2, 1, 1, 1],
     [1, 2, 1, 4],
@@ -33,20 +33,20 @@ const GRIDS: [[usize; ND]; 5] = [
     [1, 1, 2, 4],
 ];
 
-const MIXED: [Boundary; ND] = [
+const MIXED: [Boundary; NDim] = [
     Boundary::Phase(0.6, 0.8),
     Boundary::Periodic,
     Boundary::Dirichlet,
     Boundary::Antiperiodic,
 ];
-const ANTIPERIODIC: [Boundary; ND] = [Boundary::Antiperiodic; ND];
+const ANTIPERIODIC: [Boundary; NDim] = [Boundary::Antiperiodic; NDim];
 
 fn whole() -> Arc<Lattice> {
     Lattice::single_node(GLOBAL)
 }
 
 /// Run `f` on every process of the grid and put the fields it returns together.
-fn distributed<T, K, F>(grid: [usize; ND], f: F) -> Field<T, K>
+fn distributed<T, K, F>(grid: [usize; NDim], f: F) -> Field<T, K>
 where
     T: Storage,
     K: Kind,
@@ -58,7 +58,7 @@ where
 
 fn wilson<T: Storage>(
     lat: &Arc<Lattice>,
-    boundary: [Boundary; ND],
+    boundary: [Boundary; NDim],
     u: &Field<f64, Gauge>,
 ) -> Wilson<T> {
     let mut op = Wilson::new(
@@ -76,9 +76,9 @@ fn wilson<T: Storage>(
 fn test_parallel_shift_across_processes() {
     let lat = whole();
     let a = random_gauge(&lat, 501);
-    let mut boundary = [Boundary::Periodic; ND];
+    let mut boundary = [Boundary::Periodic; NDim];
     boundary[3] = Boundary::Dirichlet;
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for dir in [Direction::Forward, Direction::Backward] {
             let mut want = Field::<f64, Gauge>::gauge(&lat);
             shift(&mut want, &a, &Stencil::nearest(&lat, boundary), mu, dir);
@@ -156,7 +156,7 @@ fn test_parallel_hopping_terms_are_identical() {
     let u = random_gauge(&lat, 531);
     let psi = random_spinor(&lat, 2, 532);
     let op = wilson::<f64>(&lat, MIXED, &u);
-    for mu in 0..ND {
+    for mu in 0..NDim {
         for dir in [Direction::Forward, Direction::Backward] {
             let apply = |op: &Wilson<f64>, inp: &V| {
                 // The terms add to what is already there.

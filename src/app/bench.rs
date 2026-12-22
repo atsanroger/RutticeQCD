@@ -7,7 +7,7 @@ use crate::kernel::LaneOf;
 use crate::solver::{solve_cgne, BiCgStab, Cg, SolveError, Solver, Stop};
 use crate::{
     min_sites_per_task, norm_sqr, random_spinor, Aosoa, Boundary, Comm, ConvertFrom, Field,
-    Lattice, Lexical, Spinor, Storage, Vector, ND,
+    Lattice, Lexical, NDim, Spinor, Storage, Vector,
 };
 use std::io::Write;
 use std::sync::Arc;
@@ -40,7 +40,7 @@ where
         lat,
         WilsonParams {
             kappa: 0.12,
-            boundary: [Boundary::Antiperiodic; ND],
+            boundary: [Boundary::Antiperiodic; NDim],
         },
     )
     .with_link_format(links);
@@ -85,7 +85,7 @@ where
 {
     let params = WilsonParams {
         kappa: 0.12,
-        boundary: [Boundary::Antiperiodic; ND],
+        boundary: [Boundary::Antiperiodic; NDim],
     };
     let mut op = WilsonSimd::<T, W>::new(lat, params)?;
     let rank = u64::try_from(lat.comm.rank()).expect("ranks fit in 64 bits");
@@ -173,9 +173,9 @@ pub fn wilson_benchmark(args: &[String], comm: Arc<dyn Comm>, out: &mut dyn Writ
         return 2;
     };
     let processes = comm.size();
-    let fits = |grid: &[usize; ND]| {
+    let fits = |grid: &[usize; NDim]| {
         grid.iter().product::<usize>() == processes
-            && (0..ND).all(|mu| grid[mu] > 0 && dims[mu].is_multiple_of(grid[mu]))
+            && (0..NDim).all(|mu| grid[mu] > 0 && dims[mu].is_multiple_of(grid[mu]))
     };
     let Some(grid) = asked.or_else(|| choose_grid(dims, processes)).filter(fits) else {
         if root {
@@ -237,7 +237,7 @@ pub fn wilson_benchmark(args: &[String], comm: Arc<dyn Comm>, out: &mut dyn Writ
     // applications of the operator is the work on the vectors.
     let params = WilsonParams {
         kappa: 0.12,
-        boundary: [Boundary::Antiperiodic; ND],
+        boundary: [Boundary::Antiperiodic; NDim],
     };
     let iterations = mults.max(20);
     let rank = u64::try_from(lat.comm.rank()).expect("ranks fit in 64 bits");

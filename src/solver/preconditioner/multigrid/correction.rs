@@ -408,16 +408,22 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     coarse_pv_adj: Option<Adjoint<'a, C>>,
     params: PvEoParams,
     work: (O::Work, O::Work),
-    /// Scratch on the even sites and on the coarse lattice: `g` as P gives it, the others
-    /// as the coarse systems are solved.
+    // The fields of the steps of `correct`, named as in its comments (the multigrid note, Eq. (3.14)).
+    // `G` is a coarse field in the precision of P, `C` one in that of the coarse solves.
+    /// h = O_R r on the even sites, later J† P c before O_L.
     h: V,
+    /// A coarse field of the quark step in the precision of P: c before it is prolonged.
     g: G,
+    /// The right-hand side of the quark solve, M_c w.
     gc: C,
+    /// w = (P†D_PV†P)⁻¹ P_v† J h, the solution of the Pauli-Villars solve.
     w: C,
+    /// c = (P†DP)⁻¹ M_c w, the solution of the quark solve.
     c: C,
-    /// The coarse fields of the Pauli-Villars step, of the dimension of P_v (that of P on a
-    /// shared basis).
+    /// P_v† J h in the precision of P, of the dimension of P_v (that of P on a shared basis).
     g_pv: G,
+    /// The same in the precision of the coarse solves, the right-hand side of the
+    /// Pauli-Villars solve.
     gc_pv: C,
     coarse_applications: Cell<usize>,
     /// M_c = P_q† J O_M J† P_v, the factors between the two coarse solves as one matrix on

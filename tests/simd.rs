@@ -14,8 +14,8 @@ use ruttice::solver::preconditioner::multigrid::{pv_eo_basis, Aggregation, PvEoC
 use ruttice::solver::{solve_cgne, BiCgStab, Cg, Gcr, Solver, Stop};
 use ruttice::{
     assemble, extract_parity, insert_parity, local_part, random_spinor, Aosoa, Boundary,
-    ConvertFrom, Field, Gauge, Half, Lattice, LinearFn, LocalComm, Parity, Spinor, Storage, Vector,
-    C64, ND,
+    ConvertFrom, Field, Gauge, Half, Lattice, LinearFn, LocalComm, NDim, Parity, Spinor, Storage,
+    Vector, C64,
 };
 use std::sync::Arc;
 
@@ -121,7 +121,7 @@ fn test_simd_conversion_can_change_the_precision() {
     assert!(diff > 0.0 && diff < 1e-7, "{diff:e}");
 }
 
-const MIXED: [Boundary; ND] = [
+const MIXED: [Boundary; NDim] = [
     Boundary::Phase(0.6, 0.8),
     Boundary::Periodic,
     Boundary::Dirichlet,
@@ -580,10 +580,10 @@ fn test_simd_fused_vector_operations_are_their_compositions() {
 // ---------------------------------------------------------------------------------------
 // Several processes (threads of the test, `LocalComm`).
 
-const GLOBAL: [usize; ND] = [4, 4, 8, 8];
+const GLOBAL: [usize; NDim] = [4, 4, 8, 8];
 
 /// Splits that leave lattices of blocks with even extents for W = 4, and some that do not.
-const GRIDS: [[usize; ND]; 5] = [
+const GRIDS: [[usize; NDim]; 5] = [
     [1, 1, 2, 2],
     [2, 2, 1, 1],
     [1, 2, 2, 2],
