@@ -26,6 +26,7 @@ begin and which configuration each reads):
 | [examples/mdwf_pv_eo_mg_ls16.yaml](../examples/mdwf_pv_eo_mg_ls16.yaml) | the same at L_s = 16 on the GPU: setup B of the multigrid note, the split basis |
 | [examples/mdwf_pv_eo_mg_small.yaml](../examples/mdwf_pv_eo_mg_small.yaml) | the domain-wall multigrid on the GPU on the 4³ × 8 configuration of `examples/`, on one process or two: a check in seconds |
 | [examples/hmc_domainwall_pv.yaml](../examples/hmc_domainwall_pv.yaml) | HMC: two flavors of domain-wall fermions over Pauli-Villars, stout links |
+| [examples/hmc_domainwall_mg.yaml](../examples/hmc_domainwall_mg.yaml) | HMC: the same action with Möbius fermions, every solve by the multigrid on the GPU |
 | [examples/hmc_clover_rhmc_nf2p1.yaml](../examples/hmc_clover_rhmc_nf2p1.yaml) | HMC: 2 + 1 flavors of clover fermions, the strange quark by RHMC |
 
 The sections of a file that solves for propagators:
@@ -169,7 +170,7 @@ Variables for tuning, all optional: `RUTTICE_SCHEDULE` (`steal`, the default, `s
 `pool`: how a loop over sites is dealt out to the threads), `RUTTICE_PIN=1` (pin the threads to
 cores), `RUTTICE_POOL_SPIN` (turns a thread of `pool` spins before it sleeps, 100000),
 `RUTTICE_MIN_SITES_PER_TASK` (sites a task takes at least, above zero) and
-`RUTTICE_STREAM_MIN_BYTES` (outputs from this size on are written past the cache, 32 MiB).
+`RUTTICE_NONTEMPORAL_MIN_BYTES` (outputs from this size on are written past the cache, 32 MiB).
 Every `RUTTICE_*` variable is checked when read: a value it cannot take (`RUTTICE_PIN=yes`,
 `RUTTICE_POOL_SPIN=4k`, `RUTTICE_EXCHANGE=gpu`, a `RUTTICE_DEVICE` the process does not see) stops
 the run with a message naming the variable and what it takes. An empty value is unset.

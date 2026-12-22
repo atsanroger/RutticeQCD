@@ -36,7 +36,8 @@ cuda_bridge/
 │   ├── gauge/
 │   │   ├── link_matrix.cuh       # 3 x 3 matrices of the paths of links, the extended lattice
 │   │   ├── stout.cuh             # Stout smearing and its chain rule
-│   │   └── links.cuh             # HMC's operations on the links, the gauge force and action
+│   │   ├── links.cuh             # HMC's operations on the links, the gauge force and action
+│   │   └── from_bridge.cuh       # The links of a Bridge++ field in the layout of the kernels
 │   ├── multigrid/
 │   │   ├── interpolation.cuh     # P (folded in s, or in spin for Ls = 1), restriction and prolongation
 │   │   ├── coarse_op.cuh         # The coarse operator: applied, assembled, its adjoint, the neighbor copies
@@ -48,10 +49,10 @@ cuda_bridge/
 │       └── cast.cuh              # f64 <-> f32
 ├── src/                          # The launchers, extern "C", one per precision
 │   ├── fermion/                  # clover.cu, clover_links.cu, force.cu, hops.cu (the hops of all three operators), mdwf.cu, fifth_gemm.cu
-│   ├── gauge/                    # stout.cu, links.cu
+│   ├── gauge/                    # stout.cu, links.cu, from_bridge.cu
 │   ├── multigrid/                # interpolation.cu, coarse_op.cu, block_linalg.cu, levels.cu, sap.cu, dense.cu
 │   └── linalg/blas.cu
-└── tests/test_mdwf_dslash.cu, test_mdwf_alpha.cu
+└── tests/                        # test_mdwf_dslash.cu, test_mdwf_alpha.cu, example_dslash.c, gauge_from_bridge.cu
 ```
 
 ---
@@ -105,6 +106,10 @@ for periodic, antiperiodic and Dirichlet boundaries:
   conjugate-transposed and gathered from the sites the hops go to, an operator of its own; the
   coarse correction with the Pauli-Villars factor solved on it agrees with that of the CPU to
   1e-9.
+
+- `bridge_cuda_gauge_from_bridge_*`: bit for bit the links RutticeQCD stores for its operators,
+  and, through `tests/gauge_from_bridge.cu`, the results of Bridge++'s own operators on the same
+  links (Section 4).
 
 The operators are in the Dirac representation (gamma_4 diagonal). The domain-wall kernels
 compute the plain operator, Neff's alpha = 1, with b5 and c5 the same at every s; Neff's Q, or
@@ -165,8 +170,51 @@ The sources are compiled once for both libraries:
 `cmake --install` puts them in `lib/` and the public header in `include/` (`bridge_cuda.h` and
 the `base/types.h` and `base/constant.h` it includes). A C or C++ program includes
 `bridge_cuda.h` and links `-lbridge_cuda` (or the static library with `-lcudart -lcusolver
--lcublas -lstdc++`). `tests/test_mdwf_dslash.cu` and `tests/test_mdwf_alpha.cu` are examples.
+-lcublas -lstdc++`). 
 
-## 4. License
+`tests/example_dslash.c` is a complete program in C. It applies the domain-wall operator on
+unit links, where the result is known exactly, and compares. Its calls are:
+
+```c
+const BridgeCudaMdwfParams params = {.M5 = 1.0, .mass = 0.01, .b5 = 1.5, .c5 = 0.5};
+const BridgeCudaGeometry geom = {
+    .dims = {4, 4, 4, 8}, .Ls = LS, .bc = {1, 1, 1, 1}, .vol = 512, .link_rows = 3};
+/* d_in, d_out: vol * LS * 24 doubles; d_links: vol * 72 doubles (cudaMalloc) */
+bridge_cuda_mdwf_dslash_f64(d_out, d_in, d_links, &geom, &params, 1, stream);
+cudaStreamSynchronize(stream);
+```
+
+The cmake build makes it as `fflowHPC_example_dslash`.
+
+## 4. Calling it from Bridge++
+
+The spinor fields of `lib_alt_Accel` (`AField<REALTYPE, ACCEL>`) in the Dirac representation
+have the layout of the kernels here: `AFopr_Wilson` for Ls = 1, and each parity of
+`AFopr_Domainwall_5din_eo`. Their device pointers are passed as they are. The links differ, and
+`bridge_cuda_gauge_from_bridge_*` converts them on the device. With n % 32 the place in a block
+and k = 2 (3 a + b) + (re, im) the real of element (a, b):
+
+| Links | Place of real k of U_mu(x) |
+|---|---|
+| here, `link_rows` = R | (x % 32) + 32 (6 R mu + k + 24 R floor(x / 32)), k < 6 R |
+| `AIndex_lex` | (n % 32) + 32 (k + 18 floor(n / 32)), n = x + V_pad mu |
+| `AIndex_eo` | the same with n = floor(x / 2) + (ieo + 2 mu) V / 2 |
+
+x is the lexical number of the site and V the local volume (V_pad: rounded up to a multiple of
+32). ieo is the parity of the site on the whole lattice. Both indices of Bridge++ store the
+links without the boundary signs, which `BridgeCudaGeometry.bc` gives here.
+
+```c
+const BridgeCudaGaugeLinkDims dims = {{Nx, Ny, Nz, Nt}, {0, 0, 0, 0}};
+bridge_cuda_gauge_from_bridge_f64(d_links, d_Ueo, &dims, BRIDGE_CUDA_BRIDGE_EVEN_ODD,
+                                  index_eo.ieo_origin(), geom.link_rows, stream);
+```
+
+`tests/gauge_from_bridge.cu` checks this against Bridge++. `tests/bridge_gauge_dump.cpp`,
+compiled in the build tree of Bridge++, writes the links in both layouts and what
+`AFopr_Wilson` and `AFopr_Domainwall_5din_eo` make of random spinors. The test converts the
+links and applies the hops here to the same spinors.
+
+## 5. License
 
 GPL-3.0-or-later (`LICENSE`), as RutticeQCD.

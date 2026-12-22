@@ -21,6 +21,7 @@ extern "C" {
 // It links cuSOLVER and cuBLAS for the dense_* functions.
 // Each process uses one device. Call cudaSetDevice before the first call.
 //
+// The caller creates and owns `stream` (pass 0 / NULL for the default stream).
 // Functions enqueue work on `stream` and return asynchronously.
 // The exceptions are BLAS reductions (bridge_cuda_blas_* returning int),
 // bridge_cuda_dense_inverse, and bridge_cuda_dense_abs_inverse.
@@ -37,23 +38,6 @@ extern "C" {
 //   bridge_cuda_blas_* (int) cudaError_t; cudaSuccess means h_* outputs are ready.
 //   bridge_cuda_hop_gemm*    1 on launch, or 0 if Ls does not fit (no-op).
 //   bridge_cuda_dense_*      0 on success, > 0 for singular cuSOLVER info, or < 0 on error.
-
-// =========================================================================
-// Clover Operator
-// =========================================================================
-
-// out = T in.
-// d_clover holds the chiral blocks of T or T^-1 (fermion/clover.cuh).
-// even_odd selects lexical coordinates (BRIDGE_CUDA_WHOLE_LATTICE < 0), EVEN_SITES (0), or ODD_SITES (1).
-void bridge_cuda_clover_term_f32(
-    float* d_out, const float* d_in, const float* d_clover,
-    const BridgeCudaGeometry* geom, int even_odd, int vectors, cudaStream_t stream
-);
-
-void bridge_cuda_clover_term_f64(
-    double* d_out, const double* d_in, const double* d_clover,
-    const BridgeCudaGeometry* geom, int even_odd, int vectors, cudaStream_t stream
-);
 
 // =========================================================================
 // Mobius Domain Wall Fermion (MDWF) and hops
@@ -236,118 +220,6 @@ int bridge_cuda_hop_gemm_comm_f64(
     int dagger, int out_even_odd, int vectors, const BridgeCudaCommInfo* info, int computed_sites,
     cudaStream_t stream
 );
-
-// =========================================================================
-// Linear Algebra (BLAS, Cast)
-// =========================================================================
-
-// Complex coefficients are interleaved (re, im) pairs per vector unless noted as real.
-// Each call acts on `vectors` contiguous fields of `n` reals (32 real parts, then 32 imaginary).
-
-// For each vector v:
-//   scal:  x_v *= a_v            (h_a real, 1 double per vector)
-//   caxpy: y_v += a_v x_v        (h_a complex)
-//   caypx: y_v = a_v y_v + x_v   (h_a complex)
-void bridge_cuda_blas_scal_f32(float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_caxpy_f32(float* d_y, const float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_caypx_f32(float* d_y, const float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_scal_f64(double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_caxpy_f64(double* d_y, const double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_caypx_f64(double* d_y, const double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
-
-// x_j <- sum_i x_i c[i * vectors + j] in place.
-// d_c is complex row-major on the device. Requires vectors <= 32.
-void bridge_cuda_blas_rotate_f32(float* d_x, const double* d_c, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_rotate_f64(double* d_x, const double* d_c, int n, int vectors, cudaStream_t stream);
-// out_j = sum_i x_i c[i * n_out + j] from n_in input vectors to n_out output vectors.
-// d_c is complex row-major on the device.
-void bridge_cuda_blas_combine_f32(float* d_out, const float* d_x, const double* d_c, int n, int n_in, int n_out, cudaStream_t stream);
-void bridge_cuda_blas_combine_f64(double* d_out, const double* d_x, const double* d_c, int n, int n_in, int n_out, cudaStream_t stream);
-
-// Fused reductions for each vector v (deterministic two-stage device sum):
-//   norm2:          h_out[v] = |x_v|^2
-//   dotc:           (h_re[v], h_im[v]) = <x_v|y_v> = sum conj(x_v) y_v
-//   axpy_norm2:     y_v += a_v x_v, then h_norm[v] = |y_v|^2
-//   xpay_norm2_dot: s_v = x_v + a_v y_v, then h_norm[v] = |s_v|^2 and (h_re[v], h_im[v]) = <z_v|s_v>
-//   dot_norms:      (h_re[v], h_im[v]) = <s_v|x_v>, h_norm_s[v] = |s_v|^2, h_norm_x[v] = |x_v|^2
-// Synchronizes `stream`, writes `vectors` doubles to each h_* output, and returns cudaError_t.
-int bridge_cuda_blas_norm2_f32(double* h_out, const float* d_x, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_dotc_f32(double* h_re, double* h_im, const float* d_x, const float* d_y, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_axpy_norm2_f32(float* d_y, const float* d_x, const double* h_a, double* h_norm, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_xpay_norm2_dot_f32(float* d_s, const float* d_x, const double* h_a, const float* d_y, const float* d_z, double* h_norm, double* h_re, double* h_im, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_dot_norms_f32(const float* d_s, const float* d_x, double* h_re, double* h_im, double* h_norm_s, double* h_norm_x, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_norm2_f64(double* h_out, const double* d_x, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_dotc_f64(double* h_re, double* h_im, const double* d_x, const double* d_y, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_axpy_norm2_f64(double* d_y, const double* d_x, const double* h_a, double* h_norm, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_xpay_norm2_dot_f64(double* d_s, const double* d_x, const double* h_a, const double* d_y, const double* d_z, double* h_norm, double* h_re, double* h_im, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_dot_norms_f64(const double* d_s, const double* d_x, double* h_re, double* h_im, double* h_norm_s, double* h_norm_x, int n, int vectors, cudaStream_t stream);
-// (h_re[i * ny + j], h_im[i * ny + j]) = <x_i|y_j> for i < nx and j < ny.
-// Synchronizes `stream` and returns cudaError_t.
-int bridge_cuda_blas_gram_f32(double* h_re, double* h_im, const float* d_x, const float* d_y, int n, int nx, int ny, cudaStream_t stream);
-int bridge_cuda_blas_gram_f64(double* h_re, double* h_im, const double* d_x, const double* d_y, int n, int nx, int ny, cudaStream_t stream);
-// s_v = c_v s_v + a_v x_v + b_v y_v, then h_norm[v] = |s_v|^2.
-// h_c is real (1 double per vector), while h_a and h_b are complex.
-// Synchronizes `stream` and returns cudaError_t.
-int bridge_cuda_blas_scale_axpy2_norm2_f32(float* d_s, const double* h_c, const double* h_a, const float* d_x, const double* h_b, const float* d_y, double* h_norm, int n, int vectors, cudaStream_t stream);
-int bridge_cuda_blas_scale_axpy2_norm2_f64(double* d_s, const double* h_c, const double* h_a, const double* d_x, const double* h_b, const double* d_y, double* h_norm, int n, int vectors, cudaStream_t stream);
-
-// For each vector v, with complex h_a and h_b on host:
-//   xpay:      s_v = x_v + a_v y_v
-//   axpy2:     s_v += a_v x_v + b_v y_v
-//   axpy_aypx: s_v = y_v + b_v (s_v + a_v x_v)
-void bridge_cuda_blas_xpay_f32(float* d_s, const float* d_x, const double* h_a, const float* d_y, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_axpy2_f32(float* d_s, const double* h_a, const float* d_x, const double* h_b, const float* d_y, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_axpy_aypx_f32(float* d_s, const double* h_a, const float* d_x, const double* h_b, const float* d_y, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_xpay_f64(double* d_s, const double* d_x, const double* h_a, const double* d_y, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_axpy2_f64(double* d_s, const double* h_a, const double* d_x, const double* h_b, const double* d_y, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_axpy_aypx_f64(double* d_s, const double* h_a, const double* d_x, const double* h_b, const double* d_y, int n, int vectors, cudaStream_t stream);
-
-// out_v += d_v, r_v -= ad_v, and d_v = c_v d_v + a_v r_v.
-// h_c is real (1 double per vector), and h_a is complex.
-void bridge_cuda_blas_chebyshev_step_f32(float* d_out, float* d_d, float* d_r, const float* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream);
-void bridge_cuda_blas_chebyshev_step_f64(double* d_out, double* d_d, double* d_r, const double* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream);
-
-// Converts total_elements reals between double and single precision on the device.
-void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, size_t total_elements, cudaStream_t stream);
-void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, size_t total_elements, cudaStream_t stream);
-
-// =========================================================================
-// Multigrid: Schwarz smoother (multigrid/sap.cuh)
-// =========================================================================
-
-// On blocks matching cut->checkerboard (zero elsewhere; cross-block hops are dropped):
-//   d_clover == NULL: out = d_from - H in
-//   d_clover != NULL: out = T d_from + H in
-// Acts on 4D fields (Ls = 1) with kappa and cut (extent, checkerboard, shift).
-void bridge_cuda_hop_sap_blocks_f32(
-    float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
-    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
-    cudaStream_t stream);
-void bridge_cuda_hop_sap_blocks_f64(
-    double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
-    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
-    cudaStream_t stream);
-
-// Block-wise Schwarz smoother steps on 4D fields (multigrid/sap.cuh):
-//   keep_checkerboard: sets v = 0 outside blocks matching `checkerboard`.
-//   alpha:             d_alpha = <p, r> / <p, p> per block and vector on `checkerboard` (0 elsewhere).
-//   update:            e += alpha r and r -= alpha p per site using its block's alpha.
-// d_checkerboard_of_block[b] holds (X_0 + X_1 + X_2 + X_3) mod 2.
-// d_block_sites lists the block_volume sites of each block, and d_block_of[site] maps site to block.
-void bridge_cuda_sap_keep_checkerboard_f32(float* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
-                                           int sites, int vectors, int checkerboard, cudaStream_t stream);
-void bridge_cuda_sap_keep_checkerboard_f64(double* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
-                                           int sites, int vectors, int checkerboard, cudaStream_t stream);
-void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_checkerboard_of_block,
-                               const unsigned* d_block_sites, int n_blocks, int block_volume, int sites,
-                               int vectors, int checkerboard, cudaStream_t stream);
-void bridge_cuda_sap_alpha_f64(double* d_alpha, const double* d_p, const double* d_r, const unsigned* d_checkerboard_of_block,
-                               const unsigned* d_block_sites, int n_blocks, int block_volume, int sites,
-                               int vectors, int checkerboard, cudaStream_t stream);
-void bridge_cuda_sap_update_f32(float* d_e, float* d_r, const float* d_p, const double* d_alpha,
-                                const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
-void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, const double* d_alpha,
-                                const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
 
 // =========================================================================
 // Multigrid: interpolation P (multigrid/interpolation.cuh)
@@ -573,6 +445,135 @@ int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaS
 int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, double cutoff, cudaStream_t stream);
 
 // =========================================================================
+// Multigrid: Schwarz smoother (multigrid/sap.cuh)
+// =========================================================================
+
+// On blocks matching cut->checkerboard (zero elsewhere; cross-block hops are dropped):
+//   d_clover == NULL: out = d_from - H in
+//   d_clover != NULL: out = T d_from + H in
+// Acts on 4D fields (Ls = 1) with kappa and cut (extent, checkerboard, shift).
+void bridge_cuda_hop_sap_blocks_f32(
+    float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
+    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
+    cudaStream_t stream);
+void bridge_cuda_hop_sap_blocks_f64(
+    double* d_out, const double* d_in, const double* d_gauge, const double* d_from, const double* d_clover,
+    const BridgeCudaGeometry* geom, double kappa, int dagger, int vectors, const BridgeCudaSapBlockCut* cut,
+    cudaStream_t stream);
+
+// Block-wise Schwarz smoother steps on 4D fields (multigrid/sap.cuh):
+//   keep_checkerboard: sets v = 0 outside blocks matching `checkerboard`.
+//   alpha:             d_alpha = <p, r> / <p, p> per block and vector on `checkerboard` (0 elsewhere).
+//   update:            e += alpha r and r -= alpha p per site using its block's alpha.
+// d_checkerboard_of_block[b] holds (X_0 + X_1 + X_2 + X_3) mod 2.
+// d_block_sites lists the block_volume sites of each block, and d_block_of[site] maps site to block.
+void bridge_cuda_sap_keep_checkerboard_f32(float* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
+                                           int sites, int vectors, int checkerboard, cudaStream_t stream);
+void bridge_cuda_sap_keep_checkerboard_f64(double* d_v, const unsigned* d_checkerboard_of_block, const unsigned* d_block_of,
+                                           int sites, int vectors, int checkerboard, cudaStream_t stream);
+void bridge_cuda_sap_alpha_f32(double* d_alpha, const float* d_p, const float* d_r, const unsigned* d_checkerboard_of_block,
+                               const unsigned* d_block_sites, int n_blocks, int block_volume, int sites,
+                               int vectors, int checkerboard, cudaStream_t stream);
+void bridge_cuda_sap_alpha_f64(double* d_alpha, const double* d_p, const double* d_r, const unsigned* d_checkerboard_of_block,
+                               const unsigned* d_block_sites, int n_blocks, int block_volume, int sites,
+                               int vectors, int checkerboard, cudaStream_t stream);
+void bridge_cuda_sap_update_f32(float* d_e, float* d_r, const float* d_p, const double* d_alpha,
+                                const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
+void bridge_cuda_sap_update_f64(double* d_e, double* d_r, const double* d_p, const double* d_alpha,
+                                const unsigned* d_block_of, int sites, int vectors, cudaStream_t stream);
+
+// =========================================================================
+// Linear Algebra (BLAS, Cast)
+// =========================================================================
+
+// Complex coefficients are interleaved (re, im) pairs per vector unless noted as real.
+// Each call acts on `vectors` contiguous fields of `n` reals (32 real parts, then 32 imaginary).
+
+// For each vector v:
+//   scal:  x_v *= a_v            (h_a real, 1 double per vector)
+//   caxpy: y_v += a_v x_v        (h_a complex)
+//   caypx: y_v = a_v y_v + x_v   (h_a complex)
+void bridge_cuda_blas_scal_f32(float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_caxpy_f32(float* d_y, const float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_caypx_f32(float* d_y, const float* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_scal_f64(double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_caxpy_f64(double* d_y, const double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_caypx_f64(double* d_y, const double* d_x, const double* h_a, int n, int vectors, cudaStream_t stream);
+
+// x_j <- sum_i x_i c[i * vectors + j] in place.
+// d_c is complex row-major on the device. Requires vectors <= 32.
+void bridge_cuda_blas_rotate_f32(float* d_x, const double* d_c, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_rotate_f64(double* d_x, const double* d_c, int n, int vectors, cudaStream_t stream);
+// out_j = sum_i x_i c[i * n_out + j] from n_in input vectors to n_out output vectors.
+// d_c is complex row-major on the device.
+void bridge_cuda_blas_combine_f32(float* d_out, const float* d_x, const double* d_c, int n, int n_in, int n_out, cudaStream_t stream);
+void bridge_cuda_blas_combine_f64(double* d_out, const double* d_x, const double* d_c, int n, int n_in, int n_out, cudaStream_t stream);
+
+// Fused reductions for each vector v (deterministic two-stage device sum):
+//   norm2:          h_out[v] = |x_v|^2
+//   dotc:           (h_re[v], h_im[v]) = <x_v|y_v> = sum conj(x_v) y_v
+//   axpy_norm2:     y_v += a_v x_v, then h_norm[v] = |y_v|^2
+//   xpay_norm2_dot: s_v = x_v + a_v y_v, then h_norm[v] = |s_v|^2 and (h_re[v], h_im[v]) = <z_v|s_v>
+//   dot_norms:      (h_re[v], h_im[v]) = <s_v|x_v>, h_norm_s[v] = |s_v|^2, h_norm_x[v] = |x_v|^2
+// Synchronizes `stream`, writes `vectors` doubles to each h_* output, and returns cudaError_t.
+int bridge_cuda_blas_norm2_f32(double* h_out, const float* d_x, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_dotc_f32(double* h_re, double* h_im, const float* d_x, const float* d_y, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_axpy_norm2_f32(float* d_y, const float* d_x, const double* h_a, double* h_norm, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_xpay_norm2_dot_f32(float* d_s, const float* d_x, const double* h_a, const float* d_y, const float* d_z, double* h_norm, double* h_re, double* h_im, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_dot_norms_f32(const float* d_s, const float* d_x, double* h_re, double* h_im, double* h_norm_s, double* h_norm_x, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_norm2_f64(double* h_out, const double* d_x, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_dotc_f64(double* h_re, double* h_im, const double* d_x, const double* d_y, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_axpy_norm2_f64(double* d_y, const double* d_x, const double* h_a, double* h_norm, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_xpay_norm2_dot_f64(double* d_s, const double* d_x, const double* h_a, const double* d_y, const double* d_z, double* h_norm, double* h_re, double* h_im, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_dot_norms_f64(const double* d_s, const double* d_x, double* h_re, double* h_im, double* h_norm_s, double* h_norm_x, int n, int vectors, cudaStream_t stream);
+// (h_re[i * ny + j], h_im[i * ny + j]) = <x_i|y_j> for i < nx and j < ny.
+// Synchronizes `stream` and returns cudaError_t.
+int bridge_cuda_blas_gram_f32(double* h_re, double* h_im, const float* d_x, const float* d_y, int n, int nx, int ny, cudaStream_t stream);
+int bridge_cuda_blas_gram_f64(double* h_re, double* h_im, const double* d_x, const double* d_y, int n, int nx, int ny, cudaStream_t stream);
+// s_v = c_v s_v + a_v x_v + b_v y_v, then h_norm[v] = |s_v|^2.
+// h_c is real (1 double per vector), while h_a and h_b are complex.
+// Synchronizes `stream` and returns cudaError_t.
+int bridge_cuda_blas_scale_axpy2_norm2_f32(float* d_s, const double* h_c, const double* h_a, const float* d_x, const double* h_b, const float* d_y, double* h_norm, int n, int vectors, cudaStream_t stream);
+int bridge_cuda_blas_scale_axpy2_norm2_f64(double* d_s, const double* h_c, const double* h_a, const double* d_x, const double* h_b, const double* d_y, double* h_norm, int n, int vectors, cudaStream_t stream);
+
+// For each vector v, with complex h_a and h_b on host:
+//   xpay:      s_v = x_v + a_v y_v
+//   axpy2:     s_v += a_v x_v + b_v y_v
+//   axpy_aypx: s_v = y_v + b_v (s_v + a_v x_v)
+void bridge_cuda_blas_xpay_f32(float* d_s, const float* d_x, const double* h_a, const float* d_y, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_axpy2_f32(float* d_s, const double* h_a, const float* d_x, const double* h_b, const float* d_y, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_axpy_aypx_f32(float* d_s, const double* h_a, const float* d_x, const double* h_b, const float* d_y, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_xpay_f64(double* d_s, const double* d_x, const double* h_a, const double* d_y, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_axpy2_f64(double* d_s, const double* h_a, const double* d_x, const double* h_b, const double* d_y, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_axpy_aypx_f64(double* d_s, const double* h_a, const double* d_x, const double* h_b, const double* d_y, int n, int vectors, cudaStream_t stream);
+
+// out_v += d_v, r_v -= ad_v, and d_v = c_v d_v + a_v r_v.
+// h_c is real (1 double per vector), and h_a is complex.
+void bridge_cuda_blas_chebyshev_step_f32(float* d_out, float* d_d, float* d_r, const float* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_blas_chebyshev_step_f64(double* d_out, double* d_d, double* d_r, const double* d_ad, const double* h_c, const double* h_a, int n, int vectors, cudaStream_t stream);
+
+// Converts total_elements reals between double and single precision on the device.
+void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, size_t total_elements, cudaStream_t stream);
+void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, size_t total_elements, cudaStream_t stream);
+
+// =========================================================================
+// Clover Operator
+// =========================================================================
+
+// out = T in.
+// d_clover holds the chiral blocks of T or T^-1 (fermion/clover.cuh).
+// even_odd selects lexical coordinates (BRIDGE_CUDA_WHOLE_LATTICE < 0), EVEN_SITES (0), or ODD_SITES (1).
+void bridge_cuda_clover_term_f32(
+    float* d_out, const float* d_in, const float* d_clover,
+    const BridgeCudaGeometry* geom, int even_odd, int vectors, cudaStream_t stream
+);
+
+void bridge_cuda_clover_term_f64(
+    double* d_out, const double* d_in, const double* d_clover,
+    const BridgeCudaGeometry* geom, int even_odd, int vectors, cudaStream_t stream
+);
+
+// =========================================================================
 // Gauge field: stout smearing, links, gauge force (gauge/stout.cuh, gauge/links.cuh; launchers in
 // gauge/stout.cu, gauge/links.cu)
 // =========================================================================
@@ -590,6 +591,20 @@ void bridge_cuda_stout_chain_local(
 void bridge_cuda_stout_chain_staples(
     double* d_sigma, const double* d_u, const double* d_itheta, const BridgeCudaGaugeLinkDims* dims, const double* rho,
     cudaStream_t stream);
+
+// Copies the links of a Bridge++ AField on the device into the layout the operators read.
+// bridge_layout selects BRIDGE_CUDA_BRIDGE_LEXICAL or BRIDGE_CUDA_BRIDGE_EVEN_ODD.
+// ieo_origin is the parity of the local origin (AIndex_eo::ieo_origin), used by EVEN_ODD only.
+// link_rows is 2 (links in SU(3) only) or 3. Set BridgeCudaGeometry.link_rows to the same value.
+// dims->depth is not used. EVEN_ODD requires a local volume that is a multiple of 64.
+// d_links holds 24 * link_rows reals per site, with sites padded to whole 32-site blocks.
+// Copies no padding.
+void bridge_cuda_gauge_from_bridge_f32(
+    float* d_links, const float* d_bridge, const BridgeCudaGaugeLinkDims* dims,
+    int bridge_layout, int ieo_origin, int link_rows, cudaStream_t stream);
+void bridge_cuda_gauge_from_bridge_f64(
+    double* d_links, const double* d_bridge, const BridgeCudaGaugeLinkDims* dims,
+    int bridge_layout, int ieo_origin, int link_rows, cudaStream_t stream);
 
 // Copies local links into the interior of an extended field (links_extend),
 // and packs (pack != 0) or unpacks (pack == 0) depth[mu] boundary layers from `first` along `mu`.

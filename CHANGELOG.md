@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `bridge_cuda_gauge_from_bridge_f32` and `_f64` convert the links of a Bridge++ `AField` on the
+  device, in its lexical or even-odd layout, to the layout of the kernels with 2 or 3 rows.
+  `cuda_bridge/README.md` has the layouts and the call. `cuda_bridge/tests/example_dslash.c` is a
+  caller in plain C, checked against the exact result on unit links.
+- New `examples/hmc_domainwall_mg.yaml`: HMC of Möbius domain-wall fermions with every solve by
+  the multigrid on the GPU, on the 4³ × 8 configuration of `examples/`.
+- Names by the rules of `CLAUDE.md`: the index of the fifth dimension is `s_5th` and that of the
+  Dirac spin `spin`, in Rust and CUDA. The CPU stores that bypass the cache are `nontemporal`
+  (`Storage::store_nontemporal`, `nontemporal_min_bytes`; were `stream`), and
+  `RUTTICE_STREAM_MIN_BYTES` is `RUTTICE_NONTEMPORAL_MIN_BYTES`: a run that sets the old name
+  stops and gives the new one. Environment variables are read in `src/env.rs` and `src/diag.rs`
+  only.
 - The build finds the CUDA toolkit on machines where `CUDA_HOME` is not set: the first of
   `CUDA_HOME`, `CUDA_PATH`, `CUDA_ROOT` that is set (an error without `bin/nvcc` there), else the
   toolkit of the nvcc on `PATH` as nvcc itself reports it (`TOP` of `nvcc --dryrun`), if it has

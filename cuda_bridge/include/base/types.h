@@ -91,6 +91,13 @@ typedef struct {
     int32_t depth[BRIDGE_CUDA_NDIM];
 } BridgeCudaGaugeLinkDims;
 
+// How the AField of Bridge++ (lib_alt_Accel) that bridge_cuda_gauge_from_bridge reads numbers its
+// sites (gauge/from_bridge.cuh).
+typedef enum {
+    BRIDGE_CUDA_BRIDGE_LEXICAL  = 0,  // AIndex_lex, as AFopr_Wilson and AFopr_Domainwall_5din
+    BRIDGE_CUDA_BRIDGE_EVEN_ODD = 1   // AIndex_eo, as AFopr_Domainwall_5din_eo
+} BridgeCudaBridgeLayout;
+
 #ifdef __cplusplus
 }
 

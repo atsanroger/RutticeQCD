@@ -23,6 +23,7 @@ set(BRIDGE_CUDA_SOURCES
     src/multigrid/dense.cu
     src/gauge/stout.cu
     src/gauge/links.cu
+    src/gauge/from_bridge.cu
     src/linalg/blas.cu
 )
 
@@ -64,3 +65,8 @@ add_executable(test_mdwf_dslash tests/test_mdwf_dslash.cu)
 target_link_libraries(test_mdwf_dslash PRIVATE bridge_cuda_static)
 add_executable(test_mdwf_alpha tests/test_mdwf_alpha.cu)
 target_link_libraries(test_mdwf_alpha PRIVATE bridge_cuda_static)
+add_executable(fflowHPC_gauge_from_bridge tests/gauge_from_bridge.cu)
+target_link_libraries(fflowHPC_gauge_from_bridge PRIVATE bridge_cuda_static)
+# The example of README.md: a caller in plain C.
+add_executable(fflowHPC_example_dslash tests/example_dslash.c)
+target_link_libraries(fflowHPC_example_dslash PRIVATE bridge_cuda_static CUDA::toolkit m)

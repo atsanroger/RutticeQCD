@@ -421,6 +421,43 @@ takes elements $t, t+T, t+2T,\dots$. The grid is capped at $2^{18}$ threads (102
 the cap of the BLAS kernels), so on a large lattice one thread takes several elements;
 consecutive threads still take consecutive elements, so the reads of a warp stay coalesced.
 
+\subsection{\code{gauge\_from\_bridge\_kernel}: the links of Bridge++}
+\label{sec:from-bridge}
+
+A program that uses Bridge++ already has its links on the device, in the field \code{AField} of
+\code{lib\_alt\_Accel}. This kernel copies them into the layout that the hops read.
+
+Let $V$ be the number of local sites, $x$ the lexical number of a site and $k=0,\dots,17$ the
+number of a real of the link $U_\mu(x)$. Element $(a,b)$ has $k=2(3a+b)$ for its real part and
+the next number for its imaginary part, in Bridge++ and here alike. The hops read a field of
+$R=2$ or $3$ rows per link, with the four links of a site in one block:
+\[
+  \text{here}(k,\mu,x) = (x \bmod 32) + 32\bigl(6R\mu + k + 24R\lfloor x/32\rfloor\bigr),
+  \qquad k<6R .
+\]
+Bridge++ stores one direction after the other. Each number $n$ of a (site, direction) pair has
+its 18 reals in one block:
+\[
+  \text{Bridge++}(k,n) = (n \bmod 32) + 32\bigl(k + 18\lfloor n/32\rfloor\bigr).
+\]
+Its two indices differ in $n$ only. The lexical index pads each direction to
+$V_{\text{pad}}=32\lceil V/32\rceil$ sites, so $n = x + V_{\text{pad}}\,\mu$. The even-odd
+index puts, for every direction, the even sites before the odd ones:
+\[
+  n = \lfloor x/2\rfloor + (p + 2\mu)\,V/2,
+  \qquad p = (x_0+x_1+x_2+x_3+p_0) \bmod 2 ,
+\]
+where $x_0,\dots,x_3$ are the local coordinates and $p_0$ is the parity of the origin of the
+process. $V/2$ must be a multiple of 32, since otherwise an even and an odd site would share a
+place.
+
+The kernel has one element for each real of the output, $24RV$ in all, in a grid-stride loop.
+Element $i$ is real $\lfloor i/V\rfloor$ of site $i \bmod V$, so consecutive threads write
+consecutive sites of a block. They read consecutive reals in the lexical layout. In the
+even-odd layout the sites of a warp alternate between two blocks of 32 reals, so a warp
+reads two half blocks. A program converts its links once per configuration, so the kernel is
+not tuned further. Unlike the other kernels of this section it exists in both precisions.
+
 \subsection{\code{stout\_step\_kernel}: $V = e^{iQ}U$}
 
 The staple sum and $Q$:

@@ -1,0 +1,94 @@
+# HMC with two flavors of Möbius domain-wall fermions over two Pauli-Villars flavors on the
+# GPU, every solve by the multigrid. It starts from the 4^3 x 8 configuration of this directory
+# and takes one short trajectory.
+#
+#   cargo run --release --features cuda-bridge --bin ruttice -- examples/hmc_domainwall_mg.yaml
+#   mpirun -np 2 target/release/ruttice-mpi examples/hmc_domainwall_mg.yaml
+#       (built with --features cuda-bridge,mpi, grid_size [1, 1, 1, 2])
+#
+# One process takes seconds. Two processes that share one GPU take over a minute, since they
+# take turns on it for every short message of so small a lattice.
+#
+# The fermions and the multigrid are those of examples/mdwf_pv_eo_mg_small.yaml. The MultiGrid
+# section takes the same keys, so a multigrid tuned on propagators is copied here as it is.
+# The same trajectory by CG: in Solver, solver_type CG and no preconditioner_type or
+# number_of_kept_directions, and no MultiGrid or MultiGrid_HMC section. The solver does not
+# change the action, so the plaquette and Delta H agree to the tolerance of the solves.
+
+Main:
+  lattice_size : [4, 4, 4, 8]
+  grid_size    : [1, 1, 1, 1]
+  backend      : cuda_bridge
+HMC:
+  gauge_config_status     : Continue
+  gauge_config_type_input : Text
+  config_filename_input   : conf_04040408.txt
+  trajectory_number       : 200000        # of the first one: the random numbers are its
+  number_of_trajectories  : 1
+HMC_General:
+  trajectory_length : 0.1
+  Metropolis_test   : true
+Builder_Integrator:
+  integrator      : Omelyan
+  number_of_steps : [5, 4]                # one per level, the outer level (fermions) first
+  order_of_exp_iP : 8
+
+GaugeSmearing:
+  smear_type         : Stout
+  rho_uniform        : 0.1
+  number_of_smearing : 3
+
+Action_G:
+  action_type     : Action_G_Rectangle
+  beta            : 2.3
+  c_plaq          : 3.648
+  c_rect          : -0.331
+  level_of_action : 1
+
+Action_F_1:
+  action_type     : Ratio                 # det(D†D) / det(D_PV†D_PV)
+  operator_type   : Even_odd
+  level_of_action : 0
+  smeared         : true
+  Fopr:
+    fermion_type            : Domainwall
+    extent_of_5th_dimension : 8
+    domain_wall_height      : 1.0
+    quark_mass              : 0.01
+    coefficient_b           : 1.5
+    coefficient_c           : 0.5
+    boundary_condition      : [1, 1, 1, -1]
+  Solver:
+    solver_type                   : GCR
+    preconditioner_type           : MG
+    number_of_kept_directions     : 8
+    convergence_criterion_squared : 1.0e-24
+  MultiGrid:
+    coarse_precision : single
+    basis            : Shared
+    Setup:
+      filter_number_of_vectors   : 8
+      filter_number_of_rounds    : 2
+      filter_number_in_block     : 4
+      bootstrap_number_of_rounds : 2
+      bootstrap_number_of_steps  : 4
+      seed                       : 21
+    Smoother:
+      smoother_type   : Chebyshev
+      number_of_steps : 8
+      interval_ratio  : 10
+    MultiGrid_Level1:
+      block_size             : [2, 2, 2, 2]
+      number_of_test_vectors : 16
+      Coarse_Solver_D:
+        solver_type                   : BiCGStab
+        maximum_number_of_iteration   : 2000
+        convergence_criterion_squared : 1.0e-2
+      Coarse_Solver_PV:
+        solver_type                   : CG
+        tikhonov_epsilon              : 1.0e-3
+        maximum_number_of_iteration   : 2000
+        convergence_criterion_squared : 1.0e-2
+  MultiGrid_HMC:
+    refresh_interval         : 0          # improve the test vectors when a trajectory starts
+    rebuild_iteration_growth : 1.5        # and make the coarse operators again when GCR slows

@@ -52,6 +52,7 @@ On the 4³ × 8 configuration `conf_04040408.txt` (Bridge++'s test configuration
 | `clover_measurements.yaml` | mesons at momenta, the proton, a three-point function |
 | `mdwf_pv_eo_mg_small.yaml` | Möbius domain-wall fermions with the multigrid, on the GPU |
 | `hmc_domainwall_pv.yaml` | HMC, two flavors of domain-wall fermions over Pauli–Villars |
+| `hmc_domainwall_mg.yaml` | the same action with Möbius fermions, every solve by the multigrid, on the GPU |
 | `hmc_clover_rhmc_nf2p1.yaml` | HMC, 2 + 1 flavors of clover fermions (RHMC) |
 | `eigen_clover.yaml` | eigenvalues of H = γ5 D for clover fermions (Bridge++'s test) |
 | `eigen_mdwf_arnoldi.yaml` | eigenvalues of the even-odd Pauli–Villars operator of Möbius fermions |
