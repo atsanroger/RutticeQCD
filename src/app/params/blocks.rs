@@ -910,20 +910,15 @@ impl SolverBlock {
     }
 
     /// Solve A x = b with the solver this block names, `m` its preconditioner; `x` holds the
-    /// initial guess. With `record`, GCR keeps the residual history of every step, returned
-    /// beside the result (`None` for the other solvers).
+    /// initial guess. `a` is told of every step (`LinearFn::solver_step`).
     pub fn solve<V: crate::Vector>(
         &self,
         a: &mut dyn crate::LinearFn<V>,
         m: Option<&mut dyn crate::LinearFn<V>>,
         x: &mut V,
         b: &V,
-        record: bool,
-    ) -> (
-        Result<crate::solver::SolveInfo, crate::solver::SolveError>,
-        Option<Vec<Vec<f64>>>,
-    ) {
-        self.solve_with(self.stop(), a, m, x, b, record)
+    ) -> Result<crate::solver::SolveInfo, crate::solver::SolveError> {
+        self.solve_with(self.stop(), a, m, x, b)
     }
 
     /// `solve` with the stopping rule `stop` in place of the block's own.
@@ -934,22 +929,11 @@ impl SolverBlock {
         m: Option<&mut dyn crate::LinearFn<V>>,
         x: &mut V,
         b: &V,
-        record: bool,
-    ) -> (
-        Result<crate::solver::SolveInfo, crate::solver::SolveError>,
-        Option<Vec<Vec<f64>>>,
-    ) {
+    ) -> Result<crate::solver::SolveInfo, crate::solver::SolveError> {
         use crate::solver::{BiCgStab, BlockGcr, Cg, Fgmres, Gcr, Solver};
         let k = self.number_of_kept_directions;
-        let solved = match self.solver_type {
-            SolverType::Gcr => {
-                let mut g = Gcr::new(stop, k);
-                if record {
-                    g = g.recording();
-                }
-                let solved = g.solve(a, m, x, b);
-                return (solved, g.history.take());
-            }
+        match self.solver_type {
+            SolverType::Gcr => Gcr::new(stop, k).solve(a, m, x, b),
             SolverType::BlockGcr => BlockGcr::new(stop, k).solve(a, m, x, b),
             SolverType::BiCgStab => BiCgStab::new(stop).solve(a, m, x, b),
             // FGMRES restarts after k directions; its iterations count the restarts.
@@ -961,8 +945,7 @@ impl SolverBlock {
             .solve(a, m, x, b),
             SolverType::Cg => Cg::new(stop).solve(a, m, x, b),
             SolverType::Minres => unreachable!("refused when the file is read"),
-        };
-        (solved, None)
+        }
     }
 
     /// The block of the preconditioner chosen must be there; the blocks of the others may

@@ -2124,6 +2124,63 @@ fn test_mg_the_domain_wall_multigrid_takes_the_iterations_it_took() {
     }
 }
 
+/// `Main.verbose_level`: `General` prints no step, `Detailed` every step of the outer solver and
+/// a line per coarse solve of each factor, `Paranoiac` every step of those too; the coarse solves
+/// are the same and so is the result.
+#[test]
+fn test_mg_the_verbose_level_prints_the_steps() {
+    let dir = scratch("dw_mg_steps");
+    let run = |level: &str| {
+        let file = dir.join(format!("{level}.yaml"));
+        let yaml = with(
+            &mdwf_mg_yaml('S'),
+            "verbose_level : General",
+            &format!("verbose_level : {level}"),
+        );
+        std::fs::write(&file, yaml).unwrap();
+        let mut printed = Vec::new();
+        ruttice::app::run_file(&file, &mut printed).unwrap();
+        String::from_utf8(printed).unwrap()
+    };
+    // The iterations, the coarse applications and the residual of the row of the solve.
+    let row = |printed: &str| -> Vec<String> {
+        let row = printed.lines().find_map(|l| l.strip_prefix("  seed 91 "));
+        let words = row.expect("the row of the solve").split_whitespace();
+        words.take(3).map(String::from).collect()
+    };
+    let lines = |printed: &str, start: &str| -> Vec<String> {
+        let of = printed.lines().map(str::trim_start);
+        of.filter(|l| l.starts_with(start))
+            .map(String::from)
+            .collect()
+    };
+    let (general, detailed, all) = (run("General"), run("Detailed"), run("Paranoiac"));
+    assert_eq!(row(&general), row(&detailed));
+    assert_eq!(row(&general), row(&all));
+    for start in ["seed 91 GCR step", "coarse D ", "coarse PV"] {
+        assert!(lines(&general, start).is_empty(), "{general}");
+    }
+
+    let steps: usize = row(&general)[0].parse().unwrap();
+    for printed in [&detailed, &all] {
+        // Step 0 is the residual of the start.
+        assert_eq!(lines(printed, "seed 91 GCR step").len(), steps + 1);
+    }
+    for factor in ["coarse PV", "coarse D "] {
+        let solves = lines(&detailed, factor);
+        assert_eq!(solves.len(), steps, "one solve per cycle: {detailed}");
+        let iterations: usize = solves
+            .iter()
+            .map(|l| {
+                let (_, rest) = l.split_once(": ").unwrap();
+                rest.split_whitespace().next().unwrap().parse::<usize>()
+            })
+            .sum::<Result<usize, _>>()
+            .unwrap();
+        assert_eq!(lines(&all, factor).len(), iterations, "{factor}");
+    }
+}
+
 /// HMC with the domain-wall multigrid on the 4^3x8 test configuration, Möbius (1.5, 0.5) at
 /// m = 0.01, trajectories of length 1 in two fermion steps with the cache rebuilt at 1.1 times
 /// the iterations: with `Gamma5_cycle` two trajectories, which the rebuild from stale test

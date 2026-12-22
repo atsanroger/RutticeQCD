@@ -16,10 +16,10 @@
 use super::log::item;
 use super::mdwf::{
     solve_sources, stall_rounds, write_results, Attempt, Built, SetupLog, SolveRecord, SolveTable,
-    SourceFields,
+    SourceFields, StepLog,
 };
 use super::memory_line;
-use super::params::{Params, PrecisionType, PreconditionerType, SolverType, VerboseLevel};
+use super::params::{Params, PrecisionType, PreconditionerType, SolverType};
 use super::Outcome;
 use crate::backend::cuda_bridge::mdwf_backend::OnDevice;
 use crate::backend::cuda_bridge::multigrid::top_of;
@@ -28,6 +28,7 @@ use crate::backend::cuda_bridge::{
     DeviceSpinor,
 };
 use crate::fermion::{EoForm, FermionOp, PvRatio, SingleEven};
+use crate::field::linear::Watched;
 use crate::field::park::{Park, Parked};
 use crate::solver::preconditioner::multigrid::{
     memdiag, Cycles, MdwfBackend, MdwfMultigridSettings, Outer,
@@ -424,8 +425,6 @@ struct DeviceSolver<'a> {
     /// the operator in single precision on the links of `ops.op`, with reliable updates in
     /// double precision each time |r|² has fallen by the second member.
     single: Option<(SingleEven<CudaMdwf<f32>>, f64)>,
-    /// Whether the residuals of every step are printed.
-    detailed: bool,
     /// The solves so far, for the log.
     table: SolveTable,
 }
@@ -455,10 +454,6 @@ impl<'a> DeviceSolver<'a> {
             a,
             preconditioner,
             single,
-            detailed: matches!(
-                params.main.verbose_level,
-                VerboseLevel::Detailed | VerboseLevel::Paranoiac
-            ),
             table: SolveTable::default(),
         })
     }
@@ -494,8 +489,7 @@ impl<'a> DeviceSolver<'a> {
                     ..stop
                 },
             };
-            let checksum = first.then_some(label);
-            let (delta, attempt) = self.solve_once(target, stop, &mut record, checksum, out)?;
+            let (delta, attempt) = self.solve_once(target, stop, &mut record, label, out)?;
             let x = match x_host.take() {
                 None => delta,
                 Some(h) => {
@@ -535,14 +529,14 @@ impl<'a> DeviceSolver<'a> {
         Ok(x)
     }
 
-    /// One run of the solver on D δ = `target`: δ for the plain operator, and how it ended. With
-    /// `checksum`, the label under which that of the solution of the solver's system is printed.
+    /// One run of the solver on D δ = `target`: δ for the plain operator, and how it ended.
+    /// `label` names the right-hand sides in the log.
     fn solve_once(
         &mut self,
         target: DeviceSpinor,
         stop: Stop,
         record: &mut SolveRecord,
-        checksum: Option<&str>,
+        label: &str,
         out: &mut dyn Write,
     ) -> Result<(DeviceSpinor, Attempt), Box<dyn Error>> {
         memdiag("solve start");
@@ -551,13 +545,17 @@ impl<'a> DeviceSolver<'a> {
         let target = target.park()?;
         let mut sol = rhs.zeros_like();
         memdiag("solve rhs and solution");
+        let steps = match &self.preconditioner {
+            Preconditioner::Fixed { cycles, .. } => cycles.as_ref().and_then(|c| c.coarse_steps()),
+            Preconditioner::Stalling(rounds) => rounds.cycles().coarse_steps(),
+        };
+        let log = StepLog::new(self.params, label, record.corrections(), steps, out);
         let (applied, began) = (self.coarse_applications(), Instant::now());
-        let mut attempt = self.krylov(stop, &mut sol, &rhs);
+        let attempt = self.krylov(stop, &mut sol, &rhs, log);
         record.solving += began.elapsed();
         record.coarse_applications += self.coarse_applications() - applied;
         memdiag("solve end");
-        record.keep_history(attempt.history.take());
-        if let Some(label) = checksum {
+        if record.results.is_empty() {
             checksum_line(out, &format!("the solution of {label}"), || sol.checksum())?;
         }
 
@@ -576,40 +574,46 @@ impl<'a> DeviceSolver<'a> {
     }
 
     /// The solver of the file on Ã `sol` = `rhs`, with its preconditioner.
-    fn krylov(&mut self, stop: Stop, sol: &mut DeviceSpinor, rhs: &DeviceSpinor) -> Attempt {
+    fn krylov(
+        &mut self,
+        stop: Stop,
+        sol: &mut DeviceSpinor,
+        rhs: &DeviceSpinor,
+        mut log: StepLog<'_>,
+    ) -> Attempt {
+        let mut a = Watched {
+            a: &mut self.a,
+            step: |iteration, relative: &[f64]| log.step(iteration, relative),
+        };
         let s = &self.params.solver;
-        match (&mut self.preconditioner, &mut self.single) {
+        let attempt = match (&mut self.preconditioner, &mut self.single) {
             (Preconditioner::Stalling(rounds), _) => {
                 let mut cycle = rounds.cycles().cycle(0);
                 let mut gcr = Gcr::new(stop, s.number_of_kept_directions)
                     .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
-                if self.detailed {
-                    gcr = gcr.recording();
-                }
-                let result = gcr.solve(&mut self.a, Some(cycle.as_mut()), sol, rhs);
+                let result = gcr.solve(&mut a, Some(cycle.as_mut()), sol, rhs);
                 Attempt {
                     result,
                     stalled: gcr.stalled,
-                    history: gcr.history.take(),
                 }
             }
             (_, Some((single, drop_sqr))) if s.solver_type == SolverType::Cg => Attempt {
-                result: single.reliable_normal(&mut self.a, sol, rhs, stop, *drop_sqr),
-                history: None,
+                result: single.reliable_normal(&mut a, sol, rhs, stop, *drop_sqr),
                 stalled: false,
             },
             (Preconditioner::Fixed { map, .. }, _) => {
                 let m = map
                     .as_mut()
                     .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
-                let (result, history) = s.solve_with(stop, &mut self.a, m, sol, rhs, self.detailed);
+                let result = s.solve_with(stop, &mut a, m, sol, rhs);
                 Attempt {
                     result,
-                    history,
                     stalled: false,
                 }
             }
-        }
+        };
+        log.coarse_solves();
+        attempt
     }
 
     /// b − D x by the plain operator on the whole lattice, with three fields there.

@@ -153,6 +153,8 @@ impl<V: Vector> Solver<V> for Fgmres<V> {
                 v[k + 1].scale(&scale);
                 iterations += 1;
                 built = k + 1;
+                let squares: Vec<f64> = estimate.iter().map(|e| e * e).collect();
+                a.solver_step(iterations, &super::relative(&squares, &b_norm));
                 // A NaN estimate ends the cycle: the next one finds the solution not finite.
                 if (0..nv).all(|j| estimate[j] * estimate[j] <= tol * b_norm[j])
                     || not_finite(&estimate)

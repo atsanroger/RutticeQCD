@@ -36,6 +36,7 @@
 //! This file has P and the operator; the cycle is in `mdwf_cycle`, the test vectors that P
 //! is built from (low modes, bootstrap) in `mdwf_vectors`.
 
+use super::correction::CoarseSteps;
 use super::{Aggregation, Basis, BasisBuilder, CoarseOp, MultigridError, Reflection};
 use crate::fermion::{
     Dagger, EvenOdd, FermionOp, HopTerms, Mdwf, MdwfLayout, PvEvenOdd, SplitParity, Variant,
@@ -535,8 +536,9 @@ impl PartialEq<CoarseKrylov> for FactorSolve {
 
 /// x = A⁻¹ b approximately by kind, preconditioned by m, from x = 0 (inner solves: no
 /// application of A for the first residual nor for a last one); not reaching the tolerance
-/// is not an error.
-pub fn coarse_solve<V: Vector>(
+/// is not an error. Its steps go to `steps`, for the factor named there.
+pub(crate) fn coarse_solve<V: Vector>(
+    (steps, factor): (&CoarseSteps, &'static str),
     kind: CoarseKrylov,
     stop: Stop,
     a: &mut dyn LinearFn<V>,
@@ -544,6 +546,12 @@ pub fn coarse_solve<V: Vector>(
     x: &mut V,
     b: &V,
 ) {
+    let solver = match kind {
+        CoarseKrylov::BiCgStab => "BiCGStab",
+        CoarseKrylov::Gcr { .. } => "GCR",
+        CoarseKrylov::Minres => "MINRES",
+    };
+    let a = &mut steps.watch(factor, solver, a);
     let _ = match kind {
         CoarseKrylov::BiCgStab => BiCgStab::inner(stop).solve(a, m, x, b),
         CoarseKrylov::Gcr { k } => crate::solver::Gcr::new(stop, k).solve(a, m, x, b),

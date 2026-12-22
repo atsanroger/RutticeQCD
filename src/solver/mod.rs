@@ -158,6 +158,14 @@ pub(crate) fn not_finite(values: &[f64]) -> bool {
     values.iter().any(|v| !v.is_finite())
 }
 
+/// |r|²/|b|² of every vector, for `LinearFn::solver_step`.
+pub(crate) fn relative(rr: &[f64], b_norm: &[f64]) -> Vec<f64> {
+    rr.iter()
+        .zip(b_norm)
+        .map(|(r, b)| r / b.max(f64::MIN_POSITIVE))
+        .collect()
+}
+
 /// `out_j = |b_j - (A x)_j|^2 / |b_j|^2`, using `r` as scratch. A zero right-hand side
 /// counts as residual zero when `x` is zero too.
 pub(crate) fn true_residual<V: Vector>(

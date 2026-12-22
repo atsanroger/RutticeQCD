@@ -9,14 +9,15 @@ use super::Outcome;
 use crate::fermion::{
     EoForm, FermionOp, Mdwf, MdwfLayout, PvEvenOdd, SingleEven, SingleOperator, Variant,
 };
+use crate::field::linear::Watched;
 use crate::kernel::{Dirac, GammaRepre, NColor, NColorSpinorReals};
 use crate::measure::{
     channel, meson_correlator, pion_correlator, point_source, CHANNELS, NUM_SOURCES,
 };
 use crate::meter::Counts;
 use crate::solver::preconditioner::multigrid::{
-    random_even, AnyParts, CpuParts, CycleLayout, MdwfBackend, MdwfMultigridSettings, OnCpu,
-    PartsIn, PvEoCycle, PvEoParams, SetupStage, SharedOperator,
+    random_even, AnyParts, CoarseSteps, CpuParts, CycleLayout, MdwfBackend, MdwfMultigridSettings,
+    OnCpu, PartsIn, PvEoCycle, PvEoParams, SetupStage, SharedOperator,
 };
 use crate::solver::{
     largest_magnitude, Chebyshev, Convert, Gcr, SolveError, SolveInfo, Solver, Stop,
@@ -29,6 +30,7 @@ use std::cell::Cell;
 use std::error::Error;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -96,6 +98,15 @@ impl<L: CycleLayout<T>, T: Storage> MapIn<'_, L, T> {
             MapIn::Single(c) => c.coarse_applications(),
             MapIn::Double(c) => c.coarse_applications(),
             _ => 0,
+        }
+    }
+
+    /// The steps of the coarse solves of a cycle, for the log.
+    fn coarse_steps(&self) -> Option<Rc<CoarseSteps>> {
+        match self {
+            MapIn::Single(c) => Some(c.coarse_steps().clone()),
+            MapIn::Double(c) => Some(c.coarse_steps().clone()),
+            _ => None,
         }
     }
 
@@ -360,6 +371,13 @@ where
         match self {
             Map::Double(m) => m.inner_applications(steps),
             Map::Single(m) => m.inner().inner_applications(steps),
+        }
+    }
+
+    fn coarse_steps(&self) -> Option<Rc<CoarseSteps>> {
+        match self {
+            Map::Double(m) => m.coarse_steps(),
+            Map::Single(m) => m.inner().coarse_steps(),
         }
     }
 
@@ -786,6 +804,13 @@ enum Preconditioner<'a, L: CycleLayout<f64> + CycleLayout<f32>> {
     Stalling(Box<StallRounds<'a, L>>),
 }
 
+/// The map of one solve: the cycle made for it from the parts of now (`StallRounds`), or the one
+/// kept for all solves.
+enum MapOfSolve<'m, 'c, 'a, L: CycleLayout<f64> + CycleLayout<f32>> {
+    Made(Box<Map<'c, L>>),
+    Kept(&'m mut Map<'a, L>),
+}
+
 /// `Setup.bootstrap_maximum_number_of_rounds`: where GCR stalls, one more bootstrap round of
 /// the kept test vectors, P and the coarse parts made again, and the solve goes on from the
 /// solution so far, up to `max_rounds` rounds in all (as on the device). The cycle is made for
@@ -848,13 +873,9 @@ where
     }
 }
 
-/// |r|²/|b|² of every right-hand side at every step of a solver.
-pub(super) type History = Vec<Vec<f64>>;
-
 /// How one run of the solver ended.
 pub(super) struct Attempt {
     pub(super) result: Result<SolveInfo, SolveError>,
-    pub(super) history: Option<History>,
     /// GCR made no more progress (`STALL_WINDOW`, `STALL_FACTOR`).
     pub(super) stalled: bool,
 }
@@ -862,7 +883,6 @@ pub(super) struct Attempt {
 /// What the solves of one right-hand side took, for the line of the report.
 pub(super) struct SolveRecord {
     pub(super) results: Vec<Result<SolveInfo, SolveError>>,
-    pub(super) history: Option<History>,
     /// The largest |D x − b|²/|b|² over the right-hand sides, by the plain operator.
     pub(super) worst: f64,
     /// The time of the solves themselves, as without corrections: not the right-hand sides, the
@@ -880,7 +900,6 @@ impl SolveRecord {
     pub(super) fn begin() -> Self {
         Self {
             results: Vec::new(),
-            history: None,
             worst: f64::INFINITY,
             solving: Duration::ZERO,
             coarse_applications: 0,
@@ -891,13 +910,9 @@ impl SolveRecord {
         }
     }
 
-    pub(super) fn keep_history(&mut self, recorded: Option<History>) {
-        match (&mut self.history, recorded) {
-            (None, r) => self.history = r,
-            // After an added round: the steps of the solve that goes on, after those before.
-            (Some(h), Some(r)) if self.added > 0 => h.extend(r),
-            _ => {}
-        }
+    /// The corrections before the solve that comes; the solves after an added round go on.
+    pub(super) fn corrections(&self) -> usize {
+        self.results.len() - self.added
     }
 
     /// The corrections so far reach `MAX_CORRECTIONS`; the solves after an added round go on
@@ -1029,6 +1044,87 @@ impl SetupLog {
     }
 }
 
+/// The steps of a solve in the log as they are made: of the outer solver from `Detailed` on, with
+/// one line for each coarse solve, and with every step of those for `Paranoiac`.
+pub(super) struct StepLog<'o> {
+    /// The right-hand sides and the solver.
+    name: String,
+    level: VerboseLevel,
+    coarse: Option<Rc<CoarseSteps>>,
+    out: &'o mut dyn Write,
+}
+
+impl<'o> StepLog<'o> {
+    /// `tries`: the solves of these right-hand sides before this one that were corrections.
+    pub(super) fn new(
+        params: &Params,
+        label: &str,
+        tries: usize,
+        coarse: Option<Rc<CoarseSteps>>,
+        out: &'o mut dyn Write,
+    ) -> Self {
+        let level = params.main.verbose_level;
+        let correction = match tries {
+            0 => String::new(),
+            n => format!(" correction {n}"),
+        };
+        let log = Self {
+            name: format!("{label}{correction} {}", params.solver.solver_type),
+            level,
+            coarse,
+            out,
+        };
+        if let (true, Some(coarse)) = (log.on(), &log.coarse) {
+            coarse.record();
+        }
+        log
+    }
+
+    fn on(&self) -> bool {
+        matches!(self.level, VerboseLevel::Detailed | VerboseLevel::Paranoiac)
+    }
+
+    /// A step of the outer solver, after the coarse solves that led to it.
+    pub(super) fn step(&mut self, iteration: usize, relative: &[f64]) {
+        if !self.on() {
+            return;
+        }
+        self.coarse_solves();
+        // A closed pipe is seen by the lines of the run itself.
+        let _ = writeln!(
+            self.out,
+            "    {} step {iteration:4}: |r|^2/|b|^2 {}",
+            self.name,
+            values(relative)
+        );
+        let _ = self.out.flush();
+    }
+
+    /// The coarse solves since the last line.
+    pub(super) fn coarse_solves(&mut self) {
+        let solves = self.coarse.as_ref().map_or(Vec::new(), |c| c.take());
+        for solve in solves {
+            let name = format!("      coarse {:<2} {}", solve.factor, solve.solver);
+            if self.level == VerboseLevel::Paranoiac {
+                for (iteration, relative) in &solve.steps {
+                    let _ = writeln!(self.out, "{name} step {iteration:4}: {}", values(relative));
+                }
+            } else if let Some((iterations, relative)) = solve.steps.last() {
+                let _ = writeln!(
+                    self.out,
+                    "{name}: {iterations} iterations, |r|^2/|b|^2 {}",
+                    values(relative)
+                );
+            }
+        }
+    }
+}
+
+fn values(relative: &[f64]) -> String {
+    let texts: Vec<String> = relative.iter().map(|x| format!("{x:.3e}")).collect();
+    texts.join(" ")
+}
+
 /// The table of the solves in the log, and their sums for the last blocks.
 #[derive(Default)]
 pub(super) struct SolveTable {
@@ -1097,7 +1193,6 @@ impl SolveTable {
         self.solving += seconds;
         self.all += record.start.elapsed().as_secs_f64();
         self.work.add(&Counts::now().since(&record.counted));
-        super::history_lines(out, label, record.history);
         if converged {
             super::check_solution(label, record.worst, tolerance)?;
         }
@@ -1238,8 +1333,6 @@ struct CpuSolver<'a, L: CycleLayout<f64> + CycleLayout<f32>> {
     /// the operator in single precision, with reliable updates in double precision each time
     /// |r|² has fallen by the second member (`SingleEven::reliable_normal`, as on the device).
     single: Option<(SingleSolver<L>, f64)>,
-    /// Whether the residuals of every step are printed.
-    detailed: bool,
     /// The solves so far, for the log.
     table: SolveTable,
 }
@@ -1282,10 +1375,6 @@ where
             a,
             preconditioner,
             single,
-            detailed: matches!(
-                params.main.verbose_level,
-                VerboseLevel::Detailed | VerboseLevel::Paranoiac
-            ),
             table: SolveTable::default(),
         })
     }
@@ -1323,7 +1412,8 @@ where
                 }
             };
             let of = target.as_ref().unwrap_or(&b);
-            let (delta, attempt) = self.solve_once(of, &rhs, stop, &mut record, &applications)?;
+            let (delta, attempt) =
+                self.solve_once(of, &rhs, stop, &mut record, &applications, (label, out))?;
             let now = match x.take() {
                 None => delta,
                 Some(mut x) => {
@@ -1366,7 +1456,7 @@ where
     }
 
     /// One run of the solver on D δ = `target`, `rhs` the right-hand side of its system: δ, and
-    /// how it ended.
+    /// how it ended. `log`: the name of the right-hand sides, and where the steps are written.
     fn solve_once(
         &mut self,
         target: &F<L>,
@@ -1374,12 +1464,13 @@ where
         stop: Stop,
         record: &mut SolveRecord,
         applications: &Applications,
+        log: (&str, &mut dyn Write),
     ) -> Result<(F<L>, Attempt), Box<dyn Error>> {
+        let (label, out) = log;
         let mut sol = rhs.zeros_like();
         let began = Instant::now();
-        let mut attempt = self.krylov(stop, &mut sol, rhs, record, applications)?;
+        let attempt = self.krylov(stop, &mut sol, rhs, record, applications, (label, out))?;
         record.solving += began.elapsed();
-        record.keep_history(attempt.history.take());
         let mut delta = target.zeros_like();
         self.a.solution(&mut delta, &sol, target);
         Ok((delta, attempt))
@@ -1393,46 +1484,57 @@ where
         rhs: &H<L>,
         record: &mut SolveRecord,
         applications: &Applications,
+        (label, out): (&str, &mut dyn Write),
     ) -> Result<Attempt, Box<dyn Error>> {
         let s = &self.params.solver;
         let steps = chebyshev_steps(self.params);
+        let map = match &mut self.preconditioner {
+            Preconditioner::Stalling(rounds) => {
+                MapOfSolve::Made(Box::new(self.ops.cycle(self.lat, rounds.built())?))
+            }
+            Preconditioner::Fixed(map) => MapOfSolve::Kept(map),
+        };
+        let coarse = match &map {
+            MapOfSolve::Made(cycle) => cycle.coarse_steps(),
+            MapOfSolve::Kept(map) => map.coarse_steps(),
+        };
+        let mut log = StepLog::new(self.params, label, record.corrections(), coarse, out);
         let mut a = Counted {
             a: &mut self.a,
             n: &applications.operator,
         };
-        Ok(match (&mut self.preconditioner, &mut self.single) {
-            (Preconditioner::Stalling(rounds), _) => {
-                let mut cycle = self.ops.cycle(self.lat, rounds.built())?;
+        let mut a = Watched {
+            a: &mut a,
+            step: |iteration, relative: &[f64]| log.step(iteration, relative),
+        };
+        let attempt = match (map, &mut self.single) {
+            (MapOfSolve::Made(mut cycle), _) => {
                 let mut gcr = Gcr::new(stop, s.number_of_kept_directions)
                     .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
-                if self.detailed {
-                    gcr = gcr.recording();
-                }
                 let result = cycle.counted(steps, applications, record, |m| {
                     gcr.solve(&mut a, m, sol, rhs)
                 });
                 Attempt {
                     result,
                     stalled: gcr.stalled,
-                    history: gcr.history.take(),
                 }
             }
             (_, Some((single, drop_sqr))) if s.solver_type == SolverType::Cg => Attempt {
                 result: single.reliable_normal(&mut a, sol, rhs, stop, *drop_sqr),
-                history: None,
                 stalled: false,
             },
-            (Preconditioner::Fixed(map), _) => {
-                let (result, history) = map.counted(steps, applications, record, |m| {
-                    s.solve_with(stop, &mut a, m, sol, rhs, self.detailed)
+            (MapOfSolve::Kept(map), _) => {
+                let result = map.counted(steps, applications, record, |m| {
+                    s.solve_with(stop, &mut a, m, sol, rhs)
                 });
                 Attempt {
                     result,
-                    history,
                     stalled: false,
                 }
             }
-        })
+        };
+        log.coarse_solves();
+        Ok(attempt)
     }
 
     /// b − D x by the plain operator on the whole lattice.

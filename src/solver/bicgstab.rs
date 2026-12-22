@@ -232,6 +232,7 @@ impl<V: Vector> Solver<V> for BiCgStab<V> {
                 r.xpay_norm_sqr_dot(s, &coef, t, &mut rr, r0, &mut rho_new);
                 iterations += 1;
                 in_cycle += 1;
+                a.solver_step(iterations, &super::relative(&rr, &b_norm));
 
                 // p = r + beta (p - omega v),  beta = (rho_new / rho) (alpha / omega)
                 let still_active = |j: usize| active[j] && rr[j] > tol * b_norm[j];

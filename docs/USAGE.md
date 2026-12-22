@@ -33,7 +33,7 @@ The sections of a file that solves for propagators:
 
 | Section | What it holds |
 |---|---|
-| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes` |
+| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (domain-wall runs: how much of the solves is printed, see [below](#the-residuals-of-every-step)) |
 | `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`) |
 | `GaugeFixing` | optional: `gauge_fixing_type : Coulomb` and its parameters (Bridge++'s keys; `iteration_to_reset` a multiple of `interval_of_measurement`, since a reset uses the violation measured at that sweep) |
 | `GaugeSmearing` | optional: `smear_type` (`Stout`, `APE`), `rho_uniform`, `number_of_smearing`, `spatial_only`; APE also `convergence_criterion` (1e-15) and `maximum_number_of_iteration` (100) of its projection to SU(3), refused with stout |
@@ -55,6 +55,31 @@ An HMC file has the sections of Bridge++'s HMC files (`HMC_General`, `Builder_In
 `Action_G`) and, where Bridge++ fixes the actions in the test program, lists them:
 `Action_F_1`, `Action_F_2`, … each with its `Fopr`, its level and its `Solver`. `Main`, `Fopr`
 and `GaugeSmearing` are the sections of the propagator files. See the two examples.
+
+### The residuals of every step
+
+`Main.verbose_level` chooses what a domain-wall run prints of its solves, on the CPU and the
+device alike. The lines appear while the solver runs.
+
+| `verbose_level` | Outer solver | Coarse solves of the multigrid |
+|---|---|---|
+| `General` (default), `Crucial` | one row per solve | nothing |
+| `Detailed` | every step | one line per solve: its iterations and last residual |
+| `Paranoiac` | every step | every step |
+
+```text
+    c0 s0 GCR step    0: |r|^2/|b|^2 1.000e0
+      coarse PV CG on A^dag A + eps: 9 iterations, |r|^2/|b|^2 8.390e-3
+      coarse D  BiCGStab: 19 iterations, |r|^2/|b|^2 4.220e-3
+    c0 s0 GCR step    1: |r|^2/|b|^2 1.368e-4
+```
+
+`coarse D` is the solve of the quark factor and `coarse PV` that of the Pauli-Villars factor. The
+coarse lines stand before the outer step they lead to. Each residual is the solver's own, of the
+system it works on. With `tikhonov_epsilon` the Pauli-Villars factor is solved by CG on
+(A†A + ε) x = A†b, and the residual is that of this equation. With several right-hand sides a line
+has one number for each vector the solver still works on, so a converged vector may drop out. The
+solves of the multigrid setup are not printed.
 
 ### What is computed
 

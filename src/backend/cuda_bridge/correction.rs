@@ -6,8 +6,8 @@ use super::levels::MatrixFreeAdjoint;
 use super::*;
 use crate::fermion::EoForm;
 use crate::solver::preconditioner::multigrid::{
-    mr_start, Adjoint, ApplyAdjoint, CoarseKrylov, Correction, FnMap, LevelBootstrap, Levels,
-    MiddleCache, PvEoParams,
+    mr_start, Adjoint, ApplyAdjoint, CoarseKrylov, CoarseSteps, Correction, FnMap, LevelBootstrap,
+    Levels, MiddleCache, PvEoParams,
 };
 use crate::{LinearFn, Parity, Vector};
 use std::error::Error;
@@ -254,6 +254,11 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
     /// What the correction is made of, to make it again for other links.
     pub fn parts(&self) -> DeviceParts<CT> {
         self.parts.clone()
+    }
+
+    /// See `Correction::share_steps`.
+    pub(crate) fn share_steps(&mut self, steps: &Rc<CoarseSteps>) {
+        self.correction.share_steps(steps);
     }
 
     /// Coarse-operator applications so far (both factors).

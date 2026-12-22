@@ -5,6 +5,7 @@
 use super::mdwf_even_odd::{coarse_solve, CoarseKrylov, FactorSolve, PvEoParams};
 use super::MultigridError;
 use crate::fermion::{Dagger, EoForm, EvenOdd};
+use crate::field::linear::Watched;
 use crate::solver::{Solver, Stop};
 use crate::{fit, ConvertFrom, LinearFn, Parity, Vector, C64};
 use std::cell::{Cell, RefCell};
@@ -127,6 +128,57 @@ impl<C, D: CoarseOperator<C>> ApplyAdjoint<C> for D {
 /// The adjoint of a coarse factor, for its regularized solve.
 pub type Adjoint<'a, C> = Box<dyn ApplyAdjoint<C> + 'a>;
 
+/// One coarse solve for the log.
+pub(crate) struct CoarseSolveSteps {
+    /// "D" or "PV".
+    pub factor: &'static str,
+    pub solver: &'static str,
+    /// The steps with |r|²/|b|² of the vectors, of the system the solver works on.
+    pub steps: Vec<(usize, Vec<f64>)>,
+}
+
+/// The steps of the coarse solves since they were last taken; kept only once `record` is called.
+#[derive(Default)]
+pub(crate) struct CoarseSteps {
+    on: Cell<bool>,
+    solves: RefCell<Vec<CoarseSolveSteps>>,
+}
+
+impl CoarseSteps {
+    pub(crate) fn record(&self) {
+        self.on.set(true);
+    }
+
+    pub(crate) fn take(&self) -> Vec<CoarseSolveSteps> {
+        self.solves.take()
+    }
+
+    /// `a` for one solve whose steps are kept.
+    pub(crate) fn watch<'w, A: ?Sized>(
+        &'w self,
+        factor: &'static str,
+        solver: &'static str,
+        a: &'w mut A,
+    ) -> Watched<'w, A, impl FnMut(usize, &[f64]) + 'w> {
+        if self.on.get() {
+            self.solves.borrow_mut().push(CoarseSolveSteps {
+                factor,
+                solver,
+                steps: Vec::new(),
+            });
+        }
+        let step = move |iteration: usize, relative: &[f64]| {
+            if !self.on.get() {
+                return;
+            }
+            if let Some(solve) = self.solves.borrow_mut().last_mut() {
+                solve.steps.push((iteration, relative.to_vec()));
+            }
+        };
+        Watched { a, step }
+    }
+}
+
 /// A solver of a coarse system, as `solve_shared` calls it: operator, preconditioner, solution
 /// (zero on entry), right-hand side.
 pub type CoarseSolve<'a, C> =
@@ -135,7 +187,9 @@ pub type CoarseSolve<'a, C> =
 /// x = (A†A + ε)⁻¹ A† g by CG on all coarse sites, from x = 0: against A⁻¹ g, the component along
 /// a right singular vector of A is multiplied by σ²/(σ² + ε). `adj` applies A†; `n` counts the
 /// applications of either.
+#[allow(clippy::too_many_arguments)]
 fn regularized_solve<C: Vector, D: CoarseOperator<C> + ?Sized>(
+    (steps, factor): (&CoarseSteps, &'static str),
     a: &D,
     adj: &dyn ApplyAdjoint<C>,
     eps: f64,
@@ -157,7 +211,8 @@ fn regularized_solve<C: Vector, D: CoarseOperator<C> + ?Sized>(
         n.set(n.get() + 2 * inp.num_vectors());
         out.axpy(&vec![C64::new(eps, 0.0); inp.num_vectors()], inp);
     });
-    let _ = crate::solver::Cg::inner(stop).solve(&mut normal, None, x, &b);
+    let mut watched = steps.watch(factor, "CG on A^dag A + eps", &mut normal);
+    let _ = crate::solver::Cg::inner(stop).solve(&mut watched, None, x, &b);
 }
 
 /// c = A⁻¹ g approximately for the coarse operator `a`, by `solve`: on the even coarse sites
@@ -297,6 +352,7 @@ impl<V, G, T: Transfer<V, G>> Transfer<V, G> for std::rc::Rc<T> {
 /// lattice. `n` counts the applications of `a`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn minres_on_hermitian<C: Vector, D: CoarseOperator<C> + ?Sized>(
+    log: (&CoarseSteps, &'static str),
     a: &D,
     blocks: &mut dyn LinearFn<C>,
     levels: Option<&Levels<'_, C>>,
@@ -333,7 +389,15 @@ pub(crate) fn minres_on_hermitian<C: Vector, D: CoarseOperator<C> + ?Sized>(
                 a.even_part(out, &whole);
             }
         });
-        coarse_solve(CoarseKrylov::Minres, stop, &mut h, Some(&mut m), u, &source);
+        coarse_solve(
+            log,
+            CoarseKrylov::Minres,
+            stop,
+            &mut h,
+            Some(&mut m),
+            u,
+            &source,
+        );
         a.gamma5(u);
         a.schur_solution(u, g, &mut odd);
         // The source and the odd sites of the solution: one application's work.
@@ -343,7 +407,15 @@ pub(crate) fn minres_on_hermitian<C: Vector, D: CoarseOperator<C> + ?Sized>(
             n.set(n.get() + inp.num_vectors());
             a.mult_hermitian(out, inp);
         });
-        coarse_solve(CoarseKrylov::Minres, stop, &mut h, Some(&mut blocks), u, g);
+        coarse_solve(
+            log,
+            CoarseKrylov::Minres,
+            stop,
+            &mut h,
+            Some(&mut blocks),
+            u,
+            g,
+        );
         a.gamma5(u);
     }
 }
@@ -426,6 +498,7 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     /// Pauli-Villars solve.
     gc_pv: C,
     coarse_applications: Cell<usize>,
+    steps: Rc<CoarseSteps>,
     /// M_c = P_q† J O_M J† P_v, the factors between the two coarse solves as one matrix on
     /// each coarse site (`use_middle`); without it they are applied on the fine lattice.
     middle: Option<Rc<D::SiteBlocks>>,
@@ -494,6 +567,7 @@ where
             w: coarse_like.zeros_with(1),
             c: coarse_like.zeros_with(1),
             coarse_applications: Cell::new(0),
+            steps: Default::default(),
             middle: None,
         }
     }
@@ -598,7 +672,7 @@ where
             Some(&mut *self.blocks_d),
             self.levels_d.as_deref(),
             &self.coarse_applications,
-            &mut |a, m, x, b| coarse_solve(d_solver, stop, a, m, x, b),
+            &mut |a, m, x, b| coarse_solve((&self.steps, "D"), d_solver, stop, a, m, x, b),
             c,
             g,
         );
@@ -704,6 +778,17 @@ where
         )
     }
 
+    /// The steps of the coarse solves, for the log.
+    pub(crate) fn steps(&self) -> &Rc<CoarseSteps> {
+        &self.steps
+    }
+
+    /// The steps kept in `steps`, shared with other corrections.
+    #[cfg(feature = "cuda-bridge")]
+    pub(crate) fn share_steps(&mut self, steps: &Rc<CoarseSteps>) {
+        self.steps = steps.clone();
+    }
+
     /// Coarse-operator applications so far (both factors, the preconditioners' included).
     pub fn coarse_applications(&self) -> usize {
         self.coarse_applications.get()
@@ -735,6 +820,7 @@ where
             g_pv,
             gc_pv,
             coarse_applications: n,
+            steps,
             middle,
         } = self;
         fit(h, r);
@@ -764,10 +850,11 @@ where
         // the blocks, and the levels below if there are any.
         w.set_zero();
         if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.pv_solver, coarse_pv_adj) {
-            regularized_solve(coarse_pv, &**adj, eps, pv_stop, n, w, gc_pv);
+            regularized_solve((steps, "PV"), coarse_pv, &**adj, eps, pv_stop, n, w, gc_pv);
         } else if params.pv_solver == CoarseKrylov::Minres {
             coarse_pv.gamma5(gc_pv);
             minres_on_hermitian(
+                (steps, "PV"),
                 coarse_pv,
                 &mut **blocks_pv,
                 levels_pv.as_deref(),
@@ -784,7 +871,7 @@ where
                 Some(&mut **blocks_pv),
                 levels_pv.as_deref(),
                 n,
-                &mut |a, m, x, b| coarse_solve(pv_solver, pv_stop, a, m, x, b),
+                &mut |a, m, x, b| coarse_solve((steps, "PV"), pv_solver, pv_stop, a, m, x, b),
                 w,
                 gc_pv,
             );
@@ -809,7 +896,7 @@ where
         // c = (P†DP)⁻¹ g, or regularized as the second factor.
         c.set_zero();
         if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.d_solver, coarse_d_adj) {
-            regularized_solve(&*coarse_d, &**adj, eps, stop, n, c, gc);
+            regularized_solve((steps, "D"), &*coarse_d, &**adj, eps, stop, n, c, gc);
         } else {
             let d_solver = params.d_solver.krylov().expect("a Krylov solver");
             solve_shared(
@@ -817,7 +904,7 @@ where
                 Some(&mut **blocks_d),
                 levels_d.as_deref(),
                 n,
-                &mut |a, m, x, b| coarse_solve(d_solver, stop, a, m, x, b),
+                &mut |a, m, x, b| coarse_solve((steps, "D"), d_solver, stop, a, m, x, b),
                 c,
                 gc,
             );

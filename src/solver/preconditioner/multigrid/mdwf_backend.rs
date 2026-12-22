@@ -6,8 +6,8 @@
 
 use super::{
     pv_eo_basis_stored, pv_eo_bootstrap_rounds, pv_eo_coarse_vectors, pv_eo_low_modes, random_even,
-    Aggregation, BasisKind, BasisStorage, BootstrapParams, CoarseParts, LevelBootstrap,
-    LowModeParams, PvEoBasis, PvEoCycle, PvEoParams,
+    Aggregation, BasisKind, BasisStorage, BootstrapParams, CoarseParts, CoarseSteps,
+    LevelBootstrap, LowModeParams, PvEoBasis, PvEoCycle, PvEoParams,
 };
 use crate::fermion::{EoForm, EvenOdd, Mdwf, PvEvenOdd, SplitParity};
 use crate::kernel::{GammaRepre, NColorSpinorReals};
@@ -246,6 +246,12 @@ pub trait MdwfBackend {
 pub trait Cycles<H> {
     /// The cycle of the `which`-th outer operator.
     fn cycle(&self, which: usize) -> Box<dyn LinearFn<H> + '_>;
+    /// The steps of the coarse solves of the cycles, for the log; none where they are asked of
+    /// the cycle itself (`PvEoCycle::coarse_steps`).
+    #[cfg_attr(not(feature = "cuda-bridge"), allow(dead_code))]
+    fn coarse_steps(&self) -> Option<Rc<CoarseSteps>> {
+        None
+    }
     /// Applications of the coarse operators by the cycles so far (the device's report).
     #[cfg_attr(not(feature = "cuda-bridge"), allow(dead_code))]
     fn coarse_applications(&self) -> usize;

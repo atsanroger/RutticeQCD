@@ -27,6 +27,10 @@ every kind of hardware.
 - **GPUs**: the CUDA kernels of Bridge++ behind `backend : cuda_bridge`: the propagators, the
   multigrids and HMC of all three kinds of fermions, on one GPU or several. A backend in Rust
   is planned once CUDA is officially supported there, keeping both.
+- **Log**: a run states its version, git commit, compiler flags and hardware at the start, and at
+  the end whether every solve converged (exit code 2 if not). `Main.verbose_level : Detailed`
+  prints the residual of every solver step of a domain-wall run, with the coarse solves of the
+  multigrid.
 - **Work report**: every solve and trajectory prints its Flop, GFlop/s and Flop/byte by kind
   of work, the same count on the CPU and the GPU, for a roofline estimate.
 
@@ -59,18 +63,48 @@ Bridge++, which comes with the repository:
 target/release/ruttice examples/wilson_pion.yaml
 ```
 
+After a header with the version, the compiler flags and the hardware it prints:
+
 ```text
 # Wilson: κ = 0.12
 # CG on Even_odd (the Schur complement on the even sites, CGNE), to |r|²/|b|² < 1e-28
 # plaquette  0.625129946974942
 # solve   quark  iterations  restarts  |DS-b|^2/|b|^2   seconds  peak/GB
-# solve       1          40         0       8.835e-29     0.156     0.02
-# perf   quark 1, whole solve: 7.811e8 flop, 5.0 GFlop/s, 0.49 flop/byte (byte model); fine double 90% (0.72); vector double 10% (0.12)
+# solve       1          40         0       8.835e-29     0.153     0.01
+# perf   quark 1, whole solve: 7.811e8 flop, 5.1 GFlop/s, 0.49 flop/byte (byte model); fine double 90% (0.72); vector double 10% (0.12)
 # pair  channel    t                 Re C(t)                 Im C(t)
 11      PS         0   1.422503945020827e+01   0.000000000000000e+00
 11      PS         1   6.530367660173256e-01   0.000000000000000e+00
 ...
 ```
+
+### The domain-wall multigrid on a GPU
+
+This needs the CUDA toolkit and cmake. The build takes the toolkit of `CUDA_HOME`, or of the
+`nvcc` on `PATH`:
+
+```bash
+cargo build --release --features cuda-bridge
+target/release/ruttice examples/mdwf_pv_eo_mg_small.yaml
+```
+
+The example solves the 12 columns of a point source on the 4³ × 8 configuration in about a second
+and prints the meson correlators and the residual mass. With `verbose_level : Detailed` the log
+follows each solve:
+
+```text
+[Solve]
+  Source         Iter   Coarse    |Dx-b|^2/|b|^2   Time (s)   Status
+    c0 s0 GCR step    0: |r|^2/|b|^2 1.000e0
+      coarse PV CG on A^dag A + eps: 9 iterations, |r|^2/|b|^2 8.390e-3
+      coarse D  BiCGStab: 19 iterations, |r|^2/|b|^2 4.220e-3
+    c0 s0 GCR step    1: |r|^2/|b|^2 1.368e-4
+...
+```
+
+`Paranoiac` also prints every step of the coarse solves
+([docs/USAGE.md](docs/USAGE.md#the-residuals-of-every-step)).
+[mdwf_pv_eo_mg.yaml](examples/mdwf_pv_eo_mg.yaml) explains every key of the multigrid.
 
 ## Usage
 
@@ -88,6 +122,7 @@ says where to begin.
 | [mdwf_pv_eo_mg_ls16.yaml](examples/mdwf_pv_eo_mg_ls16.yaml) | the same at L_s = 16 on the GPU, the split basis of setup B |
 | [mdwf_pv_eo_mg_small.yaml](examples/mdwf_pv_eo_mg_small.yaml) | domain-wall multigrid on the GPU on the 4³ × 8 configuration, a check in seconds |
 | [hmc_domainwall_pv.yaml](examples/hmc_domainwall_pv.yaml) | HMC, two flavors of domain-wall fermions |
+| [hmc_domainwall_mg.yaml](examples/hmc_domainwall_mg.yaml) | HMC of Möbius domain-wall fermions, every solve by the multigrid on the GPU |
 | [hmc_clover_rhmc_nf2p1.yaml](examples/hmc_clover_rhmc_nf2p1.yaml) | HMC, 2 + 1 flavors of clover fermions (RHMC) |
 
 All of them run as they are on the configuration in `examples/`, except `mdwf_pv_eo_mg.yaml`
@@ -115,7 +150,7 @@ What runs on the GPU with `backend : cuda_bridge`, and what does not yet:
 | the domain-wall multigrid with all of its setup (filter, bootstrap, prolongation, coarse operators and their solves), with the levels below the coarse lattice (`MultiGrid_Level2` and on) and the treatments of the Pauli-Villars factor (CG on its regularized normal equations by default, MINRES, or the exact adjoint) | |
 | the Wilson and clover multigrid (P made on the host, the coarse operator, SAP and the coarse solves on the device), for propagators and HMC | its levels below the coarse lattice and `precondition_diagonal` (refused when the file is read) |
 | HMC: the links, the momenta and the integrator, the gauge actions, stout smearing and its chain rule, the domain-wall Standard and Ratio actions, the Wilson and clover Standard, Ratio and Rational actions with the clover term and its force | the gradient flow (the links cross over to the CPU for it and to be saved) |
-| several GPUs: `ruttice-mpi` with one GPU a process, every fermion and its multigrid, the result of one process bit for bit | checked so far with several processes sharing one GPU; NCCL and nodes of several GPUs not yet run |
+| several GPUs: `ruttice-mpi` with one GPU a process, every fermion and its multigrid; the operators give the result of one process bit for bit | checked so far with several processes sharing one GPU; NCCL and nodes of several GPUs not yet run |
 | the measurements from the propagators (on the CPU, after the solves; the sequential source of a three-point function solved on the device) | boundary phases other than ±1 and 0 |
 
 [docs/USAGE.md](docs/USAGE.md) has the details, and [cuda_bridge/README.md](cuda_bridge/README.md)

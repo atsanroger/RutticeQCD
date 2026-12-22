@@ -917,27 +917,12 @@ says nothing about one kernel or one step. Plan, on an `exp/*` branch (not main)
   `collect_results_20261026.py`). The other apps (`mdwf.rs`, `mdwf_cuda.rs`, `hmc.rs`)
   get the same layout.
 
-### 24. Residual histories of every solver (evaluated 2026-10-27, not started)
+### 24. Residual histories of the other runs (domain-wall runs done 2026-12-22)
 
-Only GCR records its history (`solver/gcr.rs`, `recording()` and `history` both `pub(crate)`), and
-only the domain-wall apps print it, with `Main.verbose_level : Detailed` (`app/mdwf.rs`,
-`app/mdwf_cuda.rs`, `history_lines`). CG/CGNE, BiCGStab, FGMRES, MINRES, mixed CG, block GCR and
-multishift record nothing; the Wilson/clover app, the solves of HMC and the coarse solves print
-nothing; examples cannot reach it (the 2026-10-27 GCR(2) tests recorded |r| inside the cycle
-wrapper instead).
-- **Switch.** Bridge++'s own: `Solver.verbose_level : Detailed` per solver block, with
-  `Main.verbose_level` as the default; no new key, so Bridge++ files work unchanged.
-- **Interface.** One recorder on the `Solver` trait (`with_history()`/`history()`, or a
-  per-step callback), implemented by each solver (5–10 lines each); `recording()` public.
-- **Output.** `# history <label> <step> <|r|^2/|b|^2>` lines by default; `Output.history_file`
-  for a tsv, since CGNE takes thousands of steps per column.
-- **Device.** No copy per step: each step writes its |r|² (already on the device after the
-  reduction) into a device buffer of `max_iterations` entries, copied to the host once when the
-  solve stops and printed then. Where the stopping test already reads |r|² on the host, record
-  it there. Only when switched on.
-- **Tests.** Last entry = reported residual, length = reported iterations, output unchanged
-  bit for bit when off.
-Size: medium (trait, eight solvers, params, three apps), no algorithmic change; a `feat/` branch.
+Every solver tells its operator of each step (`LinearFn::solver_step`), and a domain-wall run
+prints the steps of the outer solver and of the coarse solves by `Main.verbose_level`. The runs of
+Wilson and clover fermions and the solves of HMC do not print them yet. They need a `Watched`
+operator around their solves, as in `app/mdwf.rs`. The multishift solver does not report steps.
 
 ### 25. GCR(2): a safeguard against the fixed point (found 2026-10-27, not started)
 

@@ -1,7 +1,7 @@
 //! The cycle of the even-odd domain-wall multigrid (`mdwf_even_odd`): y = S b,
 //! y += e(b − Ã y), y += S(b − Ã y), in the usual layout or in blocks of W sites.
 
-use super::correction::{Adjoint, Correction, NeffQ, Transfer};
+use super::correction::{Adjoint, CoarseSteps, Correction, NeffQ, Transfer};
 use super::cycle::{Corrects, TwoGrid};
 use super::levels::{AbsMultilevel, BlockMap};
 use super::mdwf_even_odd::{coarse_field, CoarseKrylov, PvEoBasis, PvEoParams, SharedOperator};
@@ -624,6 +624,11 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
     /// 1.1 |λ_max| of the operator, the top of the smoother's interval.
     pub fn top(&self) -> f64 {
         self.parts.hi
+    }
+
+    /// The steps of the coarse solves, for the log.
+    pub(crate) fn coarse_steps(&self) -> &Rc<CoarseSteps> {
+        self.cycle.correction().correction.steps()
     }
 
     /// Coarse-operator applications so far (both factors, the preconditioners' included).

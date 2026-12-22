@@ -234,6 +234,7 @@ impl<V: Vector> Solver<V> for Cg<V> {
                 rz.copy_from_slice(&rz_new);
                 p.aypx(&beta, if m.is_some() { &*z } else { &*r });
                 iterations += 1;
+                a.solver_step(iterations, &super::relative(&rr, &b_norm));
             }
 
             // Back to all vectors for the residual of the solution as it now is.

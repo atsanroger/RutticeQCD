@@ -34,6 +34,39 @@ pub trait LinearFn<V: Vector> {
     fn true_residual(&mut self, _x: &V) -> Option<Vec<f64>> {
         None
     }
+
+    /// A solver on this operator is at step `iteration` with |r|²/|b|² of the vectors it still
+    /// works on. For the log (`Watched`); an operator does nothing with it.
+    fn solver_step(&mut self, _iteration: usize, _relative: &[f64]) {}
+}
+
+/// The operator `a` for a solver whose steps go to `step` (`LinearFn::solver_step`).
+pub(crate) struct Watched<'a, A: ?Sized, F> {
+    pub a: &'a mut A,
+    pub step: F,
+}
+
+impl<V: Vector, A: LinearFn<V> + ?Sized, F: FnMut(usize, &[f64])> LinearFn<V>
+    for Watched<'_, A, F>
+{
+    fn mult(&mut self, out: &mut V, inp: &V) {
+        self.a.mult(out, inp);
+    }
+    fn mult_dot(&mut self, out: &mut V, inp: &V, dot: &mut [C64]) {
+        self.a.mult_dot(out, inp, dot);
+    }
+    fn mult_xpay(&mut self, out: &mut V, inp: &V, a: &[C64], b: &V) {
+        self.a.mult_xpay(out, inp, a, b);
+    }
+    fn has_true_residual(&self) -> bool {
+        self.a.has_true_residual()
+    }
+    fn true_residual(&mut self, x: &V) -> Option<Vec<f64>> {
+        self.a.true_residual(x)
+    }
+    fn solver_step(&mut self, iteration: usize, relative: &[f64]) {
+        (self.step)(iteration, relative);
+    }
 }
 
 /// Make a temporary hold as many vectors as `like` does. Its content is lost when it has
@@ -215,6 +248,9 @@ impl<A: LinearFn<V> + ?Sized, V: Vector> LinearFn<V> for &mut A {
     fn true_residual(&mut self, x: &V) -> Option<Vec<f64>> {
         (**self).true_residual(x)
     }
+    fn solver_step(&mut self, iteration: usize, relative: &[f64]) {
+        (**self).solver_step(iteration, relative);
+    }
 }
 
 impl<A: LinearOp<V> + ?Sized, V: Vector> LinearOp<V> for Box<A> {
@@ -239,6 +275,9 @@ impl<A: LinearFn<V> + ?Sized, V: Vector> LinearFn<V> for Box<A> {
     }
     fn true_residual(&mut self, x: &V) -> Option<Vec<f64>> {
         (**self).true_residual(x)
+    }
+    fn solver_step(&mut self, iteration: usize, relative: &[f64]) {
+        (**self).solver_step(iteration, relative);
     }
 }
 

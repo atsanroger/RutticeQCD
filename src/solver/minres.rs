@@ -160,6 +160,8 @@ impl<V: Vector> Solver<V> for Minres<V> {
                 s = s_new;
                 iterations += 1;
                 in_cycle += 1;
+                let squares: Vec<f64> = eta.iter().map(|e| e * e).collect();
+                a.solver_step(iterations, &super::relative(&squares, &reference));
             }
             if self.inner && (done(&eta) || self.stop.max_restarts == 0) {
                 let estimate: Vec<f64> = (0..nv)

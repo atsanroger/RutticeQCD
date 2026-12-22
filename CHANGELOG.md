@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-22)
 
+- `Main.verbose_level : Detailed` prints the residual of every step of the outer solver of a
+  domain-wall run while it runs, for every solver (it was GCR only, after the solve). With the
+  multigrid it adds a line for each coarse solve of the quark and of the Pauli-Villars factor,
+  and `Paranoiac` prints every step of those. The steps are the same on the CPU and the device.
 - The log of `ruttice` begins with the version, the build and the hardware, and ends with whether
   every solve converged. The program exits with 2 where a solve did not reach its tolerance, and
   with 1 where the run failed.

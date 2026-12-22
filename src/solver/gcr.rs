@@ -1,6 +1,8 @@
 //! Flexible GCR keeping the last k directions (truncated GCR, Orthomin(k)).
 
-use super::{not_finite, true_residual, true_residual_met, SolveError, SolveInfo, Solver, Stop};
+use super::{
+    not_finite, relative, true_residual, true_residual_met, SolveError, SolveInfo, Solver, Stop,
+};
 use crate::{LinearFn, Vector, C64};
 
 /// Flexible GCR(k): every step applies the preconditioner once, z = M r, makes q = A z orthogonal
@@ -11,9 +13,6 @@ pub struct Gcr<V> {
     /// The pairs (z, q), q = A z normalized, oldest first; one more than `k`.
     pairs: Vec<(V, V)>,
     r: Option<V>,
-    /// With `recording`: |r|²/|b|² of every vector before every step (the residual of the
-    /// recurrence), and after the last one, of every solve.
-    pub(crate) history: Option<Vec<Vec<f64>>>,
     /// With `stalling(w, f)`: the solve stops as not converged once the largest |r|²/|b|² of
     /// the vectors has fallen by less than the factor f over the last w steps.
     stall: Option<(usize, f64)>,
@@ -28,16 +27,9 @@ impl<V: Vector> Gcr<V> {
             k,
             pairs: Vec::new(),
             r: None,
-            history: None,
             stall: None,
             stalled: false,
         }
-    }
-
-    /// Keep the residual history (`history`).
-    pub(crate) fn recording(mut self) -> Self {
-        self.history = Some(Vec::new());
-        self
     }
 
     /// Stop as not converged when the largest |r|²/|b|² has fallen by less than `factor` over
@@ -93,13 +85,7 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                         what: "the residual is not finite",
                     });
                 }
-                if let Some(h) = self.history.as_mut() {
-                    h.push(
-                        (0..nv)
-                            .map(|j| rr[j] / b_norm[j].max(f64::MIN_POSITIVE))
-                            .collect(),
-                    );
-                }
+                a.solver_step(iterations, &relative(&rr, &b_norm));
                 let mut active: Vec<bool> = (0..nv).map(|j| rr[j] > tols[j] * b_norm[j]).collect();
                 if !active.iter().any(|a| *a) {
                     let now: Vec<f64> = (0..nv)
@@ -218,6 +204,58 @@ mod tests {
         );
         op.set_gauge(&random_gauge(lat, 11)).unwrap();
         Plain(op)
+    }
+
+    /// Every solver reports steps numbered one by one, the last with the number of its result, and
+    /// a last residual that meets the tolerance; the solution is that without the report.
+    #[test]
+    fn every_solver_reports_its_steps() {
+        type F = Field<f64, Spinor>;
+        let lat = Lattice::single_node([4, 4, 4, 4]);
+        let b = random_spinor(&lat, 1, 13);
+        let stop = Stop::simple(1e-16, 500);
+        type Solve<'s> = &'s dyn Fn(&mut dyn LinearFn<F>, &mut F) -> SolveInfo;
+        let solvers: [(&str, Solve); 4] = [
+            ("GCR", &|a, x| {
+                Gcr::new(stop, 4).solve(a, None, x, &b).unwrap()
+            }),
+            ("block GCR", &|a, x| {
+                crate::solver::BlockGcr::new(stop, 4)
+                    .solve(a, None, x, &b)
+                    .unwrap()
+            }),
+            ("BiCGStab", &|a, x| {
+                crate::solver::BiCgStab::new(stop)
+                    .solve(a, None, x, &b)
+                    .unwrap()
+            }),
+            ("FGMRES", &|a, x| {
+                crate::solver::Fgmres::new(stop)
+                    .solve(a, None, x, &b)
+                    .unwrap()
+            }),
+        ];
+        for (name, solve) in solvers {
+            let mut plain = b.zeros_like();
+            solve(&mut wilson(&lat, 0.11), &mut plain);
+            let mut steps: Vec<(usize, f64)> = Vec::new();
+            let mut x = b.zeros_like();
+            let info = solve(
+                &mut crate::field::linear::Watched {
+                    a: &mut wilson(&lat, 0.11),
+                    step: |n, r: &[f64]| steps.push((n, r[0])),
+                },
+                &mut x,
+            );
+            assert!(steps.windows(2).all(|w| w[1].0 == w[0].0 + 1), "{name}");
+            let (n, last) = *steps.last().expect("steps");
+            assert_eq!(n, info.iterations, "{name}");
+            assert!(last <= 1e-16, "{name}: {last:e}");
+            x.axpy(&[C64::new(-1.0, 0.0)], &plain);
+            let mut difference = [1.0];
+            x.norm_sqr(&mut difference);
+            assert_eq!(difference, [0.0], "{name}: the report changed the solution");
+        }
     }
 
     /// Near the critical κ (0.26 on this random gauge field), GCR(2) without a preconditioner falls by less than 10 in 10 steps:

@@ -22,8 +22,8 @@ pub(crate) use coarse::coarse_neighbors;
 pub use coarse::CoarseOp;
 pub(crate) use correction::solve_shared;
 pub(crate) use correction::CoarseOperator;
-pub(crate) use correction::MiddleCache;
 pub use correction::{Adjoint, ApplyAdjoint, Levels, Transfer};
+pub(crate) use correction::{CoarseSteps, MiddleCache};
 
 pub use levels::{AbsMultilevel, BlockMap, LevelBootstrap, SignedMultilevel};
 pub use mdwf_backend::MdwfMultigridSettings;

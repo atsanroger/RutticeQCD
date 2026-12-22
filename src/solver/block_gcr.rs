@@ -75,6 +75,7 @@ impl<V: Vector> Solver<V> for BlockGcr<V> {
                         what: "the residual is not finite",
                     });
                 }
+                a.solver_step(iterations, &super::relative(&rr, &b_norm));
                 let active: Vec<bool> = (0..nv).map(|j| rr[j] > tol * b_norm[j]).collect();
                 if !active.iter().any(|a| *a) {
                     break;

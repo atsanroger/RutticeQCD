@@ -219,6 +219,7 @@ where
         }
         r2.axpy_norm_sqr(&alpha, &ap, &mut rr_new);
         info.iterations += 1;
+        a.solver_step(info.iterations, &super::relative(&rr_new, &b_norm));
         if not_finite(&rr_new) {
             return Err(not_finite_error(info.iterations));
         }

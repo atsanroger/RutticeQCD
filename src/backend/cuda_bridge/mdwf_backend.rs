@@ -18,7 +18,8 @@ use super::{
 };
 use crate::fermion::{EoForm, PvRatio};
 use crate::solver::preconditioner::multigrid::{
-    Aggregation, Cycles, MdwfBackend, MdwfMultigridSettings, Outer, PvEoParams, SetupStage,
+    Aggregation, CoarseSteps, Cycles, MdwfBackend, MdwfMultigridSettings, Outer, PvEoParams,
+    SetupStage,
 };
 use crate::solver::Convert;
 use crate::{EvenOddIndex, Field, Half, Lattice, LinearFn, Parity, Spinor};
@@ -497,6 +498,7 @@ impl MdwfBackend for OnDevice {
             parts: parts.clone(),
             params: settings.cycle,
             count: Rc::new(Cell::new(0)),
+            steps: Default::default(),
         }))
     }
 }
@@ -524,6 +526,8 @@ struct DeviceCycles<'a> {
     params: PvEoParams,
     /// Applications of the coarse operators by the cycles so far.
     count: Rc<Cell<usize>>,
+    /// The steps of their coarse solves, for the log.
+    steps: Rc<CoarseSteps>,
 }
 
 impl DeviceCycles<'_> {
@@ -547,6 +551,7 @@ impl DeviceCycles<'_> {
                     self.params,
                     &self.even,
                 )?;
+                corr.share_steps(&self.steps);
                 Box::new(two_grid(
                     (a, b),
                     form,
@@ -571,6 +576,7 @@ impl DeviceCycles<'_> {
                     self.params,
                     &s.even,
                 )?;
+                corr.share_steps(&self.steps);
                 let m = two_grid(
                     (a, b),
                     *form,
@@ -597,6 +603,10 @@ impl Cycles<V> for DeviceCycles<'_> {
             DeviceKept::Double(p, tops, _) => self.with_coarse(p, tops, which),
         }
         .unwrap_or_else(|e| panic!("the multigrid on the device failed: {e}"))
+    }
+
+    fn coarse_steps(&self) -> Option<Rc<CoarseSteps>> {
+        Some(self.steps.clone())
     }
 
     fn coarse_applications(&self) -> usize {
