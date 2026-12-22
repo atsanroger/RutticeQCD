@@ -325,8 +325,8 @@ __host__ __device__ __forceinline__ int sites_in_face(int mu, const int dims[NDi
 __host__ __device__ __forceinline__ size_t face_buffer_index(
     int vector, int s_5th, int Ls, int half_row, int color, int ri, int face_site, int face_sites)
 {
-    const int float_in_half_spinor = half_row * NColorVector + NComplex * color + ri;
-    return (static_cast<size_t>(vector * Ls + s_5th) * NSpinorHalf + float_in_half_spinor) * face_sites
+    const int float_in_half_spinor = half_row * NColorReals + NComplex * color + ri;
+    return (static_cast<size_t>(vector * Ls + s_5th) * NHalfColorSpinorReals + float_in_half_spinor) * face_sites
         + face_site;
 }
 

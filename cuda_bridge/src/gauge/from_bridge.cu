@@ -9,7 +9,7 @@ namespace {
         Float* d_links, const Float* d_bridge, const BridgeCudaGaugeLinkDims* dims,
         int bridge_layout, int ieo_origin, int link_rows, cudaStream_t stream)
     {
-        size_t reals = static_cast<size_t>(bridge_cuda::NDim) * bridge_cuda::NColorVector * link_rows;
+        size_t reals = static_cast<size_t>(bridge_cuda::NDim) * bridge_cuda::NColorReals * link_rows;
         for (int mu = 0; mu < bridge_cuda::NDim; ++mu) reals *= dims->local[mu];
         bridge_cuda::gauge::gauge_from_bridge_kernel<Float>
             <<<bridge_cuda::grid_size_for(reals, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(

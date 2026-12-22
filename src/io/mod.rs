@@ -14,6 +14,7 @@ pub use hdf5::{read_hdf5, write_hdf5};
 pub use lime::{read_lime, write_ildg, write_scidac};
 pub use nersc::{read_nersc, write_nersc};
 
+use crate::kernel::NLinkMatrixReals;
 use crate::{Field, Gauge, Lattice, NDim};
 use std::fmt;
 use std::path::Path;
@@ -214,7 +215,7 @@ impl GaugeFile for Hdf5 {
 }
 
 /// Reals of one link: a 3x3 complex matrix.
-const LINK_REALS: usize = 18;
+const LINK_REALS: usize = NLinkMatrixReals;
 
 /// Where a file is written before it is complete: beside it, so that the rename is atomic.
 fn partial(path: &Path) -> std::path::PathBuf {

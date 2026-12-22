@@ -7,6 +7,7 @@
 //! (`SingleEven::reliable_normal`).
 
 use super::{AfterQ, Bound, EoForm, EvenOdd, FermionOp, SchurFactor, Variant};
+use crate::kernel::NColorSpinorReals;
 use crate::solver::{reliable_cg, Cg, SolveError, SolveInfo, Solver, Stop};
 use crate::{ConvertFrom, Lattice, LinearFn, Normal, Parity, Vector};
 use std::sync::Arc;
@@ -192,11 +193,11 @@ where
     }
 
     fn whole(&self, lat: &Arc<Lattice>, n: usize) -> Self::Whole {
-        crate::Field::with_shape(lat, 24, self.params().ls, n, 1)
+        crate::Field::with_shape(lat, NColorSpinorReals, self.params().ls, n, 1)
     }
 
     fn half(&self, lat: &Arc<Lattice>, parity: Parity, n: usize) -> Self::Half {
-        let mut h = crate::Field::with_shape(lat, 24, self.params().ls, n, 1);
+        let mut h = crate::Field::with_shape(lat, NColorSpinorReals, self.params().ls, n, 1);
         h.set_parity(parity);
         h
     }

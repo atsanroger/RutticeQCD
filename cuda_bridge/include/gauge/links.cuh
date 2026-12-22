@@ -165,14 +165,14 @@ __global__ void links_extend_kernel(double* __restrict__ d_ext, const double* __
     for (const size_t here : GridStride(static_cast<size_t>(g.vol))) {
         const size_t x = extended(here, g);
         #pragma unroll 4
-        for (int c = 0; c < NDim * NLinkMatrix; ++c) d_ext[link_at(c, x)] = d_local[link_at(c, here)];
+        for (int c = 0; c < NDim * NLinkMatrixReals; ++c) d_ext[link_at(c, x)] = d_local[link_at(c, here)];
     }
 }
 
 // The layers first .. first + depth[mu] - 1 of direction mu of the extended field, all of their
 // extent in the other directions (the extensions filled so far with them), to the buffer (`pack`) or
-// from it. In the buffer site after site, numbered lexically over the layers, NDim * NLinkMatrix reals each,
-// real fastest across a warp of sites: (c / (NDim * NLinkMatrix) ...) as link_at with the layer's sites.
+// from it. In the buffer site after site, numbered lexically over the layers, NDim * NLinkMatrixReals reals each,
+// real fastest across a warp of sites: (c / (NDim * NLinkMatrixReals) ...) as link_at with the layer's sites.
 __global__ void links_comm_layers_kernel(double* __restrict__ d_buf, double* __restrict__ d_ext, int mu, int first, int pack, GaugeLinkGeometry g)
 {
     int extent[NDim] = {g.dims[0], g.dims[1], g.dims[2], g.dims[3]};
@@ -189,7 +189,7 @@ __global__ void links_comm_layers_kernel(double* __restrict__ d_buf, double* __r
         c[mu] += first;
         const size_t x = c[0] + static_cast<size_t>(g.dims[0]) * (c[1] + static_cast<size_t>(g.dims[1]) * (c[2] + static_cast<size_t>(g.dims[2]) * c[3]));
         #pragma unroll 4
-        for (int k = 0; k < NDim * NLinkMatrix; ++k) {
+        for (int k = 0; k < NDim * NLinkMatrixReals; ++k) {
             if (pack) {
                 d_buf[link_at(k, s)] = d_ext[link_at(k, x)];
             } else {
@@ -204,7 +204,7 @@ __global__ void links_norm2_kernel(double* __restrict__ d_out, const double* __r
 {
     for (const size_t x : GridStride(static_cast<size_t>(vol))) {
         double s = 0;
-        for (int c = 0; c < NDim * NLinkMatrix; ++c) {
+        for (int c = 0; c < NDim * NLinkMatrixReals; ++c) {
             const double v = d_m[link_at(c, x)];
             s += v * v;
         }

@@ -78,8 +78,11 @@ GPUs through CUDA kernels extracted from Bridge++ (`cuda_bridge/`, Rust side
   `docs/implementation/KERNELS_NOTE` or `cuda_bridge/HISTORY.md`.
 
 **Names** (Rust and CUDA alike; the physics in `docs/CONVENTIONS.md`)
-- Physics symbols keep their meaning. `NColor` (3), `NSpin` (4) and `NDim` (4) as in
-  `cuda_bridge/include/base/constant.h`; never `Nc`/`Nd` (Bridge++'s `Nd` counts spin). `color`
+- Physics symbols keep their meaning. Component counts are `NColor` (3), `NSpin` (4), `NSpinHalf`
+  (2), `NDim` (4), and `NComplex` (2); real-element storage counts carry the `Reals` suffix:
+  `NColorReals` (6), `NColorSpinorReals` (24), `NHalfColorSpinorReals` (12), `NLinkMatrixReals`
+  (18), and `NCloverReals` (72) — the same names in `cuda_bridge/include/base/constant.h` and
+  Rust `src/kernel/` / `src/lattice/`. Never `Nc`/`Nd` (Bridge++'s `Nd` counts spin). `color`
   is SU(3) color only: blocks of SAP and domain decomposition are a `checkerboard`, the colors of
   a probing graph `graph_color`, a count of components `n_dof` or `n_comp`.
 - The fifth dimension is `Ls`/`ls` and its index `s_5th`; a Dirac spin index is `spin`. A name

@@ -9,7 +9,7 @@ use super::mdwf_even_odd::{
 };
 use super::{Aggregation, LevelBootstrap, MultigridError};
 use crate::fermion::{EoForm, Mdwf, PvEvenOdd};
-use crate::kernel::{GammaRepre, Number, Real};
+use crate::kernel::{GammaRepre, NColorSpinorReals, Number, Real};
 use crate::numerics::hermitian_eigen;
 use crate::solver::{largest_magnitude, Solver, Stop};
 use crate::{
@@ -150,7 +150,7 @@ pub fn random_even<F: Storage>(
     vectors: usize,
     seed: u64,
 ) -> HalfField<Aos, F> {
-    let mut x = HalfField::<Aos, F>::with_shape(lat, 24, ls, vectors, 1);
+    let mut x = HalfField::<Aos, F>::with_shape(lat, NColorSpinorReals, ls, vectors, 1);
     x.set_parity(Parity::Even);
     let n = x.site_len();
     let globals: Vec<usize> = (0..x.num_sites())

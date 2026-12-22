@@ -3,15 +3,23 @@
 //! The Dirac-representation matrices use the same convention as Bridge++ so that results
 //! can be compared; only the matrix entries are taken from there.
 
-use super::{ColorMatrix, Cplx, NColor, Number};
+use super::{ColorMatrix, Cplx, NColor, NColorReals, NComplex, Number};
 
 /// Number of Dirac spin components, `NSpin` as in cuda_bridge (`base/constant.h`).
 #[allow(non_upper_case_globals)]
-pub(crate) const NSpin: usize = 4;
-/// Reals in one spinor.
-pub const SPINOR_REALS: usize = 2 * NColor * NSpin;
-/// Reals in a half spinor.
-pub(crate) const HALF_SPINOR_REALS: usize = SPINOR_REALS / 2;
+pub const NSpin: usize = 4;
+/// Spin components of a projected half color-spinor, `NSpinHalf` as in cuda_bridge (`base/constant.h`).
+#[allow(non_upper_case_globals)]
+pub const NSpinHalf: usize = 2;
+/// Real elements per color-spinor (`NComplex * NColor * NSpin`), `NColorSpinorReals` as in cuda_bridge.
+#[allow(non_upper_case_globals)]
+pub const NColorSpinorReals: usize = NComplex * NColor * NSpin;
+/// Real elements per projected half color-spinor (`NSpinHalf * NColorReals`), `NHalfColorSpinorReals` as in cuda_bridge.
+#[allow(non_upper_case_globals)]
+pub const NHalfColorSpinorReals: usize = NSpinHalf * NColorReals;
+/// Real elements of the two 6x6 Hermitian clover blocks, `NCloverReals` as in cuda_bridge.
+#[allow(non_upper_case_globals)]
+pub const NCloverReals: usize = 2 * (NColor * NSpinHalf) * (NColor * NSpinHalf);
 
 pub(crate) type ColorVector<T> = [Cplx<T>; NColor];
 
@@ -91,7 +99,7 @@ impl<T: Number> HalfSpinor<T> {
 
 /// Reals in a packed Hermitian 6 × 6 matrix: the six real diagonal entries, then the
 /// upper triangle row by row as (re, im) pairs.
-pub(crate) const HERMITIAN6_REALS: usize = 36;
+pub(crate) const HERMITIAN6_REALS: usize = NCloverReals / 2;
 
 /// `M v` for a packed Hermitian 6 × 6 matrix.
 #[inline(always)]
@@ -374,7 +382,7 @@ mod tests {
     use super::*;
 
     fn sample() -> Spinor<f64> {
-        let mut v = [0.0f64; SPINOR_REALS];
+        let mut v = [0.0f64; NColorSpinorReals];
         for (k, x) in v.iter_mut().enumerate() {
             *x = ((k * 7 + 3) % 11) as f64 - 4.5 + 0.25 * k as f64;
         }
@@ -499,7 +507,7 @@ mod tests {
     #[test]
     fn reals_round_trip() {
         let psi = sample();
-        let mut v = [0.0f64; SPINOR_REALS];
+        let mut v = [0.0f64; NColorSpinorReals];
         psi.write_reals(&mut v);
         assert_eq!(Spinor::from_reals(&v), psi);
         // spin 2, color 1, imaginary part

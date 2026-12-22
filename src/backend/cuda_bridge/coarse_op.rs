@@ -37,8 +37,8 @@ impl<T: DeviceReal> AggregateFaces<T> {
         });
         let mut offsets = [0; 2 * NDim + 1];
         for neighbor in 0..2 * NDim {
-            offsets[neighbor + 1] =
-                offsets[neighbor] + vectors * super::padded(sites[neighbor]) * ls * SPINOR;
+            offsets[neighbor + 1] = offsets[neighbor]
+                + vectors * super::padded(sites[neighbor]) * ls * NColorSpinorReals;
         }
         Ok(Self {
             data: DeviceBuffer::uninitialized(offsets[2 * NDim])?,
@@ -57,7 +57,7 @@ impl<T: DeviceReal> AggregateFaces<T> {
             .map(|neighbor| super::padded(whole / basis.block[neighbor % NDim] as usize))
             .sum::<usize>()
             * basis.ls
-            * SPINOR
+            * NColorSpinorReals
             * std::mem::size_of::<T>()
     }
 }

@@ -5,7 +5,7 @@ use super::{LinkField, Links, MdAction, Mseries};
 use crate::gauge::paths::Extended;
 use crate::gauge::smearing::uniform;
 use crate::gauge::{plaquette, weighted_staples};
-use crate::kernel::ColorMatrix;
+use crate::kernel::{ColorMatrix, NLinkMatrixReals};
 use crate::{for_sites, Boundary, Field, Gauge, NDim, Stencil};
 
 pub(crate) use crate::gauge::paths::Step;
@@ -53,7 +53,7 @@ impl PlaquetteAction {
                     ]
                 })
                 .collect();
-            for_sites(f.slab_mut(mu), 18, |x, out| {
+            for_sites(f.slab_mut(mu), NLinkMatrixReals, |x, out| {
                 let e = ext.at(x);
                 let sigma = paths
                     .iter()
@@ -170,7 +170,7 @@ impl RectangleAction {
                 })
                 .filter(|(c, _)| *c != 0.0)
                 .collect();
-            for_sites(f.slab_mut(mu), 18, |x, out| {
+            for_sites(f.slab_mut(mu), NLinkMatrixReals, |x, out| {
                 let e = ext.at(x);
                 let mut sigma = ColorMatrix::zero();
                 for (c, p) in &paths {

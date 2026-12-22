@@ -5,6 +5,7 @@ pub(crate) mod random;
 pub(crate) mod storage;
 pub(crate) mod vector;
 use crate::field::storage::Storage;
+use crate::kernel::{NColorSpinorReals, NLinkMatrixReals};
 use crate::lattice::even_odd::Parity;
 use crate::lattice::Lattice;
 use std::marker::PhantomData;
@@ -21,13 +22,13 @@ pub trait Kind: 'static {
 pub struct Gauge;
 impl Kind for Gauge {
     const NAME: &'static str = "gauge";
-    const INTERNAL_DOF: Option<usize> = Some(18);
+    const INTERNAL_DOF: Option<usize> = Some(NLinkMatrixReals);
 }
 
 pub struct Spinor;
 impl Kind for Spinor {
     const NAME: &'static str = "spinor";
-    const INTERNAL_DOF: Option<usize> = Some(24);
+    const INTERNAL_DOF: Option<usize> = Some(NColorSpinorReals);
 }
 
 pub struct Coarse;
@@ -112,7 +113,7 @@ impl<const W: usize> Layout for Aosoa<W> {
 /// Buffers of at least this many reals are first written in parallel (see `Cpu::alloc`).
 const FIRST_TOUCH_MIN: usize = 1 << 20;
 /// Reals written at a time by that first write.
-const FIRST_TOUCH_UNIT: usize = 24;
+const FIRST_TOUCH_UNIT: usize = NColorSpinorReals;
 
 /// Where memory lives.
 pub trait Backend: Send + Sync + 'static {
@@ -282,7 +283,7 @@ impl<T: Storage, K: Kind, S: Sites, L: Layout, B: Backend> Field<T, K, S, L, B> 
 impl<T: Storage> Field<T, Gauge> {
     /// A gauge field: one link per direction per site, all zero.
     pub fn gauge(lat: &Arc<Lattice>) -> Self {
-        Self::with_shape(lat, 18, 1, 1, crate::lattice::NDim)
+        Self::with_shape(lat, NLinkMatrixReals, 1, 1, crate::lattice::NDim)
     }
 }
 
@@ -295,7 +296,7 @@ impl<T: Storage, K: Kind, L: Layout, B: Backend> Field<T, K, Half, L, B> {
 impl<T: Storage> Field<T, Spinor, Half> {
     /// `num_vectors` spinor fields on the sites of one parity, all zero.
     pub fn spinor_half(lat: &Arc<Lattice>, num_vectors: usize, parity: Parity) -> Self {
-        let mut f = Self::with_shape(lat, 24, 1, num_vectors, 1);
+        let mut f = Self::with_shape(lat, NColorSpinorReals, 1, num_vectors, 1);
         f.parity = parity;
         f
     }
@@ -304,7 +305,7 @@ impl<T: Storage> Field<T, Spinor, Half> {
 impl<T: Storage> Field<T, Spinor> {
     /// `num_vectors` four-dimensional spinor fields stored together, all zero.
     pub fn spinor(lat: &Arc<Lattice>, num_vectors: usize) -> Self {
-        Self::with_shape(lat, 24, 1, num_vectors, 1)
+        Self::with_shape(lat, NColorSpinorReals, 1, num_vectors, 1)
     }
 }
 
@@ -349,8 +350,8 @@ mod tests {
     fn gauge_field_shape() {
         let lat = Lattice::single_node([4, 4, 4, 8]);
         let u = Field::<f64, Gauge>::gauge(&lat);
-        assert_eq!(u.as_slice().len(), 4 * 512 * 18);
-        assert_eq!(u.site(3, 511).len(), 18);
+        assert_eq!(u.as_slice().len(), 4 * 512 * NLinkMatrixReals);
+        assert_eq!(u.site(3, 511).len(), NLinkMatrixReals);
     }
 
     #[test]

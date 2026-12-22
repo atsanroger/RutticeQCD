@@ -17,7 +17,7 @@ use super::{Chrono, LinkField, Links, MdAction, Mseries};
 use super::{NormalSolver, Preconditioner};
 use crate::fermion::{AfterQ, Dagger, EoForm, EvenOdd, OnParity, Schur, SchurFactor};
 use crate::gauge::GaugeSmearing;
-use crate::kernel::Cplx;
+use crate::kernel::{Cplx, NColorSpinorReals};
 use crate::solver::{SolveError, SolveInfo, Stop};
 use crate::{
     extract_parity, for_sites, insert_parity, EvenOddIndex, Field, Gauge, Half, Lattice, LinearFn,
@@ -146,8 +146,8 @@ where
     fn gamma5_on_half(&self, out: &mut HalfPsi, inp: &HalfPsi) {
         // (γ5 ψ)_s = v_s ψ_(col s), color by color.
         let (g5, from) = (G::GAMMA5, inp.slab(0));
-        for_sites(out.slab_mut(0), 24, |x, o| {
-            let i = &from[24 * x..24 * (x + 1)];
+        for_sites(out.slab_mut(0), NColorSpinorReals, |x, o| {
+            let i = &from[NColorSpinorReals * x..NColorSpinorReals * (x + 1)];
             for spin in 0..4 {
                 let (col, v) = (g5.col[spin], g5.val[spin]);
                 for c in 0..3 {
@@ -167,7 +167,7 @@ impl<G: crate::kernel::GammaRepre> EvenOddSites for crate::fermion::Mdwf<f64, G>
             .expect("even-odd preconditioning needs even extents")
     }
     fn half(&self, lat: &Arc<Lattice>, parity: Parity) -> HalfPsi {
-        let mut f = HalfPsi::with_shape(lat, 24, self.params().ls, 1, 1);
+        let mut f = HalfPsi::with_shape(lat, NColorSpinorReals, self.params().ls, 1, 1);
         f.set_parity(parity);
         f
     }
@@ -252,7 +252,7 @@ impl<O: EvenOddSites> EvenOddForceOp for O {
 /// The unit vector e_k (k = color + 3 spin) on every site of `parity`.
 fn unit<O: EvenOddSites>(op: &O, lat: &Arc<Lattice>, parity: Parity, k: usize) -> HalfPsi {
     let mut e = op.half(lat, parity);
-    for site in e.slab_mut(0).as_chunks_mut::<24>().0 {
+    for site in e.slab_mut(0).as_chunks_mut::<NColorSpinorReals>().0 {
         site[2 * k] = 1.0;
     }
     e
@@ -276,12 +276,12 @@ fn log_det_of_columns<O: EvenOddSites>(op: &O, lat: &Arc<Lattice>, parity: Parit
             t
         })
         .collect();
-    let sites = cols[0].slab(0).len() / 24;
+    let sites = cols[0].slab(0).len() / NColorSpinorReals;
     let mut sum = [0.0];
     for x in 0..sites {
         let mut m = [[Cplx::new(0.0, 0.0); 12]; 12];
         for (k, col) in cols.iter().enumerate() {
-            let c = &col.slab(0)[24 * x..24 * (x + 1)];
+            let c = &col.slab(0)[NColorSpinorReals * x..NColorSpinorReals * (x + 1)];
             for (r, row) in m.iter_mut().enumerate() {
                 row[k] = Cplx::new(c[2 * r], c[2 * r + 1]);
             }

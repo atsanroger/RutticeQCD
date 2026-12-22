@@ -4,13 +4,13 @@ use super::exchange::CommExchange;
 use super::*;
 use crate::fermion::{CloverParams, Dagger, EvenOdd, FermionOp, Variant, WilsonParams};
 use crate::hmc::{EvenOddForceOp, EvenOddHalves, ForceOp, Mseries};
-use crate::kernel::{NColor, NSpin};
+use crate::kernel::{NCloverReals, NColor, NSpin};
 use crate::solver::preconditioner::multigrid::CoarseOp;
 use crate::{Parity, Vector};
 use std::rc::Rc;
 
 /// Reals of the block of the clover operator within a site.
-const CLOVER: usize = 72;
+const CLOVER: usize = NCloverReals;
 
 /// What Bridge++ counts for one application of the Wilson operator at a site (as the
 /// operator on the CPU).
@@ -23,9 +23,10 @@ const CLOVER_FLOPS: usize = WILSON_FLOPS + NColor * NSpin * (2 + 48 * NColor) + 
 /// Gaussian numbers of variance ½ for every real of a field of `ls` spinors a site, drawn on the
 /// host in Bridge++'s order (`hmc::fermion_action::draw`) and sent to the device.
 pub(super) fn drawn(lat: &Arc<Lattice>, ls: usize, rng: &mut Mseries) -> DeviceSpinor<f64> {
-    let mut host = Field::<f64, crate::Spinor>::with_shape(lat, 24, ls, 1, 1);
-    rng.gauss_lex_global(lat, 24, ls, |s_5th, x, h| {
-        host.site_mut(0, x)[24 * s_5th..24 * (s_5th + 1)].copy_from_slice(h);
+    let mut host = Field::<f64, crate::Spinor>::with_shape(lat, NColorSpinorReals, ls, 1, 1);
+    rng.gauss_lex_global(lat, NColorSpinorReals, ls, |s_5th, x, h| {
+        host.site_mut(0, x)[NColorSpinorReals * s_5th..NColorSpinorReals * (s_5th + 1)]
+            .copy_from_slice(h);
     });
     must(DeviceSpinor::from_host(&host))
 }

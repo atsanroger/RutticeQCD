@@ -16,7 +16,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         out: &mut Field<T, Spinor, Lexical, L>,
         eta: &Field<T, Spinor, Lexical, L>,
     ) {
-        let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
+        let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         assert!(eta.ls() == 1 && out.ls() == ls && out.num_vectors() == eta.num_vectors());
         let [b, v, _, _] = &mut work.fields;
         let (b, v) = (scratch(b, out), scratch(v, out));
@@ -80,7 +80,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         psi: &Field<T, Spinor, Lexical, L>,
         (minus, plus): (usize, usize),
     ) {
-        let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
+        let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         assert!(psi.ls() == ls && out.ls() == 1 && out.num_vectors() == psi.num_vectors());
         let half = <L::Num as Number>::from_f64(0.5);
         let site_len = out.block_len();

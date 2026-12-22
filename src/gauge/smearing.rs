@@ -3,7 +3,7 @@
 
 use super::link;
 use super::paths::Extended;
-use crate::kernel::{ColorMatrix, Cplx};
+use crate::kernel::{ColorMatrix, Cplx, NLinkMatrixReals};
 use crate::lattice::for_sites::reduce_sites_mut;
 use crate::{for_sites, Field, Gauge, NDim};
 use rayon::prelude::*;
@@ -128,7 +128,7 @@ fn staples_of(
 ) -> Field<f64, Gauge> {
     let mut sum = Field::<f64, Gauge>::gauge(lat);
     for mu in 0..NDim {
-        for_sites(sum.slab_mut(mu), 18, |x, out| {
+        for_sites(sum.slab_mut(mu), NLinkMatrixReals, |x, out| {
             let e = ext.at(x);
             let mut c = ColorMatrix::zero();
             for nu in (0..NDim).filter(|nu| *nu != mu) {
@@ -347,7 +347,7 @@ impl Stout {
         let c = weighted_staples(u, &self.rho);
         let mut v = Field::<f64, Gauge>::gauge(u.lattice());
         for mu in 0..NDim {
-            for_sites(v.slab_mut(mu), 18, |x, out| {
+            for_sites(v.slab_mut(mu), NLinkMatrixReals, |x, out| {
                 let ux = link(u, mu, x);
                 StoutExp::new(&link(&c, mu, x), &ux)
                     .exp()
@@ -375,10 +375,10 @@ impl Stout {
         for mu in 0..NDim {
             let s = sigma.slab_mut(mu);
             let t = itheta.slab_mut(mu);
-            s.as_chunks_mut::<18>()
+            s.as_chunks_mut::<NLinkMatrixReals>()
                 .0
                 .par_iter_mut()
-                .zip(t.as_chunks_mut::<18>().0.par_iter_mut())
+                .zip(t.as_chunks_mut::<NLinkMatrixReals>().0.par_iter_mut())
                 .enumerate()
                 .for_each(|(x, (s, t))| {
                     let (cx, ux, sx) = (link(&c, mu, x), link(u, mu, x), link(sigma_prime, mu, x));
@@ -391,7 +391,7 @@ impl Stout {
         // The terms from the links whose staples contain U_μ(x).
         let et = Extended::new(&itheta, 1);
         for mu in 0..NDim {
-            for_sites(sigma.slab_mut(mu), 18, |x, out| {
+            for_sites(sigma.slab_mut(mu), NLinkMatrixReals, |x, out| {
                 let mut acc = ColorMatrix::from_reals(out);
                 let e = eu.at(x);
                 for nu in (0..NDim).filter(|nu| *nu != mu) {
@@ -442,7 +442,9 @@ impl Ape {
                 .map(|x| link(&c, mu, x).add(&link(u, mu, x).scale(keep)))
                 .collect();
             let g = self.max_trace(a, lat);
-            for_sites(v.slab_mut(mu), 18, |x, out| g[x].adj().write_reals(out));
+            for_sites(v.slab_mut(mu), NLinkMatrixReals, |x, out| {
+                g[x].adj().write_reals(out)
+            });
         }
         v
     }
@@ -550,7 +552,7 @@ mod tests {
         // Close to the identity, so that the plaquette is that of a rough but ordered field.
         let mut w = Field::<f64, Gauge>::gauge(&lat);
         for mu in 0..NDim {
-            for_sites(w.slab_mut(mu), 18, |x, out| {
+            for_sites(w.slab_mut(mu), NLinkMatrixReals, |x, out| {
                 let m = link(&u, mu, x);
                 let a = traceless_antihermitian(&m).scale(0.3);
                 let mut e = ColorMatrix::identity();

@@ -93,8 +93,8 @@ pub struct BlockState<T: Storage, const W: usize> {
 }
 
 /// The stored reals of one spinor, and of one link, for the `W` lanes of a block.
-type BlockSpinor<T, const W: usize> = [[T; W]; SPINOR_REALS];
-pub(super) type BlockLink<T, const W: usize> = [[T; W]; FULL_LINK_REALS];
+type BlockSpinor<T, const W: usize> = [[T; W]; NColorSpinorReals];
+pub(super) type BlockLink<T, const W: usize> = [[T; W]; NLinkMatrixReals];
 
 /// The lane type the sweep computes with.
 type LaneType<T, const W: usize> = <<T as Storage>::Compute as LaneOf<W>>::Lane;
@@ -237,8 +237,8 @@ where
                 for lane in 0..W {
                     if lanes[lane] != NOT_RECEIVED {
                         let slot = lanes[lane] as usize * self.copies + self.r;
-                        re[lane] = buffer[slot * HALF_SPINOR_REALS + k].load();
-                        im[lane] = buffer[slot * HALF_SPINOR_REALS + k + 1].load();
+                        re[lane] = buffer[slot * NHalfColorSpinorReals + k].load();
+                        im[lane] = buffer[slot * NHalfColorSpinorReals + k + 1].load();
                     }
                 }
                 out.0[a][c] = Cplx::new(Lane::from_array(re), Lane::from_array(im));
@@ -503,7 +503,7 @@ where
         let num_blocks = stencil.blocks().num_blocks();
         let spinors = block_spinors(inp);
         let exchange = work.exchange(geo.id, copies, &self.lat, || {
-            stencil.exchange_spec(copies * HALF_SPINOR_REALS)
+            stencil.exchange_spec(copies * NHalfColorSpinorReals)
         });
         for mu in 0..NDim {
             for send in [Direction::Forward, Direction::Backward] {
@@ -524,7 +524,7 @@ where
                     None
                 };
                 let buffer = exchange.send_buffer(face);
-                let (len, work) = (copies * HALF_SPINOR_REALS, copies * SPINOR_REALS);
+                let (len, work) = (copies * NHalfColorSpinorReals, copies * NColorSpinorReals);
                 for_sites_as(buffer, len, work, |k, o| {
                     let (block, lane) = (lanes[k].0 as usize, lanes[k].1 as usize);
                     let link = match send {
@@ -534,7 +534,7 @@ where
                         )),
                         Direction::Backward => None,
                     };
-                    let o = o.as_chunks_mut::<HALF_SPINOR_REALS>().0;
+                    let o = o.as_chunks_mut::<NHalfColorSpinorReals>().0;
                     for (r, o) in o.iter_mut().enumerate() {
                         let psi = pre.spinor::<T::Compute, G>(r, |k| {
                             lane_spinor::<T, W>(&spinors[block * copies + k], lane)
@@ -594,7 +594,7 @@ where
             core::array::from_fn(|neighbor| EdgeLanes::new(stencil.edge(neighbor)));
         let spinors = block_spinors(inp);
         let exchange = self.start_block_exchange(work, geo, inp, pre);
-        let (out, block_len) = (out.slab_mut(0), copies * SPINOR_REALS * W);
+        let (out, block_len) = (out.slab_mut(0), copies * NColorSpinorReals * W);
         // A large output is written past the cache: spinor by spinor, or with something to
         // do to a block afterwards, the whole block from a buffer once that is done (if it
         // fits; otherwise it is written and read back in place).
@@ -640,7 +640,7 @@ where
                         result = G::GAMMA5.apply(&result);
                     }
                     if nontemporal {
-                        let mut stored = [[T::default(); W]; SPINOR_REALS];
+                        let mut stored = [[T::default(); W]; NColorSpinorReals];
                         store_block_spinor::<T, W>(&result, &mut stored);
                         T::store_nontemporal(o.as_flattened_mut(), stored.as_flattened());
                     } else {
@@ -674,13 +674,20 @@ where
         let copies = inp.copies();
         super::sweep::count_site_block::<T, D>(out.num_sites(), copies);
         let spinors = block_spinors(inp);
-        for_sites(out.slab_mut(0), copies * SPINOR_REALS * W, |block, o| {
-            let o: &mut [BlockSpinor<T, W>] = o.as_chunks_mut::<W>().0.as_chunks_mut().0;
-            for (r, o) in o.iter_mut().enumerate() {
-                let phi = load_block_spinor::<T, W>(&spinors[block * copies + r]);
-                store_block_spinor::<T, W>(&self.diag_lanes(full_block(block), &phi, inverse), o);
-            }
-        });
+        for_sites(
+            out.slab_mut(0),
+            copies * NColorSpinorReals * W,
+            |block, o| {
+                let o: &mut [BlockSpinor<T, W>] = o.as_chunks_mut::<W>().0.as_chunks_mut().0;
+                for (r, o) in o.iter_mut().enumerate() {
+                    let phi = load_block_spinor::<T, W>(&spinors[block * copies + r]);
+                    store_block_spinor::<T, W>(
+                        &self.diag_lanes(full_block(block), &phi, inverse),
+                        o,
+                    );
+                }
+            },
+        );
     }
 
     pub(super) fn parity_geometry(&self, parity: Parity) -> &BlockGeometry<W> {

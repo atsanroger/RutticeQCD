@@ -685,7 +685,8 @@ mod tests {
     fn column(f: &Field<f64, Spinor>, j: usize) -> Vec<C64> {
         let mut v = Vec::new();
         for site in 0..f.num_sites() {
-            let s = &f.site(0, site)[j * 24..(j + 1) * 24];
+            let s = &f.site(0, site)
+                [j * crate::kernel::NColorSpinorReals..(j + 1) * crate::kernel::NColorSpinorReals];
             v.extend(s.as_chunks::<2>().0.iter().map(|z| Cplx::new(z[0], z[1])));
         }
         v

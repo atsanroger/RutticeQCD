@@ -68,7 +68,7 @@ pub(super) fn count_fifth<T: Storage>(sites: usize, spinors: usize, flops: f64, 
         crate::meter::Work::Fine,
         size,
         n * flops,
-        n * moved * SPINOR_REALS as f64 * size as f64,
+        n * moved * NColorSpinorReals as f64 * size as f64,
     );
 }
 
@@ -92,7 +92,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         inverse: bool,
     ) {
         assert!(inp.ls() == self.params.ls && out.same_shape(inp));
-        let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
+        let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         let alpha = if inverse {
             1.0 / self.alpha
         } else {
@@ -119,7 +119,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     /// result in the cache, in the pass that made it.
     #[inline(always)]
     pub(super) fn q_in_place(alpha: f64, site: &mut [T], ls: usize) {
-        let sp = SPINOR_REALS * L::LANES;
+        let sp = NColorSpinorReals * L::LANES;
         for v in site.chunks_exact_mut(ls * sp) {
             for (s_5th, reals) in v.chunks_exact_mut(sp).enumerate() {
                 let q = neff_q::<L::Num, G>(alpha, s_5th, ls, &L::load(reals));
@@ -160,7 +160,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             y_dagger: dagger,
             then_gamma5: reflect,
         } = how;
-        let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
+        let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         let number = <L::Num as Number>::from_f64;
         let per_spinor: f64 = terms.iter().map(|(_, _, y)| flops::term(*y != 0.0)).sum();
         count_fifth::<T>(
@@ -269,7 +269,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     /// overwritten; the first and the last of a vector are kept for the wrap-around.
     #[inline(always)]
     pub(super) fn factor_in_place(fifth: &Fifth, site: &mut [T]) {
-        let (ls, sp) = (fifth.ls, SPINOR_REALS * L::LANES);
+        let (ls, sp) = (fifth.ls, NColorSpinorReals * L::LANES);
         let at = |v: &[T], s_5th: usize| L::load(&v[s_5th * sp..(s_5th + 1) * sp]);
         for v in site.chunks_exact_mut(ls * sp) {
             let (first, mut below) = (at(v, 0), at(v, ls - 1));
@@ -296,7 +296,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         ls: usize,
         dagger: bool,
     ) {
-        let sp = SPINOR_REALS * L::LANES;
+        let sp = NColorSpinorReals * L::LANES;
         let number = <L::Num as Number>::from_f64;
         let scaled = |c: L::Num, x: &SiteSpinor<L::Num>| SiteSpinor::zero().sub_scaled(-c, x);
         for (sign, up) in [(1.0, !dagger), (-1.0, dagger)] {
@@ -414,7 +414,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         (alpha_in, alpha_out): (f64, f64),
         coefficients: (f64, f64),
     ) {
-        let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
+        let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         let number = <L::Num as Number>::from_f64;
         let Substitution {
             corner,

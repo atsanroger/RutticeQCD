@@ -5,7 +5,7 @@
 use super::wilson::random_vectors;
 use super::{Aggregation, CycleParts, Multigrid, MultigridError, SetupHooks};
 use crate::fermion::{Mdwf, MdwfAt, PvPreconditioned, SiteInverse, Variant};
-use crate::kernel::GammaRepre;
+use crate::kernel::{GammaRepre, NColorSpinorReals};
 use crate::solver::{largest_magnitude, Chebyshev, Fgmres, Polynomial, Solve, Stop};
 use crate::{Adjoint, Field, Lattice, LinearFn, NDim, Spinor, Storage};
 use std::sync::Arc;
@@ -95,7 +95,7 @@ where
     G: GammaRepre + 'a,
 {
     let ls = op.params().ls;
-    let like = Field::<T, Spinor>::with_shape(lat, 24, ls, 1, 1);
+    let like = Field::<T, Spinor>::with_shape(lat, NColorSpinorReals, ls, 1, 1);
     let sample = random_vectors::<T>(lat, ls, 1, params.seed ^ 0x5EED);
     let top = match params.smoother {
         MdwfSmoother::Chebyshev { .. } => {

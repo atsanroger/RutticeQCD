@@ -1,7 +1,7 @@
 //! Sources of point-to-all propagators: twelve vectors, one for each spin and color.
 
 use super::NUM_SOURCES;
-use crate::kernel::{Number, SPINOR_REALS};
+use crate::kernel::{NColorSpinorReals, Number};
 use crate::{Field, Lattice, NDim, Spinor, Storage};
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ pub fn point_source<T: Storage>(lat: &Arc<Lattice>, position: [usize; NDim]) -> 
     if let Some(site) = lat.local_site(position) {
         let site = b.site_mut(0, site);
         for k in 0..NUM_SOURCES {
-            site[k * SPINOR_REALS + 2 * k] = T::store(Number::from_f64(1.0));
+            site[k * NColorSpinorReals + 2 * k] = T::store(Number::from_f64(1.0));
         }
     }
     b
@@ -65,7 +65,7 @@ pub fn exponential_source<T: Storage>(
         let w = profile[x + l[0] * (y + l[1] * z)] / norm;
         let site = b.site_mut(0, site);
         for k in 0..NUM_SOURCES {
-            site[k * SPINOR_REALS + 2 * k] = T::store(Number::from_f64(w));
+            site[k * NColorSpinorReals + 2 * k] = T::store(Number::from_f64(w));
         }
     }
     b

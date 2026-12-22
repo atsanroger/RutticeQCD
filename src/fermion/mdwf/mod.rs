@@ -33,8 +33,8 @@ use super::{
     Variant, Wilson, WilsonLayout, WilsonOp, WilsonParams, WilsonWork,
 };
 use crate::kernel::{
-    Cplx, Dirac, GammaRepre, Lane, LaneOf, NColor, NSpin, Number, Spinor as SiteSpinor,
-    SPINOR_REALS,
+    Cplx, Dirac, GammaRepre, Lane, LaneOf, NColor, NColorSpinorReals, NSpin, Number,
+    Spinor as SiteSpinor,
 };
 use crate::{
     extract_parity, fit, for_sites, insert_parity, Aos, Aosoa, Boundary, EvenOddIndex, Field,

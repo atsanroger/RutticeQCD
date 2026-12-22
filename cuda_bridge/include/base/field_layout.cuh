@@ -21,7 +21,7 @@ __host__ __device__ __forceinline__ int aosoa_idx(int float_in_site, int site, i
 // site is the site's number in the field
 __host__ __device__ __forceinline__ int aosoa_spinor_idx(int color, int spin, int ri, int site) {
     int float_in_spinor = ri + NComplex * (color + NColor * spin);
-    return aosoa_idx(float_in_spinor, site, NSpinor);
+    return aosoa_idx(float_in_spinor, site, NColorSpinorReals);
 }
 
 // 5D spinor field index of float float_in_spinor of the spinor at s_5th < Ls of `site`.
@@ -29,7 +29,7 @@ __host__ __device__ __forceinline__ int aosoa_spinor_idx(int color, int spin, in
 __host__ __device__ __forceinline__ int aosoa_5d_idx(int float_in_spinor, int s_5th, int Ls, int site) {
     int chunk    = (site / WarpSize) * Ls + s_5th;
     int in_chunk = site % WarpSize;
-    return (chunk * NSpinor + float_in_spinor) * WarpSize + in_chunk;
+    return (chunk * NColorSpinorReals + float_in_spinor) * WarpSize + in_chunk;
 }
 
 // The same by color, spin and ri, as in aosoa_spinor_idx.
@@ -40,7 +40,7 @@ __host__ __device__ __forceinline__ int aosoa_5d_spinor_idx(int color, int spin,
 // Floats of one vector (one field) of `sites` sites with Ls spinors each, the sites padded to a
 // multiple of WarpSize; vector v of a field begins at v * floats_per_vector(sites, Ls).
 __host__ __device__ __forceinline__ size_t floats_per_vector(int sites, int Ls) {
-    return static_cast<size_t>((sites + WarpSize - 1) / WarpSize) * WarpSize * Ls * NSpinor;
+    return static_cast<size_t>((sites + WarpSize - 1) / WarpSize) * WarpSize * Ls * NColorSpinorReals;
 }
 
 // Fields of complex numbers (coarse fields, and every field as BLAS sees it) hold them in blocks

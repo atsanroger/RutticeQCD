@@ -1,13 +1,14 @@
 //! The clover term: the site-diagonal block of the clover operator and its inverse.
 
 use super::*;
+use crate::kernel::NCloverReals;
 use rayon::prelude::*;
 
 /// Rows of the dense site matrix (spin ⊗ color) and of one chiral block.
 const DENSE: usize = 12;
 const BLOCK: usize = 6;
 /// Reals stored per site for one matrix: the two chiral blocks, γ5 = +1 first.
-const SITE_REALS: usize = 2 * HERMITIAN6_REALS;
+const SITE_REALS: usize = NCloverReals;
 /// Sites a task of the pool makes the blocks of.
 const SITES_PER_TASK: usize = 256;
 

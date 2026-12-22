@@ -9,7 +9,7 @@ use ruttice::fermion::{FermionOp, HopTerms, Variant, Wilson, WilsonParams};
 use ruttice::gauge::set_unit;
 use ruttice::gauge::{random_gauge, random_su3};
 use ruttice::io::read_bridge_text;
-use ruttice::kernel::{Cplx, Dirac, GammaRepre, Spinor as SiteSpinor, SPINOR_REALS};
+use ruttice::kernel::{Cplx, Dirac, GammaRepre, NColorSpinorReals, Spinor as SiteSpinor};
 use ruttice::{dot, fill, norm_sqr, Boundary, Field, Gauge, Lattice, NDim, Spinor};
 use ruttice::{random_spinor, TestRng};
 use std::sync::Arc;
@@ -86,7 +86,7 @@ fn test_wilson_free_field_plane_wave() {
     let p: [f64; NDim] =
         core::array::from_fn(|mu| 2.0 * std::f64::consts::PI * n[mu] / dims[mu] as f64);
     let mut rng = TestRng::new(3);
-    let chi_reals: [f64; SPINOR_REALS] = core::array::from_fn(|_| rng.uniform());
+    let chi_reals: [f64; NColorSpinorReals] = core::array::from_fn(|_| rng.uniform());
     let chi = SiteSpinor::from_reals(&chi_reals);
     let scaled = |s: &SiteSpinor<f64>, z: Cplx<f64>| {
         SiteSpinor(core::array::from_fn(|a| {
@@ -215,8 +215,9 @@ fn test_wilson_vectors_stored_together_are_independent() {
         let column = |f: &Field<f64, Spinor>| {
             let mut one = Field::<f64, Spinor>::spinor(&lat, 1);
             for site in 0..lat.num_sites() {
-                one.site_mut(0, site)
-                    .copy_from_slice(&f.site(0, site)[r * SPINOR_REALS..(r + 1) * SPINOR_REALS]);
+                one.site_mut(0, site).copy_from_slice(
+                    &f.site(0, site)[r * NColorSpinorReals..(r + 1) * NColorSpinorReals],
+                );
             }
             one
         };

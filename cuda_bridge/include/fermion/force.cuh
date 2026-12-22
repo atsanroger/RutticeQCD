@@ -77,8 +77,8 @@ __global__ void hop_force_kernel(
             for (int i = 0; i < NColor; ++i)
                 #pragma unroll
                 for (int j = 0; j < NColor; ++j) {
-                    const size_t c = NLinkMatrix * mu + NComplex * (NColor * i + j);
-                    const size_t at = ((static_cast<size_t>(site) / WarpSize) * (NDim * NLinkMatrix) + c) * WarpSize + site % WarpSize;
+                    const size_t c = NLinkMatrixReals * mu + NComplex * (NColor * i + j);
+                    const size_t at = ((static_cast<size_t>(site) / WarpSize) * (NDim * NLinkMatrixReals) + c) * WarpSize + site % WarpSize;
                     d_m[at] = m_r[i][j];
                     d_m[at + WarpSize] = m_i[i][j];
                 }

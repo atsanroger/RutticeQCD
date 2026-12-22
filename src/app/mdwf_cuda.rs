@@ -23,6 +23,7 @@ use crate::backend::cuda_bridge::{
 };
 use crate::fermion::{FermionOp, PvRatio};
 use crate::field::park::{Park, Parked};
+use crate::kernel::NColorSpinorReals;
 use crate::solver::preconditioner::multigrid::{MdwfBackend, SetupStage};
 use crate::solver::SolveError;
 use crate::solver::{Chebyshev, Stop};
@@ -179,7 +180,7 @@ pub(super) fn run(
         (Some(mg), Some(m)) => {
             let kept = match &mg.setup.checkpoint {
                 Some(path) => {
-                    let mut like = H::with_shape(lat, 24, ls, 1, 1);
+                    let mut like = H::with_shape(lat, NColorSpinorReals, ls, 1, 1);
                     like.set_parity(Parity::Even);
                     let path = file.parent().map_or(path.clone(), |dir| dir.join(path));
                     Some(backend.vectors_from_host(&load(&path, &like, m.test_vectors)?, m)?)

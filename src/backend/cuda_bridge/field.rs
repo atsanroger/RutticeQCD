@@ -8,7 +8,7 @@ use crate::{ConvertFrom, EvenOddIndex, Half, Parity, Sites, Spinor, Vector, C64}
 /// `ls` spinors of a block of sites are one after the other.
 #[inline]
 fn at_fifth(c: usize, s_5th: usize, x: usize, ls: usize) -> usize {
-    (((x / W) * ls + s_5th) * SPINOR + c) * W + x % W
+    (((x / W) * ls + s_5th) * NColorSpinorReals + c) * W + x % W
 }
 
 /// The reals of a host buffer that the threads of a loop write, each its own (`upload`).
@@ -75,14 +75,14 @@ impl<T: DeviceReal> DeviceSpinor<T> {
             }
         };
         // The kernels index a vector with an int (field_layout.cuh).
-        let floats = padded(sites) * ls * SPINOR;
+        let floats = padded(sites) * ls * NColorSpinorReals;
         assert!(
             floats <= i32::MAX as usize,
             "one vector of {floats} reals ({sites} sites, Ls {ls}) is past the 2^31 the device \
              kernels index; split the lattice over more processes"
         );
         Ok(Self {
-            data: DeviceBuffer::zeros(vectors * padded(sites) * ls * SPINOR)?,
+            data: DeviceBuffer::zeros(vectors * padded(sites) * ls * NColorSpinorReals)?,
             lat: lat.clone(),
             ls,
             parity,
@@ -131,7 +131,13 @@ impl<T: DeviceReal> DeviceSpinor<T> {
             let x = place(h);
             // A site of the host field: its vectors one after the other, the `ls` spinors of
             // each together.
-            for (k, spinor) in psi.site(0, h).as_chunks::<SPINOR>().0.iter().enumerate() {
+            for (k, spinor) in psi
+                .site(0, h)
+                .as_chunks::<NColorSpinorReals>()
+                .0
+                .iter()
+                .enumerate()
+            {
                 let (v, s_5th) = (k / ls, k % ls);
                 for (c, value) in spinor.iter().enumerate() {
                     let i = v * one + at_fifth(c, s_5th, x, ls);
@@ -157,7 +163,7 @@ impl<T: DeviceReal> DeviceSpinor<T> {
         let (ls, one) = (self.ls, self.reals());
         for h in 0..psi.num_sites() {
             let x = place(h);
-            let site = psi.site_mut(0, h).as_chunks_mut::<SPINOR>().0;
+            let site = psi.site_mut(0, h).as_chunks_mut::<NColorSpinorReals>().0;
             for (k, spinor) in site.iter_mut().enumerate() {
                 let (v, s_5th) = (k / ls, k % ls);
                 for (c, value) in spinor.iter_mut().enumerate() {
@@ -176,7 +182,13 @@ impl<T: DeviceReal> DeviceSpinor<T> {
     /// The fields back on the host.
     pub fn to_host(&self) -> Result<Field<f64, Spinor>, CudaError> {
         assert!(self.parity.is_none(), "a field on one parity");
-        let mut psi = Field::<f64, Spinor>::with_shape(&self.lat, SPINOR, self.ls, self.vectors, 1);
+        let mut psi = Field::<f64, Spinor>::with_shape(
+            &self.lat,
+            NColorSpinorReals,
+            self.ls,
+            self.vectors,
+            1,
+        );
         self.download(&mut psi, |x| x)?;
         Ok(psi)
     }
@@ -197,8 +209,13 @@ impl<T: DeviceReal> DeviceSpinor<T> {
         index: &EvenOddIndex,
     ) -> Result<Field<f64, Spinor, Half>, CudaError> {
         let parity = self.parity.expect("a field on one parity");
-        let mut psi =
-            Field::<f64, Spinor, Half>::with_shape(&self.lat, SPINOR, self.ls, self.vectors, 1);
+        let mut psi = Field::<f64, Spinor, Half>::with_shape(
+            &self.lat,
+            NColorSpinorReals,
+            self.ls,
+            self.vectors,
+            1,
+        );
         psi.set_parity(parity);
         let (full, nx) = (index.full_sites(parity), self.lat.local[0]);
         self.download(&mut psi, |h| in_half(full[h] as usize, nx))?;
@@ -223,7 +240,7 @@ impl<T: DeviceReal> DeviceSpinor<T> {
     /// Reals of the lattice in one vector: 24 a spinor, the padding of the last block left out
     /// (what the work report counts).
     pub(super) fn lattice(&self) -> usize {
-        self.sites() * 24 * self.ls
+        self.sites() * NColorSpinorReals * self.ls
     }
 
     /// Reals of one vector on the device.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The counts of real elements have the names of `cuda_bridge/include/base/constant.h` in CUDA and
+  Rust alike: `NColorReals` (6), `NColorSpinorReals` (24), `NHalfColorSpinorReals` (12),
+  `NLinkMatrixReals` (18), `NCloverReals` (72), with `NSpinHalf` and `NComplex` (2).
 - `bridge_cuda_gauge_from_bridge_f32` and `_f64` convert the links of a Bridge++ `AField` on the
   device, in its lexical or even-odd layout, to the layout of the kernels with 2 or 3 rows.
   `cuda_bridge/README.md` has the layouts and the call. `cuda_bridge/tests/example_dslash.c` is a

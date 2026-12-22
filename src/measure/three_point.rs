@@ -12,7 +12,7 @@
 
 use super::{element, slice_sum, Propagator, NUM_SOURCES};
 use crate::gauge::link;
-use crate::kernel::{Cplx, Gamma, GammaRepre, NColor, NSpin, Unit, SPINOR_REALS};
+use crate::kernel::{Cplx, Gamma, GammaRepre, NColor, NColorSpinorReals, NSpin, Unit};
 use crate::{
     shift, Boundary, Direction, Field, Gauge, NDim, Spinor, Stencil, Storage, Vector, C64,
 };
@@ -76,7 +76,7 @@ pub fn sequential_source<G: GammaRepre, K: Sink>(
                 let from = c + NColor * g5.col[spin];
                 for k in 0..NUM_SOURCES {
                     let z = phase * g5.val[spin].times(g[from][k].conj());
-                    let at = k * SPINOR_REALS + 2 * (c + NColor * spin);
+                    let at = k * NColorSpinorReals + 2 * (c + NColor * spin);
                     out[at] = z.re;
                     out[at + 1] = z.im;
                 }

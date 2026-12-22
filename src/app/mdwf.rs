@@ -8,7 +8,7 @@ use super::params::{Backend, Params, PrecisionType, PreconditionerType, SolverTy
 use crate::fermion::{
     EoForm, FermionOp, Mdwf, MdwfLayout, PvEvenOdd, SingleEven, SingleOperator, Variant,
 };
-use crate::kernel::{Dirac, GammaRepre};
+use crate::kernel::{Dirac, GammaRepre, NColorSpinorReals};
 use crate::measure::{
     channel, meson_correlator, pion_correlator, point_source, CHANNELS, NUM_SOURCES,
 };
@@ -362,7 +362,7 @@ where
                 .ok_or("the lattice cannot be cut for the SIMD layout")?;
             let outer = (d, pv, form);
             let cycle = cycle_of(o.plain.both(), outer, smoother.both(), map, p, params);
-            let mut like = H::<L, f32>::with_shape(lat, 24, ls, 1, 1);
+            let mut like = H::<L, f32>::with_shape(lat, NColorSpinorReals, ls, 1, 1);
             like.set_parity(Parity::Even);
             (Preconditioner::None, Some(Convert::new(cycle, &like)))
         }
@@ -413,7 +413,7 @@ where
     let op_check = op_check_l.as_ref().unwrap_or(op_l);
     let (form, _) = params.form();
     let ls = fo.ls();
-    let mut like_l = H::<L>::with_shape(&lat, 24, ls, 1, 1);
+    let mut like_l = H::<L>::with_shape(&lat, NColorSpinorReals, ls, 1, 1);
     like_l.set_parity(Parity::Even);
     let index = op_l
         .even_odd_index()
@@ -447,7 +447,7 @@ where
             let kept = match &mg.setup.checkpoint {
                 Some(path) => {
                     let path = file.parent().map_or(path.clone(), |d| d.join(path));
-                    let mut like = H::with_shape(&lat, 24, ls, 1, 1);
+                    let mut like = H::with_shape(&lat, NColorSpinorReals, ls, 1, 1);
                     like.set_parity(Parity::Even);
                     Some(backend.vectors_from_host(&load(&path, &like, m.test_vectors)?, m)?)
                 }
@@ -967,25 +967,25 @@ where
     type Fifth = F<L>;
 
     fn random(&mut self, seed: u64) -> Result<F<L>, Box<dyn Error>> {
-        let mut b = F::with_shape(self.lat, 24, self.ls, 1, 1);
+        let mut b = F::with_shape(self.lat, NColorSpinorReals, self.ls, 1, 1);
         b.as_mut_slice()
             .copy_from_slice(random_spinor(self.lat, self.ls, seed).as_slice());
-        let mut b_l = F::<L>::with_shape(self.lat, 24, self.ls, 1, 1);
+        let mut b_l = F::<L>::with_shape(self.lat, NColorSpinorReals, self.ls, 1, 1);
         b_l.convert_from(&b);
         Ok(b_l)
     }
 
     fn source(&mut self, eta: &F) -> Result<F<L>, Box<dyn Error>> {
         let n = eta.num_vectors();
-        let mut eta_l = F::<L>::with_shape(self.lat, 24, 1, n, 1);
+        let mut eta_l = F::<L>::with_shape(self.lat, NColorSpinorReals, 1, n, 1);
         eta_l.convert_from(eta);
-        let mut b = F::<L>::with_shape(self.lat, 24, self.ls, n, 1);
+        let mut b = F::<L>::with_shape(self.lat, NColorSpinorReals, self.ls, n, 1);
         self.op.source_5d(&mut self.op.work(), &mut b, &eta_l);
         Ok(b)
     }
 
     fn project(&mut self, psi: &F<L>, eta: &F) -> Result<(F, F), Box<dyn Error>> {
-        let like = F::<L>::with_shape(self.lat, 24, 1, eta.num_vectors(), 1);
+        let like = F::<L>::with_shape(self.lat, NColorSpinorReals, 1, eta.num_vectors(), 1);
         let (mut q_l, mut m_l) = (like.zeros_like(), like);
         self.op.propagator_4d(&mut q_l, psi);
         self.op.midpoint_4d(&mut m_l, psi);
@@ -1051,9 +1051,9 @@ mod tests {
         let index = EvenOddIndex::new(&whole_lat);
         // Vectors on all sites, so that the parts of the processes can be cut out of them.
         let full = random_spinor(&whole_lat, ls * m, 77);
-        let mut like = H::with_shape(&whole_lat, 24, ls, 1, 1);
+        let mut like = H::with_shape(&whole_lat, NColorSpinorReals, ls, 1, 1);
         like.set_parity(Parity::Even);
-        let reals = 24 * ls;
+        let reals = NColorSpinorReals * ls;
         let mut bytes = Vec::new();
         for word in [0u64, m as u64, (index.num_half_sites() * m * reals) as u64] {
             bytes.extend(word.to_le_bytes());
@@ -1070,7 +1070,7 @@ mod tests {
         let one = load(&path, &like, keep).unwrap();
         for grid in [[1, 1, 1, 2], [2, 1, 2, 2], [2, 2, 2, 2]] {
             let worst = LocalComm::run(global, grid, |lat| {
-                let mut like = H::with_shape(&lat, 24, ls, 1, 1);
+                let mut like = H::with_shape(&lat, NColorSpinorReals, ls, 1, 1);
                 like.set_parity(Parity::Even);
                 let got = load(&path, &like, keep).unwrap();
                 // The same from the vectors on all sites: this process's part, its even sites.

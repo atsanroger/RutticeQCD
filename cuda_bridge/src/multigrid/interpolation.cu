@@ -44,7 +44,7 @@ namespace {
                          int n_coarse, int block_volume, int test_vectors, int vectors,
                          const bridge_cuda::FoldGeometry& g, cudaStream_t stream)
     {
-        const int dim = 2 * test_vectors, kept_reals = 12 * g.Ls;
+        const int dim = 2 * test_vectors, kept_reals = bridge_cuda::NHalfColorSpinorReals * g.Ls;
         const int chunks = (dim + MaxThreads - 1) / MaxThreads;
         const int chunk = chunks == 1 ? dim : ((dim + chunks - 1) / chunks + 1) / 2 * 2;
         const int sites_at_once = chunk < 128 ? 128 / chunk : 1;
@@ -82,7 +82,7 @@ namespace {
     {
         const size_t sites = static_cast<size_t>(g.even_odd != bridge_cuda::WholeLattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
         const int Ls = g.Ls;
-        const size_t tile = static_cast<size_t>(24) * Ls * bridge_cuda::WarpSize * sizeof(Float);
+        const size_t tile = static_cast<size_t>(bridge_cuda::NColorSpinorReals) * Ls * bridge_cuda::WarpSize * sizeof(Float);
         if (vectors == 1 && (6 * Ls) % bridge_cuda::FoldPerThread == 0 && tile <= 48 * 1024) {
             const int threads = bridge_cuda::WarpSize * (6 * Ls / bridge_cuda::FoldPerThread);
             const unsigned blocks = static_cast<unsigned>((sites + bridge_cuda::WarpSize - 1) / bridge_cuda::WarpSize);

@@ -29,7 +29,7 @@
 
 namespace bridge_cuda {
 
-constexpr int FifthColumns = NSpinorHalf * WarpSize;   // 384
+constexpr int FifthColumns = NHalfColorSpinorReals * WarpSize;   // 384
 constexpr int FifthStrips = FifthColumns / 8;
 
 // -------------------------------------------------------------------------
@@ -305,7 +305,7 @@ __host__ __device__ __forceinline__ size_t hop_gemm_shared(int Ls, int sites_in_
 {
     const int rows = 2 * Ls, eight_row_tiles = (rows + 7) / 8;
     const int m_stride = (sizeof(Float) == 8) ? (rows + 15) / 16 * 16 : (rows + 3) / 4 * 4;
-    const size_t tile = static_cast<size_t>(rows) * NSpinorHalf * sites_in_block * sizeof(Float);
+    const size_t tile = static_cast<size_t>(rows) * NHalfColorSpinorReals * sites_in_block * sizeof(Float);
     const size_t m = static_cast<size_t>(8 * eight_row_tiles * m_stride) * sizeof(Float);
     const bool site_list = (sizeof(Float) == 8 && ComputedSites != AllSites);
     return tile + m + (site_list ? sites_in_block * sizeof(int) : 0);
@@ -331,7 +331,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     // blockDim.x, as a constant when the launcher knows it (SitesInBlock), which turns the
     // index arithmetic of the tile and of the fields into immediates.
     const int sites_in_block = (SitesInBlock > 0) ? SitesInBlock : static_cast<int>(blockDim.x);
-    const int rows = 2 * Ls, width = NSpinorHalf * sites_in_block;
+    const int rows = 2 * Ls, width = NHalfColorSpinorReals * sites_in_block;
 
     // Reals in a row of M: 2 Ls padded to the 4 columns an mma takes.
     const int m_row_stride = (rows + 3) / 4 * 4;
@@ -388,8 +388,8 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         }
         // The upper two spin components are row 2 s, the lower two row 2 s + 1.
         #pragma unroll
-        for (int k = 0; k < NSpinor; ++k) {
-            const int row = 2 * s_5th + k / NSpinorHalf, column = (k % NSpinorHalf) * sites_in_block + site_in_block;
+        for (int k = 0; k < NColorSpinorReals; ++k) {
+            const int row = 2 * s_5th + k / NHalfColorSpinorReals, column = (k % NHalfColorSpinorReals) * sites_in_block + site_in_block;
             tile[row * width + (column ^ (8 * (row & 1)))] = (&site_out[0][0][0])[k];
         }
     }
@@ -404,7 +404,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     // Where real `comp` of the upper (row even) or lower (row odd) half of row `row` of site `at`
     // goes in the fields.
     auto in_field = [&](int row, int comp, int at) {
-        return aosoa_5d_idx(comp + NSpinorHalf * (row % 2), row / 2, Ls, at);
+        return aosoa_5d_idx(comp + NHalfColorSpinorReals * (row % 2), row / 2, Ls, at);
     };
 
     if constexpr (sizeof(Float) == 8) {
@@ -456,18 +456,18 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
     } else {
         // What the result is subtracted from, read before the product so that its latency
         // passes while the product is summed rather than after it.
-        Float from_upper[NSpinorHalf], from_lower[NSpinorHalf];
+        Float from_upper[NHalfColorSpinorReals], from_lower[NHalfColorSpinorReals];
         if (d_from != nullptr && has_site) {
             #pragma unroll
-            for (int comp = 0; comp < NSpinorHalf; ++comp) {
+            for (int comp = 0; comp < NHalfColorSpinorReals; ++comp) {
                 from_upper[comp] = d_from[in_field(2 * s_5th, comp, site)];
                 from_lower[comp] = d_from[in_field(2 * s_5th + 1, comp, site)];
             }
         }
 
-        Float upper[NSpinorHalf], lower[NSpinorHalf];
+        Float upper[NHalfColorSpinorReals], lower[NHalfColorSpinorReals];
         #pragma unroll
-        for (int comp = 0; comp < NSpinorHalf; ++comp) { upper[comp] = 0; lower[comp] = 0; }
+        for (int comp = 0; comp < NHalfColorSpinorReals; ++comp) { upper[comp] = 0; lower[comp] = 0; }
         for (int k = 0; k < rows; ++k) {
             const Float m_upper = m_shared[(2 * s_5th) * m_row_stride + k], m_lower = m_shared[(2 * s_5th + 1) * m_row_stride + k];
 
@@ -477,7 +477,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
             constexpr bool split_swizzle = (SitesInBlock > 0 && SitesInBlock % 16 == 0);
             const int x_row = split_swizzle ? k * width + (site_in_block ^ (8 * (k & 1))) : k * width;
             #pragma unroll
-            for (int comp = 0; comp < NSpinorHalf; ++comp) {
+            for (int comp = 0; comp < NHalfColorSpinorReals; ++comp) {
                 const Float x = split_swizzle
                     ? tile[x_row + comp * sites_in_block]
                     : tile[x_row + ((comp * sites_in_block + site_in_block) ^ (8 * (k & 1)))];
@@ -487,7 +487,7 @@ __global__ void __launch_bounds__(sizeof(Float) == 4 ? 256 : HopGemmThreadsDoubl
         }
         if (has_site) {
             #pragma unroll
-            for (int comp = 0; comp < NSpinorHalf; ++comp) {
+            for (int comp = 0; comp < NHalfColorSpinorReals; ++comp) {
                 const int upper_index = in_field(2 * s_5th, comp, site);
                 const int lower_index = in_field(2 * s_5th + 1, comp, site);
                 d_out[upper_index] = (d_from != nullptr) ? from_upper[comp] - upper[comp] : upper[comp];

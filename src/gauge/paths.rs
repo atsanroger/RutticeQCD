@@ -2,7 +2,7 @@
 //! sites on every side, corners included (an extended field), and walks along paths that multiply
 //! the links they meet.
 
-use crate::kernel::ColorMatrix;
+use crate::kernel::{ColorMatrix, NLinkMatrixReals};
 use crate::{opposite_face, Direction, Field, Gauge, NDim, Stencil};
 use rayon::prelude::*;
 
@@ -10,7 +10,7 @@ use rayon::prelude::*;
 /// (to x − μ̂, through U_μ(x − μ̂)†).
 pub(crate) type Step = (usize, bool);
 
-const LINK: usize = 18;
+const LINK: usize = NLinkMatrixReals;
 const SITE: usize = NDim * LINK;
 
 /// The links of a gauge field (or any field of one color matrix per site and direction) on

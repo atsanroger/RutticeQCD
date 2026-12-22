@@ -3,7 +3,7 @@ use super::levels::BlockMap;
 use super::{solve_shared, CoarseOperator, Levels, Transfer};
 use super::{Aggregation, Basis, CoarseOp, MultigridError, Sap, SignedMultilevel};
 use crate::fermion::{Bound, HopTerms, Variant};
-use crate::kernel::Number;
+use crate::kernel::{NColorSpinorReals, Number};
 use crate::solver::{BiCgStab, Fgmres, Solve, Solver, Stop};
 use crate::{Coarse, ConvertFrom, Field, Lattice, LinearFn, NDim, Spinor, Storage, Vector, C64};
 use std::cell::{Cell, Ref, RefCell};
@@ -739,7 +739,7 @@ pub fn random_vectors<T: Storage>(
     n: usize,
     seed: u64,
 ) -> Field<T, Spinor> {
-    let mut v = Field::<T, Spinor>::with_shape(lat, 24, ls, n, 1);
+    let mut v = Field::<T, Spinor>::with_shape(lat, NColorSpinorReals, ls, n, 1);
     let mut state = seed;
     for r in v.as_mut_slice() {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);

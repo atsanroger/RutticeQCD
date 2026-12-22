@@ -9,8 +9,8 @@
 use super::{Dagger, EvenOdd, FermionOp, GaugeError, HopTerms, Variant};
 use crate::kernel::{
     project, sink_spinor, transport, transport_half, ColorMatrix, Cplx, Dirac, GammaRepre,
-    HalfSpinor, Lane, LaneOf, LinkUse, NColor, NSpin, Number, Sign, Spinor as SiteSpinor,
-    HALF_SPINOR_REALS, SPINOR_REALS,
+    HalfSpinor, Lane, LaneOf, LinkUse, NColor, NColorReals, NColorSpinorReals,
+    NHalfColorSpinorReals, NLinkMatrixReals, NSpin, Number, Sign, Spinor as SiteSpinor,
 };
 use crate::{
     for_site_runs, for_sites, for_sites_as, for_sites_then, nontemporal_fence, use_nontemporal,

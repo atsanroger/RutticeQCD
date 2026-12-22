@@ -1,7 +1,7 @@
 //! Coulomb gauge fixing.
 
 use super::{link, shifted, BWD, FWD};
-use crate::kernel::{ColorMatrix, Cplx, NColor};
+use crate::kernel::{ColorMatrix, Cplx, NColor, NLinkMatrixReals};
 use crate::{for_sites, reduce_sites_dyn, Boundary, Field, Gauge, Lattice, NDim, Parity, Stencil};
 use std::fmt;
 use std::sync::Arc;
@@ -184,7 +184,7 @@ pub fn gauge_transform(u: &mut Field<f64, Gauge>, g: &Field<f64, Gauge>, st: &St
     for mu in 0..NDim {
         let g_up = shifted(g, st, mu, FWD);
         let u_ref = &*u;
-        for_sites(out.slab_mut(mu), 18, |x, o| {
+        for_sites(out.slab_mut(mu), NLinkMatrixReals, |x, o| {
             link(g, 0, x)
                 .mul(&link(u_ref, mu, x))
                 .mul(&link(&g_up, 0, x).adj())
@@ -196,7 +196,7 @@ pub fn gauge_transform(u: &mut Field<f64, Gauge>, g: &Field<f64, Gauge>, st: &St
 
 /// A field of one 3 × 3 matrix per site.
 fn matrix_field(lat: &Arc<Lattice>) -> Field<f64, Gauge> {
-    Field::<f64, Gauge>::with_shape(lat, 18, 1, 1, 1)
+    Field::<f64, Gauge>::with_shape(lat, NLinkMatrixReals, 1, 1, 1)
 }
 
 /// The transformation of one half-sweep: on sites of parity `p`, the overrelaxed g that
@@ -210,7 +210,7 @@ fn sweep_transformation(
 ) -> Field<f64, Gauge> {
     let back: [_; TIME] = core::array::from_fn(|i| shifted(u, st, i, BWD));
     let mut g = matrix_field(u.lattice());
-    for_sites(g.slab_mut(0), 18, |x, out| {
+    for_sites(g.slab_mut(0), NLinkMatrixReals, |x, out| {
         if parity[x] != p {
             ColorMatrix::<f64>::identity().write_reals(out);
             return;
@@ -299,7 +299,7 @@ fn random_transformation(
     round: u64,
 ) -> Field<f64, Gauge> {
     let mut g = matrix_field(lat);
-    for_sites(g.slab_mut(0), 18, |x, out| {
+    for_sites(g.slab_mut(0), NLinkMatrixReals, |x, out| {
         let gx = lat.global_coords(x);
         if violation[gx[TIME]] <= tolerance {
             ColorMatrix::<f64>::identity().write_reals(out);

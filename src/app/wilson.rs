@@ -463,7 +463,7 @@ where
     op.set_gauge(u)
         .map_err(|e| CliError::Operator { quark, source: e })?;
     let lat = b.lattice();
-    let mut rhs = Spinors::<Aosoa<W>>::with_shape(lat, SPINOR_REALS, 1, NUM_SOURCES, 1);
+    let mut rhs = Spinors::<Aosoa<W>>::with_shape(lat, NColorSpinorReals, 1, NUM_SOURCES, 1);
     rhs.convert_from(b);
     let index = op.even_odd_index().map(|index| &**index);
     let setup_failed = |e| CliError::Multigrid { quark, source: e };

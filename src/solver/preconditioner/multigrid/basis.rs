@@ -1,5 +1,7 @@
 use super::{Aggregation, MultigridError};
-use crate::kernel::{Cplx, Gamma, NColor, NSpin, Number, Real, SPINOR_REALS};
+use crate::kernel::{
+    Cplx, Gamma, NColor, NColorSpinorReals, NHalfColorSpinorReals, NSpin, Number, Real,
+};
 use crate::{
     for_sites, Coarse, EvenOddIndex, Field, Half, Sites, Spinor, Storage, Vector, C64, F16,
 };
@@ -50,7 +52,7 @@ fn widen<S: Storage, T: Storage>(x: S) -> T::Compute {
 }
 
 /// The largest `12 * ls` the prolongation keeps on the stack (Ls up to 64).
-const MAX_HALF_REALS: usize = 12 * 64;
+const MAX_HALF_REALS: usize = NHalfColorSpinorReals * 64;
 
 /// P between fine fields on the whole lattice and coarse fields, as the multigrid of the CPU
 /// takes it (`WilsonMultigrid`).
@@ -128,7 +130,13 @@ impl<T: Storage, S: Storage> Basis<T, S> {
     /// A zero field on the fine lattice of the shape the test vectors have (`ls` included),
     /// holding `num_vectors` vectors.
     pub(crate) fn fine_field(&self, num_vectors: usize) -> Field<T, Spinor> {
-        Field::with_shape(self.agg.fine_lattice(), 24, self.reals / 24, num_vectors, 1)
+        Field::with_shape(
+            self.agg.fine_lattice(),
+            NColorSpinorReals,
+            self.reals / NColorSpinorReals,
+            num_vectors,
+            1,
+        )
     }
 
     /// The reals of one vector at one site of the fine fields: 24 Ls.
@@ -284,18 +292,18 @@ impl<T: Storage, S: Storage> Basis<T, S> {
         let (n, reals, kept) = (self.n, self.reals, self.kept);
         // When folded: f_s ± g f_(Ls−1−s) for s < Ls/2, one for either chirality.
         if let Some(g) = &self.fold {
-            let ls = reals / SPINOR_REALS;
-            let mut gf = [T::Compute::ZERO; SPINOR_REALS];
-            let mut far = [T::Compute::ZERO; SPINOR_REALS];
+            let ls = reals / NColorSpinorReals;
+            let mut gf = [T::Compute::ZERO; NColorSpinorReals];
+            let mut far = [T::Compute::ZERO; NColorSpinorReals];
             for s_5th in 0..ls / 2 {
-                let mirror = (ls - 1 - s_5th) * SPINOR_REALS;
-                for (d, v) in far.iter_mut().zip(&f[mirror..mirror + SPINOR_REALS]) {
+                let mirror = (ls - 1 - s_5th) * NColorSpinorReals;
+                for (d, v) in far.iter_mut().zip(&f[mirror..mirror + NColorSpinorReals]) {
                     *d = v.load();
                 }
                 spin_apply(g, &far, &mut gf);
-                let near = &f[s_5th * SPINOR_REALS..(s_5th + 1) * SPINOR_REALS];
+                let near = &f[s_5th * NColorSpinorReals..(s_5th + 1) * NColorSpinorReals];
                 for (k, (v, w)) in near.iter().zip(&gf).enumerate() {
-                    let at = s_5th * SPINOR_REALS + k;
+                    let at = s_5th * NColorSpinorReals + k;
                     folded[0][at] = v.load() + *w;
                     folded[1][at] = v.load() - *w;
                 }
@@ -408,23 +416,23 @@ impl<T: Storage, S: Storage> Basis<T, S> {
                 }
             }
             Some(g) => {
-                let ls = reals / SPINOR_REALS;
+                let ls = reals / NColorSpinorReals;
                 let (plus, minus) = acc_store[..2 * half].split_at(half);
-                let per_slice = SPINOR_REALS / 2;
+                let per_slice = NColorSpinorReals / 2;
                 for s_5th in 0..ls / 2 {
-                    let mut diff = [T::Compute::ZERO; SPINOR_REALS];
+                    let mut diff = [T::Compute::ZERO; NColorSpinorReals];
                     for d in 0..per_slice {
                         let (p, m) = (plus[s_5th * per_slice + d], minus[s_5th * per_slice + d]);
-                        let at = s_5th * SPINOR_REALS + 2 * d;
+                        let at = s_5th * NColorSpinorReals + 2 * d;
                         store(&mut out[at..at + 2], p + m);
                         let q = p - m;
                         diff[2 * d] = q.re;
                         diff[2 * d + 1] = q.im;
                     }
-                    let mut mirrored = [T::Compute::ZERO; SPINOR_REALS];
+                    let mut mirrored = [T::Compute::ZERO; NColorSpinorReals];
                     spin_apply(g, &diff, &mut mirrored);
-                    let at = (ls - 1 - s_5th) * SPINOR_REALS;
-                    for (o, v) in out[at..at + SPINOR_REALS].iter_mut().zip(&mirrored) {
+                    let at = (ls - 1 - s_5th) * NColorSpinorReals;
+                    for (o, v) in out[at..at + NColorSpinorReals].iter_mut().zip(&mirrored) {
                         *o = T::store(*v);
                     }
                 }
@@ -497,9 +505,9 @@ impl<T: Storage, S: Storage> BasisBuilder<T, S> {
             self.reals = reals;
             self.kept = match self.fold {
                 Some(_) => {
-                    let ls = reals / SPINOR_REALS;
+                    let ls = reals / NColorSpinorReals;
                     assert!(
-                        ls * SPINOR_REALS == reals && ls.is_multiple_of(2),
+                        ls * NColorSpinorReals == reals && ls.is_multiple_of(2),
                         "folding needs spinors with an even fifth dimension"
                     );
                     reals / 2
@@ -523,16 +531,16 @@ impl<T: Storage, S: Storage> BasisBuilder<T, S> {
                         S::store(Number::from_f64(0.5 * scale * (value(v) + sign * value(g))));
                 }
                 if let Some(gamma) = &self.fold {
-                    let ls = reals / SPINOR_REALS;
+                    let ls = reals / NColorSpinorReals;
                     for s_5th in 0..ls / 2 {
-                        let part = |slice: usize| -> [f64; SPINOR_REALS] {
-                            let at = slice * SPINOR_REALS;
+                        let part = |slice: usize| -> [f64; NColorSpinorReals] {
+                            let at = slice * NColorSpinorReals;
                             core::array::from_fn(|k| {
                                 0.5 * (value(&xs[at + k]) + sign * value(&gs[at + k]))
                             })
                         };
                         let (near, far) = (part(s_5th), part(ls - 1 - s_5th));
-                        let mut mirrored = [0.0; SPINOR_REALS];
+                        let mut mirrored = [0.0; NColorSpinorReals];
                         spin_apply(gamma, &near, &mut mirrored);
                         for (m, f) in mirrored.iter().zip(&far) {
                             deviation = deviation.max((sign * m - f).abs());

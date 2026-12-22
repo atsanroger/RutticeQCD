@@ -8,7 +8,7 @@ use super::mdwf_even_odd::{coarse_field, CoarseKrylov, PvEoBasis, PvEoParams, Sh
 use super::mdwf_vectors::random_even;
 use super::{CoarseOp, LevelBootstrap, MultigridError, SignedMultilevel};
 use crate::fermion::{EoForm, FermionOp, Mdwf, MdwfLayout, PvEvenOdd};
-use crate::kernel::{Dirac, GammaRepre, LaneOf};
+use crate::kernel::{Dirac, GammaRepre, LaneOf, NColorSpinorReals};
 use crate::solver::{largest_magnitude, Chebyshev};
 use crate::{
     Aos, Aosoa, Coarse, EvenOddIndex, Field, Half, Lattice, LinearFn, Parity, ParityBlocks, Spinor,
@@ -154,8 +154,13 @@ impl<G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> Corrects<HalfFie
         let [mut r_s, mut e_s] = match self.sites.take() {
             Some(f) if f[0].num_vectors() == r.num_vectors() => f,
             _ => {
-                let mut f =
-                    HalfField::<Aos, F>::with_shape(&self.lat, 24, r.ls(), r.num_vectors(), 1);
+                let mut f = HalfField::<Aos, F>::with_shape(
+                    &self.lat,
+                    NColorSpinorReals,
+                    r.ls(),
+                    r.num_vectors(),
+                    1,
+                );
                 f.set_parity(Parity::Even);
                 [f.zeros_like(), f]
             }
@@ -432,7 +437,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
             Some(hi) => hi,
             None => {
                 let start_sites = random_even::<F>(&lat, &index, ls, 1, params.seed);
-                let mut like_l = HalfField::<L, F>::with_shape(&lat, 24, ls, 1, 1);
+                let mut like_l = HalfField::<L, F>::with_shape(&lat, NColorSpinorReals, ls, 1, 1);
                 like_l.set_parity(Parity::Even);
                 let mut start = like_l.zeros_like();
                 L::from_sites(map, &mut start, &start_sites);
@@ -480,7 +485,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
             .clone();
         let lat = basis.aggregation().fine_lattice().clone();
         let ls = op.params().ls;
-        let mut like = HalfField::<Aos, F>::with_shape(&lat, 24, ls, 1, 1);
+        let mut like = HalfField::<Aos, F>::with_shape(&lat, NColorSpinorReals, ls, 1, 1);
         like.set_parity(Parity::Even);
         let mut correction = Correction::new(
             (op, pv),
@@ -522,7 +527,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
             .use_middle(&parts.middles)
             .expect("the coarse matrix M_c on the CPU");
         let hi = parts.hi;
-        let mut like_l = HalfField::<L, F>::with_shape(&lat, 24, ls, 1, 1);
+        let mut like_l = HalfField::<L, F>::with_shape(&lat, NColorSpinorReals, ls, 1, 1);
         like_l.set_parity(Parity::Even);
         let smoother = Chebyshev::new(
             SharedOperator::new(PvEvenOdd::new(op_l, pv_l, form, &like_l)),

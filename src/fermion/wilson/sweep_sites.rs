@@ -237,7 +237,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         }
         let copies = inp.copies();
         let exchange = work.exchange(geo.id, copies, &self.lat, || {
-            geo.stencil.exchange_spec(copies * HALF_SPINOR_REALS)
+            geo.stencil.exchange_spec(copies * NHalfColorSpinorReals)
         });
         for mu in 0..NDim {
             for send in [Direction::Forward, Direction::Backward] {
@@ -257,14 +257,14 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
                     None
                 };
                 let buffer = exchange.send_buffer(Stencil::neighbor(mu, send));
-                let (len, work) = (copies * HALF_SPINOR_REALS, copies * SPINOR_REALS);
+                let (len, work) = (copies * NHalfColorSpinorReals, copies * NColorSpinorReals);
                 for_sites_as(buffer, len, work, |k, o| {
                     let site = sites[k] as usize;
                     let link = match send {
                         Direction::Forward => Some(self.link::<R>(mu, geo.inp_site(site))),
                         Direction::Backward => None,
                     };
-                    let o = o.as_chunks_mut::<HALF_SPINOR_REALS>().0;
+                    let o = o.as_chunks_mut::<NHalfColorSpinorReals>().0;
                     for (r, o) in o.iter_mut().enumerate() {
                         let psi = Self::input(inp, site, r, pre);
                         let h = match link {
@@ -294,7 +294,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         let all = inp.site(0, site);
         pre.spinor::<T::Compute, G>(r, |k| {
             load_spinor::<T>(stored_spinor(
-                &all[k * SPINOR_REALS..(k + 1) * SPINOR_REALS],
+                &all[k * NColorSpinorReals..(k + 1) * NColorSpinorReals],
             ))
         })
     }
@@ -336,12 +336,12 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         assert_eq!(out.as_slice().len(), inp.as_slice().len());
         let copies = inp.copies();
         super::sweep::count_site_block::<T, D>(out.num_sites(), copies);
-        for_sites(out.slab_mut(0), copies * SPINOR_REALS, |x, o| {
+        for_sites(out.slab_mut(0), copies * NColorSpinorReals, |x, o| {
             let site = full_site(x);
-            let o = o.as_chunks_mut::<SPINOR_REALS>().0;
+            let o = o.as_chunks_mut::<NColorSpinorReals>().0;
             for (o, s) in o
                 .iter_mut()
-                .zip(inp.site(0, x).as_chunks::<SPINOR_REALS>().0)
+                .zip(inp.site(0, x).as_chunks::<NColorSpinorReals>().0)
             {
                 let phi = load_spinor::<T>(s);
                 let result = if inverse {
@@ -404,9 +404,9 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         let copies = inp.copies();
         let exchange = self.start_exchange::<R, SI>(work, geo, inp, pre, None);
         let fixed = self.fixed::<R>();
-        let spinors: &[[T; SPINOR_REALS]] = inp.slab(0).as_chunks().0;
+        let spinors: &[[T; NColorSpinorReals]] = inp.slab(0).as_chunks().0;
         let (fwd, bwd) = (Direction::Forward, Direction::Backward);
-        let (out, site_len) = (out.slab_mut(0), copies * SPINOR_REALS);
+        let (out, site_len) = (out.slab_mut(0), copies * NColorSpinorReals);
         // A large output is written past the cache: spinor by spinor, or with something to
         // do to a site afterwards, the whole site from a buffer once that is done (if it
         // fits; otherwise it is written and read back in place).
@@ -434,7 +434,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
                     None => &mut *o,
                 };
                 for (r, o) in values
-                    .as_chunks_mut::<SPINOR_REALS>()
+                    .as_chunks_mut::<NColorSpinorReals>()
                     .0
                     .iter_mut()
                     .enumerate()
@@ -463,7 +463,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
                         result = G::GAMMA5.apply(&result);
                     }
                     if nontemporal {
-                        let mut stored = [T::default(); SPINOR_REALS];
+                        let mut stored = [T::default(); NColorSpinorReals];
                         store_spinor::<T>(&result, &mut stored);
                         T::store_nontemporal(o, &stored);
                     } else {
@@ -533,14 +533,19 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         let received =
             self.exchange::<R, crate::Lexical>(work, geo, inp, Pre::Plain, Some((mu, dir)));
         let fixed = self.fixed::<R>();
-        let spinors: &[[T; SPINOR_REALS]] = inp.slab(0).as_chunks().0;
+        let spinors: &[[T; NColorSpinorReals]] = inp.slab(0).as_chunks().0;
         let face = received[Stencil::neighbor(mu, dir)];
-        for_sites(out.slab_mut(0), copies * SPINOR_REALS, |x, o| {
+        for_sites(out.slab_mut(0), copies * NColorSpinorReals, |x, o| {
             if keep.is_some_and(|keep| !keep(x)) {
                 return;
             }
             let hop = Self::resolve(geo, &fixed, x, mu, dir);
-            for (r, o) in o.as_chunks_mut::<SPINOR_REALS>().0.iter_mut().enumerate() {
+            for (r, o) in o
+                .as_chunks_mut::<NColorSpinorReals>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
                 let input = Input {
                     spinors,
                     r,

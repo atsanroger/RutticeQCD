@@ -31,7 +31,7 @@ use crate::fermion::{
 };
 use crate::gauge::{fix_coulomb, plaquette, GaugeFixError};
 use crate::io::{Binary, BridgeText, GaugeFile, Ildg, IoError, Nersc, Scidac};
-use crate::kernel::{Dirac, Gamma, GammaRepre, LaneOf, SPINOR_REALS};
+use crate::kernel::{Dirac, Gamma, GammaRepre, LaneOf, NColorSpinorReals};
 use crate::measure::{
     channel, conserved_charge, current_insertion, exponential_source, meson_correlator,
     meson_correlator_with_momentum, point_source, proton_correlator, sequential_source, Flavor,

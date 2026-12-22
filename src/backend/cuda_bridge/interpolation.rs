@@ -147,7 +147,7 @@ impl DeviceBasis {
         };
         Self::with(
             basis.aggregation(),
-            basis.fine_reals() / SPINOR,
+            basis.fine_reals() / NColorSpinorReals,
             basis.num_test_vectors(),
             g,
             stored,
@@ -159,11 +159,11 @@ impl DeviceBasis {
     /// [[0, 1], [1, 0]]), the 12 reals of spins 0 and 1, in single precision. That the others
     /// follow is checked.
     fn four_d<T: Storage, S: Storage>(basis: &Basis<T, S>) -> Result<Self, CudaError> {
-        assert_eq!(basis.fine_reals(), SPINOR, "one spinor a site");
-        let (data, half) = (basis.stored(), SPINOR / 2);
+        assert_eq!(basis.fine_reals(), NColorSpinorReals, "one spinor a site");
+        let (data, half) = (basis.stored(), NColorSpinorReals / 2);
         let mut kept = Vec::with_capacity(data.len() / 2);
         let mut defect = 0.0f64;
-        for (k, v) in data.as_chunks::<SPINOR>().0.iter().enumerate() {
+        for (k, v) in data.as_chunks::<NColorSpinorReals>().0.iter().enumerate() {
             // [fine site][vector][chirality]: chirality + first, − second.
             let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
             for e in 0..half {

@@ -153,7 +153,7 @@ __global__ void fold_restrict_kernel(
         const int k = index % dim;
         const int chirality_part = k / test_vectors;
         const int i = k % test_vectors;
-        const int Ls = g.Ls, kept_reals = 12 * Ls;
+        const int Ls = g.Ls, kept_reals = NHalfColorSpinorReals * Ls;
         const bool half_lattice = (g.even_odd != WholeLattice);
         const int sites = fold_fine_sites(g);
         const int first = blockIdx.y * FoldVectors;
@@ -186,8 +186,8 @@ __global__ void fold_restrict_kernel(
             // The kept numbers in order: s, spin, color (Ls = 1: the spins 0 and 1 of s = 0,
             // whose mirrors col[a] are 2 and 3 of the same s; see the top of the file).
             for (int e = 0; e < kept_reals; e += NComplex) {
-                const int s_5th = e / NSpinor, spin = (e % NSpinor) / (NComplex * NColor);
-                const int color = (e % NSpinor) / NComplex % NColor;
+                const int s_5th = e / NColorSpinorReals, spin = (e % NColorSpinorReals) / (NComplex * NColor);
+                const int color = (e % NColorSpinorReals) / NComplex % NColor;
                 const Float sign = chirality * fold_pick(g.sign, spin);
                 const Float br = from_stored(b[e]), bi = from_stored(b[e + 1]);
                 const int near_r = aosoa_5d_spinor_idx(color, spin, 0, s_5th, Ls, at);
@@ -272,7 +272,7 @@ __global__ void fold_restrict_tiled_kernel(
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     const int dim = 2 * test_vectors;
     const int Ls = g.Ls;
-    const int kept_reals = 12 * Ls;
+    const int kept_reals = NHalfColorSpinorReals * Ls;
 
     // Without Chunked the chunk is all dim rows, known to the compiler as such.
     const int chunk = Chunked ? chunk_rows : dim;
@@ -374,8 +374,8 @@ __global__ void fold_restrict_tiled_kernel(
             const int s_slot = w / (count * kept_reals), rest = w % (count * kept_reals);
             const int v = rest / kept_reals, e = rest % kept_reals;
             const int at = active_at[a0 + s_slot];
-            const int s_5th = e / 24;
-            const int q = (e % 24) / 2;
+            const int s_5th = e / NColorSpinorReals;
+            const int q = (e % NColorSpinorReals) / NComplex;
             const int ri = e % 2;
             const int spin = q / NColor;
             const int color = q % NColor;
@@ -450,7 +450,7 @@ __global__ void fold_prolong_kernel(
 {
     const int dim = 2 * test_vectors;
     const int Ls = g.Ls;
-    const int kept_reals = 12 * Ls;
+    const int kept_reals = NHalfColorSpinorReals * Ls;
     const int entries = 6 * Ls;
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
@@ -491,8 +491,8 @@ __global__ void fold_prolong_kernel(
                 }
             }
         }
-        const int s_5th = e / 12;
-        const int spin = (e % 12) / NColor;
+        const int s_5th = e / (NColor * NSpin);
+        const int spin = (e % (NColor * NSpin)) / NColor;
         const int color = e % NColor;
 
         // The mirror: gamma_5 (a_+ - a_-), whose row `to` takes this spin.
@@ -538,7 +538,7 @@ __global__ void fold_prolong_tiled_kernel(
     Float* tile = reinterpret_cast<Float*>(dynamic_shmem);
     const int dim = 2 * test_vectors;
     const int Ls = g.Ls;
-    const int kept_reals = 12 * Ls;
+    const int kept_reals = NHalfColorSpinorReals * Ls;
     const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = (half_lattice ? g.nx / 2 : g.nx) * g.ny * g.nz * g.nt;
     // The threads of a site next to each other, so that a warp reads P of a few sites, each as
@@ -589,8 +589,8 @@ __global__ void fold_prolong_tiled_kernel(
     #pragma unroll
     for (int j = 0; j < FoldPerThread; ++j) {
         const int e = e0 + j;
-        const int s_5th = e / 12;
-        const int spin = (e % 12) / NColor;
+        const int s_5th = e / (NColor * NSpin);
+        const int spin = (e % (NColor * NSpin)) / NColor;
         const int color = e % NColor;
         int to = 0;
         #pragma unroll
@@ -629,13 +629,13 @@ __global__ void fold_fill_kernel(
     FoldGeometry g)
 {
     const int Ls = g.Ls;
-    const int kept_reals = 12 * Ls;
+    const int kept_reals = NHalfColorSpinorReals * Ls;
     const int entries = 6 * Ls;
     const int sites = g.nx * g.ny * g.nz * g.nt;
     for (const size_t index : GridStride(static_cast<size_t>(sites) * entries)) {
         const int x = index / entries, e = index % entries;
-        const int s_5th = e / 12;
-        const int spin = (e % 12) / NColor;
+        const int s_5th = e / (NColor * NSpin);
+        const int spin = (e % (NColor * NSpin)) / NColor;
         const int color = e % NColor;
         const Float* fine = d_fine + blockIdx.y * floats_per_vector(sites, Ls);
         #pragma unroll

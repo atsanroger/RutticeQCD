@@ -6,7 +6,7 @@ use super::{traceless_antihermitian, Chrono, LinkField, Links, MdAction, Mseries
 use super::{MultigridSetup, NormalSolver, Preconditioner};
 use crate::fermion::{Bound, FermionOp, HopTerms, Variant};
 use crate::gauge::{link, GaugeSmearing};
-use crate::kernel::{ColorMatrix, Cplx, NColor, NSpin};
+use crate::kernel::{ColorMatrix, Cplx, NColor, NColorSpinorReals, NLinkMatrixReals, NSpin};
 use crate::solver::{SolveError, SolveInfo, Stop};
 use crate::{for_sites, Field, Gauge, Lattice, LinearFn, NDim, Normal, Spinor, Vector, C64};
 use std::rc::Rc;
@@ -19,11 +19,16 @@ pub(super) type Psi = Field<f64, Spinor>;
 /// several spinors per site (a fifth dimension), summed over them too.
 fn add_outer(m: &mut [f64], a: &Psi, b: &Psi, k: f64) {
     let (sa, sb) = (a.slab(0), b.slab(0));
-    let per = sa.len() / (m.len() / 18);
-    for_sites(m, 18, |x, out| {
+    let per = sa.len() / (m.len() / NLinkMatrixReals);
+    for_sites(m, NLinkMatrixReals, |x, out| {
         let (va, vb) = (&sa[per * x..per * (x + 1)], &sb[per * x..per * (x + 1)]);
         let mut acc = ColorMatrix::from_reals(out);
-        for (va, vb) in va.as_chunks::<24>().0.iter().zip(vb.as_chunks::<24>().0) {
+        for (va, vb) in va
+            .as_chunks::<NColorSpinorReals>()
+            .0
+            .iter()
+            .zip(vb.as_chunks::<NColorSpinorReals>().0)
+        {
             for spin in 0..NSpin {
                 for i in 0..NColor {
                     let ai =
@@ -61,7 +66,7 @@ pub(crate) fn kernel_derivative<O: HopTerms<Psi> + ?Sized>(
     eta: &Psi,
 ) -> Field<f64, Gauge> {
     let lat = eta.lattice();
-    let ls = eta.slab(0).len() / (24 * lat.num_sites());
+    let ls = eta.slab(0).len() / (NColorSpinorReals * lat.num_sites());
     super::count::hop_force(lat.num_sites(), ls);
     // One formula on both backends: γ5 and the neighbor terms here count nothing of their own.
     crate::meter::uncounted(|| {
@@ -123,29 +128,36 @@ impl CloverInsertion {
         let (sz, se) = (zeta.slab(0), eta.slab(0));
         for (plane, &(mu, nu)) in PLANES.iter().enumerate() {
             let g = Dirac::GAMMA[mu].mul(&Dirac::GAMMA[nu]);
-            for_sites(self.b[plane / NDim].slab_mut(plane % NDim), 18, |x, out| {
-                let (z, e) = (&sz[24 * x..24 * (x + 1)], &se[24 * x..24 * (x + 1)]);
-                let mut a = ColorMatrix::zero();
-                for spin in 0..NSpin {
-                    let t = g.col[spin];
-                    for i in 0..NColor {
-                        let gi = g.val[spin].times(Cplx::new(
-                            e[2 * (i + NColor * t)],
-                            e[2 * (i + NColor * t) + 1],
-                        ));
-                        for j in 0..NColor {
-                            let zj = Cplx::new(
-                                z[2 * (j + NColor * spin)],
-                                -z[2 * (j + NColor * spin) + 1],
-                            );
-                            a.0[i][j] += gi * zj;
+            for_sites(
+                self.b[plane / NDim].slab_mut(plane % NDim),
+                NLinkMatrixReals,
+                |x, out| {
+                    let (z, e) = (
+                        &sz[NColorSpinorReals * x..NColorSpinorReals * (x + 1)],
+                        &se[NColorSpinorReals * x..NColorSpinorReals * (x + 1)],
+                    );
+                    let mut a = ColorMatrix::zero();
+                    for spin in 0..NSpin {
+                        let t = g.col[spin];
+                        for i in 0..NColor {
+                            let gi = g.val[spin].times(Cplx::new(
+                                e[2 * (i + NColor * t)],
+                                e[2 * (i + NColor * t) + 1],
+                            ));
+                            for j in 0..NColor {
+                                let zj = Cplx::new(
+                                    z[2 * (j + NColor * spin)],
+                                    -z[2 * (j + NColor * spin) + 1],
+                                );
+                                a.0[i][j] += gi * zj;
+                            }
                         }
                     }
-                }
-                ColorMatrix::from_reals(out)
-                    .add(&a.sub(&a.adj()).scale(kappa_csw / 4.0))
-                    .write_reals(out);
-            });
+                    ColorMatrix::from_reals(out)
+                        .add(&a.sub(&a.adj()).scale(kappa_csw / 4.0))
+                        .write_reals(out);
+                },
+            );
         }
     }
 
@@ -177,7 +189,7 @@ fn clover_leaves(u: &Field<f64, Gauge>, b: &[Field<f64, Gauge>; 2]) -> Field<f64
     };
     let mut m = Field::<f64, Gauge>::gauge(lat);
     for rho in 0..NDim {
-        for_sites(m.slab_mut(rho), 18, |y, out| {
+        for_sites(m.slab_mut(rho), NLinkMatrixReals, |y, out| {
             let e = eu.at(y);
             let mut acc = ColorMatrix::zero();
             for (plane, &(mu, nu)) in PLANES.iter().enumerate() {
@@ -341,7 +353,7 @@ impl<G: crate::kernel::GammaRepre> ForceOp for crate::fermion::Mdwf<f64, G> {
         unreachable!("domain-wall fermions have no clover term")
     }
     fn new_field(&self, lat: &Arc<Lattice>) -> Psi {
-        Field::with_shape(lat, 24, self.params().ls, 1, 1)
+        Field::with_shape(lat, NColorSpinorReals, self.params().ls, 1, 1)
     }
     fn draw(&self, xi: &mut Psi, rng: &mut Mseries) {
         draw(xi, rng);
@@ -388,9 +400,10 @@ pub(super) fn full_derivative<O: ForceOp>(
 /// field with the spinors of a site's fifth dimension in its outer index.
 pub(super) fn draw(xi: &mut Psi, rng: &mut Mseries) {
     let lat = xi.lattice().clone();
-    let ls = xi.slab(0).len() / (24 * lat.num_sites());
-    rng.gauss_lex_global(&lat, 24, ls, |s_5th, x, h| {
-        xi.site_mut(0, x)[24 * s_5th..24 * (s_5th + 1)].copy_from_slice(h);
+    let ls = xi.slab(0).len() / (NColorSpinorReals * lat.num_sites());
+    rng.gauss_lex_global(&lat, NColorSpinorReals, ls, |s_5th, x, h| {
+        xi.site_mut(0, x)[NColorSpinorReals * s_5th..NColorSpinorReals * (s_5th + 1)]
+            .copy_from_slice(h);
     });
 }
 
@@ -399,7 +412,7 @@ pub(crate) fn force_from(m: &Field<f64, Gauge>) -> Field<f64, Gauge> {
     crate::gauge::count::projections(m.num_sites());
     let mut f = Field::<f64, Gauge>::gauge(m.lattice());
     for mu in 0..NDim {
-        for_sites(f.slab_mut(mu), 18, |x, out| {
+        for_sites(f.slab_mut(mu), NLinkMatrixReals, |x, out| {
             traceless_antihermitian(&link(m, mu, x)).write_reals(out);
         });
     }
@@ -424,14 +437,14 @@ pub fn smeared_force(
     // Σ' = V† M.
     let mut sigma = Field::<f64, Gauge>::gauge(lat);
     for mu in 0..NDim {
-        for_sites(sigma.slab_mut(mu), 18, |x, out| {
+        for_sites(sigma.slab_mut(mu), NLinkMatrixReals, |x, out| {
             link(v, mu, x).adj().mul(&link(m_v, mu, x)).write_reals(out);
         });
     }
     let sigma = smearing.chain(sigma, u, levels);
     let mut m = Field::<f64, Gauge>::gauge(lat);
     for mu in 0..NDim {
-        for_sites(m.slab_mut(mu), 18, |x, out| {
+        for_sites(m.slab_mut(mu), NLinkMatrixReals, |x, out| {
             link(u, mu, x).mul(&link(&sigma, mu, x)).write_reals(out);
         });
     }

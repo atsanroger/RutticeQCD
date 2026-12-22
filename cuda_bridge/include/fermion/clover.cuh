@@ -26,10 +26,10 @@ __device__ __forceinline__ void hermitian6_mul(
     int which, int site,
     const Float x[NCloverBlockRows][NComplex])
 {
-    const int base = (NClover / 2) * which;
+    const int base = (NCloverReals / 2) * which;
     #pragma unroll
     for (int r = 0; r < NCloverBlockRows; ++r) {
-        const Float d = d_clover[aosoa_idx(base + r, site, NClover)];
+        const Float d = d_clover[aosoa_idx(base + r, site, NCloverReals)];
         y[r][0] = mul_rn(d, x[r][0]);
         y[r][1] = mul_rn(d, x[r][1]);
     }
@@ -38,8 +38,8 @@ __device__ __forceinline__ void hermitian6_mul(
     for (int r = 0; r < NCloverBlockRows; ++r) {
         #pragma unroll
         for (int c = r + 1; c < NCloverBlockRows; ++c) {
-            const Float zr = d_clover[aosoa_idx(base + k, site, NClover)];
-            const Float zi = d_clover[aosoa_idx(base + k + 1, site, NClover)];
+            const Float zr = d_clover[aosoa_idx(base + k, site, NCloverReals)];
+            const Float zi = d_clover[aosoa_idx(base + k + 1, site, NCloverReals)];
             // y_r += z x_c,  y_c += conj(z) x_r, fused in a fixed order (su3.cuh, mul_rn)
             c_macc(y[r][0], y[r][1], zr, zi, x[c][0], x[c][1]);
             c_conj_macc(y[c][0], y[c][1], zr, zi, x[r][0], x[r][1]);

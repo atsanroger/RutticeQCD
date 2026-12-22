@@ -13,6 +13,7 @@ use super::{
     DeviceSpinor, Stashed,
 };
 use crate::fermion::{EoForm, PvRatio, SplitParity};
+use crate::kernel::NColorSpinorReals;
 use crate::solver::preconditioner::multigrid::{
     bootstrap_rounds, low_modes, lowest_ritz_pair, random_even, Aggregation, BasisKind,
     BootstrapParams, LevelLists, LowModeParams, PvEoParams, TwoGrid, Waiting,
@@ -90,7 +91,7 @@ pub fn top_of<T: DeviceReal, A: LinearFn<DeviceSpinor<T>>>(
     steps: usize,
 ) -> Result<f64, CudaError> {
     let ls = even.ls();
-    let mut host = Field::<f64, Spinor>::with_shape(lat, 24, ls, 1, 1);
+    let mut host = Field::<f64, Spinor>::with_shape(lat, NColorSpinorReals, ls, 1, 1);
     host.as_mut_slice()
         .copy_from_slice(random_spinor(lat, ls, seed).as_slice());
     let mut start = even.zeros_with(1);

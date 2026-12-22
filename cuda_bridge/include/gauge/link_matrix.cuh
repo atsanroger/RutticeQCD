@@ -31,7 +31,7 @@ namespace bridge_cuda {
 namespace gauge {
 
 __host__ __device__ __forceinline__ size_t link_at(int c, size_t x) {
-    return ((x / WarpSize) * (NDim * NLinkMatrix) + c) * WarpSize + x % WarpSize;
+    return ((x / WarpSize) * (NDim * NLinkMatrixReals) + c) * WarpSize + x % WarpSize;
 }
 
 struct GaugeLinkGeometry {
@@ -114,8 +114,8 @@ __device__ __forceinline__ LinkMatrix load(const double* f, int mu, size_t x) {
     for (int i = 0; i < NColor; ++i)
         #pragma unroll
         for (int j = 0; j < NColor; ++j) {
-            m.re[i][j] = f[link_at(NLinkMatrix * mu + NComplex * (NColor * i + j), x)];
-            m.im[i][j] = f[link_at(NLinkMatrix * mu + NComplex * (NColor * i + j) + 1, x)];
+            m.re[i][j] = f[link_at(NLinkMatrixReals * mu + NComplex * (NColor * i + j), x)];
+            m.im[i][j] = f[link_at(NLinkMatrixReals * mu + NComplex * (NColor * i + j) + 1, x)];
         }
     return m;
 }
@@ -125,8 +125,8 @@ __device__ __forceinline__ void store(double* f, int mu, size_t x, const LinkMat
     for (int i = 0; i < NColor; ++i)
         #pragma unroll
         for (int j = 0; j < NColor; ++j) {
-            f[link_at(NLinkMatrix * mu + NComplex * (NColor * i + j), x)] = m.re[i][j];
-            f[link_at(NLinkMatrix * mu + NComplex * (NColor * i + j) + 1, x)] = m.im[i][j];
+            f[link_at(NLinkMatrixReals * mu + NComplex * (NColor * i + j), x)] = m.re[i][j];
+            f[link_at(NLinkMatrixReals * mu + NComplex * (NColor * i + j) + 1, x)] = m.im[i][j];
         }
 }
 

@@ -5,6 +5,7 @@
 use super::*;
 use crate::gauge::smearing::{Stout, Weights};
 use crate::gauge::{GaugeSmearing, Smear};
+use crate::kernel::NLinkMatrixReals;
 use std::error::Error;
 
 /// A field of matrices as the kernels of `gauge/link_matrix.cuh` read it at the neighbors of a site:
@@ -27,8 +28,8 @@ impl Neighborhood<'_> {
     }
 }
 
-/// Reals of the matrices of one site, four directions of 18.
-const SITE_REALS: usize = 4 * 18;
+/// Reals of the matrices of one site, four directions of `NLinkMatrixReals`.
+const SITE_REALS: usize = NDim * NLinkMatrixReals;
 
 /// A field of 3 × 3 complex matrices, one for each link, on the device: links, or the
 /// matrices of a force. Real c of the matrix of direction μ at site x is at `at(18 μ + c, x,
@@ -52,8 +53,8 @@ impl DeviceLinks {
         let mut host = vec![0.0; padded(sites) * SITE_REALS];
         for mu in 0..NDim {
             for x in 0..sites {
-                for (c, v) in u.site(mu, x)[..18].iter().enumerate() {
-                    host[at(18 * mu + c, x, SITE_REALS)] = *v;
+                for (c, v) in u.site(mu, x)[..NLinkMatrixReals].iter().enumerate() {
+                    host[at(NLinkMatrixReals * mu + c, x, SITE_REALS)] = *v;
                 }
             }
         }
@@ -68,8 +69,8 @@ impl DeviceLinks {
         let mut u = Field::<f64, Gauge>::gauge(&self.lat);
         for mu in 0..NDim {
             for x in 0..self.lat.num_sites() {
-                for (c, v) in u.site_mut(mu, x)[..18].iter_mut().enumerate() {
-                    *v = host[at(18 * mu + c, x, SITE_REALS)];
+                for (c, v) in u.site_mut(mu, x)[..NLinkMatrixReals].iter_mut().enumerate() {
+                    *v = host[at(NLinkMatrixReals * mu + c, x, SITE_REALS)];
                 }
             }
         }

@@ -40,7 +40,7 @@ use super::{Aggregation, Basis, BasisBuilder, CoarseOp, MultigridError, Reflecti
 use crate::fermion::{
     Dagger, EvenOdd, FermionOp, HopTerms, Mdwf, MdwfLayout, PvEvenOdd, SplitParity, Variant,
 };
-use crate::kernel::{Dirac, GammaRepre};
+use crate::kernel::{Dirac, GammaRepre, NColorSpinorReals};
 use crate::solver::{BiCgStab, Minres, Solver, Stop};
 use crate::{
     Aos, Coarse, ConvertFrom, EvenOddIndex, Field, Half, Lexical, LinearFn, LinearOp, Parity,
@@ -395,7 +395,7 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         let new = |columns| BasisBuilder::<F, S>::new(agg, columns).folded(Reflection(G::GAMMA5));
         let (mut builder, mut builder_v) = (new(columns), split.then(|| new(n)));
         let mut work = op.work();
-        let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
+        let whole = Field::<F, Spinor>::with_shape(&lat, NColorSpinorReals, op.params().ls, 1, 1);
         // B5 s as in the multigrid note.
         #[allow(non_snake_case)]
         let (mut g5, mut B5_s) = (whole.zeros_like(), whole.zeros_like());
@@ -453,7 +453,7 @@ pub fn pv_eo_coarse_vectors<F: Storage, G: GammaRepre>(
         false => Lifts::from_env().columns(n),
     };
     let mut restricted: Vec<Option<CoarseField>> = (0..columns).map(|_| None).collect();
-    let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
+    let whole = Field::<F, Spinor>::with_shape(&lat, NColorSpinorReals, op.params().ls, 1, 1);
     // B5 s as in the multigrid note.
     #[allow(non_snake_case)]
     let mut B5_s = whole.zeros_like();

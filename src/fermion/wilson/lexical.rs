@@ -24,7 +24,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> FermionOp<Field<T, Spinor>> for 
         }
         // Every link in the operator's precision, `[mu][site]` as in the gauge field.
         let convert = |x: &f64| T::store(Number::from_f64(*x));
-        let stored: &[[f64; FULL_LINK_REALS]] = u.as_slice().as_chunks().0;
+        let stored: &[[f64; NLinkMatrixReals]] = u.as_slice().as_chunks().0;
         let links = match self.link_format {
             LinkFormat::Full => LinkStore::Full(Arc::new(
                 stored
@@ -113,8 +113,8 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> HopTerms<Field<T, Spinor>> for W
     ) {
         self.check(&self.state.full, out, inp);
         let copies = inp.copies();
-        for_sites(out.slab_mut(0), SPINOR_REALS, |i, o| {
-            let s = &inp.as_slice()[i * SPINOR_REALS..(i + 1) * SPINOR_REALS];
+        for_sites(out.slab_mut(0), NColorSpinorReals, |i, o| {
+            let s = &inp.as_slice()[i * NColorSpinorReals..(i + 1) * NColorSpinorReals];
             let term = self
                 .diag
                 .apply(i / copies, &load_spinor::<T>(stored_spinor(s)));
@@ -131,7 +131,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> HopTerms<Field<T, Spinor>> for W
     ) {
         self.check(&self.state.full, out, inp);
         // As the device counts it: no flops, a spinor read and one written.
-        let n = (inp.as_slice().len() / SPINOR_REALS) as f64;
+        let n = (inp.as_slice().len() / NColorSpinorReals) as f64;
         let size = std::mem::size_of::<T>();
         crate::meter::add(
             crate::meter::Work::Fine,
@@ -139,8 +139,8 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> HopTerms<Field<T, Spinor>> for W
             0.0,
             n * 2.0 * 24.0 * size as f64,
         );
-        for_sites(out.slab_mut(0), SPINOR_REALS, |i, o| {
-            let s = &inp.as_slice()[i * SPINOR_REALS..(i + 1) * SPINOR_REALS];
+        for_sites(out.slab_mut(0), NColorSpinorReals, |i, o| {
+            let s = &inp.as_slice()[i * NColorSpinorReals..(i + 1) * NColorSpinorReals];
             store_spinor::<T>(&G::GAMMA5.apply(&load_spinor::<T>(stored_spinor(s))), o);
         });
     }
@@ -177,10 +177,10 @@ where
             .with_min_len(LINKS_PER_TASK)
             .map(|i| {
                 let (mu, block) = (i / num_blocks, i % num_blocks);
-                let mut link = [[T::default(); W]; FULL_LINK_REALS];
+                let mut link = [[T::default(); W]; NLinkMatrixReals];
                 for lane in 0..W {
                     let from = u.site(mu, blocks.site(block, lane));
-                    for c in 0..FULL_LINK_REALS {
+                    for c in 0..NLinkMatrixReals {
                         link[c][lane] = T::store(Number::from_f64(from[c]));
                     }
                 }

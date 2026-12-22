@@ -11,7 +11,7 @@ use ruttice::fermion::{
     WilsonParams,
 };
 use ruttice::gauge::random_gauge;
-use ruttice::kernel::{Dirac, GammaRepre, Spinor as SiteSpinor, SPINOR_REALS};
+use ruttice::kernel::{Dirac, GammaRepre, NColorSpinorReals, Spinor as SiteSpinor};
 use ruttice::solver::preconditioner::multigrid::{
     Aggregation, Basis, CoarseOp, CycleParts, Multigrid, MultigridError, MultigridParams, Sap,
     SetupHooks,
@@ -107,8 +107,8 @@ fn random_coarse(basis: &Basis<f64>, num_vectors: usize, seed: u64) -> C64Field 
 fn gamma5(v: &V64) -> V64 {
     let mut out = v.zeros_like();
     for site in 0..v.num_sites() {
-        let src = v.site(0, site).as_chunks::<SPINOR_REALS>().0;
-        let dst = out.site_mut(0, site).as_chunks_mut::<SPINOR_REALS>().0;
+        let src = v.site(0, site).as_chunks::<NColorSpinorReals>().0;
+        let dst = out.site_mut(0, site).as_chunks_mut::<NColorSpinorReals>().0;
         for (o, s) in dst.iter_mut().zip(src) {
             Dirac::GAMMA5
                 .apply(&SiteSpinor::from_reals(s))

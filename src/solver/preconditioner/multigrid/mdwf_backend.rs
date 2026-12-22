@@ -10,7 +10,7 @@ use super::{
     LowModeParams, PvEoBasis, PvEoCycle, PvEoParams,
 };
 use crate::fermion::{EoForm, EvenOdd, Mdwf, PvEvenOdd, SplitParity};
-use crate::kernel::GammaRepre;
+use crate::kernel::{GammaRepre, NColorSpinorReals};
 use crate::solver::{largest_magnitude, Convert};
 use crate::{
     ConvertFrom, EvenOddIndex, Field, Half, Lattice, LinearFn, NDim, Parity, Spinor, Storage,
@@ -558,7 +558,7 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
 
     fn halves(&self, op: &Mdwf<f64, G>, lat: &Arc<Lattice>) -> (HalfOf<f64>, HalfOf<f64>) {
         let half = |parity| {
-            let mut h = HalfOf::<f64>::with_shape(lat, 24, op.params().ls, 1, 1);
+            let mut h = HalfOf::<f64>::with_shape(lat, NColorSpinorReals, op.params().ls, 1, 1);
             h.set_parity(parity);
             h
         };
@@ -597,8 +597,13 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
         Ok(match settings.fine_single {
             false => CpuVectors::Double(y.select(&(0..y.num_vectors()).collect::<Vec<_>>())),
             true => {
-                let mut y32 =
-                    HalfOf::<f32>::with_shape(y.lattice(), 24, y.ls(), y.num_vectors(), 1);
+                let mut y32 = HalfOf::<f32>::with_shape(
+                    y.lattice(),
+                    NColorSpinorReals,
+                    y.ls(),
+                    y.num_vectors(),
+                    1,
+                );
                 y32.set_parity(Parity::Even);
                 y32.convert_from(y);
                 CpuVectors::Single(y32)
@@ -733,7 +738,7 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
             )),
             CpuParts::Double(_) => None,
         };
-        let mut like = HalfOf::<f32>::with_shape(lat, 24, plain.0.params().ls, 1, 1);
+        let mut like = HalfOf::<f32>::with_shape(lat, NColorSpinorReals, plain.0.params().ls, 1, 1);
         like.set_parity(Parity::Even);
         Ok(Box::new(CpuCycles {
             plain,

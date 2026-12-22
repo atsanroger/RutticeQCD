@@ -85,7 +85,7 @@ __device__ __forceinline__ LinkMatrix field_strength(const double* u, size_t x, 
 
 // Real k of block w (0: gamma_5 = +1) of `site` in the blocks t.
 __device__ __forceinline__ size_t block_at(int w, int k, size_t site) {
-    return (site / WarpSize * NClover + (NClover / 2) * w + k) * WarpSize + site % WarpSize;
+    return (site / WarpSize * NCloverReals + (NCloverReals / 2) * w + k) * WarpSize + site % WarpSize;
 }
 
 // Entry (r, c) of the packed Hermitian block w of `site`: the NCloverBlockRows real diagonal entries, then

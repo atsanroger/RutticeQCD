@@ -20,7 +20,7 @@ pub use meson::{
 };
 pub use source::{exponential_source, point_source};
 
-use crate::kernel::{Cplx, GammaRepre, NColor, NSpin, Real, SPINOR_REALS};
+use crate::kernel::{Cplx, GammaRepre, NColor, NColorSpinorReals, NSpin, Real};
 use crate::{reduce_sites_dyn, Field, Lattice, NDim, Spinor, Storage, C64};
 use std::sync::Arc;
 
@@ -60,7 +60,7 @@ impl<'a, T: Storage> Propagator<'a, T> {
 /// Element of the propagator at one site: sink (spin `a`, color `i`), source vector `k`.
 #[inline(always)]
 pub(crate) fn element<T: Storage>(site: &[T], a: usize, i: usize, k: usize) -> C64 {
-    let at = k * SPINOR_REALS + 2 * (i + NColor * a);
+    let at = k * NColorSpinorReals + 2 * (i + NColor * a);
     Cplx::new(site[at].load().to_f64(), site[at + 1].load().to_f64())
 }
 
@@ -107,11 +107,11 @@ pub fn chirality<G: GammaRepre>(psi: &Field<f64, Spinor>, reflect: bool) -> f64 
     let (mut num, mut den) = (0.0, 0.0);
     for x in 0..lat.num_sites() {
         let site = psi.site(0, x);
-        let ls = site.len() / 24;
+        let ls = site.len() / NColorSpinorReals;
         for s_5th in 0..ls {
             let (a_at, b_at) = (
-                24 * s_5th,
-                24 * if reflect { ls - 1 - s_5th } else { s_5th },
+                NColorSpinorReals * s_5th,
+                NColorSpinorReals * if reflect { ls - 1 - s_5th } else { s_5th },
             );
             for spin in 0..4 {
                 let (to, v) = (g5.col[spin], g5.val[spin]);

@@ -216,7 +216,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         if let Some(from) = then.from {
             assert!(from.parity() == to && from.same_shape(out));
         }
-        let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
+        let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         let constants = self.substitution(self.params.mass);
         let adjoint = dagger == Dagger::Yes;
         assert!(
@@ -263,7 +263,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         }
         let read_from = then.from.is_some();
         if read_from {
-            per_spinor += SPINOR_REALS as f64;
+            per_spinor += NColorSpinorReals as f64;
         }
         super::site::count_fifth::<T>(
             out.num_sites(),

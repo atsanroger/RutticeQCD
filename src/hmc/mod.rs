@@ -37,7 +37,7 @@ pub(crate) use mixed::{mixed_normal, single_mdwf, SingleNormal};
 pub use mseries::Mseries;
 
 use crate::gauge::set_link;
-use crate::kernel::{ColorMatrix, Cplx};
+use crate::kernel::{ColorMatrix, Cplx, NLinkMatrixReals};
 use crate::{for_sites, Field, Gauge, Lattice, NDim};
 use std::sync::Arc;
 
@@ -104,9 +104,9 @@ pub(crate) fn reunitarize(m: &ColorMatrix<f64>) -> ColorMatrix<f64> {
 pub fn exp_update(eps: f64, p: &Field<f64, Gauge>, u: &mut Field<f64, Gauge>, n: usize) {
     for mu in 0..NDim {
         let pm = p.slab(mu);
-        for_sites(u.slab_mut(mu), 18, |x, out| {
+        for_sites(u.slab_mut(mu), NLinkMatrixReals, |x, out| {
             let u0 = ColorMatrix::from_reals(out);
-            let h = ColorMatrix::from_reals(&pm[18 * x..18 * (x + 1)]);
+            let h = ColorMatrix::from_reals(&pm[NLinkMatrixReals * x..NLinkMatrixReals * (x + 1)]);
             let mut u1 = u0;
             for k in 0..n {
                 u1 = h.mul(&u1).scale(eps / (n - k) as f64).add(&u0);
@@ -326,7 +326,7 @@ mod tests {
             let sigma = staples(v);
             let mut m = Field::<f64, Gauge>::gauge(&lat);
             for mu in 0..NDim {
-                for_sites(m.slab_mut(mu), 18, |x, out| {
+                for_sites(m.slab_mut(mu), NLinkMatrixReals, |x, out| {
                     link(v, mu, x)
                         .mul(&link(&sigma, mu, x).adj())
                         .scale(-action.beta / 3.0)

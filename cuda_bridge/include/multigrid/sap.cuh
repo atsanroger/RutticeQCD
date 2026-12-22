@@ -34,7 +34,7 @@ __global__ void sap_keep_checkerboard_kernel(
         if (d_checkerboard_of_block[d_block_of[site]] == checkerboard) continue;
         Float* f = d_v + v * floats_per_vector(sites, 1);
         #pragma unroll
-        for (int comp = 0; comp < NSpinor; ++comp) f[aosoa_idx(comp, site, NSpinor)] = 0;
+        for (int comp = 0; comp < NColorSpinorReals; ++comp) f[aosoa_idx(comp, site, NColorSpinorReals)] = 0;
     }
 }
 
@@ -64,9 +64,9 @@ __global__ void __launch_bounds__(SapThreads) sap_alpha_kernel(
     for (int j = tid; j < block_volume; j += SapThreads) {
         const int site = d_sites[static_cast<size_t>(block) * block_volume + j];
         #pragma unroll
-        for (int k = 0; k < NSpinor; k += NComplex) {
-            const double ar = p[aosoa_idx(k, site, NSpinor)], ai = p[aosoa_idx(k + 1, site, NSpinor)];
-            const double br = r[aosoa_idx(k, site, NSpinor)], bi = r[aosoa_idx(k + 1, site, NSpinor)];
+        for (int k = 0; k < NColorSpinorReals; k += NComplex) {
+            const double ar = p[aosoa_idx(k, site, NColorSpinorReals)], ai = p[aosoa_idx(k + 1, site, NColorSpinorReals)];
+            const double br = r[aosoa_idx(k, site, NColorSpinorReals)], bi = r[aosoa_idx(k + 1, site, NColorSpinorReals)];
 
             // conj(p) r
             re += ar * br + ai * bi;
@@ -111,8 +111,8 @@ __global__ void sap_update_kernel(
         Float* r = d_r + first;
         const Float* p = d_p + first;
         #pragma unroll
-        for (int k = 0; k < NSpinor; k += NComplex) {
-            const int kr = aosoa_idx(k, site, NSpinor), ki = aosoa_idx(k + 1, site, NSpinor);
+        for (int k = 0; k < NColorSpinorReals; k += NComplex) {
+            const int kr = aosoa_idx(k, site, NColorSpinorReals), ki = aosoa_idx(k + 1, site, NColorSpinorReals);
             const Float rr = r[kr], ri = r[ki];
             const Float pr = p[kr], pi = p[ki];
             e[kr] += ar * rr - ai * ri;

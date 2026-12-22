@@ -354,12 +354,12 @@ pub type After<'a, T> = Option<&'a (dyn Fn(usize, &mut [T]) + Sync)>;
 
 /// Largest site (or block), in reals, that a sweep with an `After` computes in a buffer on the
 /// stack before it writes it past the cache (`Storage::store_nontemporal`): 64 spinors.
-pub(super) const SITE_BUFFER: usize = 64 * SPINOR_REALS;
+pub(super) const SITE_BUFFER: usize = 64 * NColorSpinorReals;
 
 /// Reads spinor `r` of the sites of an input field, transformed by `pre`. A struct with
 /// methods rather than closures, so that the reads are expanded in place.
 pub(super) struct Input<'a, T: Storage, G: GammaRepre> {
-    pub(super) spinors: &'a [[T; SPINOR_REALS]],
+    pub(super) spinors: &'a [[T; NColorSpinorReals]],
     pub(super) r: usize,
     /// Spinors per site.
     pub(super) copies: usize,
@@ -403,7 +403,7 @@ pub(super) const SU3_TOLERANCE: f64 = 1e-10;
 #[derive(Clone)]
 pub(super) enum LinkStore<T> {
     Unset,
-    Full(Arc<Vec<[T; FULL_LINK_REALS]>>),
+    Full(Arc<Vec<[T; NLinkMatrixReals]>>),
     TwoRows(Arc<Vec<[T; TWO_ROW_REALS]>>),
 }
 
@@ -429,12 +429,11 @@ impl<T: Storage> LinkStore<T> {
     }
 }
 
-pub(super) const FULL_LINK_REALS: usize = 2 * NColor * NColor;
 /// Links converted per task when the operator's copy is filled. It is filled by the
 /// threads of the pool so that its pages are spread over the memory nodes like those of
 /// the fields (`Cpu::alloc`).
 pub(super) const LINKS_PER_TASK: usize = 1024;
-pub(super) const TWO_ROW_REALS: usize = 2 * 2 * NColor;
+pub(super) const TWO_ROW_REALS: usize = 2 * NColorReals;
 
 /// One way of keeping a link. The sweeps are generic over it, so the choice costs nothing
 /// in the site loop; it is made once per sweep from the operator's `LinkFormat`.
@@ -451,7 +450,7 @@ pub(super) struct FullLinks;
 pub(super) struct TwoRowLinks;
 
 impl LinkRepr for FullLinks {
-    type Stored<T: Storage> = [T; FULL_LINK_REALS];
+    type Stored<T: Storage> = [T; NLinkMatrixReals];
 
     fn of<T: Storage>(store: &LinkStore<T>) -> &[Self::Stored<T>] {
         match store {
@@ -523,7 +522,7 @@ pub(super) fn su3_deviation(u: &ColorMatrix<f64>) -> f64 {
 /// Whether every link of `u` is in SU(3) as closely as `LinkFormat::TwoRows` asks: two rows of
 /// each are then enough to keep.
 pub fn links_in_su3(u: &Field<f64, Gauge>) -> bool {
-    let stored: &[[f64; FULL_LINK_REALS]] = u.as_slice().as_chunks().0;
+    let stored: &[[f64; NLinkMatrixReals]] = u.as_slice().as_chunks().0;
     stored
         .iter()
         .all(|link| su3_deviation(&ColorMatrix::from_reals(link)) <= SU3_TOLERANCE)
@@ -569,8 +568,8 @@ pub(super) fn finish_exchange<T>(exchange: &mut dyn CommBuffers<T>) -> [&[T]; FA
 /// Half spinor number `slot` of a face buffer.
 #[inline(always)]
 pub(super) fn load_half<T: Storage>(buffer: &[T], slot: usize) -> HalfSpinor<T::Compute> {
-    let s: &[T; HALF_SPINOR_REALS] = buffer
-        [slot * HALF_SPINOR_REALS..(slot + 1) * HALF_SPINOR_REALS]
+    let s: &[T; NHalfColorSpinorReals] = buffer
+        [slot * NHalfColorSpinorReals..(slot + 1) * NHalfColorSpinorReals]
         .try_into()
         .expect("the range has the length of a half spinor");
     let mut h = HalfSpinor([[Cplx::ZERO; NColor]; 2]);
@@ -584,7 +583,10 @@ pub(super) fn load_half<T: Storage>(buffer: &[T], slot: usize) -> HalfSpinor<T::
 }
 
 #[inline(always)]
-pub(super) fn store_half<T: Storage>(h: &HalfSpinor<T::Compute>, s: &mut [T; HALF_SPINOR_REALS]) {
+pub(super) fn store_half<T: Storage>(
+    h: &HalfSpinor<T::Compute>,
+    s: &mut [T; NHalfColorSpinorReals],
+) {
     for a in 0..2 {
         for c in 0..NColor {
             let k = 2 * (NColor * a + c);
@@ -596,12 +598,12 @@ pub(super) fn store_half<T: Storage>(h: &HalfSpinor<T::Compute>, s: &mut [T; HAL
 
 /// A slice that holds exactly one stored spinor, as an array.
 #[inline(always)]
-pub(super) fn stored_spinor<T>(s: &[T]) -> &[T; SPINOR_REALS] {
+pub(super) fn stored_spinor<T>(s: &[T]) -> &[T; NColorSpinorReals] {
     s.try_into().expect("a spinor has 24 reals")
 }
 
 #[inline(always)]
-pub(super) fn load_spinor<T: Storage>(s: &[T; SPINOR_REALS]) -> SiteSpinor<T::Compute> {
+pub(super) fn load_spinor<T: Storage>(s: &[T; NColorSpinorReals]) -> SiteSpinor<T::Compute> {
     let mut psi = SiteSpinor::zero();
     for a in 0..NSpin {
         for c in 0..NColor {
@@ -614,7 +616,7 @@ pub(super) fn load_spinor<T: Storage>(s: &[T; SPINOR_REALS]) -> SiteSpinor<T::Co
 
 #[inline(always)]
 pub(super) fn store_spinor<T: Storage>(p: &SiteSpinor<T::Compute>, s: &mut [T]) {
-    let s: &mut [T; SPINOR_REALS] = s.try_into().expect("a spinor has 24 reals");
+    let s: &mut [T; NColorSpinorReals] = s.try_into().expect("a spinor has 24 reals");
     for a in 0..NSpin {
         for c in 0..NColor {
             let k = 2 * (NColor * a + c);

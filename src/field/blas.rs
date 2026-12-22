@@ -77,8 +77,10 @@ mod tests {
     #[test]
     fn norm_and_dot_agree_with_a_plain_loop() {
         let lat = Lattice::single_node([4, 2, 2, 4]);
-        let mut a = Field::<f64, Spinor>::with_shape(&lat, 24, 1, 2, 1);
-        let mut b = Field::<f64, Spinor>::with_shape(&lat, 24, 1, 2, 1);
+        let mut a =
+            Field::<f64, Spinor>::with_shape(&lat, crate::kernel::NColorSpinorReals, 1, 2, 1);
+        let mut b =
+            Field::<f64, Spinor>::with_shape(&lat, crate::kernel::NColorSpinorReals, 1, 2, 1);
         for (i, x) in a.as_mut_slice().iter_mut().enumerate() {
             *x = ((i * 13 + 5) % 17) as f64 - 8.0;
         }

@@ -3,6 +3,7 @@
 //! past the cache.
 
 use crate::field::CACHE_LINE;
+use crate::kernel::NColorSpinorReals;
 use crate::lattice::pool::{each_thread, schedule, static_threads, Schedule};
 use rayon::prelude::*;
 
@@ -23,7 +24,6 @@ enum Weight {
 /// fewer sites in proportion.
 const MIN_SPINORS_HEAVY: usize = 512;
 const MIN_SPINORS_LIGHT: usize = 1024;
-const SPINOR_REALS: usize = 24;
 
 /// The value of `RUTTICE_MIN_SITES_PER_TASK`, if it is set.
 fn fixed_task_sites() -> Option<usize> {
@@ -53,7 +53,7 @@ fn task_sites(num_sites: usize, site_len: usize, weight: Weight) -> usize {
         return scale * fixed;
     }
     // The smallest task, in sites of this loop.
-    let smallest = (spinors * SPINOR_REALS).div_ceil(site_len.max(1));
+    let smallest = (spinors * NColorSpinorReals).div_ceil(site_len.max(1));
     if num_sites < 2 * smallest {
         num_sites
     } else {

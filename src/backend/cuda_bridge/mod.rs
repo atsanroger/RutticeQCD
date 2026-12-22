@@ -58,6 +58,7 @@ pub use wilson_multigrid::{device_multigrid, DeviceMultigrid, MultigridOperator,
 
 use crate::app::OUT_OF_DEVICE_MEMORY;
 use crate::fermion::GaugeError;
+use crate::kernel::{NColorReals, NColorSpinorReals};
 use crate::{Boundary, Field, Gauge, Lattice, NDim, Parity, Stencil};
 use ffi::*;
 use pinned::PinnedHost;
@@ -68,9 +69,8 @@ use std::sync::Arc;
 
 /// Sites per block of the device layout.
 const W: usize = 32;
-const SPINOR: usize = 24;
 /// Reals of one row of the four links of a site.
-const LINK_ROW: usize = 24;
+const LINK_ROW: usize = NDim * NColorReals;
 
 /// A call of the CUDA runtime failed with this code; for an allocation the device refused, how
 /// much it was asked for.
@@ -803,6 +803,7 @@ fn cast<T: DeviceReal, U: DeviceReal>(dst: &mut DeviceBuffer<T>, src: &DeviceBuf
 mod tests {
     use super::*;
     use crate::hmc::Mseries;
+    use crate::kernel::NLinkMatrixReals;
 
     extern "C" {
         fn bridge_cuda_gauge_from_bridge_f32(
@@ -855,12 +856,12 @@ mod tests {
         expected.set(u, &mut geometry).unwrap();
         assert_eq!(expected.rows, rows);
 
-        let mut host = vec![0.0; padded(lat.num_sites()) * NDim * 18];
+        let mut host = vec![0.0; padded(lat.num_sites()) * NDim * NLinkMatrixReals];
         for mu in 0..NDim {
             for x in 0..lat.num_sites() {
                 let site = bridge_site(x, mu, lat.local, ieo_origin);
                 for (k, v) in u.site(mu, x).iter().enumerate() {
-                    host[at(k, site, 18)] = *v;
+                    host[at(k, site, NLinkMatrixReals)] = *v;
                 }
             }
         }

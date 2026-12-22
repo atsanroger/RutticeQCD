@@ -7,16 +7,31 @@ pub use lanes::LaneOf;
 pub use lanes::{Lane, Lanes};
 
 pub(crate) use spin::{
-    hermitian6_mul, project, sink_spinor, transport, transport_half, HalfSpinor, LinkUse, NSpin,
-    Sign, HALF_SPINOR_REALS, HERMITIAN6_REALS,
+    hermitian6_mul, project, sink_spinor, transport, transport_half, HalfSpinor, LinkUse, Sign,
+    HERMITIAN6_REALS,
 };
-pub use spin::{Dirac, Gamma, GammaRepre, Spinor, Unit, SPINOR_REALS};
+pub use spin::{
+    Dirac, Gamma, GammaRepre, NCloverReals, NColorSpinorReals, NHalfColorSpinorReals, NSpin,
+    NSpinHalf, Spinor, Unit,
+};
 
 use core::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
+/// Number of real components in a complex number; `NComplex` as in cuda_bridge (`base/constant.h`).
+#[allow(non_upper_case_globals)]
+pub const NComplex: usize = 2;
+
 /// Number of colors, fixed at compile time; `NColor` as in cuda_bridge (`base/constant.h`).
 #[allow(non_upper_case_globals)]
-pub(crate) const NColor: usize = 3;
+pub const NColor: usize = 3;
+
+/// Real elements per color vector (`NComplex * NColor`), `NColorReals` as in cuda_bridge.
+#[allow(non_upper_case_globals)]
+pub const NColorReals: usize = NComplex * NColor;
+
+/// Real elements per SU(3) gauge link matrix (`NComplex * NColor * NColor`), `NLinkMatrixReals` as in cuda_bridge.
+#[allow(non_upper_case_globals)]
+pub const NLinkMatrixReals: usize = NComplex * NColor * NColor;
 
 /// What the kernels compute with: a real number, or several of them in lanes
 /// (`lanes::Lane`), with the arithmetic the kernels need and nothing else.

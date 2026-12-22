@@ -1,7 +1,7 @@
 //! Gauge-field observables and operations: plaquette, field strength, gauge fixing,
 //! smearing (`smear`) and products of links along paths (`paths`).
 
-use crate::kernel::{ColorMatrix, NColor, Number, Real};
+use crate::kernel::{ColorMatrix, NColor, NLinkMatrixReals, Number, Real};
 use crate::{
     for_sites, reduce_sites, shift, Boundary, Direction, Field, Gauge, NDim, Stencil, Storage,
 };
@@ -23,8 +23,8 @@ pub use smearing::{weighted_staples, GaugeSmearing, Smear};
 #[inline]
 pub fn link<T: Storage>(u: &Field<T, Gauge>, mu: usize, site: usize) -> ColorMatrix<T::Compute> {
     let s = u.site(mu, site);
-    let mut v = [T::Compute::ZERO; 18];
-    for k in 0..18 {
+    let mut v = [T::Compute::ZERO; NLinkMatrixReals];
+    for k in 0..NLinkMatrixReals {
         v[k] = s[k].load();
     }
     ColorMatrix::from_reals(&v)
@@ -37,10 +37,10 @@ pub fn set_link<T: Storage>(
     site: usize,
     m: &ColorMatrix<T::Compute>,
 ) {
-    let mut v = [T::Compute::ZERO; 18];
+    let mut v = [T::Compute::ZERO; NLinkMatrixReals];
     m.write_reals(&mut v);
     let s = u.site_mut(mu, site);
-    for k in 0..18 {
+    for k in 0..NLinkMatrixReals {
         s[k] = T::store(v[k]);
     }
 }
@@ -125,14 +125,14 @@ pub fn field_strength(u: &Field<f64, Gauge>, st: &Stencil) -> Field<f64, Gauge> 
     // The gauge field at x + d and at x - d.
     let plus: [_; NDim] = core::array::from_fn(|d| shifted(u, st, d, FWD));
     let minus: [_; NDim] = core::array::from_fn(|d| shifted(u, st, d, BWD));
-    let mut f = Field::<f64, Gauge>::with_shape(u.lattice(), 18, 1, 1, PLANES.len());
+    let mut f = Field::<f64, Gauge>::with_shape(u.lattice(), NLinkMatrixReals, 1, 1, PLANES.len());
     for (plane, (mu, nu)) in PLANES.into_iter().enumerate() {
         let (p_mu, p_nu, m_mu, m_nu) = (&plus[mu], &plus[nu], &minus[mu], &minus[nu]);
         // The gauge field at x - mu + nu, x + mu - nu and x - mu - nu.
         let m_mu_p_nu = &shifted(m_mu, st, nu, FWD);
         let p_mu_m_nu = &shifted(p_mu, st, nu, BWD);
         let m_mu_m_nu = &shifted(m_mu, st, nu, BWD);
-        for_sites(f.slab_mut(plane), 18, |x, out| {
+        for_sites(f.slab_mut(plane), NLinkMatrixReals, |x, out| {
             // The link in direction d of a shifted copy, at this site.
             let at = |field: &Field<f64, Gauge>, d: usize| link(field, d, x);
 

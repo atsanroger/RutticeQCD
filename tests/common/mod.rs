@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use ruttice::gauge::{link, set_link};
-use ruttice::kernel::{ColorMatrix, Spinor as SiteSpinor, SPINOR_REALS};
+use ruttice::kernel::{ColorMatrix, NColorSpinorReals, Spinor as SiteSpinor};
 use ruttice::{Direction, Field, Gauge, Kind, NDim, Sites, Source, Spinor, Stencil};
 use std::path::PathBuf;
 
@@ -56,8 +56,8 @@ pub fn gauge_transform_spinor(
 ) -> Field<f64, Spinor> {
     let mut out = Field::<f64, Spinor>::spinor(psi.lattice(), psi.num_vectors());
     for (site, g) in g.iter().enumerate() {
-        let src = psi.site(0, site).as_chunks::<SPINOR_REALS>().0;
-        let dst = out.site_mut(0, site).as_chunks_mut::<SPINOR_REALS>().0;
+        let src = psi.site(0, site).as_chunks::<NColorSpinorReals>().0;
+        let dst = out.site_mut(0, site).as_chunks_mut::<NColorSpinorReals>().0;
         for (o, s) in dst.iter_mut().zip(src) {
             SiteSpinor::from_reals(s).color_mul(g).write_reals(o);
         }

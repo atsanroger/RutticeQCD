@@ -40,7 +40,7 @@ __host__ __device__ __forceinline__ size_t bridge_link_at(
         const size_t padded = static_cast<size_t>((vol + WarpSize - 1) / WarpSize) * WarpSize;
         n = site + padded * mu;
     }
-    return n % WarpSize + WarpSize * (k + NLinkMatrix * (n / WarpSize));
+    return n % WarpSize + WarpSize * (k + NLinkMatrixReals * (n / WarpSize));
 }
 
 // One element is one real of the output. Consecutive threads take consecutive sites, so a warp
@@ -51,7 +51,7 @@ __global__ void gauge_from_bridge_kernel(
     BridgeCudaGaugeLinkDims lattice, int bridge_layout, int ieo_origin, int link_rows)
 {
     const int vol = lattice.local[0] * lattice.local[1] * lattice.local[2] * lattice.local[3];
-    const int kept = link_rows * NColorVector;
+    const int kept = link_rows * NColorReals;
 
     for (const size_t i : GridStride(static_cast<size_t>(vol) * NDim * kept)) {
         const int site = static_cast<int>(i % vol);
