@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -13,6 +14,24 @@
             exit(EXIT_FAILURE); \
         } \
     } while (0)
+
+// Real k = re/im + 2 (color + 3 spin) of the source at s_5th, the same at every site.
+static double source(int k, int s_5th) { return std::sin(1.0 + k + 0.7 * s_5th); }
+
+// Real k of P+ psi_s (sign = 1) or P- psi_s (sign = -1). gamma_5 exchanges spins 0, 1 with 2, 3.
+static double projected(int k, int s_5th, int sign) {
+    return 0.5 * (source(k, s_5th) + sign * source((k + 12) % 24, s_5th));
+}
+
+// Real k of D psi for this source on unit links with periodic boundaries (derived in example_dslash.c),
+//   (D psi)_s = (1 - b M5) psi_s + (1 + c M5) (Y psi)_s.
+static double exact(int k, int s_5th, int Ls, const BridgeCudaMdwfParams& params) {
+    const double above = (s_5th == Ls - 1) ? params.mass : -1.0;
+    const double below = (s_5th == 0) ? params.mass : -1.0;
+    const double y_psi = above * projected(k, (s_5th + 1) % Ls, -1)
+                       + below * projected(k, (s_5th + Ls - 1) % Ls, 1);
+    return (1.0 - params.b5 * params.M5) * source(k, s_5th) + (1.0 + params.c5 * params.M5) * y_psi;
+}
 
 int main() {
     std::cout << "======================================================" << std::endl;
@@ -44,9 +63,17 @@ int main() {
     params.c5 = 0.5;
 
     // Allocate host memory
-    std::vector<double> h_in(spinor_reals, 1.0);
+    std::vector<double> h_in(spinor_reals);
     std::vector<double> h_gauge(gauge_reals, 0.0);
     std::vector<double> h_out(spinor_reals, 0.0);
+
+    // Real k at s_5th of a site, in blocks of 32 sites
+    auto spinor_at = [=](int k, int s_5th, int site) {
+        return ((site / 32 * Ls + s_5th) * 24 + k) * 32 + site % 32;
+    };
+    for (int site = 0; site < vol4d; ++site)
+        for (int s_5th = 0; s_5th < Ls; ++s_5th)
+            for (int k = 0; k < 24; ++k) h_in[spinor_at(k, s_5th, site)] = source(k, s_5th);
 
     // Set gauge field to unit matrix (U = identity)
     for (int site = 0; site < vol4d; ++site) {
@@ -99,15 +126,14 @@ int main() {
     // Check output data
     CUDA_CHECK(cudaMemcpy(h_out.data(), d_out, spinor_reals * sizeof(double), cudaMemcpyDeviceToHost));
 
-    double norm_out = 0.0;
-    bool has_nan = false;
-    for (int i = 0; i < spinor_reals; ++i) {
-        norm_out += h_out[i] * h_out[i];
-        if (std::isnan(h_out[i]) || std::isinf(h_out[i])) {
-            has_nan = true;
-        }
-    }
-    norm_out = std::sqrt(norm_out);
+    // The largest difference from the exact result; a NaN counts as infinite.
+    double worst = 0.0;
+    for (int site = 0; site < vol4d; ++site)
+        for (int s_5th = 0; s_5th < Ls; ++s_5th)
+            for (int k = 0; k < 24; ++k) {
+                const double difference = std::abs(h_out[spinor_at(k, s_5th, site)] - exact(k, s_5th, Ls, params));
+                worst = std::isnan(difference) ? INFINITY : std::max(worst, difference);
+            }
 
     std::cout << "Lattice: " << nx << "^4 x " << Ls << " (Ls=" << Ls << ")" << std::endl;
     std::cout << "Params: M5=" << params.M5 << ", mass=" << params.mass 
@@ -115,7 +141,7 @@ int main() {
     std::cout << "Avg execution time: " << avg_ms << " ms" << std::endl;
 
     // FLOPs and Bandwidth calculations
-    // Nominal FLOPs: (464 * Nc + 240) * Ls * vol4d = 1632 * 8 * 4096 = 53,477,376 FLOPs per sweep
+    // Nominal FLOPs: (464 * NColor + 240) * Ls * vol4d = 1632 * 8 * 4096 = 53,477,376 FLOPs per sweep
     double gflops_per_sweep = 1632.0 * Ls * vol4d * 1e-9;
     double tflops_achieved = gflops_per_sweep / (avg_ms * 1e-3) * 1e-3;
     
@@ -123,7 +149,7 @@ int main() {
     double bytes_per_sweep = (48.0 * Ls + 72.0) * vol4d * sizeof(double);
     double bw_achieved = (bytes_per_sweep * 1e-9) / (avg_ms * 1e-3);
 
-    std::cout << "Output 2-norm: " << norm_out << " (NaN/Inf: " << (has_nan ? "FAIL" : "NONE") << ")" << std::endl;
+    std::cout << "Largest |D psi - exact|: " << worst << std::endl;
     std::cout << "Compute throughput: " << tflops_achieved * 1e3 << " GFLOPS (" << tflops_achieved << " TFLOPS)" << std::endl;
     std::cout << "Effective Memory Traffic: " << bw_achieved << " GB/s" << std::endl;
 
@@ -135,12 +161,12 @@ int main() {
     CUDA_CHECK(cudaFree(d_gauge));
     CUDA_CHECK(cudaFree(d_out));
 
-    if (has_nan || norm_out == 0.0) {
+    if (!(worst < 1e-13)) {
         std::cerr << "Verification FAILED!" << std::endl;
         return 1;
     }
 
-    std::cout << "Verification PASSED: 1-Pass MDWF kernel completed successfully!" << std::endl;
+    std::cout << "Verification PASSED: the 1-pass MDWF kernel gives the exact result." << std::endl;
     std::cout << "======================================================" << std::endl;
     return 0;
 }

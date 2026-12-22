@@ -184,7 +184,7 @@ bridge_cuda_mdwf_dslash_f64(d_out, d_in, d_links, &geom, &params, 1, stream);
 cudaStreamSynchronize(stream);
 ```
 
-The cmake build makes it as `fflowHPC_example_dslash`.
+The cmake build makes it as `example_dslash`.
 
 ## 4. Calling it from Bridge++
 

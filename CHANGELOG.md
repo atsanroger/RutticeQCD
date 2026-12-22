@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `cuda_bridge/tests/test_mdwf_dslash.cu` compares the operator with the exact result on unit links
+  and fails above 1e-13. The cmake targets of `cuda_bridge` have the names of their sources.
 - The counts of real elements have the names of `cuda_bridge/include/base/constant.h` in CUDA and
   Rust alike: `NColorReals` (6), `NColorSpinorReals` (24), `NHalfColorSpinorReals` (12),
   `NLinkMatrixReals` (18), `NCloverReals` (72), with `NSpinHalf` and `NComplex` (2).
