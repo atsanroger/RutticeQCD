@@ -2,7 +2,7 @@
 
 use crate::field::storage::Storage;
 use crate::field::{Aos, Aosoa, Cpu, Field, Kind, Layout, Lexical, Sites};
-use crate::kernel::{Cplx, Number, Real};
+use crate::kernel::{Cplx, Lane, LaneOf, Number, Real};
 use crate::lattice::blocks::Blocks;
 use crate::lattice::for_sites::{for_light_sites, reduce_sites_dyn, reduce_sites_mut};
 
@@ -172,14 +172,64 @@ where
 // operation of its name and by the fused operations, which is what makes a fused operation
 // give the bits of the composition it stands for.
 
+/// Apply `f(d, s)` to every complex number of `d` and `s`, `W` lanes at a time in registers.
+#[inline(always)]
+fn update_lanes<T: Storage, const W: usize>(
+    d: &mut [T],
+    s: &[T],
+    f: impl Fn(LaneCplx<T, W>, LaneCplx<T, W>) -> LaneCplx<T, W>,
+) where
+    T::Compute: LaneOf<W>,
+{
+    let load = |z: &[[T; W]; 2]| {
+        Cplx::new(
+            Lane::from_array(z[0].map(T::load)),
+            Lane::from_array(z[1].map(T::load)),
+        )
+    };
+    let d = d.as_chunks_mut::<W>().0.as_chunks_mut::<2>().0;
+    let s = s.as_chunks::<W>().0.as_chunks::<2>().0;
+    for (d, s) in d.iter_mut().zip(s) {
+        let z = f(load(d), load(s));
+        *d = [z.re.to_array().map(T::store), z.im.to_array().map(T::store)];
+    }
+}
+
+/// The complex numbers of `W` lanes of a field that stores `T`.
+type LaneCplx<T, const W: usize> = Cplx<<<T as Storage>::Compute as LaneOf<W>>::Lane>;
+
+/// `k` in every lane.
+#[inline(always)]
+fn in_lanes<R: LaneOf<W>, const W: usize>(k: Cplx<R>) -> Cplx<R::Lane> {
+    Cplx::new(Lane::from_array([k.re; W]), Lane::from_array([k.im; W]))
+}
+
 /// `d += k s`.
 #[inline(always)]
 fn axpy_block<T: Storage>(d: &mut [T], k: Cplx<T::Compute>, s: &[T], lanes: usize) {
-    for ((d_re, d_im), (s_re, s_im)) in complex_runs_mut(d, lanes).zip(complex_runs(s, lanes)) {
-        for l in 0..lanes {
-            let z = k * Cplx::new(s_re[l].load(), s_im[l].load());
-            d_re[l] = T::store(d_re[l].load() + z.re);
-            d_im[l] = T::store(d_im[l].load() + z.im);
+    #[inline(always)]
+    fn wide<T: Storage, const W: usize>(d: &mut [T], k: Cplx<T::Compute>, s: &[T])
+    where
+        T::Compute: LaneOf<W>,
+    {
+        let k = in_lanes::<T::Compute, W>(k);
+        update_lanes::<T, W>(d, s, |d, s| d + k * s);
+    }
+    match lanes {
+        2 => wide::<T, 2>(d, k, s),
+        4 => wide::<T, 4>(d, k, s),
+        8 => wide::<T, 8>(d, k, s),
+        16 => wide::<T, 16>(d, k, s),
+        _ => {
+            for ((d_re, d_im), (s_re, s_im)) in
+                complex_runs_mut(d, lanes).zip(complex_runs(s, lanes))
+            {
+                for l in 0..lanes {
+                    let z = k * Cplx::new(s_re[l].load(), s_im[l].load());
+                    d_re[l] = T::store(d_re[l].load() + z.re);
+                    d_im[l] = T::store(d_im[l].load() + z.im);
+                }
+            }
         }
     }
 }
@@ -187,11 +237,29 @@ fn axpy_block<T: Storage>(d: &mut [T], k: Cplx<T::Compute>, s: &[T], lanes: usiz
 /// `d = k d + s`.
 #[inline(always)]
 fn aypx_block<T: Storage>(d: &mut [T], k: Cplx<T::Compute>, s: &[T], lanes: usize) {
-    for ((d_re, d_im), (s_re, s_im)) in complex_runs_mut(d, lanes).zip(complex_runs(s, lanes)) {
-        for l in 0..lanes {
-            let z = k * Cplx::new(d_re[l].load(), d_im[l].load());
-            d_re[l] = T::store(z.re + s_re[l].load());
-            d_im[l] = T::store(z.im + s_im[l].load());
+    #[inline(always)]
+    fn wide<T: Storage, const W: usize>(d: &mut [T], k: Cplx<T::Compute>, s: &[T])
+    where
+        T::Compute: LaneOf<W>,
+    {
+        let k = in_lanes::<T::Compute, W>(k);
+        update_lanes::<T, W>(d, s, |d, s| k * d + s);
+    }
+    match lanes {
+        2 => wide::<T, 2>(d, k, s),
+        4 => wide::<T, 4>(d, k, s),
+        8 => wide::<T, 8>(d, k, s),
+        16 => wide::<T, 16>(d, k, s),
+        _ => {
+            for ((d_re, d_im), (s_re, s_im)) in
+                complex_runs_mut(d, lanes).zip(complex_runs(s, lanes))
+            {
+                for l in 0..lanes {
+                    let z = k * Cplx::new(d_re[l].load(), d_im[l].load());
+                    d_re[l] = T::store(z.re + s_re[l].load());
+                    d_im[l] = T::store(z.im + s_im[l].load());
+                }
+            }
         }
     }
 }

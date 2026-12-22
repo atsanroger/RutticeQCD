@@ -1,10 +1,11 @@
 use crate::comm::{Comm, CommBuffers, ExchangeSpec};
-use crate::kernel::Real;
+use crate::kernel::{LaneOf, Real};
 
 /// What a field stores. Kernels compute in `Compute`; only load/store touch the stored type,
 /// so a storage format that differs from the compute format needs no new kernels.
 pub trait Storage: Copy + Default + Send + Sync + 'static {
-    type Compute: Real;
+    /// The lane types are those of the block widths the vector operations have a loop for.
+    type Compute: Real + LaneOf<2> + LaneOf<4> + LaneOf<8> + LaneOf<16>;
     fn load(self) -> Self::Compute;
     fn store(x: Self::Compute) -> Self;
     /// Buffers for exchanging faces of fields stored as this type.

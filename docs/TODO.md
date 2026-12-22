@@ -8,7 +8,7 @@ Priorities: finishing the multigrid paper (`docs/mg_background/MDWF_MULTIGRID_NO
 first; the structural items after it, in the order given. Last reviewed 2026-10-21 (the
 paper's numbers at 6d5bf18, released as 0.3.2).
 
-## Where things stand (2026-12-15)
+## Where things stand (2026-12-22)
 
 The sections below were written as the work went and are not all current; this one is.
 
@@ -26,8 +26,10 @@ The sections below were written as the work went and are not all current; this o
    slower per trajectory than CG, because CG needs only about 300 iterations there. It needs a
    volume where CG takes more than about 1300 iterations, so it waits for compute access (the
    talk with Kanamori).
-3. **Low priority:** several GPUs (one GPU here), a HIP port (on hold).
-4. **Done:** the review of the CUDA code against CLAUDE.md (2026-12-11 to 12-15, CHANGELOG).
+3. **The way to 1.0**: the section after the next one. Runs on several real GPUs come first there.
+4. **Low priority:** a HIP port (on hold).
+5. **Done:** the review of the CUDA code against CLAUDE.md (2026-12-11 to 12-15), and 0.11.0,
+   released 2026-12-22 on GitHub and crates.io (CHANGELOG).
 
 ## The aim of 1.0 (decided 2026-10-21)
 
@@ -48,6 +50,33 @@ with confidence:
 - **The paper**: the MG note on arXiv as the reference for the method.
 
 Not needed for 1.0: autotuning, CUDA graphs, a QUDA backend.
+
+## The way to 1.0 (2026-12-22)
+
+What the aim above still lacks, in this order. Items 1, 3 and 4 need compute access (R-CCS).
+
+1. **Several real GPUs.** So far several processes shared one GPU. To run: NCCL and CUDA-aware MPI
+   between GPUs and between nodes, the results against those of one GPU, and the scaling. The
+   domain-wall HMC example takes 79 s on two processes that share a GPU against 2.8 s on one, also
+   by the exchange through the host. Whether real GPUs show it is to be measured first.
+2. **The two open entries of "Bugs"**: `bootstrap_minimum_gain` ignored for few rounds, and the check
+   of Through_D for |c| > |b| (`b5_invertible`, exp/b5-check, with the sign for odd L_s).
+3. **A long HMC chain**: ⟨exp(−ΔH)⟩ = 1 within its error, reversibility, and the plaquette against
+   Bridge++ or a published value. The checks so far are of a few short trajectories.
+4. **Grid or QUDA**: propagators and HMC against one of them (`docs/COMPARISON.md` has Bridge++ only),
+   and the speed against Grid's HDCG, or a documented reason for the difference.
+5. **Interfaces frozen**: the keys of the parameter files; the public items of the Rust library, cut to
+   those meant for users; the C interface after Bridge++ has used it once.
+6. **The MG note on arXiv.**
+
+After 1.0: a HIP port, a GPU backend in Rust, other gauge groups, solver steps in HMC (24).
+
+| Version | Contents (proposed) |
+|---|---|
+| 0.12 | item 2 and the performance work |
+| 0.13 | item 1, and changes of the interfaces after the handover to Bridge++ |
+| 1.0-rc | items 3 to 5 |
+| 1.0 | after people outside have used the rc |
 
 ## Release 0.4.0: the multigrid in HMC (decided 2026-10-22)
 

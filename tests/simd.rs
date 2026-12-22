@@ -103,8 +103,10 @@ fn test_simd_vector_operations_agree_with_the_usual_layout() {
         assert!(b.same_shape(&bx) && b.num_vectors() == 3);
     }
     check::<1>(&x, &y, &coefficients);
+    check::<2>(&x, &y, &coefficients);
     check::<4>(&x, &y, &coefficients);
     check::<8>(&x, &y, &coefficients);
+    check::<16>(&x, &y, &coefficients);
 }
 
 /// Single precision blocks from a double precision field, and back.

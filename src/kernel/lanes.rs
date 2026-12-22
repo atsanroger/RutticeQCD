@@ -114,12 +114,12 @@ impl<T: Real, const W: usize> Lane<W> for Lanes<T, W> {
 macro_rules! register_lane {
     ($name:ident, $reg:ident, $scalar:ty, $w:expr, $feature:literal,
      $add:ident, $sub:ident, $mul:ident, $set1:ident) => {
-        #[cfg(target_feature = $feature)]
+        #[cfg(all(target_arch = "x86_64", target_feature = $feature))]
         #[derive(Clone, Copy, Debug)]
         #[repr(transparent)]
         pub struct $name(core::arch::x86_64::$reg);
 
-        #[cfg(target_feature = $feature)]
+        #[cfg(all(target_arch = "x86_64", target_feature = $feature))]
         const _: () = {
             use core::arch::x86_64::*;
 
@@ -189,6 +189,28 @@ macro_rules! register_lane {
     };
 }
 register_lane!(
+    F64x2,
+    __m128d,
+    f64,
+    2,
+    "sse2",
+    _mm_add_pd,
+    _mm_sub_pd,
+    _mm_mul_pd,
+    _mm_set1_pd
+);
+register_lane!(
+    F32x4,
+    __m128,
+    f32,
+    4,
+    "sse2",
+    _mm_add_ps,
+    _mm_sub_ps,
+    _mm_mul_ps,
+    _mm_set1_ps
+);
+register_lane!(
     F64x4,
     __m256d,
     f64,
@@ -233,33 +255,112 @@ register_lane!(
     _mm512_set1_ps
 );
 
-/// `LaneOf` with a register type when the build has `$feature`, the array otherwise.
+/// Two registers as one lane type, for twice as many lanes as a register of the processor holds.
+#[cfg_attr(not(target_feature = "avx2"), allow(dead_code))]
+#[derive(Clone, Copy, Debug)]
+pub struct Pair<V>(V, V);
+
+macro_rules! pair_binary {
+    ($trait:ident, $method:ident, $op:tt) => {
+        impl<V: Number> $trait for Pair<V> {
+            type Output = Self;
+            #[inline(always)]
+            fn $method(self, o: Self) -> Self {
+                Pair(self.0 $op o.0, self.1 $op o.1)
+            }
+        }
+    };
+}
+pair_binary!(Add, add, +);
+pair_binary!(Sub, sub, -);
+pair_binary!(Mul, mul, *);
+
+impl<V: Number> Neg for Pair<V> {
+    type Output = Self;
+    #[inline(always)]
+    fn neg(self) -> Self {
+        Pair(-self.0, -self.1)
+    }
+}
+assign_ops!([V: Number] Pair<V>);
+
+impl<V: Number> Number for Pair<V> {
+    const ZERO: Self = Pair(V::ZERO, V::ZERO);
+    const ONE: Self = Pair(V::ONE, V::ONE);
+    #[inline(always)]
+    fn from_f64(x: f64) -> Self {
+        Pair(V::from_f64(x), V::from_f64(x))
+    }
+}
+
+/// `Pair` of a lane type of `$half` lanes as a lane type of `$w`.
+macro_rules! pair_lane {
+    ($w:expr, $half:expr) => {
+        impl<V: Lane<$half>> Lane<$w> for Pair<V> {
+            type Scalar = V::Scalar;
+            #[inline(always)]
+            fn from_array(a: [V::Scalar; $w]) -> Self {
+                let half = |first: usize| V::from_array(core::array::from_fn(|k| a[first + k]));
+                Pair(half(0), half($half))
+            }
+            #[inline(always)]
+            fn to_array(self) -> [V::Scalar; $w] {
+                let (low, high) = (self.0.to_array(), self.1.to_array());
+                core::array::from_fn(|k| if k < $half { low[k] } else { high[k - $half] })
+            }
+        }
+    };
+}
+pair_lane!(8, 4);
+pair_lane!(16, 8);
+
+/// `LaneOf` with the first type whose feature the build has, the array if it has none.
+///
+/// A register type is used wherever there is one. From loops over arrays the compiler makes gather
+/// instructions (AVX2 and AVX-512), which are ten times slower on processors with the microcode
+/// against Gather Data Sampling.
 macro_rules! lane_of {
     ($scalar:ty, $w:expr, array) => {
         impl LaneOf<$w> for $scalar {
             type Lane = Lanes<$scalar, $w>;
         }
     };
-    ($scalar:ty, $w:expr, $feature:literal => $name:ident) => {
-        #[cfg(target_feature = $feature)]
+    ($scalar:ty, $w:expr, $feature:literal => $lane:ty) => {
+        #[cfg(all(target_arch = "x86_64", target_feature = $feature))]
         impl LaneOf<$w> for $scalar {
-            type Lane = $name;
+            type Lane = $lane;
         }
+        #[cfg(not(all(target_arch = "x86_64", target_feature = $feature)))]
+        impl LaneOf<$w> for $scalar {
+            type Lane = Lanes<$scalar, $w>;
+        }
+    };
+    ($scalar:ty, $w:expr, $feature:literal => $lane:ty, $second:literal => $pair:ty) => {
+        #[cfg(all(target_arch = "x86_64", target_feature = $feature))]
+        impl LaneOf<$w> for $scalar {
+            type Lane = $lane;
+        }
+        #[cfg(all(target_arch = "x86_64", target_feature = $second))]
         #[cfg(not(target_feature = $feature))]
+        impl LaneOf<$w> for $scalar {
+            type Lane = $pair;
+        }
+        #[cfg(not(all(target_arch = "x86_64", target_feature = $second)))]
         impl LaneOf<$w> for $scalar {
             type Lane = Lanes<$scalar, $w>;
         }
     };
 }
 lane_of!(f64, 1, array);
-lane_of!(f64, 2, array);
+lane_of!(f64, 2, "sse2" => F64x2);
 lane_of!(f64, 4, "avx2" => F64x4);
-lane_of!(f64, 8, "avx512f" => F64x8);
+lane_of!(f64, 8, "avx512f" => F64x8, "avx2" => Pair<F64x4>);
+lane_of!(f64, 16, "avx512f" => Pair<F64x8>);
 lane_of!(f32, 1, array);
 lane_of!(f32, 2, array);
-lane_of!(f32, 4, array);
+lane_of!(f32, 4, "sse2" => F32x4);
 lane_of!(f32, 8, "avx2" => F32x8);
-lane_of!(f32, 16, "avx512f" => F32x16);
+lane_of!(f32, 16, "avx512f" => F32x16, "avx2" => Pair<F32x8>);
 
 #[cfg(test)]
 mod tests {
@@ -327,10 +428,13 @@ mod tests {
         check::<1, Lanes<f64, 1>>();
         check::<4, Lanes<f64, 4>>();
         check::<8, Lanes<f32, 8>>();
+        check::<8, Pair<Lanes<f64, 4>>>();
+        check::<16, Pair<Lanes<f32, 8>>>();
         // Whatever the build selects, register types included.
         check::<2, <f64 as LaneOf<2>>::Lane>();
         check::<4, <f64 as LaneOf<4>>::Lane>();
         check::<8, <f64 as LaneOf<8>>::Lane>();
+        check::<16, <f64 as LaneOf<16>>::Lane>();
         check::<4, <f32 as LaneOf<4>>::Lane>();
         check::<8, <f32 as LaneOf<8>>::Lane>();
         check::<16, <f32 as LaneOf<16>>::Lane>();

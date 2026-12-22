@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The `simd` backend computes `axpy` and `aypx` in registers when built with `target-cpu=native`. The
+  results are the same bit for bit. On 16⁴ with 2 threads, an iteration of CG for Wilson fermions
+  with 4 lanes takes 17.8 ms (29.0 ms before), and one of BiCGStab 22.7 ms (45.5 ms).
+- `simd_lanes : 2` is no longer slower than the usual layout. The hop of the domain-wall operator on
+  8⁴ × 8 takes 4.4 ms (55 ms before). The compiler had made gather instructions from the loops over
+  lanes, which are slow on processors with the microcode against Gather Data Sampling.
+
 ## 0.11.0 (2026-12-22)
 
 The main changes, each with its entries below:
