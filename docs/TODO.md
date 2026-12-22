@@ -924,6 +924,14 @@ vectors:
 | double, 8 lanes | 26.1, 12.2 | 264, 229 |
 | single, 8 lanes | 10.8, 5.2 | 146, 121 |
 
+### 21a'. CPU: the restriction P† (domain-wall done 2026-12-22, Wilson open)
+
+`restrict_site` uses the sums of the coarse operator (`two_dots`). Xeon Silver 4310, 2 threads,
+native, 8⁴, blocks 4⁴, before and after in ms: Ls 8, 16 basis vectors, 1 vector: double 32.3, 25.5;
+single 25.1, 12.5; single with P in half precision 22.3, 9.6. Ls 8, 24 basis vectors, 4 vectors:
+double 130, 79; single 119, 39.5. Wilson (Ls 1) with 12 vectors: 26.1, 26.9. Open: a site of
+Wilson has only 24 reals per product, so it needs sums over several sites.
+
 ### 21b. CPU: the memory of a run (user, 2026-12-22, not started)
 
 After the performance work: measure the peak memory of a domain-wall solve and of the multigrid

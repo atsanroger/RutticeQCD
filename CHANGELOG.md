@@ -15,6 +15,9 @@
 - C⁻¹ of the domain-wall operator on the CPU works on half spinors: 192 Flop per spinor (984 before).
   Results change by rounding. On 16⁴ × 8 with 2 vectors, 2 threads and 4 lanes, C⁻¹ takes 10.5 ms
   (21.5 ms before) and Ã 231 ms (277 ms).
+- The restriction P† of the domain-wall multigrid on the CPU sums in registers. Results change by
+  rounding. On 8⁴ × 8 with 2 threads, 24 basis vectors and 4 vectors, it takes 79 ms in double
+  precision (130 ms before) and 39.5 ms in single (119 ms). With one spinor per site it is as before.
 - The coarse operator of the multigrid on the CPU sums the rows of its blocks in registers. The sums
   are added in another order, so results change by rounding; runs still repeat bit for bit. On
   256 coarse sites of dimension 64 in double precision with 2 threads, one application takes 8.6 ms
