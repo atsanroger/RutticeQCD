@@ -29,7 +29,7 @@ extern "C" {
 // BLAS reduction scratch and cuSOLVER/cuBLAS handles persist per host thread and device.
 // Other temporary buffers use cudaMallocAsync and cudaFreeAsync on `stream`.
 //
-// Single-parity fields index sites by x / 2, so single-parity calls require even Lx.
+// Fields on the even or the odd sites index them by x / 2, so calls on such fields require even Lx.
 // bridge_cuda_hop_gemm* and bridge_cuda_fifth_gemm_tf32_f32 require Ls <= 32.
 // Call bridge_cuda_hop_gemm_fits_* to check whether a given Ls fits in shared memory.
 //
@@ -74,7 +74,7 @@ void bridge_cuda_mdwf_dslash_f64(
 // For Clover D = T + H, pass d_from = d_in, d_clover = T, Ls = 1, b5 = 1, c5 = 0, and +kappa.
 // For MDWF hops, pass kappa = 0.5 with b5 and c5.
 // out_even_odd < 0 acts in lexical coordinates.
-// out_even_odd = 0 or 1 writes that parity using the opposite parity of d_in.
+// out_even_odd = 0 writes the even sites from the odd sites of d_in, and 1 the odd sites from the even.
 void bridge_cuda_hop_f32(
     float* d_out, const float* d_in, const float* d_gauge, const float* d_from, const float* d_clover,
     const BridgeCudaGeometry* geom, double kappa, double mass, double b5, double c5,
@@ -114,7 +114,7 @@ void bridge_cuda_mdwf_dslash_alpha_f64(
 void bridge_cuda_gamma5_f32(float* d_out, const float* d_in, int sites, int Ls, int reflect, cudaStream_t stream);
 void bridge_cuda_gamma5_f64(double* d_out, const double* d_in, int sites, int Ls, int reflect, cudaStream_t stream);
 
-// Copies one parity (even_odd = 0 or 1) between a lexical-coordinate field and an even-odd half field.
+// Copies the even (even_odd = 0) or odd (1) sites between a lexical-coordinate field and an even-odd half field.
 // to_half != 0 copies d_full to d_half. to_half == 0 copies d_half to d_full.
 void bridge_cuda_even_odd_copy_f32(
     float* d_half, float* d_full, const BridgeCudaGeometry* geom, int even_odd, int to_half, int vectors,
@@ -206,7 +206,7 @@ void bridge_cuda_mdwf_dslash_comm_f64(
     int vectors, const BridgeCudaCommInfo* info, int computed_sites, cudaStream_t stream);
 
 // Packs half-spinors on `face` (0..3 forward, 4..7 backward) into d_send for the neighbor process.
-// in_even_odd < 0 reads from a lexical-coordinate field. 0 or 1 reads from that parity.
+// in_even_odd < 0 reads from a lexical-coordinate field. 0 reads the even sites, 1 the odd sites.
 void bridge_cuda_hop_pack_f32(
     float* d_send, const float* d_in, const float* d_gauge, const BridgeCudaGeometry* geom,
     double mass, double b5, double c5, int dagger, int in_even_odd, int face, int vectors, cudaStream_t stream);
@@ -306,7 +306,7 @@ void bridge_cuda_hop_aggregate_faces_comm_f64(
 // out(X) = M(X) [base(X) + A(X) d(X) +- sum_dir B_dir(X) h(N[dir][X])].
 // Pass NULL for d_inverse (M), d_base, d_diag_of (d), or d_hops_of (h) to omit that term.
 // `minus` selects the sign of the hop sum, and `gamma5` applies Gamma_5 on both sides.
-// even_odd selects all sites (< 0), even (0), or odd (1), zeroing the opposite parity.
+// even_odd selects all sites (< 0), even (0), or odd (1) sites, and sets the others to zero.
 void bridge_cuda_coarse_apply_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
     const float* d_diag, const float* d_links, const float* d_inverse,
@@ -321,7 +321,7 @@ void bridge_cuda_coarse_apply_f64(
 // Multi-process version of bridge_cuda_coarse_apply.
 // Neighbors with index >= n_coarse are read from d_neighbor_copies.
 // When d_hops_of != NULL and d_sites != NULL, runs only on d_sites[0 .. n_sites) (no-op if n_sites == 0).
-// Sites of the opposite parity in d_sites are set to zero.
+// Sites in d_sites that even_odd does not select are set to zero.
 // Pass d_neighbor_copies = NULL for interior sites that need no neighbor copy.
 void bridge_cuda_coarse_apply_comm_f32(
     float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
@@ -651,7 +651,7 @@ void bridge_cuda_stout_chain_staples(
 
 // Copies the links of a Bridge++ AField on the device into the layout the operators read.
 // bridge_layout selects BRIDGE_CUDA_BRIDGE_LEXICAL or BRIDGE_CUDA_BRIDGE_EVEN_ODD.
-// ieo_origin is the parity of the local origin (AIndex_eo::ieo_origin), used by EVEN_ODD only.
+// ieo_origin says whether the local origin is an even (0) or odd (1) site (AIndex_eo::ieo_origin), used by EVEN_ODD only.
 // link_rows is 2 (links in SU(3) only) or 3. Set BridgeCudaGeometry.link_rows to the same value.
 // dims->depth is not used. EVEN_ODD requires a local volume that is a multiple of 64.
 // d_links holds 24 * link_rows reals per site, with sites padded to whole 32-site blocks.
@@ -711,7 +711,7 @@ void bridge_cuda_hop_force(
 //   clover_blocks:            builds T, T^-1, and ln |det T| from extended links d_u with kappa_csw.
 //                             Sets *d_singular = 1 + site (init to 0 before call) if a block is singular.
 //   clover_insertion:         accumulates B += coef (A - A^dag) on all 6 planes for (zeta, eta).
-//   clover_log_det_insertion: accumulates the -2 ln |det T| insertion on local parity `even_odd`.
+//   clover_log_det_insertion: accumulates the -2 ln |det T| insertion on the local even (`even_odd` = 0) or odd (1) sites.
 //   clover_leaves:            accumulates link force d_m from extended B (d_b_lo, d_b_hi) and d_u.
 void bridge_cuda_clover_blocks(
     double* d_t, double* d_t_inv, double* d_ln_det, double* d_singular, const double* d_u, double kappa_csw,

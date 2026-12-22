@@ -72,8 +72,8 @@ for periodic, antiperiodic and Dirichlet boundaries:
   D^dag and the even-odd blocks D_pq, D_pq^dag, C, C^-1 and their adjoints are made, with
   Neff's alpha. `bridge_cuda_fifth_gemm` is a matrix product in the fifth dimension, in double
   precision on the tensor cores (hand-written `mma` PTX).
-- `bridge_cuda_hop` with Ls = 1 and `bridge_cuda_clover_term` on one parity: the even-odd blocks
-  of the Wilson and clover operators. `bridge_cuda_even_odd_copy`.
+- `bridge_cuda_hop` with Ls = 1 and `bridge_cuda_clover_term` on the even or odd sites: the
+  even-odd blocks of the Wilson and clover operators. `bridge_cuda_even_odd_copy`.
 - `bridge_cuda_gamma5`; `bridge_cuda_blas_*`: axpy, scal, complex axpy and aypx, norm and
   inner product, and the rotation of a set of vectors (`bridge_cuda_blas_rotate_*`), for any
   number of vectors in one call; the Gram matrix of two sets (`bridge_cuda_blas_gram_*`, 37 × 6
@@ -125,8 +125,8 @@ Conventions:
 
 - All public symbols are `extern "C"` with the prefix `bridge_cuda_*` (`include/bridge_cuda.h`);
   the kernels are templates in `namespace bridge_cuda`.
-- Fields are in blocks of 32 sites (`base/field_layout.cuh`); a field on one parity has site
-  (x, y, z, t) at x/2 + (nx/2)(y + ny (z + nz t)).
+- Fields are in blocks of 32 sites (`base/field_layout.cuh`); a field on the even or
+  odd sites has site (x, y, z, t) at x/2 + (nx/2)(y + ny (z + nz t)).
 - Reductions (plaquette, norms, dot products) are deterministic tree reductions, and no kernel
   uses atomics. The linear algebra of sets of vectors (`linalg/blas.cu`) reduces in two stages
   on the device, in double precision for either field precision, and brings only the results
@@ -189,7 +189,7 @@ The cmake build makes it as `example_dslash`.
 ## 4. Calling it from Bridge++
 
 The spinor fields of `lib_alt_Accel` (`AField<REALTYPE, ACCEL>`) in the Dirac representation
-have the layout of the kernels here: `AFopr_Wilson` for Ls = 1, and each parity of
+have the layout of the kernels here: `AFopr_Wilson` for Ls = 1, and the even or odd sites of
 `AFopr_Domainwall_5din_eo`. Their device pointers are passed as they are. The links differ, and
 `bridge_cuda_gauge_from_bridge_*` converts them on the device. With n % 32 the place in a block
 and k = 2 (3 a + b) + (re, im) the real of element (a, b):
@@ -201,8 +201,8 @@ and k = 2 (3 a + b) + (re, im) the real of element (a, b):
 | `AIndex_eo` | the same with n = floor(x / 2) + (ieo + 2 mu) V / 2 |
 
 x is the lexical number of the site and V the local volume (V_pad: rounded up to a multiple of
-32). ieo is the parity of the site on the whole lattice. Both indices of Bridge++ store the
-links without the boundary signs, which `BridgeCudaGeometry.bc` gives here.
+32). ieo is 0 for an even and 1 for an odd site of the whole lattice. Both indices of Bridge++
+store the links without the boundary signs, which `BridgeCudaGeometry.bc` gives here.
 
 ```c
 const BridgeCudaGaugeLinkDims dims = {{Nx, Ny, Nz, Nt}, {0, 0, 0, 0}};
