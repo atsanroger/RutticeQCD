@@ -74,6 +74,29 @@ GPUs through CUDA kernels extracted from Bridge++ (`cuda_bridge/`, Rust side
 **Style**
 - Names and comments say what a thing is or does, in plain words; comments explain why. Match the
   surrounding code's density.
+- Comments explain the code and its mathematics. Timings with dates and the history of bugs go in
+  `docs/implementation/KERNELS_NOTE` or `cuda_bridge/HISTORY.md`.
+
+**Names** (Rust and CUDA alike; the physics in `docs/CONVENTIONS.md`)
+- Physics symbols keep their meaning. `NColor` (3), `NSpin` (4) and `NDim` (4) as in
+  `cuda_bridge/include/base/constant.h`; never `Nc`/`Nd` (Bridge++'s `Nd` counts spin). `color`
+  is SU(3) color only: blocks of SAP and domain decomposition are a `checkerboard`, the colors of
+  a probing graph `graph_color`, a count of components `n_dof` or `n_comp`.
+- The fifth dimension is `Ls`/`ls` and its index `s_5th`; a Dirac spin index is `spin`. A name
+  never means two things in one scope (the field of the lift s is not reused for t̂).
+- Neff's parameter is `alpha`/`neff_alpha`, never `a` or `q`; his matrix is `Q`. Möbius
+  coefficients are `b`, `c` (`b5`, `c5` in C); B5 s is `B5_s`, as in the note.
+- No abbreviations that hide the meaning: `test_vectors`, `block_volume`, `level_dim`,
+  `parent_dim`, `even_odd` for the parity of sites in the C interface. Never `halo`: links of the
+  neighbors are `extended` to a `depth`, fine fields exchange `faces`, coarse fields
+  `neighbor_copies`. A CPU store that bypasses the cache is not called a stream (`cudaStream_t`).
+- Flags or coefficients of one type whose meaning is their position (`(bool, bool)`,
+  `[f64; 3]`) are a named struct or separate arguments. A pair of objects of the same role
+  named where it is taken apart (`(op, pv): (&O, &O)`) is fine.
+- Environment variables are read in `src/env.rs` (choices of a run: `RUTTICE_EXCHANGE`,
+  `RUTTICE_CHECKSUM`, ...) and `src/diag.rs` (the diagnostics of the notes) only; a solver or the
+  multigrid asks them. Options of the algorithm are keys of the parameter file. No
+  `thread_local!` passes settings to a solver or the multigrid.
 - Tests that need nothing external go in the module (`#[cfg(test)]`) or `tests/<subject>.rs`; the
   device against the CPU in `tests/cuda_bridge.rs`; several processes against one with
   `LocalComm::run`, bit for bit, broken once on purpose to see the test fail.
@@ -99,6 +122,8 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
   per element and return early past the end.
 
 **Writing a kernel**
+- One declaration per line (two only for the real and imaginary part of one number); a blank line
+  between the stages of a long kernel.
 - A template on the precision (`Float`), shared pieces as `__device__ __forceinline__` functions
   (`a_plus_y_Y`, `load_link`, a neighbor term of the hop).
 - A launcher per precision inside `extern "C"` (`..._f32`, `..._f64`), taking a `cudaStream_t`,
@@ -145,7 +170,7 @@ The kernels live in `cuda_bridge/include/<area>/*.cuh` (templates), their launch
 
 ## Writing
 
-- Comments and docs: plain, short sentences, the point first (Hsiang-nan Li's advice).
+- Comments and docs: one idea per sentence (under ~25  words), with a subject and verb, the point first (Hsiang-nan Li's advice). Split into short sentences instead of chaining semicolons, colons, or nested parentheses.
 - Papers: every sentence serves a claim of the abstract or summary, or defines something used
   later (`~/.claude/WRITING_STYLE.md` A.0); a reviewer's question is answered in chat, and the text
   changes only when a claim is wrong or unsupported.

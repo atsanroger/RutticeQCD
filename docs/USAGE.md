@@ -184,6 +184,14 @@ toolkit and cmake:
 CUDA_HOME=/usr/local/cuda cargo build --release --features cuda-bridge
 ```
 
+The toolkit is the first of `CUDA_HOME`, `CUDA_PATH` and `CUDA_ROOT` that is set (a build stops
+where it has no `bin/nvcc`); with none set, that of the `nvcc` on `PATH`, as nvcc reports it
+(after `module load cuda`, the module's toolkit, through a symlink or the wrapper of the HPC
+SDK), and then `/usr/local/cuda`. The build prints the toolkit it uses and where it found it,
+and takes nvcc, cmake, the runtime, cuBLAS and cuSOLVER from that toolkit alone (in the HPC SDK
+cuBLAS and cuSOLVER are in its `math_libs`). cmake compiles with as many nvcc at once as cargo
+has jobs (`-j`).
+
 (`RUTTICE_CUDA_ARCH` chooses the architectures the kernels are compiled for. Unset or `auto`:
 those of the GPUs `nvidia-smi` sees on the machine that builds, so a build on an A100 compiles
 only `80`; where it sees none (a login node), `all`. `all`: `80;86;90`, the A100, the

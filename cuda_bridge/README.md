@@ -152,7 +152,7 @@ How these choices came about, with the measurements, is in `HISTORY.md`.
 The library needs a GPU of compute capability 8.0 or above and CUDA with cuSOLVER and cuBLAS.
 
 ```bash
-cmake -S . -B build -DCMAKE_CUDA_ARCHITECTURES="80;86;89;90" -DCMAKE_INSTALL_PREFIX=$HOME/opt/bridge_cuda
+cmake -S . -B build -DCMAKE_CUDA_ARCHITECTURES="80;86;90" -DCMAKE_INSTALL_PREFIX=$HOME/opt/bridge_cuda
 cmake --build build -j
 cmake --install build
 ```

@@ -42,13 +42,17 @@ pub(super) mod flops {
     /// C⁻¹ in its own pass (`site_inv_plain`): for each chirality 432 Ls − 192 (the projected
     /// row recomputed in each step), the second adding 24 a spinor; Q on its 2 Ls − 1 inputs and
     /// its Ls outputs a chirality when asked. A mean per spinor.
-    pub(in crate::fermion::mdwf) fn site_inv_plain(ls: usize, q_in: bool, q_out: bool) -> f64 {
+    pub(in crate::fermion::mdwf) fn site_inv_plain(
+        ls: usize,
+        alpha_in: bool,
+        alpha_out: bool,
+    ) -> f64 {
         let n = ls as f64;
         let mut total = 2.0 * (432.0 * n - 192.0) + ADD * n;
-        if q_in {
+        if alpha_in {
             total += 2.0 * (2.0 * n - 1.0) * q(ls);
         }
-        if q_out {
+        if alpha_out {
             total += 2.0 * n * q(ls);
         }
         total / n
@@ -391,15 +395,15 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         }
     }
 
-    /// C⁻¹ or C†⁻¹ of the plain operator (α = 1), between Q at `q.0` on its input and Q at `q.1`
-    /// on its output (`neff_q`; 1 for none); C = d+ + d- Y with `coefficients` = (d+, d-).
+    /// C⁻¹ or C†⁻¹ of the plain operator (α = 1), between Q at α = `alpha_in` on its input and Q at
+    /// α = `alpha_out` on its output (`neff_q`; 1 for none); C = d+ + d- Y with `coefficients` = (d+, d-).
     fn site_inv_plain<S: Sites>(
         &self,
         out: &mut Field<T, Spinor, S, L>,
         inp: &Field<T, Spinor, S, L>,
         mass: f64,
         dagger: bool,
-        (q_in, q_out): (f64, f64),
+        (alpha_in, alpha_out): (f64, f64),
         coefficients: (f64, f64),
     ) {
         let (ls, sp) = (self.params.ls, SPINOR_REALS * L::LANES);
@@ -411,7 +415,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             d_minus,
             q,
         } = self.substitution_of(mass, coefficients);
-        let per_spinor = flops::site_inv_plain(ls, q_in != 1.0, q_out != 1.0);
+        let per_spinor = flops::site_inv_plain(ls, alpha_in != 1.0, alpha_out != 1.0);
         count_fifth::<T>(out.num_sites(), out.copies(), per_spinor, 2.0);
         let scaled = |k: L::Num, x: &SiteSpinor<L::Num>| SiteSpinor::zero().sub_scaled(-k, x);
         let site_len = out.block_len();
@@ -426,8 +430,8 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
                     // (1 + sign γ5) / 2 of the spinor at row i
                     let r = |i: usize| {
                         let mut phi = L::load(&from[at(i) * sp..(at(i) + 1) * sp]);
-                        if q_in != 1.0 {
-                            phi = neff_q::<L::Num, G>(q_in, at(i), ls, &phi);
+                        if alpha_in != 1.0 {
+                            phi = neff_q::<L::Num, G>(alpha_in, at(i), ls, &phi);
                         }
                         let both = phi.sub_scaled(number(-sign), &G::GAMMA5.apply(&phi));
                         scaled(number(0.5), &both)
@@ -448,8 +452,8 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
                         }
                         let mut x_i = p.sub_scaled(number(-power), &first);
                         // x_i has one chirality, which Q only scales.
-                        if q_out != 1.0 {
-                            x_i = neff_q::<L::Num, G>(q_out, at(i), ls, &x_i);
+                        if alpha_out != 1.0 {
+                            x_i = neff_q::<L::Num, G>(alpha_out, at(i), ls, &x_i);
                         }
                         let reals = &mut o[at(i) * sp..(at(i) + 1) * sp];
                         if pass == 0 {

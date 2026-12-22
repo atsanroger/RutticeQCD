@@ -2,6 +2,10 @@
 
 So that numbers can be compared with other codes:
 
+- **Names in the code.** `NColor` = 3 colors, `NSpin` = 4 spin components, `NDim` = 4
+  dimensions (Bridge++ writes `Nc`, `Nd`, `Ndim`), `Ls` the extent of the fifth dimension and
+  `s_5th` its index, `neff_alpha` Neff's α and `Q` his matrix (below), `b`, `c` the Möbius
+  coefficients.
 - **Wilson operator.** `D ψ(x) = ψ(x) − κ Σ_μ [ (1 − γ_μ) U_μ(x) ψ(x+μ) + (1 + γ_μ) U_μ(x−μ)† ψ(x−μ) ]`.
   The hopping parameter is related to the bare mass by `κ = 1 / (2 m0 + 8)`.
 - **Clover operator.** `D = D_Wilson − κ c_SW Σ_{μ<ν} F_μν γ_μ γ_ν`, with the clover-leaf

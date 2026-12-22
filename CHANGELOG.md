@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The build finds the CUDA toolkit on machines where `CUDA_HOME` is not set: the first of
+  `CUDA_HOME`, `CUDA_PATH`, `CUDA_ROOT` that is set (an error without `bin/nvcc` there), else the
+  toolkit of the nvcc on `PATH` as nvcc itself reports it (`TOP` of `nvcc --dryrun`), if it has
+  the runtime, else `/usr/local/cuda`; it prints the toolkit and where it came from, gives it to
+  cmake as `CUDAToolkit_ROOT`, and links the runtime, cuBLAS and cuSOLVER of that toolkit (the
+  `math_libs` of the HPC SDK, which keeps them apart; with `CUDA_HOME` at the toolkit of the HPC
+  SDK the linker took the system's cuBLAS of another CUDA), with an rpath. A cmake build made with another nvcc is made again
+  from nothing (cmake dropped the architectures when it deleted its cache). cmake runs with the
+  jobs of cargo (`NUM_JOBS`) in place of an unbounded `-j`. `NCCL_HOME` may hold `lib64` or
+  `lib`. The default architectures of cmake are `80;86;90` again: a GPU of 8.9 runs the code of
+  8.6.
 - `examples/` holds at its top the parameter files, the test configuration and `pion.rs`, with
   `examples/README.md` as the way in; the programs that time kernels are in `examples/bench/`,
   the diagnostics behind the notes in `examples/studies/`, declared in `Cargo.toml` under their
@@ -14,7 +25,7 @@
   of colors, spin components and dimensions are `NColor`, `NSpin` and `NDim`, as in cuda_bridge
   (`NC`, `NS`, `ND` before; `ruttice::NDim` in programs that use the library); Neff's α in
   `Fifth` and the hops of `Mdwf` is `neff_alpha` (was `q`), and the matrix Q in `AfterQ` is `Q`,
-  as in the multigrid note; `b5_s` for B5 s (was `bs`); in `lifted_vectors` the field that holds
+  as in the multigrid note; `B5_s` for B5 s, as in the note (was `bs`); in `lifted_vectors` the field that holds
   s and then t̂ is `lift`; the device's hops on several processes take the mass and (b, c) as
   `FifthInHops` and κ apart (were arrays of three and four reals); `Mdwf::combine` takes
   `Combine` (`PLAIN`, `Y_DAGGER`, `GAMMA5`) in place of two booleans. The fields of the
@@ -57,7 +68,7 @@
   matrix return zeros for no complex numbers and nothing for no vectors, without launching a
   grid of no blocks (the Gram matrix divided by zero). CMake compiles the sources once for both
   libraries (an object library), gives them their include directory, installs them with the
-  public header (`cmake --install`), and adds sm 89 to the default architectures; the
+  public header (`cmake --install`); the
   `args` warning of `fifth_gemm.cu` is gone. `cuda_bridge/README.md` keeps the conventions; the
   history of the device code with its measurements is `cuda_bridge/HISTORY.md`; the library
   has the license of RutticeQCD (`cuda_bridge/LICENSE`). KERNELS_NOTE and MULTI_GPU_NOTE rebuilt.

@@ -396,7 +396,9 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         let (mut builder, mut builder_v) = (new(columns), split.then(|| new(n)));
         let mut work = op.work();
         let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
-        let (mut g5, mut b5_s) = (whole.zeros_like(), whole.zeros_like());
+        // B5 s as in the multigrid note.
+        #[allow(non_snake_case)]
+        let (mut g5, mut B5_s) = (whole.zeros_like(), whole.zeros_like());
         let sites = Some(lat.num_global_sites() as f64);
         lifted_vectors(
             (op, pv),
@@ -411,9 +413,9 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
                     bv.add(i - n, v, &g5);
                 }
                 (Some(_), true) => {
-                    op.mult_b5(&mut b5_s, v, false);
-                    op.mult_gamma5(&mut work, &mut g5, &b5_s);
-                    builder.add(i, &b5_s, &g5);
+                    op.mult_b5(&mut B5_s, v, false);
+                    op.mult_gamma5(&mut work, &mut g5, &B5_s);
+                    builder.add(i, &B5_s, &g5);
                 }
                 _ => {
                     op.mult_gamma5(&mut work, &mut g5, v);
@@ -452,15 +454,17 @@ pub fn pv_eo_coarse_vectors<F: Storage, G: GammaRepre>(
     };
     let mut restricted: Vec<Option<CoarseField>> = (0..columns).map(|_| None).collect();
     let whole = Field::<F, Spinor>::with_shape(&lat, 24, op.params().ls, 1, 1);
-    let mut b5_s = whole.zeros_like();
+    // B5 s as in the multigrid note.
+    #[allow(non_snake_case)]
+    let mut B5_s = whole.zeros_like();
     lifted_vectors((op, pv), &**index_of(op), &whole, y, 1, None, |i, v| {
         if split && i >= n {
             return;
         }
         let mut c = basis.coarse_field(1);
         if split {
-            op.mult_b5(&mut b5_s, v, false);
-            basis.restrict(&mut c, &b5_s);
+            op.mult_b5(&mut B5_s, v, false);
+            basis.restrict(&mut c, &B5_s);
         } else {
             basis.restrict(&mut c, v);
         }
