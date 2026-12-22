@@ -13,10 +13,10 @@ use crate::kernel::{
     HALF_SPINOR_REALS, SPINOR_REALS,
 };
 use crate::{
-    for_site_runs, for_sites, for_sites_as, for_sites_then, stream_fence, streams, Aos, Aosoa,
-    BlockStencil, Boundary, CommBuffers, Direction, Edge, EvenOddIndex, ExchangeSpec, Field, Gauge,
-    Half, Lattice, Layout, Lexical, NDim, Parity, SiteRuns, Sites, Source, Spinor, Stencil,
-    Storage, Vector, FACES, NOT_RECEIVED,
+    for_site_runs, for_sites, for_sites_as, for_sites_then, nontemporal_fence, use_nontemporal,
+    Aos, Aosoa, BlockStencil, Boundary, CommBuffers, Direction, Edge, EvenOddIndex, ExchangeSpec,
+    Field, Gauge, Half, Lattice, Layout, Lexical, NDim, Parity, SiteRuns, Sites, Source, Spinor,
+    Stencil, Storage, Vector, FACES, NOT_RECEIVED,
 };
 use rayon::prelude::*;
 use std::marker::PhantomData;

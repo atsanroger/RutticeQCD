@@ -14,6 +14,11 @@ fn value(name: &str) -> Option<String> {
     }
 }
 
+/// Whether `name` is set and not empty.
+pub(crate) fn is_set(name: &str) -> bool {
+    value(name).is_some()
+}
+
 /// `name` read as a `T`, `None` if unset; `takes` says what it takes, for the message.
 pub(crate) fn parsed<T: FromStr>(name: &str, takes: &str) -> Option<T> {
     value(name).map(|v| {
@@ -31,6 +36,21 @@ pub(crate) fn choice(name: &str, choices: &[&str]) -> Option<usize> {
             .position(|c| *c == v)
             .unwrap_or_else(|| panic!("{name}={v}: it takes one of {}", choices.join(", ")))
     })
+}
+
+/// The number of this process on its node, as the MPI launcher or Slurm sets it; none without
+/// one. These variables belong to the launchers, so one that does not parse is passed over.
+#[cfg(feature = "cuda-bridge")]
+pub(crate) fn local_rank() -> Option<i32> {
+    [
+        "OMPI_COMM_WORLD_LOCAL_RANK",
+        "MV2_COMM_WORLD_LOCAL_RANK",
+        "MPI_LOCALRANKID",
+        "PMI_LOCAL_RANK",
+        "SLURM_LOCALID",
+    ]
+    .iter()
+    .find_map(|name| std::env::var(name).ok()?.parse().ok())
 }
 
 /// The switches of experiments that are no longer in the program (their code is in the git
@@ -69,13 +89,19 @@ const MOVED: [(&str, &str); 2] = [
     ("RUTTICE_DSYM", "MultiGrid.basis : Split"),
 ];
 
-/// An error naming the first switch of `REMOVED` or `MOVED` that is set, so that a run asking
-/// for an experiment or a method does not run without it.
+/// Variables with a new name.
+const RENAMED: [(&str, &str); 1] = [("RUTTICE_STREAM_MIN_BYTES", "RUTTICE_NONTEMPORAL_MIN_BYTES")];
+
+/// An error naming the first variable of `REMOVED`, `MOVED` or `RENAMED` that is set, so that a
+/// run asking for an experiment or a method does not run without it.
 pub(crate) fn refuse_removed() -> Result<(), String> {
     if let Some((v, key)) = MOVED.iter().find(|(v, _)| value(v).is_some()) {
         return Err(format!(
             "{v} is set, but the parameter file chooses this now; unset it and give {key}"
         ));
+    }
+    if let Some((old, new)) = RENAMED.iter().find(|(old, _)| value(old).is_some()) {
+        return Err(format!("{old} is set, but its name is {new} now"));
     }
     match REMOVED.iter().find(|v| value(v).is_some()) {
         Some(v) => Err(format!(

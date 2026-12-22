@@ -40,11 +40,11 @@ __global__ void hop_force_kernel(
 
         auto load = [&](double v[NSpin][NColor][NComplex], const double* f, int s_5th) {
             #pragma unroll
-            for (int s = 0; s < NSpin; ++s)
+            for (int spin = 0; spin < NSpin; ++spin)
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c)
                     #pragma unroll
-                    for (int ri = 0; ri < NComplex; ++ri) v[s][c][ri] = f[aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)];
+                    for (int ri = 0; ri < NComplex; ++ri) v[spin][c][ri] = f[aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, site)];
         };
 
         for (int mu = 0; mu < NDim; ++mu) {
@@ -60,16 +60,16 @@ __global__ void hop_force_kernel(
                 load(z, d_zeta, s_5th);
                 load(e, d_g5eta, s_5th);
                 #pragma unroll
-                for (int s = 0; s < NSpin; ++s)
+                for (int spin = 0; spin < NSpin; ++spin)
                     #pragma unroll
                     for (int i = 0; i < NColor; ++i)
                         #pragma unroll
                         for (int j = 0; j < NColor; ++j) {
                             // a b^dag: a_i conj(b_j)
-                            m_r[i][j] += -2.0 * coef * (h1[s][i][0] * z[s][j][0] + h1[s][i][1] * z[s][j][1])
-                                       + 2.0 * coef * (e[s][i][0] * h2[s][j][0] + e[s][i][1] * h2[s][j][1]);
-                            m_i[i][j] += -2.0 * coef * (h1[s][i][1] * z[s][j][0] - h1[s][i][0] * z[s][j][1])
-                                       + 2.0 * coef * (e[s][i][1] * h2[s][j][0] - e[s][i][0] * h2[s][j][1]);
+                            m_r[i][j] += -2.0 * coef * (h1[spin][i][0] * z[spin][j][0] + h1[spin][i][1] * z[spin][j][1])
+                                       + 2.0 * coef * (e[spin][i][0] * h2[spin][j][0] + e[spin][i][1] * h2[spin][j][1]);
+                            m_i[i][j] += -2.0 * coef * (h1[spin][i][1] * z[spin][j][0] - h1[spin][i][0] * z[spin][j][1])
+                                       + 2.0 * coef * (e[spin][i][1] * h2[spin][j][0] - e[spin][i][0] * h2[spin][j][1]);
                         }
             }
 

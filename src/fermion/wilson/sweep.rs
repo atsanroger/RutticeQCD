@@ -204,28 +204,28 @@ pub struct Fifth {
     pub neff_alpha: f64,
 }
 
-/// (Q φ)_s of Neff's Q at α = `a`: P- + a P+ at s = 0, a inside, P+ + a P- at s = ls − 1 (Q⁻¹
-/// at a = 1/α).
+/// (Q φ)_s of Neff's Q at α = `alpha`: P- + α P+ at s = 0, α inside, P+ + α P- at
+/// s = ls − 1 (Q⁻¹ at `alpha` = 1/α).
 #[inline(always)]
 pub fn neff_q<N: Number, G: GammaRepre>(
-    a: f64,
-    s: usize,
+    alpha: f64,
+    s_5th: usize,
     ls: usize,
     p: &SiteSpinor<N>,
 ) -> SiteSpinor<N> {
     let number = <N as Number>::from_f64;
-    if s == 0 || s == ls - 1 {
-        // (1 + a)/2 ± (a − 1)/2 γ5
-        let k = if s == 0 {
-            0.5 * (a - 1.0)
+    if s_5th == 0 || s_5th == ls - 1 {
+        // (1 + alpha)/2 ± (alpha − 1)/2 γ5
+        let k = if s_5th == 0 {
+            0.5 * (alpha - 1.0)
         } else {
-            0.5 * (1.0 - a)
+            0.5 * (1.0 - alpha)
         };
         SiteSpinor::zero()
-            .sub_scaled(number(-0.5 * (1.0 + a)), p)
+            .sub_scaled(number(-0.5 * (1.0 + alpha)), p)
             .sub_scaled(number(-k), &G::GAMMA5.apply(p))
     } else {
-        SiteSpinor::zero().sub_scaled(number(-a), p)
+        SiteSpinor::zero().sub_scaled(number(-alpha), p)
     }
 }
 
@@ -233,7 +233,7 @@ pub fn neff_q<N: Number, G: GammaRepre>(
 /// indices taken around the fifth dimension of extent `ls`.
 #[inline(always)]
 pub fn fifth_hop<N: Number, G: GammaRepre>(
-    s: usize,
+    s_5th: usize,
     ls: usize,
     dagger: bool,
     mass: f64,
@@ -250,7 +250,7 @@ pub fn fifth_hop<N: Number, G: GammaRepre>(
         let both = p.sub_scaled(number(-sign), &G::GAMMA5.apply(p));
         SiteSpinor::zero().sub_scaled(-k, &both)
     };
-    projected(above, up, across(s == ls - 1)).add(&projected(below, down, across(s == 0)))
+    projected(above, up, across(s_5th == ls - 1)).add(&projected(below, down, across(s_5th == 0)))
 }
 
 impl Fifth {
@@ -258,7 +258,7 @@ impl Fifth {
     #[inline(always)]
     pub fn apply<N: Number, G: GammaRepre>(
         &self,
-        s: usize,
+        s_5th: usize,
         below: &SiteSpinor<N>,
         here: &SiteSpinor<N>,
         above: &SiteSpinor<N>,
@@ -268,21 +268,21 @@ impl Fifth {
             let ls = self.ls;
             let q = |k: usize, p: &SiteSpinor<N>| neff_q::<N, G>(self.neff_alpha, k, ls, p);
             let (b, h, a) = (
-                q((s + ls - 1) % ls, below),
-                q(s, here),
-                q((s + 1) % ls, above),
+                q((s_5th + ls - 1) % ls, below),
+                q(s_5th, here),
+                q((s_5th + 1) % ls, above),
             );
             return Fifth {
                 neff_alpha: 1.0,
                 ..*self
             }
-            .apply::<N, G>(s, &b, &h, &a);
+            .apply::<N, G>(s_5th, &b, &h, &a);
         }
         let result = SiteSpinor::zero().sub_scaled(number(-self.a), here);
         if self.y == 0.0 {
             return result;
         }
-        let hop = fifth_hop::<N, G>(s, self.ls, self.dagger, self.mass, above, below);
+        let hop = fifth_hop::<N, G>(s_5th, self.ls, self.dagger, self.mass, above, below);
         result.sub_scaled(number(-self.y), &hop)
     }
 }
@@ -317,13 +317,13 @@ impl Pre {
             Pre::Gamma5 => G::GAMMA5.apply(&at(r)),
             Pre::Fifth(f) => {
                 let ls = f.ls;
-                let s = r % ls;
-                let base = r - s;
+                let s_5th = r % ls;
+                let base = r - s_5th;
                 f.apply::<N, G>(
-                    s,
-                    &at(base + (s + ls - 1) % ls),
+                    s_5th,
+                    &at(base + (s_5th + ls - 1) % ls),
                     &at(r),
-                    &at(base + (s + 1) % ls),
+                    &at(base + (s_5th + 1) % ls),
                 )
             }
         }
@@ -353,7 +353,7 @@ impl Post {
 pub type After<'a, T> = Option<&'a (dyn Fn(usize, &mut [T]) + Sync)>;
 
 /// Largest site (or block), in reals, that a sweep with an `After` computes in a buffer on the
-/// stack before it writes it past the cache (`Storage::stream`): 64 spinors.
+/// stack before it writes it past the cache (`Storage::store_nontemporal`): 64 spinors.
 pub(super) const SITE_BUFFER: usize = 64 * SPINOR_REALS;
 
 /// Reads spinor `r` of the sites of an input field, transformed by `pre`. A struct with

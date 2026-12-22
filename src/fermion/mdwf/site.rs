@@ -103,12 +103,12 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         for_sites(out.slab_mut(0), site_len, |x, o| {
             for (v, o) in o.chunks_exact_mut(ls * sp).enumerate() {
                 let from = &block(inp, x)[v * ls * sp..(v + 1) * ls * sp];
-                for (s, (out_reals, in_reals)) in o
+                for (s_5th, (out_reals, in_reals)) in o
                     .chunks_exact_mut(sp)
                     .zip(from.chunks_exact(sp))
                     .enumerate()
                 {
-                    let q = neff_q::<L::Num, G>(alpha, s, ls, &L::load(in_reals));
+                    let q = neff_q::<L::Num, G>(alpha, s_5th, ls, &L::load(in_reals));
                     L::store(&q, out_reals);
                 }
             }
@@ -121,8 +121,8 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     pub(super) fn q_in_place(alpha: f64, site: &mut [T], ls: usize) {
         let sp = SPINOR_REALS * L::LANES;
         for v in site.chunks_exact_mut(ls * sp) {
-            for (s, reals) in v.chunks_exact_mut(sp).enumerate() {
-                let q = neff_q::<L::Num, G>(alpha, s, ls, &L::load(reals));
+            for (s_5th, reals) in v.chunks_exact_mut(sp).enumerate() {
+                let q = neff_q::<L::Num, G>(alpha, s_5th, ls, &L::load(reals));
                 L::store(&q, reals);
             }
         }
@@ -138,12 +138,12 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     fn fifth(
         phi: impl Fn(usize) -> SiteSpinor<L::Num>,
         ls: usize,
-        s: usize,
+        s_5th: usize,
         dagger: bool,
         mass: f64,
     ) -> SiteSpinor<L::Num> {
-        let (above, below) = (phi((s + 1) % ls), phi((s + ls - 1) % ls));
-        fifth_hop::<L::Num, G>(s, ls, dagger, mass, &above, &below)
+        let (above, below) = (phi((s_5th + 1) % ls), phi((s_5th + ls - 1) % ls));
+        fifth_hop::<L::Num, G>(s_5th, ls, dagger, mass, &above, &below)
     }
 
     /// `out_s = Σ_k a_k x_k,s + Σ_k y_k (Y x_k)_s` for the spinors of every site and vector: each
@@ -170,20 +170,24 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             terms.len() as f64 + 1.0,
         );
         let site_len = out.block_len();
-        let load = |from: &[T], s: usize| L::load(&from[s * sp..(s + 1) * sp]);
+        let load = |from: &[T], s_5th: usize| L::load(&from[s_5th * sp..(s_5th + 1) * sp]);
         for_sites(out.slab_mut(0), site_len, |x, o| {
             // One vector at a time: its `ls` spinors are next to each other. The spinors are
             // loaded where they are used (up to three times, from the cache), with no
             // buffer of a site's spinors to fill.
             for (v, o) in o.chunks_exact_mut(ls * sp).enumerate() {
-                for (s_out, reals) in o.chunks_exact_mut(sp).enumerate() {
-                    let s = if reflect { ls - 1 - s_out } else { s_out };
+                for (s_5th_out, reals) in o.chunks_exact_mut(sp).enumerate() {
+                    let s_5th = if reflect {
+                        ls - 1 - s_5th_out
+                    } else {
+                        s_5th_out
+                    };
                     let mut result = SiteSpinor::<L::Num>::zero();
                     for (field, a, y) in terms {
                         let from = &block(field, x)[v * ls * sp..(v + 1) * ls * sp];
-                        result = result.sub_scaled(number(-*a), &load(from, s));
+                        result = result.sub_scaled(number(-*a), &load(from, s_5th));
                         if *y != 0.0 {
-                            let hop = Self::fifth(|k| load(from, k), ls, s, dagger, mass);
+                            let hop = Self::fifth(|k| load(from, k), ls, s_5th, dagger, mass);
                             result = result.sub_scaled(number(-*y), &hop);
                         }
                     }
@@ -266,14 +270,18 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     #[inline(always)]
     pub(super) fn factor_in_place(fifth: &Fifth, site: &mut [T]) {
         let (ls, sp) = (fifth.ls, SPINOR_REALS * L::LANES);
-        let at = |v: &[T], s: usize| L::load(&v[s * sp..(s + 1) * sp]);
+        let at = |v: &[T], s_5th: usize| L::load(&v[s_5th * sp..(s_5th + 1) * sp]);
         for v in site.chunks_exact_mut(ls * sp) {
             let (first, mut below) = (at(v, 0), at(v, ls - 1));
-            for s in 0..ls {
-                let here = at(v, s);
-                let above = if s + 1 < ls { at(v, s + 1) } else { first };
-                let result = fifth.apply::<L::Num, G>(s, &below, &here, &above);
-                L::store(&result, &mut v[s * sp..(s + 1) * sp]);
+            for s_5th in 0..ls {
+                let here = at(v, s_5th);
+                let above = if s_5th + 1 < ls {
+                    at(v, s_5th + 1)
+                } else {
+                    first
+                };
+                let result = fifth.apply::<L::Num, G>(s_5th, &below, &here, &above);
+                L::store(&result, &mut v[s_5th * sp..(s_5th + 1) * sp]);
                 below = here;
             }
         }

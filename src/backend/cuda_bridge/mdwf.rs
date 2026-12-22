@@ -37,12 +37,12 @@ impl FifthMatrix {
     /// −1 across the walls. Y takes P+ from below and P− from above.
     fn linear(ls: usize, a: f64, y: f64, mass: f64) -> Self {
         let (mut plus, mut minus) = (vec![0.0; ls * ls], vec![0.0; ls * ls]);
-        for s in 0..ls {
-            plus[s * ls + s] = a;
-            minus[s * ls + s] = a;
-            let (below, above) = ((s + ls - 1) % ls, (s + 1) % ls);
-            plus[s * ls + below] += y * if s == 0 { mass } else { -1.0 };
-            minus[s * ls + above] += y * if s == ls - 1 { mass } else { -1.0 };
+        for s_5th in 0..ls {
+            plus[s_5th * ls + s_5th] = a;
+            minus[s_5th * ls + s_5th] = a;
+            let (below, above) = ((s_5th + ls - 1) % ls, (s_5th + 1) % ls);
+            plus[s_5th * ls + below] += y * if s_5th == 0 { mass } else { -1.0 };
+            minus[s_5th * ls + above] += y * if s_5th == ls - 1 { mass } else { -1.0 };
         }
         Self { ls, plus, minus }
     }
@@ -50,9 +50,9 @@ impl FifthMatrix {
     /// Neff's Q: Q_0 = P− + α P+, Q_s = α inside, Q_(Ls−1) = P+ + α P−.
     fn q(ls: usize, alpha: f64) -> Self {
         let (mut plus, mut minus) = (vec![0.0; ls * ls], vec![0.0; ls * ls]);
-        for s in 0..ls {
-            plus[s * ls + s] = if s == ls - 1 { 1.0 } else { alpha };
-            minus[s * ls + s] = if s == 0 { 1.0 } else { alpha };
+        for s_5th in 0..ls {
+            plus[s_5th * ls + s_5th] = if s_5th == ls - 1 { 1.0 } else { alpha };
+            minus[s_5th * ls + s_5th] = if s_5th == 0 { 1.0 } else { alpha };
         }
         Self { ls, plus, minus }
     }
@@ -676,9 +676,9 @@ impl<T: DeviceReal> CudaMdwf<T> {
         if basis.is_split() {
             // D_sym = [(1 + Y) B⁻¹ + (4 − M5)] − ½ K: the hop with b = 1, c = 0.
             let mut site = FifthMatrix::linear(ls, 1.0, 1.0, mass).times(&self.dsym_b().inverse());
-            for s in 0..ls {
-                site.plus[s * ls + s] += 4.0 - m5;
-                site.minus[s * ls + s] += 4.0 - m5;
+            for s_5th in 0..ls {
+                site.plus[s_5th * ls + s_5th] += 4.0 - m5;
+                site.minus[s_5th * ls + s_5th] += 4.0 - m5;
             }
             let site = site.on_device::<T>()?;
             return super::coarse_op::coarse_blocks(

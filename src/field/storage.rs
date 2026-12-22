@@ -12,18 +12,19 @@ pub trait Storage: Copy + Default + Send + Sync + 'static {
     /// `dst.copy_from_slice(src)` with stores that bypass the cache where the processor has
     /// them, an ordinary copy otherwise.
     ///
-    /// After the last call of a task, `stream_fence` must be called before other threads may read
-    /// the data.
+    /// After the last call of a task, `nontemporal_fence` must be called before other threads
+    /// may read the data.
     #[inline(always)]
-    fn stream(dst: &mut [Self], src: &[Self]) {
+    fn store_nontemporal(dst: &mut [Self], src: &[Self]) {
         dst.copy_from_slice(src);
     }
 }
 
-/// Make the data written by `Storage::stream` on this thread visible to the others in
-/// order with everything written later. Does nothing where `stream` is an ordinary copy.
+/// Make the data written by `Storage::store_nontemporal` on this thread visible to the others
+/// in order with everything written later. Does nothing where `store_nontemporal` is an
+/// ordinary copy.
 #[inline(always)]
-pub(crate) fn stream_fence() {
+pub(crate) fn nontemporal_fence() {
     #[cfg(target_arch = "x86_64")]
     // SAFETY: SFENCE has no operands and no preconditions; it is part of SSE, which every
     // x86-64 processor has.
@@ -32,14 +33,14 @@ pub(crate) fn stream_fence() {
     }
 }
 
-/// `Storage::stream` for one type on x86-64, in pieces of one 128-bit register: `$lanes`
-/// values, stored with `$store` after loading with `$load`. SSE2 is part of x86-64, so
+/// `Storage::store_nontemporal` for one type on x86-64, in pieces of one 128-bit register:
+/// `$lanes` values, stored with `$store` after loading with `$load`. SSE2 is part of x86-64, so
 /// this needs no check of the processor.
 #[cfg(target_arch = "x86_64")]
-macro_rules! stream_x86_64 {
+macro_rules! store_nontemporal_x86_64 {
     ($lanes:literal, $load:ident, $store:ident) => {
         #[inline(always)]
-        fn stream(dst: &mut [Self], src: &[Self]) {
+        fn store_nontemporal(dst: &mut [Self], src: &[Self]) {
             use core::arch::x86_64::{$load, $store};
             assert_eq!(dst.len(), src.len());
             if dst.as_ptr().align_offset(16) != 0 || dst.len() % $lanes != 0 {
@@ -71,7 +72,7 @@ impl Storage for f32 {
         comm.comm_buffers_f32(spec)
     }
     #[cfg(target_arch = "x86_64")]
-    stream_x86_64!(4, _mm_loadu_ps, _mm_stream_ps);
+    store_nontemporal_x86_64!(4, _mm_loadu_ps, _mm_stream_ps);
 }
 
 impl Storage for f64 {
@@ -88,7 +89,7 @@ impl Storage for f64 {
         comm.comm_buffers_f64(spec)
     }
     #[cfg(target_arch = "x86_64")]
-    stream_x86_64!(2, _mm_loadu_pd, _mm_stream_pd);
+    store_nontemporal_x86_64!(2, _mm_loadu_pd, _mm_stream_pd);
 }
 
 /// A number in IEEE half precision (binary16), computed with as `f32`: for what is read far

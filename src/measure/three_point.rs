@@ -71,12 +71,12 @@ pub fn sequential_source<G: GammaRepre, K: Sink>(
             .sum();
         let phase = Cplx::new(angle.cos(), -angle.sin());
         let out = eta.site_mut(0, site);
-        for s in 0..NSpin {
+        for spin in 0..NSpin {
             for c in 0..NColor {
-                let from = c + NColor * g5.col[s];
+                let from = c + NColor * g5.col[spin];
                 for k in 0..NUM_SOURCES {
-                    let z = phase * g5.val[s].times(g[from][k].conj());
-                    let at = k * SPINOR_REALS + 2 * (c + NColor * s);
+                    let z = phase * g5.val[spin].times(g[from][k].conj());
+                    let at = k * SPINOR_REALS + 2 * (c + NColor * spin);
                     out[at] = z.re;
                     out[at + 1] = z.im;
                 }
@@ -90,11 +90,11 @@ pub fn sequential_source<G: GammaRepre, K: Sink>(
 #[inline(always)]
 fn trace_with<T: Storage>(g5: &Gamma, x: &SiteMatrix, seq: &[T]) -> C64 {
     let mut sum = Cplx::ZERO;
-    for s in 0..NSpin {
+    for spin in 0..NSpin {
         for c in 0..NColor {
-            let row = &x[c + NColor * g5.col[s]];
+            let row = &x[c + NColor * g5.col[spin]];
             for (k, xk) in row.iter().enumerate() {
-                sum += g5.val[s].times(*xk * element(seq, s, c, k).conj());
+                sum += g5.val[spin].times(*xk * element(seq, spin, c, k).conj());
             }
         }
     }
@@ -116,10 +116,10 @@ pub fn current_insertion<G: GammaRepre>(
     slice_sum(s.lattice(), n, source_position, |site| {
         let sy = s.site(site);
         let mut x = [[Cplx::ZERO; NUM_SOURCES]; NUM_SOURCES];
-        for sp in 0..NSpin {
+        for spin in 0..NSpin {
             for c in 0..NColor {
-                for (k, v) in x[c + NColor * sp].iter_mut().enumerate() {
-                    *v = current.val[sp].times(element(sy, current.col[sp], c, k));
+                for (k, v) in x[c + NColor * spin].iter_mut().enumerate() {
+                    *v = current.val[spin].times(element(sy, current.col[spin], c, k));
                 }
             }
         }
@@ -137,21 +137,21 @@ fn spin_color_rows(
     s: &[f64],
 ) -> SiteMatrix {
     let mut ws = [[Cplx::ZERO; NUM_SOURCES]; NUM_SOURCES];
-    for sp in 0..NSpin {
+    for spin in 0..NSpin {
         for c in 0..NColor {
-            for (k, v) in ws[c + NColor * sp].iter_mut().enumerate() {
+            for (k, v) in ws[c + NColor * spin].iter_mut().enumerate() {
                 for (cp, wc) in w[c].iter().enumerate() {
-                    *v += *wc * element(s, sp, cp, k);
+                    *v += *wc * element(s, spin, cp, k);
                 }
             }
         }
     }
     let mut out = ws;
-    for sp in 0..NSpin {
-        let (from, v) = (gamma.col[sp], sign.mul(gamma.val[sp]));
+    for spin in 0..NSpin {
+        let (from, v) = (gamma.col[spin], sign.mul(gamma.val[spin]));
         for c in 0..NColor {
             for k in 0..NUM_SOURCES {
-                out[c + NColor * sp][k] += v.times(ws[c + NColor * from][k]);
+                out[c + NColor * spin][k] += v.times(ws[c + NColor * from][k]);
             }
         }
     }

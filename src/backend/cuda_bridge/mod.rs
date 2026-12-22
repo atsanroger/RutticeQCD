@@ -188,8 +188,7 @@ pub(crate) fn live_buffers() -> String {
 ///
 /// The solvers and cycles make and drop work fields all the time (a few for every application
 /// of a preconditioner): a `cudaMalloc` and a `cudaDeviceSynchronize` with `cudaFree` for each
-/// cost about 0.65 ms for a coarse field of 24³×48 on an RTX 3080 under WSL, against about
-/// 17 µs from the pool, and every free stopped the queue of kernels.
+/// costs tens of times an allocation from the pool, and every free stops the queue of kernels.
 ///
 /// The pool is that of the device current at the first allocation; the process must use that
 /// one device only (`select_device`), which is checked on every allocation.
@@ -249,19 +248,7 @@ pub(crate) fn device_of_this_process() -> i32 {
         );
         return d;
     }
-    // The launchers' variables are theirs: one that does not parse is passed over.
-    let var = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<i32>().ok());
-    let local = [
-        "OMPI_COMM_WORLD_LOCAL_RANK",
-        "MV2_COMM_WORLD_LOCAL_RANK",
-        "MPI_LOCALRANKID",
-        "PMI_LOCAL_RANK",
-        "SLURM_LOCALID",
-    ]
-    .iter()
-    .find_map(|name| var(name))
-    .unwrap_or(0);
-    local % count
+    crate::env::local_rank().unwrap_or(0) % count
 }
 
 fn select_device() {
@@ -808,6 +795,147 @@ fn cast<T: DeviceReal, U: DeviceReal>(dst: &mut DeviceBuffer<T>, src: &DeviceBuf
                 dst.bytes(),
                 DEVICE_TO_DEVICE,
             )));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hmc::Mseries;
+
+    extern "C" {
+        fn bridge_cuda_gauge_from_bridge_f32(
+            d_links: *mut f32,
+            d_bridge: *const f32,
+            dims: *const ffi::GaugeLinkDims,
+            bridge_layout: i32,
+            ieo_origin: i32,
+            link_rows: i32,
+            stream: *mut c_void,
+        );
+        fn bridge_cuda_gauge_from_bridge_f64(
+            d_links: *mut f64,
+            d_bridge: *const f64,
+            dims: *const ffi::GaugeLinkDims,
+            bridge_layout: i32,
+            ieo_origin: i32,
+            link_rows: i32,
+            stream: *mut c_void,
+        );
+    }
+
+    /// The number Bridge++ gives the link of direction `mu` at `x`: `AIndex_lex` with every
+    /// direction padded (`ieo_origin` none), `AIndex_eo` with the even sites before the odd.
+    fn bridge_site(x: usize, mu: usize, local: [usize; NDim], ieo_origin: Option<usize>) -> usize {
+        let volume: usize = local.iter().product();
+        let Some(origin) = ieo_origin else {
+            return x + padded(volume) * mu;
+        };
+        let mut rest = x;
+        let mut parity = origin;
+        for extent in local {
+            parity += rest % extent;
+            rest /= extent;
+        }
+        x / 2 + (parity % 2 + 2 * mu) * (volume / 2)
+    }
+
+    /// The links in Bridge++'s layout, converted on the device, are those `DeviceGauge::set`
+    /// stores, bit for bit.
+    fn conversion_is_set<T: DeviceReal>(
+        u: &Field<f64, Gauge>,
+        rows: usize,
+        ieo_origin: Option<usize>,
+        convert: impl Fn(*mut T, *const T, *const ffi::GaugeLinkDims),
+    ) {
+        let lat = u.lattice().clone();
+        let mut geometry = geometry(&lat, [Boundary::Periodic; NDim], 1);
+        let mut expected = DeviceGauge::<T>::new(&lat).unwrap();
+        expected.set(u, &mut geometry).unwrap();
+        assert_eq!(expected.rows, rows);
+
+        let mut host = vec![0.0; padded(lat.num_sites()) * NDim * 18];
+        for mu in 0..NDim {
+            for x in 0..lat.num_sites() {
+                let site = bridge_site(x, mu, lat.local, ieo_origin);
+                for (k, v) in u.site(mu, x).iter().enumerate() {
+                    host[at(k, site, 18)] = *v;
+                }
+            }
+        }
+        let bridge = DeviceBuffer::<T>::from_host(&host).unwrap();
+        let links = DeviceBuffer::<T>::zeros(expected.links.len).unwrap();
+        let dims = ffi::GaugeLinkDims {
+            local: lat.local.map(|n| n as i32),
+            depth: [0; NDim],
+        };
+        convert(links.ptr, bridge.ptr.cast_const(), &dims);
+        // Both begin as zeros, so the padding is equal too.
+        let (links, expected) = (
+            links.download().unwrap(),
+            expected.links.download().unwrap(),
+        );
+        assert!(
+            links.iter().zip(&expected).all(|(a, b)| a == b),
+            "{:?}, {rows} rows, ieo_origin {ieo_origin:?}",
+            lat.local
+        );
+    }
+
+    #[test]
+    fn links_of_bridge_are_converted_as_set_stores_them() {
+        let text =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/conf_04040408.txt");
+        let lat = Lattice::single_node([4, 4, 4, 8]);
+        let su3 = crate::io::read_bridge_text(&text, &lat).unwrap();
+        // Links outside SU(3), which are kept with 3 rows; the second lattice needs padding.
+        let any = |lat: &Arc<Lattice>| {
+            let mut u = Field::<f64, Gauge>::gauge(lat);
+            let mut rng = Mseries::new(7);
+            for mu in 0..NDim {
+                for x in 0..lat.num_sites() {
+                    u.site_mut(mu, x).fill_with(|| rng.uniform());
+                }
+            }
+            u
+        };
+        let (any, small) = (any(&lat), any(&Lattice::single_node([2, 2, 2, 6])));
+        for (u, rows, origin) in [
+            (&su3, 2, None),
+            (&su3, 2, Some(0)),
+            (&su3, 2, Some(1)),
+            (&any, 3, None),
+            (&any, 3, Some(0)),
+            (&any, 3, Some(1)),
+            (&small, 3, None),
+        ] {
+            let (layout, ieo) = (origin.is_some() as i32, origin.unwrap_or(0) as i32);
+            // SAFETY: device buffers of the sizes the kernel reads and writes for these
+            // extents and rows, and extents that live through the call.
+            conversion_is_set::<f64>(u, rows, origin, |links, bridge, dims| unsafe {
+                bridge_cuda_gauge_from_bridge_f64(
+                    links,
+                    bridge,
+                    dims,
+                    layout,
+                    ieo,
+                    rows as i32,
+                    STREAM,
+                )
+            });
+            // SAFETY: as above.
+            conversion_is_set::<f32>(u, rows, origin, |links, bridge, dims| unsafe {
+                bridge_cuda_gauge_from_bridge_f32(
+                    links,
+                    bridge,
+                    dims,
+                    layout,
+                    ieo,
+                    rows as i32,
+                    STREAM,
+                )
+            });
         }
     }
 }

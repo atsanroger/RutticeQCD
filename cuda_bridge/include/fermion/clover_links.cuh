@@ -276,13 +276,13 @@ __global__ void clover_insertion_kernel(
         double er[NSpin][NColor], ei[NSpin][NColor];
         double zr[NSpin][NColor], zi[NSpin][NColor];
         #pragma unroll
-        for (int s = 0; s < NSpin; ++s)
+        for (int spin = 0; spin < NSpin; ++spin)
             #pragma unroll
             for (int c = 0; c < NColor; ++c) {
-                er[s][c] = d_eta[aosoa_spinor_idx(c, s, 0, here)];
-                ei[s][c] = d_eta[aosoa_spinor_idx(c, s, 1, here)];
-                zr[s][c] = d_zeta[aosoa_spinor_idx(c, s, 0, here)];
-                zi[s][c] = d_zeta[aosoa_spinor_idx(c, s, 1, here)];
+                er[spin][c] = d_eta[aosoa_spinor_idx(c, spin, 0, here)];
+                ei[spin][c] = d_eta[aosoa_spinor_idx(c, spin, 1, here)];
+                zr[spin][c] = d_zeta[aosoa_spinor_idx(c, spin, 0, here)];
+                zi[spin][c] = d_zeta[aosoa_spinor_idx(c, spin, 1, here)];
             }
 
         for (int plane = 0; plane < NFieldStrength; ++plane) {
@@ -293,17 +293,17 @@ __global__ void clover_insertion_kernel(
             gamma_pair(mu, nu, col, gre, gim);
             LinkMatrix a = zero_matrix();
             #pragma unroll
-            for (int s = 0; s < NSpin; ++s) {
-                const int spin_col = col[s];
+            for (int spin = 0; spin < NSpin; ++spin) {
+                const int spin_col = col[spin];
                 #pragma unroll
                 for (int i = 0; i < NColor; ++i) {
-                    const double gr = gre[s] * er[spin_col][i] - gim[s] * ei[spin_col][i];
-                    const double gi = gre[s] * ei[spin_col][i] + gim[s] * er[spin_col][i];
+                    const double gr = gre[spin] * er[spin_col][i] - gim[spin] * ei[spin_col][i];
+                    const double gi = gre[spin] * ei[spin_col][i] + gim[spin] * er[spin_col][i];
                     #pragma unroll
                     for (int j = 0; j < NColor; ++j) {
                         // (gr + i gi) conj(zr + i zi)
-                        a.re[i][j] += gr * zr[s][j] + gi * zi[s][j];
-                        a.im[i][j] += gi * zr[s][j] - gr * zi[s][j];
+                        a.re[i][j] += gr * zr[spin][j] + gi * zi[spin][j];
+                        a.im[i][j] += gi * zr[spin][j] - gr * zi[spin][j];
                     }
                 }
             }
@@ -343,15 +343,15 @@ __global__ void clover_log_det_insertion_kernel(
             gamma_pair(mu, nu, col, gre, gim);
             LinkMatrix a = zero_matrix();
             #pragma unroll
-            for (int s = 0; s < NSpin; ++s)
+            for (int spin = 0; spin < NSpin; ++spin)
                 #pragma unroll
                 for (int i = 0; i < NColor; ++i)
                     #pragma unroll
                     for (int j = 0; j < NColor; ++j) {
-                        const Complex z = clover_entry(d_t_inv, here, s, j, col[s], i);
+                        const Complex z = clover_entry(d_t_inv, here, spin, j, col[spin], i);
                         // (gre + i gim) conj(z)
-                        a.re[i][j] += gre[s] * z.re + gim[s] * z.im;
-                        a.im[i][j] += gim[s] * z.re - gre[s] * z.im;
+                        a.re[i][j] += gre[spin] * z.re + gim[spin] * z.im;
+                        a.im[i][j] += gim[spin] * z.re - gre[spin] * z.im;
                     }
             double* b = (plane < NDim) ? d_b_lo : d_b_hi;
             const int p = plane % NDim;

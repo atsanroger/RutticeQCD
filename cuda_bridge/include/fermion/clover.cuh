@@ -60,15 +60,15 @@ __device__ __forceinline__ void clover_site(
     // The components along e_a + e_(a+2) and e_a - e_(a+2), without the 1/sqrt(2).
     Float plus[NCloverBlockRows][NComplex], minus[NCloverBlockRows][NComplex];
     #pragma unroll
-    for (int s = 0; s < NSpinHalf; ++s) {
+    for (int spin = 0; spin < NSpinHalf; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
             #pragma unroll
             for (int ri = 0; ri < NComplex; ++ri) {
-                const Float upper = d_in[aosoa_spinor_idx(c, s, ri, at)];
-                const Float lower = d_in[aosoa_spinor_idx(c, s + NSpinHalf, ri, at)];
-                plus[c + NColor * s][ri]  = upper + lower;
-                minus[c + NColor * s][ri] = upper - lower;
+                const Float upper = d_in[aosoa_spinor_idx(c, spin, ri, at)];
+                const Float lower = d_in[aosoa_spinor_idx(c, spin + NSpinHalf, ri, at)];
+                plus[c + NColor * spin][ri]  = upper + lower;
+                minus[c + NColor * spin][ri] = upper - lower;
             }
         }
     }
@@ -78,14 +78,14 @@ __device__ __forceinline__ void clover_site(
 
     // Back to spin components; the two 1/sqrt(2) make 1/2.
     #pragma unroll
-    for (int s = 0; s < NSpinHalf; ++s) {
+    for (int spin = 0; spin < NSpinHalf; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
             #pragma unroll
             for (int ri = 0; ri < NComplex; ++ri) {
-                const int k = c + NColor * s;
-                out[s][c][ri]     = static_cast<Float>(0.5) * (p[k][ri] + m[k][ri]);
-                out[s + NSpinHalf][c][ri] = static_cast<Float>(0.5) * (p[k][ri] - m[k][ri]);
+                const int k = c + NColor * spin;
+                out[spin][c][ri]     = static_cast<Float>(0.5) * (p[k][ri] + m[k][ri]);
+                out[spin + NSpinHalf][c][ri] = static_cast<Float>(0.5) * (p[k][ri] - m[k][ri]);
             }
         }
     }
@@ -124,11 +124,11 @@ __global__ void clover_term_kernel(
     Float site_out[NSpin][NColor][NComplex];
     clover_site<Float>(site_out, in, d_clover, at, site);
     #pragma unroll
-    for (int s = 0; s < NSpin; ++s) {
+    for (int spin = 0; spin < NSpin; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
-            out[aosoa_spinor_idx(c, s, 0, at)] = site_out[s][c][0];
-            out[aosoa_spinor_idx(c, s, 1, at)] = site_out[s][c][1];
+            out[aosoa_spinor_idx(c, spin, 0, at)] = site_out[spin][c][0];
+            out[aosoa_spinor_idx(c, spin, 1, at)] = site_out[spin][c][1];
         }
     }
 }

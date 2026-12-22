@@ -35,9 +35,9 @@ namespace {
     template <typename Float>
     void neff_q(Float* h_m, int Ls, double alpha) {
         std::vector<double> plus(Ls * Ls, 0.0), minus(Ls * Ls, 0.0);
-        for (int s = 0; s < Ls; ++s) {
-            plus[s * Ls + s] = (s == Ls - 1) ? 1.0 : alpha;
-            minus[s * Ls + s] = (s == 0) ? 1.0 : alpha;
+        for (int s_5th = 0; s_5th < Ls; ++s_5th) {
+            plus[s_5th * Ls + s_5th] = (s_5th == Ls - 1) ? 1.0 : alpha;
+            minus[s_5th * Ls + s_5th] = (s_5th == 0) ? 1.0 : alpha;
         }
         fifth_matrix_of(h_m, Ls, chiral_entry(plus.data(), minus.data(), Ls));
     }

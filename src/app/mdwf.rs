@@ -201,10 +201,7 @@ pub fn run_on(
     // The diagnostics of the note run in the device program only; the CPU would run without
     // them, so a run asking for them is refused.
     if params.main.backend != Backend::CudaBridge {
-        if let Some(v) = ["RUTTICE_GHOST_DIAG", "RUTTICE_DAGGER_TEST"]
-            .iter()
-            .find(|v| std::env::var_os(v).is_some_and(|s| !s.is_empty()))
-        {
+        if let Some(v) = crate::diag::device_only_set() {
             return Err(format!(
                 "{v} is set, but it acts only in the device program (Main.backend: cuda_bridge); \
                  the {:?} backend would ignore it. Unset {v} or run on the device.",

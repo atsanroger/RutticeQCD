@@ -24,11 +24,15 @@ fn add_outer(m: &mut [f64], a: &Psi, b: &Psi, k: f64) {
         let (va, vb) = (&sa[per * x..per * (x + 1)], &sb[per * x..per * (x + 1)]);
         let mut acc = ColorMatrix::from_reals(out);
         for (va, vb) in va.as_chunks::<24>().0.iter().zip(vb.as_chunks::<24>().0) {
-            for s in 0..NSpin {
+            for spin in 0..NSpin {
                 for i in 0..NColor {
-                    let ai = Cplx::new(va[2 * (i + NColor * s)], va[2 * (i + NColor * s) + 1]);
+                    let ai =
+                        Cplx::new(va[2 * (i + NColor * spin)], va[2 * (i + NColor * spin) + 1]);
                     for j in 0..NColor {
-                        let bj = Cplx::new(vb[2 * (j + NColor * s)], -vb[2 * (j + NColor * s) + 1]);
+                        let bj = Cplx::new(
+                            vb[2 * (j + NColor * spin)],
+                            -vb[2 * (j + NColor * spin) + 1],
+                        );
                         acc.0[i][j] += (ai * bj).scale(k);
                     }
                 }
@@ -122,16 +126,18 @@ impl CloverInsertion {
             for_sites(self.b[plane / NDim].slab_mut(plane % NDim), 18, |x, out| {
                 let (z, e) = (&sz[24 * x..24 * (x + 1)], &se[24 * x..24 * (x + 1)]);
                 let mut a = ColorMatrix::zero();
-                for s in 0..NSpin {
-                    let t = g.col[s];
+                for spin in 0..NSpin {
+                    let t = g.col[spin];
                     for i in 0..NColor {
-                        let gi = g.val[s].times(Cplx::new(
+                        let gi = g.val[spin].times(Cplx::new(
                             e[2 * (i + NColor * t)],
                             e[2 * (i + NColor * t) + 1],
                         ));
                         for j in 0..NColor {
-                            let zj =
-                                Cplx::new(z[2 * (j + NColor * s)], -z[2 * (j + NColor * s) + 1]);
+                            let zj = Cplx::new(
+                                z[2 * (j + NColor * spin)],
+                                -z[2 * (j + NColor * spin) + 1],
+                            );
                             a.0[i][j] += gi * zj;
                         }
                     }
@@ -383,8 +389,8 @@ pub(super) fn full_derivative<O: ForceOp>(
 pub(super) fn draw(xi: &mut Psi, rng: &mut Mseries) {
     let lat = xi.lattice().clone();
     let ls = xi.slab(0).len() / (24 * lat.num_sites());
-    rng.gauss_lex_global(&lat, 24, ls, |s, x, h| {
-        xi.site_mut(0, x)[24 * s..24 * (s + 1)].copy_from_slice(h);
+    rng.gauss_lex_global(&lat, 24, ls, |s_5th, x, h| {
+        xi.site_mut(0, x)[24 * s_5th..24 * (s_5th + 1)].copy_from_slice(h);
     });
 }
 

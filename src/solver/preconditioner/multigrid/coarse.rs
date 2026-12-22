@@ -160,9 +160,6 @@ impl<T: Storage> CoarseOp<T> {
     ///
     /// - each of the eight hops of `HopTerms`, for the links: P† of it where it comes from
     ///   another block (the face of the block it arrives on) times the coefficient of the hops.
-    ///   (Until 2026-10-20 blocks of more than two sites took D of φ kept on the face the hop
-    ///   comes from instead, a whole application of D for each hop: the same numbers, about
-    ///   three times the time of the build.)
     /// - D of all of φ: P† of it less the eight links is the block within the coarse site.
     pub fn build<F, S: Storage>(op: &F, work: &mut F::Work, basis: &Basis<T, S>) -> Self
     where

@@ -69,11 +69,11 @@ __device__ __forceinline__ void a_plus_y_Y(
     Float mass, Float a, Float y, bool dagger)
 {
     #pragma unroll
-    for (int s = 0; s < NSpin; ++s) {
+    for (int spin = 0; spin < NSpin; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
-            w[s][c][0] = a * d_in[aosoa_5d_spinor_idx(c, s, 0, s_5th, Ls, site)];
-            w[s][c][1] = a * d_in[aosoa_5d_spinor_idx(c, s, 1, s_5th, Ls, site)];
+            w[spin][c][0] = a * d_in[aosoa_5d_spinor_idx(c, spin, 0, s_5th, Ls, site)];
+            w[spin][c][1] = a * d_in[aosoa_5d_spinor_idx(c, spin, 1, s_5th, Ls, site)];
         }
     }
     if (y == static_cast<Float>(0.0)) return;
@@ -85,13 +85,13 @@ __device__ __forceinline__ void a_plus_y_Y(
     const Float factor_m = y * ((s_5th >= 1) ? static_cast<Float>(-1.0) : mass);
     Float above[NSpin][NColor][NComplex], below[NSpin][NColor][NComplex];
     #pragma unroll
-    for (int s = 0; s < NSpin; ++s) {
+    for (int spin = 0; spin < NSpin; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
-            above[s][c][0] = factor_p * d_in[aosoa_5d_spinor_idx(c, s, 0, is_p, Ls, site)];
-            above[s][c][1] = factor_p * d_in[aosoa_5d_spinor_idx(c, s, 1, is_p, Ls, site)];
-            below[s][c][0] = factor_m * d_in[aosoa_5d_spinor_idx(c, s, 0, is_m, Ls, site)];
-            below[s][c][1] = factor_m * d_in[aosoa_5d_spinor_idx(c, s, 1, is_m, Ls, site)];
+            above[spin][c][0] = factor_p * d_in[aosoa_5d_spinor_idx(c, spin, 0, is_p, Ls, site)];
+            above[spin][c][1] = factor_p * d_in[aosoa_5d_spinor_idx(c, spin, 1, is_p, Ls, site)];
+            below[spin][c][0] = factor_m * d_in[aosoa_5d_spinor_idx(c, spin, 0, is_m, Ls, site)];
+            below[spin][c][1] = factor_m * d_in[aosoa_5d_spinor_idx(c, spin, 1, is_m, Ls, site)];
         }
     }
 
@@ -105,11 +105,11 @@ __device__ __forceinline__ void a_plus_y_Y(
         proj_pr<Float, BRIDGE_CUDA_GAMMA_DIRAC>(from_below, below);
     }
     #pragma unroll
-    for (int s = 0; s < NSpin; ++s) {
+    for (int spin = 0; spin < NSpin; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
-            w[s][c][0] += from_above[s][c][0] + from_below[s][c][0];
-            w[s][c][1] += from_above[s][c][1] + from_below[s][c][1];
+            w[spin][c][0] += from_above[spin][c][0] + from_below[spin][c][0];
+            w[spin][c][1] += from_above[spin][c][1] + from_below[spin][c][1];
         }
     }
 }
@@ -619,12 +619,12 @@ __global__ void hop_kernel(
         }
         if ((block_coordinate_sum & 1) != sap_blocks.checkerboard) {
             #pragma unroll
-            for (int s = 0; s < NSpin; ++s)
+            for (int spin = 0; spin < NSpin; ++spin)
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c)
                     #pragma unroll
                     for (int ri = 0; ri < NComplex; ++ri)
-                        d_out[aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)] = 0;
+                        d_out[aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, site)] = 0;
             return;
         }
     }
@@ -646,21 +646,21 @@ __global__ void hop_kernel(
     if constexpr (!Clover) {
         if (d_from != nullptr) {
             #pragma unroll
-            for (int s = 0; s < NSpin; ++s)
+            for (int spin = 0; spin < NSpin; ++spin)
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c)
                     #pragma unroll
                     for (int ri = 0; ri < NComplex; ++ri)
-                        site_out[s][c][ri] = d_from[aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)] - site_out[s][c][ri];
+                        site_out[spin][c][ri] = d_from[aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, site)] - site_out[spin][c][ri];
         }
     }
     #pragma unroll
-    for (int s = 0; s < NSpin; ++s) {
+    for (int spin = 0; spin < NSpin; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
             #pragma unroll
             for (int ri = 0; ri < NComplex; ++ri) {
-                d_out[aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)] = site_out[s][c][ri];
+                d_out[aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, site)] = site_out[spin][c][ri];
             }
         }
     }
@@ -821,16 +821,16 @@ __global__ void __launch_bounds__(AggregateFacesThreads, sizeof(Float) == 4 ? 4 
     const int tid = threadIdx.y * AggregateFacesSites + threadIdx.x, stride = AggregateFacesThreads;
 
     // Real r of this thread's sum.
-    auto sum = [&](int s, int c, int ri) -> Float& {
-        return sum_shared[((s * NColor + c) * NComplex + ri) * stride + tid];
+    auto sum = [&](int spin, int c, int ri) -> Float& {
+        return sum_shared[((spin * NColor + c) * NComplex + ri) * stride + tid];
     };
     #pragma unroll
-    for (int s = 0; s < NSpin; ++s) {
+    for (int spin = 0; spin < NSpin; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
             #pragma unroll
             for (int ri = 0; ri < NComplex; ++ri) {
-                sum(s, c, ri) = d_inside[floats_before_vector + aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)];
+                sum(spin, c, ri) = d_inside[floats_before_vector + aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, site)];
             }
         }
     }
@@ -861,23 +861,23 @@ __global__ void __launch_bounds__(AggregateFacesThreads, sizeof(Float) == 4 ? 4 
             Float* face = d_faces + face_first + vector * floats_per_vector(face_sites, Ls);
             const int face_site = index_in_aggregate_face(xc, neighbor, dims, block);
             #pragma unroll
-            for (int s = 0; s < NSpin; ++s) {
+            for (int spin = 0; spin < NSpin; ++spin) {
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c) {
                     #pragma unroll
                     for (int ri = 0; ri < NComplex; ++ri) {
-                        face[aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, face_site)] = site_out[s][c][ri];
+                        face[aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, face_site)] = site_out[spin][c][ri];
                     }
                 }
             }
         } else {
             #pragma unroll
-            for (int s = 0; s < NSpin; ++s) {
+            for (int spin = 0; spin < NSpin; ++spin) {
                 #pragma unroll
                 for (int c = 0; c < NColor; ++c) {
                     #pragma unroll
                     for (int ri = 0; ri < NComplex; ++ri) {
-                        sum(s, c, ri) = add_rn(sum(s, c, ri), site_out[s][c][ri]);
+                        sum(spin, c, ri) = add_rn(sum(spin, c, ri), site_out[spin][c][ri]);
                     }
                 }
             }
@@ -886,12 +886,12 @@ __global__ void __launch_bounds__(AggregateFacesThreads, sizeof(Float) == 4 ? 4 
     }
 
     #pragma unroll
-    for (int s = 0; s < NSpin; ++s) {
+    for (int spin = 0; spin < NSpin; ++spin) {
         #pragma unroll
         for (int c = 0; c < NColor; ++c) {
             #pragma unroll
             for (int ri = 0; ri < NComplex; ++ri) {
-                d_inside[floats_before_vector + aosoa_5d_spinor_idx(c, s, ri, s_5th, Ls, site)] = sum(s, c, ri);
+                d_inside[floats_before_vector + aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, site)] = sum(spin, c, ri);
             }
         }
     }
@@ -926,11 +926,11 @@ __global__ void even_odd_copy_kernel(
     for (int s_5th = 0; s_5th < Ls; ++s_5th) {
         #pragma unroll
         for (int j = 0; j < NSpin * NColor * NComplex; ++j) {
-            const int sp = j / (NColor * NComplex);
+            const int spin = j / (NColor * NComplex);
             const int c = (j / NComplex) % NColor;
             const int ri = j % NComplex;
-            const int at_half = aosoa_5d_spinor_idx(c, sp, ri, s_5th, Ls, half_site);
-            const int at_full = aosoa_5d_spinor_idx(c, sp, ri, s_5th, Ls, site);
+            const int at_half = aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, half_site);
+            const int at_full = aosoa_5d_spinor_idx(c, spin, ri, s_5th, Ls, site);
             if (to_half) {
                 h[at_half] = f[at_full];
             } else {

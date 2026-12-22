@@ -19,6 +19,13 @@ pub(crate) fn dagger_test() -> bool {
     crate::env::switch("RUTTICE_DAGGER_TEST")
 }
 
+/// The first diagnostic of the device program that is set.
+pub(crate) fn device_only_set() -> Option<&'static str> {
+    ["RUTTICE_GHOST_DIAG", "RUTTICE_DAGGER_TEST"]
+        .into_iter()
+        .find(|name| crate::env::is_set(name))
+}
+
 /// `RUTTICE_BASIS_LIFTS`: `st`, `sds` or `s`, none when unset.
 pub(crate) fn basis_lifts() -> Option<usize> {
     crate::env::choice("RUTTICE_BASIS_LIFTS", &["st", "sds", "s"])

@@ -108,8 +108,11 @@ pub fn chirality<G: GammaRepre>(psi: &Field<f64, Spinor>, reflect: bool) -> f64 
     for x in 0..lat.num_sites() {
         let site = psi.site(0, x);
         let ls = site.len() / 24;
-        for s in 0..ls {
-            let (a_at, b_at) = (24 * s, 24 * if reflect { ls - 1 - s } else { s });
+        for s_5th in 0..ls {
+            let (a_at, b_at) = (
+                24 * s_5th,
+                24 * if reflect { ls - 1 - s_5th } else { s_5th },
+            );
             for spin in 0..4 {
                 let (to, v) = (g5.col[spin], g5.val[spin]);
                 for c in 0..3 {

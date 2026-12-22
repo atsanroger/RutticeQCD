@@ -27,7 +27,7 @@ pub use field::linear::{
     fit, Adjoint, HermitianPart, LinearFn, LinearOp, Normal, Product, Subspace,
 };
 pub use field::random::{random_fifth, random_spinor, TestRng};
-pub(crate) use field::storage::{stream_fence, widen_halves};
+pub(crate) use field::storage::{nontemporal_fence, widen_halves};
 pub use field::storage::{Storage, F16};
 pub use field::vector::{ConvertFrom, Vector, C64};
 pub use field::{
@@ -39,9 +39,9 @@ pub use lattice::even_odd::ParityBlocks;
 pub use lattice::even_odd::{extract_parity, insert_parity, EvenOddIndex, Parity};
 pub(crate) use lattice::for_sites::{
     for_light_sites, for_site_runs, for_sites, for_sites_as, for_sites_then, reduce_sites_dyn,
-    streams, SiteRuns,
+    use_nontemporal, SiteRuns,
 };
-pub use lattice::for_sites::{min_sites_per_task, reduce_sites, stream_min_bytes};
+pub use lattice::for_sites::{min_sites_per_task, nontemporal_min_bytes, reduce_sites};
 pub use lattice::parts::{assemble, local_part};
 pub(crate) use lattice::pool::schedule;
 pub use lattice::stencil::{shift, Boundary, Direction, Source, Stencil};

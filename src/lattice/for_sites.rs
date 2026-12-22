@@ -96,30 +96,30 @@ where
 }
 
 /// Smallest output, in bytes, that a sweep writes with stores that bypass the cache
-/// (`Storage::stream`).
-pub fn stream_min_bytes() -> usize {
+/// (`Storage::store_nontemporal`).
+pub fn nontemporal_min_bytes() -> usize {
     static VALUE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *VALUE.get_or_init(|| {
-        crate::env::parsed("RUTTICE_STREAM_MIN_BYTES", "a number of bytes")
-            .unwrap_or(STREAM_MIN_BYTES)
+        crate::env::parsed("RUTTICE_NONTEMPORAL_MIN_BYTES", "a number of bytes")
+            .unwrap_or(NONTEMPORAL_MIN_BYTES)
     })
 }
 
-/// The default of `stream_min_bytes`: about the last-level cache of one processor of a current
+/// The default of `nontemporal_min_bytes`: about the last-level cache of one processor of a current
 /// server.
-const STREAM_MIN_BYTES: usize = 32 << 20;
+const NONTEMPORAL_MIN_BYTES: usize = 32 << 20;
 
 /// Whether a sweep that fills `out` in pieces of `piece_len` values should use
-/// `Storage::stream`: the output is large, and every piece covers whole cache lines.
-pub(crate) fn streams<T>(out: &[T], piece_len: usize) -> bool {
-    size_of_val(out) >= stream_min_bytes()
+/// `Storage::store_nontemporal`: the output is large, and every piece covers whole cache lines.
+pub(crate) fn use_nontemporal<T>(out: &[T], piece_len: usize) -> bool {
+    size_of_val(out) >= nontemporal_min_bytes()
         && out.as_ptr().align_offset(CACHE_LINE) == 0
         && (piece_len * size_of::<T>()).is_multiple_of(CACHE_LINE)
 }
 
 /// `for_sites`, with `finish()` called on each thread after the last site of every run of
 /// sites it was handed. For work that has to be closed once per task rather than once per
-/// site, such as `stream_fence` after `Storage::stream`.
+/// site, such as `nontemporal_fence` after `Storage::store_nontemporal`.
 pub(crate) fn for_sites_then<T, F, E>(out: &mut [T], site_len: usize, f: F, finish: E)
 where
     T: Send,

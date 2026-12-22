@@ -88,7 +88,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             let from = block(psi, x);
             for (v, o) in o.chunks_exact_mut(sp).enumerate() {
                 let base = v * ls * sp;
-                let at = |s: usize| L::load(&from[base + s * sp..base + (s + 1) * sp]);
+                let at = |s_5th: usize| L::load(&from[base + s_5th * sp..base + (s_5th + 1) * sp]);
                 let (m, p) = (at(minus), at(plus));
                 // P- m + P+ p = (m + p)/2 + γ5 (p - m)/2
                 let sum = SiteSpinor::zero()

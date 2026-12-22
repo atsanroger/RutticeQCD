@@ -598,12 +598,12 @@ where
         // A large output is written past the cache: spinor by spinor, or with something to
         // do to a block afterwards, the whole block from a buffer once that is done (if it
         // fits; otherwise it is written and read back in place).
-        let large = streams(out, block_len);
-        let stream = large && after.is_none();
+        let large = use_nontemporal(out, block_len);
+        let nontemporal = large && after.is_none();
         let buffered = large && after.is_some() && block_len <= SITE_BUFFER;
         let fence = || {
-            if stream || buffered {
-                stream_fence();
+            if nontemporal || buffered {
+                nontemporal_fence();
             }
         };
 
@@ -639,10 +639,10 @@ where
                     if matches!(post, Post::Gamma5) {
                         result = G::GAMMA5.apply(&result);
                     }
-                    if stream {
+                    if nontemporal {
                         let mut stored = [[T::default(); W]; SPINOR_REALS];
                         store_block_spinor::<T, W>(&result, &mut stored);
-                        T::stream(o.as_flattened_mut(), stored.as_flattened());
+                        T::store_nontemporal(o.as_flattened_mut(), stored.as_flattened());
                     } else {
                         store_block_spinor::<T, W>(&result, o);
                     }
@@ -651,7 +651,7 @@ where
                     after(block, values);
                 }
                 if let Some(b) = buffer.as_ref() {
-                    T::stream(out, &b[..block_len]);
+                    T::store_nontemporal(out, &b[..block_len]);
                 }
             };
             match part {

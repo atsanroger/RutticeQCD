@@ -410,12 +410,12 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
         // A large output is written past the cache: spinor by spinor, or with something to
         // do to a site afterwards, the whole site from a buffer once that is done (if it
         // fits; otherwise it is written and read back in place).
-        let large = streams(out, site_len);
-        let stream = large && after.is_none();
+        let large = use_nontemporal(out, site_len);
+        let nontemporal = large && after.is_none();
         let buffered = large && after.is_some() && site_len <= SITE_BUFFER;
         let fence = || {
-            if stream || buffered {
-                stream_fence();
+            if nontemporal || buffered {
+                nontemporal_fence();
             }
         };
 
@@ -462,10 +462,10 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
                     if matches!(post, Post::Gamma5) {
                         result = G::GAMMA5.apply(&result);
                     }
-                    if stream {
+                    if nontemporal {
                         let mut stored = [T::default(); SPINOR_REALS];
                         store_spinor::<T>(&result, &mut stored);
-                        T::stream(o, &stored);
+                        T::store_nontemporal(o, &stored);
                     } else {
                         store_spinor::<T>(&result, o);
                     }
@@ -474,7 +474,7 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> WilsonOp<T, G, D> {
                     after(x, values);
                 }
                 if let Some(b) = buffer.as_ref() {
-                    T::stream(o, &b[..site_len]);
+                    T::store_nontemporal(o, &b[..site_len]);
                 }
             };
             match part {

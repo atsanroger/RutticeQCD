@@ -15,7 +15,7 @@ pub(crate) const HALF_SPINOR_REALS: usize = SPINOR_REALS / 2;
 
 pub(crate) type ColorVector<T> = [Cplx<T>; NColor];
 
-/// Spin outermost, color inside: component (s, c) is at real index `2 * (c + NColor * s)`.
+/// Spin outermost, color inside: component (spin, c) is at real index `2 * (c + NColor * spin)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spinor<T>(pub [ColorVector<T>; NSpin]);
 
@@ -32,10 +32,10 @@ impl<T: Number> Spinor<T> {
     #[inline(always)]
     pub fn from_reals(v: &[T]) -> Self {
         let mut p = Self::zero();
-        for s in 0..NSpin {
+        for spin in 0..NSpin {
             for c in 0..NColor {
-                let k = 2 * (c + NColor * s);
-                p.0[s][c] = Cplx::new(v[k], v[k + 1]);
+                let k = 2 * (c + NColor * spin);
+                p.0[spin][c] = Cplx::new(v[k], v[k + 1]);
             }
         }
         p
@@ -43,11 +43,11 @@ impl<T: Number> Spinor<T> {
 
     #[inline(always)]
     pub fn write_reals(&self, v: &mut [T]) {
-        for s in 0..NSpin {
+        for spin in 0..NSpin {
             for c in 0..NColor {
-                let k = 2 * (c + NColor * s);
-                v[k] = self.0[s][c].re;
-                v[k + 1] = self.0[s][c].im;
+                let k = 2 * (c + NColor * spin);
+                v[k] = self.0[spin][c].re;
+                v[k + 1] = self.0[spin][c].im;
             }
         }
     }
@@ -55,9 +55,9 @@ impl<T: Number> Spinor<T> {
     #[inline(always)]
     pub fn add(&self, o: &Self) -> Self {
         let mut p = *self;
-        for s in 0..NSpin {
+        for spin in 0..NSpin {
             for c in 0..NColor {
-                p.0[s][c] += o.0[s][c];
+                p.0[spin][c] += o.0[spin][c];
             }
         }
         p
@@ -67,9 +67,9 @@ impl<T: Number> Spinor<T> {
     #[inline(always)]
     pub fn sub_scaled(&self, k: T, o: &Self) -> Self {
         let mut p = *self;
-        for s in 0..NSpin {
+        for spin in 0..NSpin {
             for c in 0..NColor {
-                p.0[s][c] = p.0[s][c] - o.0[s][c].scale(k);
+                p.0[spin][c] = p.0[spin][c] - o.0[spin][c].scale(k);
             }
         }
         p
@@ -78,7 +78,7 @@ impl<T: Number> Spinor<T> {
     /// Multiply every spin component by a color matrix.
     #[inline(always)]
     pub fn color_mul(&self, m: &ColorMatrix<T>) -> Self {
-        Self(core::array::from_fn(|s| m.mul_vec(&self.0[s])))
+        Self(core::array::from_fn(|spin| m.mul_vec(&self.0[spin])))
     }
 }
 

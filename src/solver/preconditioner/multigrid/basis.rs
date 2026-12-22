@@ -287,15 +287,15 @@ impl<T: Storage, S: Storage> Basis<T, S> {
             let ls = reals / SPINOR_REALS;
             let mut gf = [T::Compute::ZERO; SPINOR_REALS];
             let mut far = [T::Compute::ZERO; SPINOR_REALS];
-            for s in 0..ls / 2 {
-                let mirror = (ls - 1 - s) * SPINOR_REALS;
+            for s_5th in 0..ls / 2 {
+                let mirror = (ls - 1 - s_5th) * SPINOR_REALS;
                 for (d, v) in far.iter_mut().zip(&f[mirror..mirror + SPINOR_REALS]) {
                     *d = v.load();
                 }
                 spin_apply(g, &far, &mut gf);
-                let near = &f[s * SPINOR_REALS..(s + 1) * SPINOR_REALS];
+                let near = &f[s_5th * SPINOR_REALS..(s_5th + 1) * SPINOR_REALS];
                 for (k, (v, w)) in near.iter().zip(&gf).enumerate() {
-                    let at = s * SPINOR_REALS + k;
+                    let at = s_5th * SPINOR_REALS + k;
                     folded[0][at] = v.load() + *w;
                     folded[1][at] = v.load() - *w;
                 }
@@ -411,11 +411,11 @@ impl<T: Storage, S: Storage> Basis<T, S> {
                 let ls = reals / SPINOR_REALS;
                 let (plus, minus) = acc_store[..2 * half].split_at(half);
                 let per_slice = SPINOR_REALS / 2;
-                for s in 0..ls / 2 {
+                for s_5th in 0..ls / 2 {
                     let mut diff = [T::Compute::ZERO; SPINOR_REALS];
                     for d in 0..per_slice {
-                        let (p, m) = (plus[s * per_slice + d], minus[s * per_slice + d]);
-                        let at = s * SPINOR_REALS + 2 * d;
+                        let (p, m) = (plus[s_5th * per_slice + d], minus[s_5th * per_slice + d]);
+                        let at = s_5th * SPINOR_REALS + 2 * d;
                         store(&mut out[at..at + 2], p + m);
                         let q = p - m;
                         diff[2 * d] = q.re;
@@ -423,7 +423,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
                     }
                     let mut mirrored = [T::Compute::ZERO; SPINOR_REALS];
                     spin_apply(g, &diff, &mut mirrored);
-                    let at = (ls - 1 - s) * SPINOR_REALS;
+                    let at = (ls - 1 - s_5th) * SPINOR_REALS;
                     for (o, v) in out[at..at + SPINOR_REALS].iter_mut().zip(&mirrored) {
                         *o = T::store(*v);
                     }
@@ -524,14 +524,14 @@ impl<T: Storage, S: Storage> BasisBuilder<T, S> {
                 }
                 if let Some(gamma) = &self.fold {
                     let ls = reals / SPINOR_REALS;
-                    for s in 0..ls / 2 {
+                    for s_5th in 0..ls / 2 {
                         let part = |slice: usize| -> [f64; SPINOR_REALS] {
                             let at = slice * SPINOR_REALS;
                             core::array::from_fn(|k| {
                                 0.5 * (value(&xs[at + k]) + sign * value(&gs[at + k]))
                             })
                         };
-                        let (near, far) = (part(s), part(ls - 1 - s));
+                        let (near, far) = (part(s_5th), part(ls - 1 - s_5th));
                         let mut mirrored = [0.0; SPINOR_REALS];
                         spin_apply(gamma, &near, &mut mirrored);
                         for (m, f) in mirrored.iter().zip(&far) {

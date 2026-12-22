@@ -4,11 +4,11 @@ use super::*;
 use crate::fermion::SplitParity;
 use crate::{ConvertFrom, EvenOddIndex, Half, Parity, Sites, Spinor, Vector, C64};
 
-/// Where component `c` of the spinor at `s` of site `x` is, with `ls` spinors per site: the
+/// Where component `c` of the spinor at `s_5th` of site `x` is, with `ls` spinors per site: the
 /// `ls` spinors of a block of sites are one after the other.
 #[inline]
-fn at_fifth(c: usize, s: usize, x: usize, ls: usize) -> usize {
-    (((x / W) * ls + s) * SPINOR + c) * W + x % W
+fn at_fifth(c: usize, s_5th: usize, x: usize, ls: usize) -> usize {
+    (((x / W) * ls + s_5th) * SPINOR + c) * W + x % W
 }
 
 /// The reals of a host buffer that the threads of a loop write, each its own (`upload`).
@@ -132,12 +132,12 @@ impl<T: DeviceReal> DeviceSpinor<T> {
             // A site of the host field: its vectors one after the other, the `ls` spinors of
             // each together.
             for (k, spinor) in psi.site(0, h).as_chunks::<SPINOR>().0.iter().enumerate() {
-                let (v, s) = (k / ls, k % ls);
+                let (v, s_5th) = (k / ls, k % ls);
                 for (c, value) in spinor.iter().enumerate() {
-                    let i = v * one + at_fifth(c, s, x, ls);
+                    let i = v * one + at_fifth(c, s_5th, x, ls);
                     assert!(i < len);
                     // SAFETY: `i` is in `host` (asserted), which lives until after the loop;
-                    // `place` is one to one and so is `at_fifth` over (c, s, x), so no two
+                    // `place` is one to one and so is `at_fifth` over (c, s_5th, x), so no two
                     // sites write the same real and nothing reads `host` during the loop.
                     unsafe { to.put(i, T::from_f64(*value)) };
                 }
@@ -159,9 +159,9 @@ impl<T: DeviceReal> DeviceSpinor<T> {
             let x = place(h);
             let site = psi.site_mut(0, h).as_chunks_mut::<SPINOR>().0;
             for (k, spinor) in site.iter_mut().enumerate() {
-                let (v, s) = (k / ls, k % ls);
+                let (v, s_5th) = (k / ls, k % ls);
                 for (c, value) in spinor.iter_mut().enumerate() {
-                    *value = host[v * one + at_fifth(c, s, x, ls)];
+                    *value = host[v * one + at_fifth(c, s_5th, x, ls)];
                 }
             }
         }

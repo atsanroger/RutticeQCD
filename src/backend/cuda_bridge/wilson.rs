@@ -24,8 +24,8 @@ const CLOVER_FLOPS: usize = WILSON_FLOPS + NColor * NSpin * (2 + 48 * NColor) + 
 /// host in Bridge++'s order (`hmc::fermion_action::draw`) and sent to the device.
 pub(super) fn drawn(lat: &Arc<Lattice>, ls: usize, rng: &mut Mseries) -> DeviceSpinor<f64> {
     let mut host = Field::<f64, crate::Spinor>::with_shape(lat, 24, ls, 1, 1);
-    rng.gauss_lex_global(lat, 24, ls, |s, x, h| {
-        host.site_mut(0, x)[24 * s..24 * (s + 1)].copy_from_slice(h);
+    rng.gauss_lex_global(lat, 24, ls, |s_5th, x, h| {
+        host.site_mut(0, x)[24 * s_5th..24 * (s_5th + 1)].copy_from_slice(h);
     });
     must(DeviceSpinor::from_host(&host))
 }
@@ -682,7 +682,8 @@ fn hmc_multigrid<'a, O: super::wilson_multigrid::MultigridOperator<f64> + 'a>(
     op: &'a O,
     lat: &Arc<Lattice>,
     setup: &mut crate::hmc::MultigridSetup,
-    (fresh, md): (bool, bool),
+    fresh: bool,
+    md: bool,
 ) -> Box<dyn crate::LinearFn<DeviceSpinor<f64>> + 'a> {
     use crate::solver::preconditioner::multigrid::random_vectors;
     let backend = super::wilson_multigrid::WilsonOnDevice::new(op);
@@ -739,7 +740,7 @@ impl ForceOp for CudaWilson<f64> {
         fresh: bool,
         md: bool,
     ) -> Option<Box<dyn crate::LinearFn<DeviceSpinor<f64>> + 'a>> {
-        Some(hmc_multigrid(self, &self.gauge.lat, setup, (fresh, md)))
+        Some(hmc_multigrid(self, &self.gauge.lat, setup, fresh, md))
     }
 }
 
@@ -791,7 +792,7 @@ impl ForceOp for CudaClover<f64> {
         fresh: bool,
         md: bool,
     ) -> Option<Box<dyn crate::LinearFn<DeviceSpinor<f64>> + 'a>> {
-        Some(hmc_multigrid(self, &self.gauge.lat, setup, (fresh, md)))
+        Some(hmc_multigrid(self, &self.gauge.lat, setup, fresh, md))
     }
 }
 
