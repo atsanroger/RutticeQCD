@@ -13,21 +13,24 @@
 //! device as well: the CPU has the four-dimensional source, the random right-hand sides and
 //! the contractions.
 
-use super::mdwf::{solve_sources, stall_rounds, Attempt, Built, SolveRecord, SourceFields};
-use super::memory_line;
-use super::params::{
-    MultigridBlock, Params, PrecisionType, PreconditionerType, SolverType, VerboseLevel,
+use super::log::item;
+use super::mdwf::{
+    solve_sources, stall_rounds, write_results, Attempt, Built, SetupLog, SolveRecord, SolveTable,
+    SourceFields,
 };
+use super::memory_line;
+use super::params::{Params, PrecisionType, PreconditionerType, SolverType, VerboseLevel};
+use super::Outcome;
 use crate::backend::cuda_bridge::mdwf_backend::OnDevice;
 use crate::backend::cuda_bridge::multigrid::top_of;
 use crate::backend::cuda_bridge::{
-    CudaError, CudaMdwf, DeviceCorrection, DeviceParities, DeviceReal, DeviceSpinor,
+    device_info, device_memory, CudaError, CudaMdwf, DeviceCorrection, DeviceParities, DeviceReal,
+    DeviceSpinor,
 };
 use crate::fermion::{EoForm, FermionOp, PvRatio, SingleEven};
 use crate::field::park::{Park, Parked};
-use crate::meter::Counts;
 use crate::solver::preconditioner::multigrid::{
-    memdiag, Cycles, MdwfBackend, MdwfMultigridSettings, Outer, SetupStage,
+    memdiag, Cycles, MdwfBackend, MdwfMultigridSettings, Outer,
 };
 use crate::solver::{Chebyshev, Gcr, SolveError, Solver, Stop};
 use crate::{random_fifth, Field, Gauge, Lattice, LinearFn, Parity, Spinor, Vector, C64};
@@ -39,7 +42,7 @@ use std::time::Instant;
 
 /// Whether `RUTTICE_CHECKSUM` asks for the checksums of the stages of a run.
 fn checksums() -> bool {
-    crate::env::switch("RUTTICE_CHECKSUM")
+    crate::env::checksums()
 }
 
 /// With `RUTTICE_CHECKSUM` set, a line with the checksum of what a stage of the run made, to
@@ -177,14 +180,18 @@ pub(super) fn run(
     lat: &Arc<Lattice>,
     u: &Field<f64, Gauge>,
     seeds: (u64, u64),
+    start: Instant,
     out: &mut dyn Write,
-) -> Result<(), Box<dyn Error>> {
-    let start = Instant::now();
+) -> Result<Outcome, Box<dyn Error>> {
     let settings = multigrid_settings(params, lat)?;
     let ops = Operators::<f64>::new(params, lat, u, settings.is_some())?;
-    let mut built = match &settings {
-        Some(m) => Some(setup_multigrid(params, file, lat, &ops, m, start, out)?),
+    let mut log = match &settings {
+        Some(_) => Some(SetupLog::begin(out)?),
         None => None,
+    };
+    let mut built = match (&settings, &mut log) {
+        (Some(m), Some(log)) => Some(setup_multigrid(params, file, lat, &ops, m, log, out)?),
+        _ => None,
     };
 
     // The cycle: one for all solves, or with stall rounds made for every solve.
@@ -203,18 +210,17 @@ pub(super) fn run(
         }
         None => fixed_preconditioner(params, lat, &ops, cycles.as_deref())?,
     };
-    writeln!(
-        out,
-        "  setup on the device: {:.0} s; {}",
-        start.elapsed().as_secs_f64(),
-        memory()
-    )?;
     crate::diag::arm_ghost_modes();
-    writeln!(
-        out,
-        "  basis lifts: {:?}",
-        crate::solver::preconditioner::multigrid::Lifts::from_env()
-    )?;
+
+    if let Some(log) = &mut log {
+        log.end_line(out)?;
+        let lifts = crate::solver::preconditioner::multigrid::Lifts::from_env();
+        item(out, "Lifts", format_args!("{lifts:?}"))?;
+    }
+    let setup = match log {
+        Some(log) => Some(log.end(out)?),
+        None => None,
+    };
 
     // The diagnostic of the note, instead of the sources.
     if crate::diag::dagger_test() {
@@ -222,7 +228,7 @@ pub(super) fn run(
             return Err("RUTTICE_DAGGER_TEST needs preconditioner_type MG".into());
         };
         let coarse_applications = || cycles.as_ref().map_or(0, |c| c.coarse_applications());
-        return crate::diag::dagger_solves(
+        crate::diag::dagger_solves(
             params,
             lat,
             ops.outer(),
@@ -230,24 +236,29 @@ pub(super) fn run(
             m.as_mut(),
             &coarse_applications,
             out,
-        );
+        )?;
+        return Ok(Outcome::default());
     }
 
     let mut solver = DeviceSolver::new(params, lat, &ops, preconditioner)?;
+    solver.table.setup = setup;
+    solver.table.head(out)?;
     let mut fields = DeviceFields {
         lat,
         op: &ops.op,
         work: ops.op.work(),
         ls: params.fopr.ls(),
     };
-    solve_sources(
+    let quark = solve_sources(
         params,
         lat,
         seeds,
         &mut fields,
         |b, label, out| solver.solve(b, label, out),
         out,
-    )
+    )?;
+    let device = (device_memory().1, device_info().map(|d| d.memory));
+    write_results(params, lat, &solver.table, quark, start, Some(device), out)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -284,13 +295,9 @@ fn setup_multigrid(
     lat: &Arc<Lattice>,
     ops: &Operators<f64>,
     m: &MdwfMultigridSettings,
-    start: Instant,
+    log: &mut SetupLog,
     out: &mut dyn Write,
 ) -> Result<Built<OnDevice>, Box<dyn Error>> {
-    let mg = params
-        .multigrid
-        .as_ref()
-        .ok_or("the file has no MultiGrid block")?;
     Built::setup(
         &OnDevice,
         params,
@@ -299,75 +306,8 @@ fn setup_multigrid(
         ops.plain()?,
         &ops.outers(),
         m,
-        &mut |stage| write_setup_stage(out, stage, mg, start),
+        &mut |stage| log.stage(out, stage),
     )
-}
-
-/// The line of the report for a stage of the setup.
-fn write_setup_stage(
-    out: &mut dyn Write,
-    stage: SetupStage<'_>,
-    mg: &MultigridBlock,
-    start: Instant,
-) -> std::io::Result<()> {
-    match stage {
-                    SetupStage::Filtered(theta) => writeln!(
-                        out,
-                        "  filter on the device: Ritz values of Ã†Ã {:.3e} .. {:.3e} ({:.0} s); {}",
-                        theta[0],
-                        theta[theta.len() - 1],
-                        start.elapsed().as_secs_f64(),
-                        memory()
-                    ),
-                    SetupStage::Round { round, lowest } => writeln!(
-                        out,
-                        "  bootstrap round {}: lowest Ritz value of Ã†Ã {lowest:.3e}; {:.0} s; {}",
-                        round + 1,
-                        start.elapsed().as_secs_f64(),
-                        memory()
-                    ),
-                    SetupStage::Ended {
-                        round,
-                        lowest,
-                        probed,
-                    } => writeln!(
-                        out,
-                        "  bootstrap round {} not needed: its cycle lowers {lowest:.3e} to {probed:.3e}; {:.0} s; {}",
-                        round + 1,
-                        start.elapsed().as_secs_f64(),
-                        memory()
-                    ),
-                    SetupStage::Levels {
-                        pauli_villars: false,
-                        applications,
-                        seconds,
-                    } => writeln!(
-                        out,
-                        "  levels below the coarse lattice {:?} (refinement {:?}) on the device: {applications} coarse applications ({seconds:.0} s); {}",
-                        mg.super_blocks(),
-                        mg.level_bootstrap().iter().map(|b| (b.rounds, b.iterations)).collect::<Vec<_>>(),
-                        memory()
-                    ),
-                    SetupStage::Levels {
-                        pauli_villars: true,
-                        applications,
-                        seconds,
-                    } => writeln!(
-                        out,
-                        "  the same levels for the Pauli-Villars factor on the device: {applications} coarse applications ({seconds:.0} s); {}",
-                        memory()
-                    ),
-                    SetupStage::Kept => writeln!(
-                        out,
-                        "  P, the coarse operators and the levels of that cycle kept for the solve; {:.0} s; {}",
-                        start.elapsed().as_secs_f64(),
-                        memory()
-                    ),
-                    SetupStage::Checksum(what, sum) => match checksums() {
-                        true => writeln!(out, "  checksum of {what}: {:016x}", sum()),
-                        false => Ok(()),
-                    },
-    }
 }
 
 /// The preconditioner of the file, the same for all solves; `cycles`: that of the multigrid.
@@ -486,6 +426,8 @@ struct DeviceSolver<'a> {
     single: Option<(SingleEven<CudaMdwf<f32>>, f64)>,
     /// Whether the residuals of every step are printed.
     detailed: bool,
+    /// The solves so far, for the log.
+    table: SolveTable,
 }
 
 impl<'a> DeviceSolver<'a> {
@@ -517,6 +459,7 @@ impl<'a> DeviceSolver<'a> {
                 params.main.verbose_level,
                 VerboseLevel::Detailed | VerboseLevel::Paranoiac
             ),
+            table: SolveTable::default(),
         })
     }
 
@@ -583,7 +526,12 @@ impl<'a> DeviceSolver<'a> {
                 self.add_round(&mut record, steps, label, out)?;
             }
         };
-        self.report(record, label, tolerance, out)?;
+        let coarse = match &self.preconditioner {
+            Preconditioner::Fixed { cycles: None, .. } => None,
+            // Counted for the vectors of a solve together.
+            _ => Some(record.coarse_applications / nv),
+        };
+        self.table.row(out, label, record, nv, coarse, tolerance)?;
         Ok(x)
     }
 
@@ -718,47 +666,6 @@ impl<'a> DeviceSolver<'a> {
             t.elapsed().as_secs_f64(),
             memory()
         )?;
-        Ok(())
-    }
-
-    /// The line of a solve, with the residuals of its steps where they were kept; an error for a
-    /// solution far from the tolerance that the solver reported reached.
-    fn report(
-        &self,
-        record: SolveRecord,
-        label: &str,
-        tolerance: f64,
-        out: &mut dyn Write,
-    ) -> Result<(), Box<dyn Error>> {
-        let (seconds, all) = (
-            record.solving.as_secs_f64(),
-            record.start.elapsed().as_secs_f64(),
-        );
-        let work = Counts::now().since(&record.counted);
-        let applications = record.coarse_applications;
-        let coarse = match &self.preconditioner {
-            Preconditioner::Fixed { cycles: None, .. } => String::new(),
-            Preconditioner::Fixed { .. } => format!("; {applications} coarse applications"),
-            Preconditioner::Stalling(_) => format!(
-                "; {applications} coarse applications; bootstrap rounds added {} ({:.0} s)",
-                record.added, record.adding
-            ),
-        };
-        let (results, worst) = (&record.results, record.worst);
-        writeln!(
-            out,
-            "  {label}: {}{} {} iterations on the device{coarse}; worst |Dx−b|² {worst:.0e}; {seconds:.1} s, {}; {}; corrections {}",
-            self.params.solver.solver_type,
-            if self.single.is_some() { " (mixed precision)" } else { "" },
-            super::rounds_text(results),
-            work.line(all),
-            memory(),
-            results.len() - 1
-        )?;
-        super::history_lines(out, label, record.history);
-        if results.last().is_some_and(|r| r.is_ok()) {
-            super::check_solution(label, worst, tolerance)?;
-        }
         Ok(())
     }
 }

@@ -699,13 +699,13 @@ pub fn run_on(
         std::fs::write(&path, &table).map_err(|e| CliError::Io { path, source: e })?;
     }
     if let Some(r) = found.resolvents.iter().find(|r| !r.converged) {
-        return Err(CliError::Run(format!(
+        return Err(CliError::NotConverged(format!(
             "sigma_min(z - A) at z = {:+e} {:+e} i did not converge in {} restarts (Eigensolver.maximum_number_of_iteration)",
             r.z.re, r.z.im, e.maximum_number_of_iteration
         )));
     }
     if !found.converged {
-        return Err(CliError::Run(format!(
+        return Err(CliError::NotConverged(format!(
             "the eigensolver did not converge in {} restarts (Eigensolver.maximum_number_of_iteration)",
             found.restarts
         )));

@@ -81,6 +81,13 @@ extern "C" {
     pub(super) fn cudaMallocHost(ptr: *mut *mut c_void, bytes: usize) -> i32;
     pub(super) fn cudaMallocAsync(ptr: *mut *mut c_void, bytes: usize, stream: *mut c_void) -> i32;
     pub(super) fn cudaFreeAsync(ptr: *mut c_void, stream: *mut c_void) -> i32;
+    pub(super) fn bridge_cuda_device_info(
+        device: i32,
+        name: *mut std::ffi::c_char,
+        length: i32,
+        compute_capability: *mut i32,
+        memory: *mut usize,
+    ) -> i32;
     pub(super) fn cudaGetDevice(device: *mut i32) -> i32;
     pub(super) fn cudaSetDevice(device: i32) -> i32;
     pub(super) fn cudaGetDeviceCount(count: *mut i32) -> i32;

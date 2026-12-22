@@ -8,6 +8,7 @@ pub mod flow;
 pub mod hmc;
 pub mod hmc_params;
 pub mod keyword;
+mod log;
 pub mod mdwf;
 #[cfg(feature = "cuda-bridge")]
 pub(crate) mod mdwf_cuda;
@@ -17,6 +18,7 @@ mod wilson;
 mod wilson_cuda;
 
 pub use bench::wilson_benchmark;
+pub use log::Outcome;
 pub use wilson::{run, run_on, write_report, Correlator, Report, SolveReport};
 
 pub use config::{
@@ -82,6 +84,8 @@ pub enum CliError {
     },
     /// A domain-wall run failed.
     Run(String),
+    /// An eigensolver did not reach its tolerance.
+    NotConverged(String),
 }
 
 impl fmt::Display for CliError {
@@ -98,12 +102,26 @@ impl fmt::Display for CliError {
             CliError::Multigrid { quark, source } => {
                 write!(f, "quark {quark}: multigrid setup: {source}")
             }
-            CliError::Run(m) => write!(f, "{m}"),
+            CliError::Run(m) | CliError::NotConverged(m) => write!(f, "{m}"),
         }
     }
 }
 
 impl std::error::Error for CliError {}
+
+impl CliError {
+    /// Whether the run ended because a solve did not reach its tolerance.
+    fn is_not_converged(&self) -> bool {
+        matches!(
+            self,
+            CliError::NotConverged(_)
+                | CliError::Solve {
+                    source: SolveError::NotConverged(_),
+                    ..
+                }
+        )
+    }
+}
 
 /// Refuses a solution whose residual |D x − b|²/|b|² (`worst` over the right-hand sides) is far
 /// above the tolerance of a solve that reported convergence: then the solver was misled (a face exchange
@@ -150,25 +168,16 @@ pub(crate) fn correction_tolerance(tolerance: f64, rr: &[f64], bb: &[f64]) -> f6
         .fold(1.0, f64::min)
 }
 
-/// The iterations of the rounds of a solve, `results` in order: their sum, with `!` if the last
-/// did not converge.
-pub(crate) fn rounds_text(
-    results: &[Result<crate::solver::SolveInfo, crate::solver::SolveError>],
-) -> String {
-    use crate::solver::SolveError;
-    let mut total = 0;
-    for r in results {
-        total += match r {
+/// The iterations of the rounds of a solve together.
+pub(crate) fn iterations_of(results: &[Result<SolveInfo, SolveError>]) -> usize {
+    results
+        .iter()
+        .map(|r| match r {
             Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
             Err(SolveError::Breakdown { iterations, .. }) => *iterations,
             Err(SolveError::MissingPreconditioner) => 0,
-        };
-    }
-    match results.last() {
-        Some(Ok(_)) | None => format!("{total}"),
-        Some(Err(SolveError::NotConverged(_))) => format!("{total}!"),
-        Some(Err(e)) => format!("{total}, failed: {e}"),
-    }
+        })
+        .sum()
 }
 
 pub(crate) fn check_solution(what: &str, worst: f64, tolerance_sqr: f64) -> Result<(), CliError> {
@@ -229,14 +238,11 @@ pub fn read_gauge_named(
     gauge_file(format)?.read(path, lat).map_err(CliError::Gauge)
 }
 
-/// The links of a parameter file: those of `gauge` (relative to the directory of `file`), smeared
-/// as `smearing` says, with the plaquette before and after printed to `out`.
-pub(crate) fn load_links(
+/// The links of the file of `gauge` (relative to the directory of the parameter file `file`).
+fn read_links(
     lat: &Arc<Lattice>,
     gauge: &params::GaugeBlock,
-    smearing: Option<&params::GaugeSmearingBlock>,
     file: &Path,
-    out: &mut dyn Write,
 ) -> Result<Field<f64, Gauge>, CliError> {
     let path = file
         .parent()
@@ -244,22 +250,58 @@ pub(crate) fn load_links(
             d.join(&gauge.config_filename_input)
         });
     let format = GaugeFormat::from(gauge.gauge_config_type_input);
-    let u = gauge_file(format)?
+    gauge_file(format)?
         .read(&path, lat)
-        .map_err(CliError::Gauge)?;
-    let Some(g) = smearing else {
+        .map_err(CliError::Gauge)
+}
+
+/// The block of the links in the log: the file, the plaquette of its links `u`, and the smearing
+/// with the plaquette of the links `v` it gives.
+fn write_links(
+    out: &mut dyn Write,
+    lat: &Arc<Lattice>,
+    gauge: &params::GaugeBlock,
+    u: &Field<f64, Gauge>,
+    smeared: Option<(&GaugeSmearingConfig, &Field<f64, Gauge>)>,
+) -> std::io::Result<()> {
+    let st = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
+    // Every process takes part in the sums over the lattice.
+    let before = plaquette(u, &st);
+    let name = gauge.config_filename_input.display();
+    log::block(out, "Gauge")?;
+    log::item(
+        out,
+        "File",
+        format_args!("{name} ({})", gauge.gauge_config_type_input),
+    )?;
+    log::item(out, "Plaquette", format_args!("{before:.15}"))?;
+    match smeared {
+        None => log::item(out, "Smearing", "none")?,
+        Some((config, v)) => {
+            let after = plaquette(v, &st);
+            log::item(out, "Smearing", config)?;
+            log::item(out, "Plaq (sm)", format_args!("{after:.15}"))?;
+        }
+    }
+    log::item(out, "Fixing", "none")
+}
+
+/// The links of a parameter file, smeared as `smearing` says, with their block of the log.
+pub(crate) fn load_links(
+    lat: &Arc<Lattice>,
+    gauge: &params::GaugeBlock,
+    smearing: Option<&params::GaugeSmearingBlock>,
+    file: &Path,
+    out: &mut dyn Write,
+) -> Result<Field<f64, Gauge>, CliError> {
+    let io_error = |e: std::io::Error| CliError::Run(e.to_string());
+    let u = read_links(lat, gauge, file)?;
+    let Some(g) = smearing.map(|g| g.to_config()) else {
+        write_links(out, lat, gauge, &u, None).map_err(io_error)?;
         return Ok(u);
     };
-    let st = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
-    let v = g.to_config().smearing().apply(&u);
-    writeln!(
-        out,
-        "gauge smearing {:?}: plaquette {:.15} → {:.15}",
-        g.to_config(),
-        plaquette(&u, &st),
-        plaquette(&v, &st)
-    )
-    .map_err(|e| CliError::Run(e.to_string()))?;
+    let v = g.smearing().apply(&u);
+    write_links(out, lat, gauge, &u, Some((&g, &v))).map_err(io_error)?;
     Ok(v)
 }
 
@@ -276,27 +318,18 @@ pub(crate) fn load_links_on_device(
     file: &Path,
     out: &mut dyn Write,
 ) -> Result<Field<f64, Gauge>, Box<dyn std::error::Error>> {
-    let config = smearing.map(|g| g.to_config());
     // On several processes on the CPU, which exchanges the links the staples need.
-    let on_device =
-        matches!(config, Some(GaugeSmearingConfig::Stout { .. })) && lat.comm.size() == 1;
-    if !on_device {
-        return Ok(load_links(lat, gauge, smearing, file, out)?);
-    }
-    let u = load_links(lat, gauge, None, file, out)?;
-    let g = config.expect("stout smearing");
-    let device_u = crate::backend::cuda_bridge::DeviceLinks::from_host(&u)?;
-    let Some(last) = g.smearing().levels_on_device(&device_u)?.pop() else {
-        return Ok(u);
+    let g = match smearing.map(|g| g.to_config()) {
+        Some(g @ GaugeSmearingConfig::Stout { .. }) if lat.comm.size() == 1 => g,
+        _ => return Ok(load_links(lat, gauge, smearing, file, out)?),
     };
-    let v = last.to_host()?;
-    let st = Stencil::nearest(lat, [Boundary::Periodic; NDim]);
-    writeln!(
-        out,
-        "gauge smearing {g:?} on the device: plaquette {:.15} → {:.15}",
-        plaquette(&u, &st),
-        plaquette(&v, &st)
-    )?;
+    let u = read_links(lat, gauge, file)?;
+    let device_u = crate::backend::cuda_bridge::DeviceLinks::from_host(&u)?;
+    let v = match g.smearing().levels_on_device(&device_u)?.pop() {
+        Some(last) => last.to_host()?,
+        None => return Ok(load_links(lat, gauge, None, file, out)?),
+    };
+    write_links(out, lat, gauge, &u, Some((&g, &v)))?;
     Ok(v)
 }
 
@@ -391,16 +424,18 @@ pub(crate) fn grid_for(
 
 /// Load, run on one process, print to `stdout`, and write the output file if the
 /// parameter file names one.
-pub fn run_file(path: &Path, stdout: &mut dyn Write) -> Result<(), CliError> {
-    run_file_on(path, stdout, Arc::new(SingleComm))
+pub fn run_file(path: &Path, stdout: &mut dyn Write) -> Result<Outcome, CliError> {
+    run_file_on(path, stdout, Arc::new(SingleComm), false)
 }
 
-/// `run_file` on the processes of `comm`. Only rank 0 prints and writes.
+/// `run_file` on the processes of `comm`, with the first lines of a log (`log::banner`) for
+/// `banner`. Only rank 0 prints and writes.
 pub(crate) fn run_file_on(
     path: &Path,
     stdout: &mut dyn Write,
     comm: Arc<dyn Comm>,
-) -> Result<(), CliError> {
+    banner: bool,
+) -> Result<Outcome, CliError> {
     crate::env::refuse_removed().map_err(CliError::Invalid)?;
     let root = comm.rank() == 0;
     let io_error = |e| CliError::Io {
@@ -410,20 +445,30 @@ pub(crate) fn run_file_on(
     if hmc::is_hmc_file(path)? {
         let config = hmc::HmcConfig::load(path)?;
         set_threads(config.cpu_thread)?;
+        if banner {
+            let backend = match config.device {
+                true => params::Backend::CudaBridge,
+                false => params::Backend::Cpu,
+            };
+            log::banner(stdout, comm.as_ref(), backend).map_err(io_error)?;
+        }
         let base = path.parent().unwrap_or(Path::new("."));
         let mut sink = std::io::sink();
         let out: &mut dyn Write = if root { stdout } else { &mut sink };
-        return hmc::run_on(&config, base, out, comm).map(|_| ());
+        return hmc::run_on(&config, base, out, comm).map(|_| Outcome::default());
     }
     if params::EigenParams::is_eigen_file(path)? {
         let p = params::EigenParams::load(path)?;
         set_threads(p.main.cpu_thread)?;
+        if banner {
+            log::banner(stdout, comm.as_ref(), p.main.backend).map_err(io_error)?;
+        }
         let mut sink = std::io::sink();
         let out: &mut dyn Write = if root { stdout } else { &mut sink };
         for line in p.to_string().lines() {
             writeln!(out, "# {line}").map_err(io_error)?;
         }
-        return eigen::run_on(&p, path, out, comm);
+        return eigen::run_on(&p, path, out, comm).map(|()| Outcome::default());
     }
     if !params::is_bridge_style(path)? {
         return invalid(format!(
@@ -434,11 +479,13 @@ pub(crate) fn run_file_on(
     }
     let p = params::Params::load(path)?;
     set_threads(p.main.cpu_thread)?;
+    if banner {
+        log::banner(stdout, comm.as_ref(), p.main.backend).map_err(io_error)?;
+    }
     if p.fopr.fermion_type.is_domain_wall() {
         // Only rank 0 prints.
         let mut sink = std::io::sink();
         let out: &mut dyn Write = if root { stdout } else { &mut sink };
-        writeln!(out, "{p}").map_err(io_error)?;
         return mdwf::run_on(&p, path, (91, 91), out, comm)
             .map_err(|e| CliError::Run(e.to_string()));
     }
@@ -478,7 +525,9 @@ two-point functions; with an Eigensolver section, the eigenvalues of the fermion
 an HMC file, and generates gauge configurations. See examples/.";
 
 /// The whole program: interpret the command line (without the program name), run, and
-/// return the exit code. Every process of `comm` makes this call; only rank 0 prints.
+/// return the exit code: 0; 1 for a run that failed; 2 where a solve did not reach its tolerance,
+/// after the rest of the run. Every process of `comm` makes this call, with one result; only
+/// rank 0 prints.
 pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write) -> u8 {
     let root = comm.rank() == 0;
     let file = match args {
@@ -498,10 +547,11 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
         }
     };
     quiet_out_of_device_memory();
+    let start = std::time::Instant::now();
     let several = comm.size() > 1;
     let rank = comm.rank();
     let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_file_on(Path::new(file), stdout, comm)
+        run_file_on(Path::new(file), stdout, comm, true)
     })) {
         Ok(result) => result,
         Err(payload) => match out_of_device_memory(&*payload) {
@@ -517,14 +567,22 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
             None => std::panic::resume_unwind(payload),
         },
     };
-    match result {
-        Ok(()) => 0,
-        Err(e) => {
-            if root {
-                eprintln!("ruttice: {e}");
-            }
-            1
+    let message = result.as_ref().map_err(ToString::to_string);
+    if root {
+        if let Err(message) = &message {
+            eprintln!("ruttice: {message}");
         }
+        let _ = log::last_lines(
+            stdout,
+            message.as_ref().copied().map_err(|m| m.as_str()),
+            start,
+        );
+    }
+    match result {
+        Ok(outcome) if outcome.not_converged == 0 => 0,
+        Ok(_) => 2,
+        Err(e) if e.is_not_converged() => 2,
+        Err(_) => 1,
     }
 }
 

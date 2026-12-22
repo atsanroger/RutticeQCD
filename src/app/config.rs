@@ -464,3 +464,23 @@ pub struct OutputConfig {
     /// parameter file's directory.
     pub file: Option<PathBuf>,
 }
+
+impl std::fmt::Display for GaugeSmearingConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (name, rho, steps, spatial_only) = match self {
+            Self::Stout {
+                rho,
+                steps,
+                spatial_only,
+            } => ("stout", rho, steps, spatial_only),
+            Self::Ape {
+                rho,
+                steps,
+                spatial_only,
+                ..
+            } => ("APE", rho, steps, spatial_only),
+        };
+        let links = if *spatial_only { ", spatial links" } else { "" };
+        write!(f, "{name} (rho = {rho}, steps = {steps}{links})")
+    }
+}

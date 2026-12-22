@@ -227,6 +227,19 @@ impl Comm for MpiComm {
         Some(query() == 1)
     }
 
+    fn library(&self) -> Option<String> {
+        let mut text = vec![0u8; ffi::MPI_MAX_LIBRARY_VERSION_STRING as usize];
+        let mut length: c_int = 0;
+        let _serialized = self.world.lock();
+        // SAFETY: `text` has the room the standard asks for, `length` is a place for a number.
+        let code = unsafe { ffi::MPI_Get_library_version(text.as_mut_ptr().cast(), &mut length) };
+        check(code, "MPI_Get_library_version");
+        let text = String::from_utf8_lossy(&text[..usize::try_from(length).unwrap_or(0)]);
+        // Open MPI goes on with its build after a comma, MPICH on further lines.
+        let end = text.find([',', '\n', '\0']).unwrap_or(text.len());
+        Some(text[..end].trim().to_string())
+    }
+
     fn device_exchange(
         &self,
         neighbor_ranks: [usize; FACES],

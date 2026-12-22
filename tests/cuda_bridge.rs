@@ -2840,24 +2840,25 @@ fn test_run_domain_wall_multigrid_runs_on_the_device() {
         run_with_backend(&text, "cuda_bridge", "mdwf_mg_double"),
     );
     // As many iterations of the outer solver, for every solve.
-    let iterations = |out: &str| -> Vec<String> {
+    // (iterations, coarse applications per right-hand side) of every row of [Solve].
+    let solves = |out: &str| -> Vec<(usize, usize)> {
         out.lines()
             .filter_map(|line| {
-                line.split(" iterations")
-                    .next()
-                    .filter(|_| line.contains(" iterations"))
+                let row = line.trim().strip_prefix("columns ")?;
+                let f: Vec<&str> = row.split_whitespace().collect();
+                Some((f[1].parse().ok()?, f[2].parse().ok()?))
             })
-            .filter_map(|head| head.split_whitespace().last().map(str::to_string))
             .collect()
     };
+    let iterations =
+        |out: &str| -> Vec<usize> { solves(out).into_iter().map(|row| row.0).collect() };
     assert_eq!(iterations(&cpu), iterations(&gpu), "\n{cpu}\n{gpu}");
     assert!(!iterations(&cpu).is_empty(), "{cpu}");
     same_tables(&text, "mdwf_mg_double", 1e-6);
 
     // With a level below the coarse lattice and three rounds of the bootstrap, whose later
     // rounds take the levels on both backends: as many iterations and as many applications of
-    // the coarse operators per right-hand side (the CPU prints them per right-hand side, the
-    // device for the four columns of a solve).
+    // the coarse operators per right-hand side.
     let rounds = text.replace(
         "bootstrap_number_of_rounds : 1",
         "bootstrap_number_of_rounds : 3",
@@ -2866,21 +2867,8 @@ fn test_run_domain_wall_multigrid_runs_on_the_device() {
         run_with_backend(&rounds, "cpu", "mdwf_mg_rounds"),
         run_with_backend(&rounds, "cuda_bridge", "mdwf_mg_rounds"),
     );
-    let coarse = |out: &str, what: &str, per: usize| -> Vec<usize> {
-        out.lines()
-            .filter_map(|line| line.split(what).next().filter(|_| line.contains(what)))
-            .filter_map(|head| head.split_whitespace().last()?.parse::<usize>().ok())
-            .map(|n| n / per)
-            .collect()
-    };
-    assert_eq!(iterations(&cpu), iterations(&gpu), "\n{cpu}\n{gpu}");
-    let on_cpu = coarse(&cpu, " coarse;", 1);
-    assert!(!on_cpu.is_empty(), "{cpu}");
-    assert_eq!(
-        on_cpu,
-        coarse(&gpu, " coarse applications;", 4),
-        "\n{cpu}\n{gpu}"
-    );
+    assert!(!solves(&cpu).is_empty(), "{cpu}");
+    assert_eq!(solves(&cpu), solves(&gpu), "\n{cpu}\n{gpu}");
 
     // A level below the coarse lattice, on the device as well.
     let levels = MDWF_RUN
@@ -2893,9 +2881,7 @@ fn test_run_domain_wall_multigrid_runs_on_the_device() {
         + "  MultiGrid_Level2:\n    super_block_size : 2\n";
     let gpu = run_with_backend(&levels, "cuda_bridge", "mdwf_mg_levels");
     assert!(
-        gpu.lines()
-            .any(|l| l.contains("levels below the coarse lattice [2]")
-                && l.contains("on the device:")),
+        gpu.contains("  Levels D   : ") && !gpu.contains("  Levels D_PV: "),
         "{gpu}"
     );
     same_tables(&levels, "mdwf_mg_levels", 1e-6);
@@ -2906,10 +2892,7 @@ fn test_run_domain_wall_multigrid_runs_on_the_device() {
         "  coarse_precision : single\n  levels_for_pauli_villars : true",
     );
     let gpu = run_with_backend(&both, "cuda_bridge", "mdwf_mg_levels_pv");
-    assert!(
-        gpu.contains("the same levels for the Pauli-Villars factor on the device:"),
-        "{gpu}"
-    );
+    assert!(gpu.contains("  Levels D_PV: "), "{gpu}");
     same_tables(&both, "mdwf_mg_levels_pv", 1e-6);
 
     // The second factor by BiCGStab on its exact adjoint, all of it on the device.

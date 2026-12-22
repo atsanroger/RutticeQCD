@@ -313,6 +313,70 @@ fn write_on_root<W>(
     }
 }
 
+/// A time in UTC.
+pub(crate) struct Calendar {
+    /// Days since 1970-01-01.
+    pub days: usize,
+    pub year: usize,
+    /// 1 to 12.
+    pub month: usize,
+    pub day: usize,
+    pub hour: usize,
+    pub minute: usize,
+    pub second: usize,
+}
+
+impl Calendar {
+    pub(crate) fn now() -> Self {
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        Self::of(seconds as usize)
+    }
+
+    /// The time `seconds` after 1970-01-01.
+    pub(crate) fn of(seconds: usize) -> Self {
+        let (days, rest) = (seconds / 86_400, seconds % 86_400);
+        // Days since 1970-01-01 to a date of the Gregorian calendar, counting from 1 March
+        // of year 0 in eras of 400 years (146097 days).
+        let shifted = days + 719_468;
+        let (era, day_of_era) = (shifted / 146_097, shifted % 146_097);
+        let year_of_era =
+            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let month_from_march = (5 * day_of_year + 2) / 153;
+        let month = (month_from_march + 2) % 12 + 1;
+        Self {
+            days,
+            year: year_of_era + era * 400 + usize::from(month < 3),
+            month,
+            day: day_of_year - (153 * month_from_march + 2) / 5 + 1,
+            hour: rest / 3_600,
+            minute: rest / 60 % 60,
+            second: rest % 60,
+        }
+    }
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::Calendar;
+
+    /// Against `date -u -d @seconds`.
+    #[test]
+    fn a_time_is_that_of_the_calendar() {
+        for (seconds, want) in [
+            (0, (1970, 1, 1, 0, 0, 0)),
+            (951_782_399, (2000, 2, 28, 23, 59, 59)),
+            (951_782_400, (2000, 2, 29, 0, 0, 0)),
+            (1_798_761_599, (2026, 12, 31, 23, 59, 59)),
+        ] {
+            let c = Calendar::of(seconds);
+            assert_eq!((c.year, c.month, c.day, c.hour, c.minute, c.second), want);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

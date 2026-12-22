@@ -23,6 +23,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             Ok((a.parse()?, b.parse()?))
         })?;
     let params = Params::load(&file)?;
-    println!("{params}");
-    ruttice::app::mdwf::run(&params, &file, seeds, &mut std::io::stdout())
+    ruttice::app::mdwf::run(&params, &file, seeds, &mut std::io::stdout())?;
+    Ok(())
 }

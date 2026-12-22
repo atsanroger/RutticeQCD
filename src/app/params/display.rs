@@ -1,6 +1,216 @@
 //! What will run, in a few lines.
 
+use super::super::log::{block, item};
 use super::*;
+use std::io::Write;
+
+/// "f32" or "f64".
+fn bits(precision: PrecisionType) -> &'static str {
+    match precision {
+        PrecisionType::Single => "f32",
+        PrecisionType::Double => "f64",
+    }
+}
+
+/// A coarse solver and what ends it.
+fn coarse_solver(s: &SolverBlock) -> String {
+    let shift = match s.tikhonov_epsilon {
+        0.0 => String::new(),
+        eps => format!(" + Tikhonov (eps = {eps:e})"),
+    };
+    format!(
+        "{}{shift} (|r|^2/|b|^2 < {:e}, max_iter = {})",
+        s.solver_type, s.convergence_criterion_squared, s.maximum_number_of_iteration
+    )
+}
+
+/// The blocks of a domain-wall run in the log, the defaults filled in.
+impl Params {
+    pub(crate) fn write_main(
+        &self,
+        out: &mut dyn Write,
+        file: &std::path::Path,
+        grid: [usize; NDim],
+    ) -> std::io::Result<()> {
+        block(out, "Main")?;
+        item(out, "Input", file.display())?;
+        item(out, "Lattice", format_args!("{:?}", self.main.lattice_size))?;
+        let ranks: usize = grid.iter().product();
+        let s = if ranks == 1 { "" } else { "s" };
+        item(out, "Grid", format_args!("{ranks} rank{s} {grid:?}"))?;
+        if self.main.backend == Backend::Simd {
+            item(out, "SIMD", format_args!("{} lanes", self.main.simd_lanes))?;
+        }
+        Ok(())
+    }
+
+    /// The blocks after that of the links: the operator, the solver, the multigrid, the source.
+    pub(crate) fn write_domain_wall(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        let (fo, s) = (&self.fopr, &self.solver);
+        let operator = self.operator();
+        let shown = |x: Option<f64>| x.map_or("?".to_string(), |x| x.to_string());
+        block(out, "Fopr")?;
+        item(
+            out,
+            "Type",
+            format_args!("{} (even-odd, {operator})", fo.fermion_type),
+        )?;
+        let mut params = format!(
+            "Ls = {}, M5 = {}, b = {}, c = {}, alpha = {}",
+            fo.ls(),
+            shown(fo.domain_wall_height),
+            fo.coefficient_b,
+            fo.coefficient_c,
+            fo.neff_alpha
+        );
+        if fo.neff_alpha_pauli_villars != 1.0 {
+            params += &format!(", alpha_PV = {}", fo.neff_alpha_pauli_villars);
+        }
+        item(out, "Params", params)?;
+        item(
+            out,
+            "Mass",
+            format_args!(
+                "m_q = {}, m_PV = {}",
+                fo.mass(),
+                fo.quark_mass_pauli_villars
+            ),
+        )?;
+        item(out, "BC", format_args!("{:?}", fo.boundary_condition))?;
+
+        block(out, "Solver")?;
+        let kept = match s.solver_type {
+            SolverType::Gcr | SolverType::Fgmres => format!("({})", s.number_of_kept_directions),
+            _ => String::new(),
+        };
+        let precision = match s.mixed() {
+            Some(drop) => format!(
+                "mixed precision: f64 outer / f32 inner, reliable update at each fall of |r|^2 by {drop:e}"
+            ),
+            None => "f64".to_string(),
+        };
+        item(
+            out,
+            "Outer",
+            format_args!("{}{kept} on {operator} ({precision})", s.solver_type),
+        )?;
+        item(
+            out,
+            "Stopping",
+            format_args!(
+                "|Dx-b|^2/|b|^2 < {:e} (max_iter = {})",
+                s.convergence_criterion_squared, s.maximum_number_of_iteration
+            ),
+        )?;
+        let multigrid = self
+            .multigrid
+            .as_ref()
+            .filter(|_| self.multigrid().is_some());
+        let precond = match (s.preconditioner_type, multigrid) {
+            (PreconditionerType::Multigrid, Some(mg)) => {
+                format!("MultiGrid ({}-level)", 2 + mg.super_blocks().len())
+            }
+            (PreconditionerType::Chebyshev, _) => {
+                let c = s.chebyshev_settings();
+                format!(
+                    "Chebyshev ({} steps, [hi/{}, hi])",
+                    c.number_of_steps, c.interval_ratio
+                )
+            }
+            _ => "none".to_string(),
+        };
+        item(out, "Precond", precond)?;
+        if let Some(mg) = multigrid {
+            self.write_multigrid(out, mg)?;
+        }
+
+        block(out, "Source")?;
+        match &self.source {
+            None => item(out, "Type", "random vectors")?,
+            Some(src) => {
+                item(
+                    out,
+                    "Type",
+                    format_args!(
+                        "{} at {:?} (12 columns, {} per solve)",
+                        src.source_type, src.source_position, src.number_of_rhs_per_solve
+                    ),
+                )?;
+                item(out, "Measure", "meson correlators, residual mass (m_res)")?;
+            }
+        }
+        for note in &self.notes {
+            item(out, "Note", note)?;
+        }
+        Ok(())
+    }
+
+    fn write_multigrid(&self, out: &mut dyn Write, mg: &MultigridBlock) -> std::io::Result<()> {
+        let l = &mg.level1;
+        block(out, "MultiGrid")?;
+        item(out, "Block", format_args!("{:?}", l.block_size))?;
+        item(
+            out,
+            "Basis",
+            format_args!("{} ({} test vectors)", mg.basis(), l.test_vectors(true)),
+        )?;
+        // The CPU has no half precision: P is in the precision of the cycle there.
+        let p = match (self.main.backend, mg.basis_precision()) {
+            (Backend::CudaBridge, BasisPrecision::Half) => "f16",
+            (Backend::CudaBridge, BasisPrecision::Single) => "f32",
+            _ => bits(mg.fine_precision()),
+        };
+        item(
+            out,
+            "Precision",
+            format_args!(
+                "fine {}, P {p}, coarse {}",
+                bits(mg.fine_precision()),
+                bits(mg.coarse_precision())
+            ),
+        )?;
+        let setup = &mg.setup;
+        let (rounds, gain) = setup.domain_wall_rounds();
+        let bootstrap = match gain {
+            None => format!("{rounds} bootstrap rounds"),
+            Some(gain) => {
+                format!("at most {rounds} bootstrap rounds (until one gains less than {gain})")
+            }
+        };
+        let first = match &setup.checkpoint {
+            Some(path) => format!("vectors of {}", path.display()),
+            None => format!(
+                "filter ({} vectors, {} rounds)",
+                setup.filter_number_of_vectors, setup.filter_number_of_rounds
+            ),
+        };
+        item(out, "Setup", format_args!("{first} + {bootstrap}"))?;
+        item(
+            out,
+            "Smoother",
+            format_args!(
+                "Chebyshev ({} steps, [hi/{ratio}, hi])",
+                mg.smoother.number_of_steps.unwrap_or(cheb_steps()),
+                ratio = mg.smoother.interval_ratio
+            ),
+        )?;
+        item(out, "Coarse D", coarse_solver(&l.solver_d(true)))?;
+        item(out, "Coarse PV", coarse_solver(&l.solver_pv()))?;
+        let mut extent = self.main.lattice_size;
+        let mut levels = format!("L0 {extent:?}");
+        let below = mg.super_blocks().into_iter().map(|b| [b; NDim]);
+        for (k, by) in std::iter::once(l.block_size).chain(below).enumerate() {
+            for mu in 0..NDim {
+                extent[mu] /= by[mu];
+            }
+            levels += &format!(" -> L{} {extent:?}", k + 1);
+        }
+        if mg.levels_for_pauli_villars {
+            levels += " (for D and D_PV)";
+        }
+        item(out, "Levels", levels)
+    }
+}
 
 /// What will run, in a few lines: printed at the start so that the effect of the defaults
 /// and of `operator_type` is visible.

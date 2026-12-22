@@ -134,6 +134,17 @@ impl Counts {
         c
     }
 
+    /// Adds the counts of another piece of work.
+    pub(crate) fn add(&mut self, other: &Self) {
+        for w in 0..KINDS {
+            for p in 0..2 {
+                self.flops[w][p] += other.flops[w][p];
+                self.bytes[w][p] += other.bytes[w][p];
+            }
+        }
+        self.calls += other.calls;
+    }
+
     /// What was counted since `before`.
     pub fn since(&self, before: &Self) -> Self {
         let mut c = *self;
@@ -153,6 +164,25 @@ impl Counts {
 
     pub fn total_bytes(&self) -> f64 {
         self.bytes.iter().flatten().sum()
+    }
+
+    /// The sum over the processes of `comm`, each of which counts its own work: every one of them
+    /// makes this call.
+    pub(crate) fn over_processes(mut self, comm: &dyn crate::Comm) -> Self {
+        comm.sum(self.flops.as_flattened_mut());
+        comm.sum(self.bytes.as_flattened_mut());
+        self
+    }
+
+    /// (work, precision, flops, bytes) of the kinds of work that have any.
+    pub(crate) fn kinds(&self) -> impl Iterator<Item = (Work, &'static str, f64, f64)> + '_ {
+        WORK.into_iter()
+            .flat_map(|work| [(work, 1, "double"), (work, 0, "single")])
+            .map(|(work, p, name)| {
+                let w = work as usize;
+                (work, name, self.flops[w][p], self.bytes[w][p])
+            })
+            .filter(|(_, _, flops, bytes)| *flops > 0.0 || *bytes > 0.0)
     }
 
     /// The counted flops over `seconds` and the share of each kind of work that has any, for a

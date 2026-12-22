@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The log of `ruttice` begins with the version, the build and the hardware, and ends with whether
+  every solve converged. The program exits with 2 where a solve did not reach its tolerance, and
+  with 1 where the run failed.
+- The log of a domain-wall run has a block for each part of the run (`[Main]`, `[Gauge]`, `[Fopr]`,
+  `[Solver]`, `[MultiGrid]`, `[Source]`, `[Multigrid Setup]`, `[Solve]`, `[Performance]`), the same
+  on the CPU and the device. The coarse applications are per right-hand side on both. The work is
+  the sum over all processes.
 - `cuda_bridge/tests/test_mdwf_dslash.cu` compares the operator with the exact result on unit links
   and fails above 1e-13. The cmake targets of `cuda_bridge` have the names of their sources.
 - The counts of real elements have the names of `cuda_bridge/include/base/constant.h` in CUDA and

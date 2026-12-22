@@ -68,6 +68,10 @@ pub trait Comm: Send + Sync {
     fn comm_buffers_f32(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>>;
     /// Buffers for a face exchange of double-precision data.
     fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>>;
+    /// The name and version of the library, where the processes are those of one.
+    fn library(&self) -> Option<String> {
+        None
+    }
     /// Whether the library sends and receives device memory: `Some` as the library itself says,
     /// `None` where it cannot say (and where this is not such a library).
     fn sends_device_memory(&self) -> Option<bool> {

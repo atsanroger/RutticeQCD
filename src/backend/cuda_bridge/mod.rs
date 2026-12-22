@@ -251,6 +251,47 @@ pub(crate) fn device_of_this_process() -> i32 {
     crate::env::local_rank().unwrap_or(0) % count
 }
 
+/// What the log says of the GPU of this process.
+pub(crate) struct DeviceInfo {
+    name: String,
+    /// 80 for 8.0.
+    compute_capability: i32,
+    pub memory: usize,
+}
+
+impl std::fmt::Display for DeviceInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let gib = self.memory as f64 / (1u64 << 30) as f64;
+        write!(
+            f,
+            "{} (sm_{}, {gib:.1} GiB)",
+            self.name, self.compute_capability
+        )
+    }
+}
+
+/// The GPU of this process; none where CUDA finds none.
+pub(crate) fn device_info() -> Option<DeviceInfo> {
+    let mut name = [0u8; 256];
+    let (mut compute_capability, mut memory) = (0, 0usize);
+    // SAFETY: `name` has the length given with it; places for the two numbers.
+    let code = unsafe {
+        bridge_cuda_device_info(
+            device_of_this_process(),
+            name.as_mut_ptr().cast(),
+            name.len() as i32,
+            &mut compute_capability,
+            &mut memory,
+        )
+    };
+    let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+    (code == 0).then(|| DeviceInfo {
+        name: String::from_utf8_lossy(&name[..end]).into_owned(),
+        compute_capability,
+        memory,
+    })
+}
+
 fn select_device() {
     thread_local! {
         static SELECTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

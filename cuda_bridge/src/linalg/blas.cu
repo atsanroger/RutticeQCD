@@ -4,6 +4,7 @@
 #include "base/gamma.cuh"
 #include "base/alloc.cuh"
 #include <algorithm>
+#include <cstdio>
 
 namespace {
     constexpr int BLOCK_SIZE = 256;
@@ -480,6 +481,16 @@ void bridge_cuda_cast_f64_to_f32(float* d_dst, const double* d_src, size_t total
 void bridge_cuda_cast_f32_to_f64(double* d_dst, const float* d_src, size_t total_elements, cudaStream_t stream) {
     int grid = bridge_cuda::grid_size_for(total_elements, BLOCK_SIZE);
     bridge_cuda::cast_f32_to_f64_kernel<<<grid, BLOCK_SIZE, 0, stream>>>(d_dst, d_src, total_elements);
+}
+
+int bridge_cuda_device_info(int device, char* h_name, int length, int* h_compute_capability, size_t* h_memory) {
+    cudaDeviceProp properties;
+    const cudaError_t error = cudaGetDeviceProperties(&properties, device);
+    if (error != cudaSuccess) return error;
+    std::snprintf(h_name, length, "%s", properties.name);
+    *h_compute_capability = 10 * properties.major + properties.minor;
+    *h_memory = properties.totalGlobalMem;
+    return cudaSuccess;
 }
 
 } // extern "C"

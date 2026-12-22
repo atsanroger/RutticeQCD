@@ -353,33 +353,21 @@ fn text_record(out: &mut impl Write, kind: &str, xml: &str, flags: u16) -> Resul
 
 /// The date as QIO writes it, e.g. `Wed Oct  7 06:30:00 2026 UTC`.
 fn date() -> String {
-    let seconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let (days, rest) = (seconds / 86_400, seconds % 86_400);
-    // Days since 1970-01-01 to a date of the Gregorian calendar, counting from 1 March
-    // of year 0 in eras of 400 years (146097 days).
-    let shifted = days + 719_468;
-    let (era, day_of_era) = (shifted / 146_097, shifted % 146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_from_march = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
-    let month = (month_from_march + 2) % 12;
-    let year = year_of_era + era * 400 + u64::from(month < 2);
+    let c = super::Calendar::now();
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     // 1970-01-01 was a Thursday.
     const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
     format!(
-        "{} {} {day:2} {:02}:{:02}:{:02} {year} UTC",
-        DAYS[usize::try_from(days % 7).expect("below seven")],
-        MONTHS[usize::try_from(month).expect("below twelve")],
-        rest / 3_600,
-        rest / 60 % 60,
-        rest % 60
+        "{} {} {:2} {:02}:{:02}:{:02} {} UTC",
+        DAYS[c.days % 7],
+        MONTHS[c.month - 1],
+        c.day,
+        c.hour,
+        c.minute,
+        c.second,
+        c.year
     )
 }
 

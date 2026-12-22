@@ -2110,15 +2110,13 @@ fn test_mg_the_domain_wall_multigrid_takes_the_iterations_it_took() {
         let mut printed = Vec::new();
         ruttice::app::run_file(&file, &mut printed).unwrap();
         let printed = String::from_utf8(printed).unwrap();
+        // The row "seed 91 | iterations | coarse applications | ... | status" of [Solve].
         let count: usize = printed
             .lines()
             .find_map(|l| {
-                let w: Vec<&str> = l.split_whitespace().collect();
-                let i = w.iter().position(|x| x.starts_with("iterations"))?;
-                (i >= 2 && w[i - 2] == "GCR").then(|| {
-                    assert!(!w[i - 1].ends_with('!'), "not converged:\n{l}");
-                    w[i - 1].parse().ok()
-                })?
+                let row = l.strip_prefix("  seed 91 ")?;
+                assert!(!row.contains("NOT CONVERGED"), "{l}");
+                row.split_whitespace().next()?.parse().ok()
             })
             .unwrap_or_else(|| panic!("no iteration count in\n{printed}"));
         eprintln!("setup {setup}: {count} iterations");

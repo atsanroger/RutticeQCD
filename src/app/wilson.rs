@@ -1018,12 +1018,17 @@ pub(super) fn run_config(
     path: &Path,
     stdout: &mut dyn Write,
     comm: Arc<dyn Comm>,
-) -> Result<(), CliError> {
+) -> Result<Outcome, CliError> {
     let base = path.parent().unwrap_or(Path::new("."));
     let root = comm.rank() == 0;
     let report = run_on(config, base, comm)?;
+    // A solve that does not converge is an error (`CliError::Solve`): these all did.
+    let outcome = Outcome {
+        solves: report.solves.len() + report.sequential_solves.len(),
+        not_converged: 0,
+    };
     if !root {
-        return Ok(());
+        return Ok(outcome);
     }
     let io_error = |p: &Path| {
         let p = p.to_path_buf();
@@ -1039,5 +1044,5 @@ pub(super) fn run_config(
         let mut f = std::fs::File::create(&target).map_err(io_error(&target))?;
         write_report(&report, config, &mut f).map_err(io_error(&target))?;
     }
-    Ok(())
+    Ok(outcome)
 }

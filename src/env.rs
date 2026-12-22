@@ -116,6 +116,11 @@ pub(crate) fn switch(name: &str) -> bool {
     choice(name, &["0", "1"]) == Some(1)
 }
 
+/// Whether `RUTTICE_CHECKSUM` asks for the checksums of the stages of a run.
+pub(crate) fn checksums() -> bool {
+    switch("RUTTICE_CHECKSUM")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

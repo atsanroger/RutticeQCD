@@ -3,14 +3,13 @@
 //! (`params`): what `ruttice` runs for `fermion_type: Mobius` (and the example
 //! `mdwf_pv_eo_mg`, which can choose the seeds of random right-hand sides).
 
-use super::memory_line;
-use super::params::{
-    Backend, MultigridBlock, Params, PrecisionType, PreconditionerType, SolverType, VerboseLevel,
-};
+use super::log::{block, item};
+use super::params::{Backend, Params, PrecisionType, PreconditionerType, SolverType, VerboseLevel};
+use super::Outcome;
 use crate::fermion::{
     EoForm, FermionOp, Mdwf, MdwfLayout, PvEvenOdd, SingleEven, SingleOperator, Variant,
 };
-use crate::kernel::{Dirac, GammaRepre, NColorSpinorReals};
+use crate::kernel::{Dirac, GammaRepre, NColor, NColorSpinorReals};
 use crate::measure::{
     channel, meson_correlator, pion_correlator, point_source, CHANNELS, NUM_SOURCES,
 };
@@ -190,7 +189,7 @@ pub fn run(
     file: &Path,
     seeds: (u64, u64),
     out: &mut dyn Write,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<Outcome, Box<dyn Error>> {
     run_on(params, file, seeds, out, Arc::new(SingleComm))
 }
 
@@ -202,7 +201,8 @@ pub fn run_on(
     seeds: (u64, u64),
     out: &mut dyn Write,
     comm: Arc<dyn Comm>,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<Outcome, Box<dyn Error>> {
+    let start = Instant::now();
     // The diagnostics of the note run in the device program only; the CPU would run without
     // them, so a run asking for them is refused.
     if params.main.backend != Backend::CudaBridge {
@@ -219,6 +219,7 @@ pub fn run_on(
     let requested = (params.main.grid_size != [1; NDim]).then_some(params.main.grid_size);
     let grid = super::grid_for(size, requested, comm.size())?;
     let lat = Lattice::new(size, grid, comm);
+    params.write_main(out, file, grid)?;
     // Gauge smearing: the operators are made of the smeared links (stout on the device for
     // `cuda_bridge`).
     let smearing = params.gauge_smearing.as_ref();
@@ -229,13 +230,16 @@ pub fn run_on(
         }
         _ => super::load_links(&lat, &params.gauge, smearing, file, out)?,
     };
+    params.write_domain_wall(out)?;
     match (params.main.backend, params.main.simd_lanes) {
-        (Backend::Simd, 2) => run_in::<Aosoa<2>>(params, file, &lat, &u, seeds, out),
-        (Backend::Simd, 4) => run_in::<Aosoa<4>>(params, file, &lat, &u, seeds, out),
-        (Backend::Simd, 8) => run_in::<Aosoa<8>>(params, file, &lat, &u, seeds, out),
-        (Backend::Cpu, _) => run_in::<Aos>(params, file, &lat, &u, seeds, out),
+        (Backend::Simd, 2) => run_in::<Aosoa<2>>(params, file, &lat, &u, seeds, start, out),
+        (Backend::Simd, 4) => run_in::<Aosoa<4>>(params, file, &lat, &u, seeds, start, out),
+        (Backend::Simd, 8) => run_in::<Aosoa<8>>(params, file, &lat, &u, seeds, start, out),
+        (Backend::Cpu, _) => run_in::<Aos>(params, file, &lat, &u, seeds, start, out),
         #[cfg(feature = "cuda-bridge")]
-        (Backend::CudaBridge, _) => super::mdwf_cuda::run(params, file, &lat, &u, seeds, out),
+        (Backend::CudaBridge, _) => {
+            super::mdwf_cuda::run(params, file, &lat, &u, seeds, start, out)
+        }
         _ => unreachable!("refused when the file is read"),
     }
 }
@@ -504,8 +508,9 @@ fn run_in<L: CycleLayout<f64> + CycleLayout<f32>>(
     lat: &Arc<Lattice>,
     u: &Field<f64, Gauge>,
     seeds: (u64, u64),
+    start: Instant,
     out: &mut dyn Write,
-) -> Result<(), Box<dyn Error>>
+) -> Result<Outcome, Box<dyn Error>>
 where
     F<L>: ConvertFrom<F>,
     F: ConvertFrom<F<L>>,
@@ -513,15 +518,18 @@ where
     H<L>: ConvertFrom<H<L, f32>>,
     H<L, f32>: ConvertFrom<H<L>>,
 {
-    let start = Instant::now();
     let settings = match (params.multigrid(), &params.multigrid) {
         (Some(_), Some(mg)) => Some(mg.mdwf_settings(PrecisionType::Single)),
         _ => None,
     };
     let mut ops = Operators::<L>::new(params, lat, u, settings.as_ref())?;
-    let mut built = match &settings {
-        Some(m) => Some(setup_multigrid(params, file, lat, &ops, m, start, out)?),
+    let mut log = match &settings {
+        Some(_) => Some(SetupLog::begin(out)?),
         None => None,
+    };
+    let mut built = match (&settings, &mut log) {
+        (Some(m), Some(log)) => Some(setup_multigrid(params, file, lat, &ops, m, log, out)?),
+        _ => None,
     };
 
     // The cycle: one for all solves, or with stall rounds made for every solve.
@@ -540,27 +548,29 @@ where
         }
         None => fixed_preconditioner(params, lat, &ops, built.as_ref())?,
     };
-    writeln!(
-        out,
-        "  setup: {:.0} s; {}",
-        start.elapsed().as_secs_f64(),
-        memory_line()
-    )?;
+
+    let setup = match log {
+        Some(log) => Some(log.end(out)?),
+        None => None,
+    };
 
     let mut solver = CpuSolver::new(params, lat, u, &ops, preconditioner)?;
+    solver.table.setup = setup;
+    solver.table.head(out)?;
     let mut fields = CpuFields {
         lat,
         op: ops.check(),
         ls: params.fopr.ls(),
     };
-    solve_sources(
+    let quark = solve_sources(
         params,
         lat,
         seeds,
         &mut fields,
         |b, label, out| solver.solve(b, label, out),
         out,
-    )
+    )?;
+    write_results(params, lat, &solver.table, quark, start, None, out)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -690,13 +700,9 @@ fn setup_multigrid<L: CycleLayout<f64> + CycleLayout<f32>>(
     lat: &Arc<Lattice>,
     ops: &Operators<L>,
     m: &MdwfMultigridSettings,
-    start: Instant,
+    log: &mut SetupLog,
     out: &mut dyn Write,
 ) -> Result<Built<OnCpu<Dirac>>, Box<dyn Error>> {
-    let mg = params
-        .multigrid
-        .as_ref()
-        .ok_or("the file has no MultiGrid block")?;
     let (plain, alpha) = ops.multigrid.as_ref().expect("made with the settings");
     if crate::env::switch("RUTTICE_MEMDIAG") {
         eprintln!("memdiag operators built: {}", super::memory_line());
@@ -710,61 +716,8 @@ fn setup_multigrid<L: CycleLayout<f64> + CycleLayout<f32>>(
         plain.both(),
         &[(d, pv, ops.form)],
         m,
-        &mut |stage| write_setup_stage(out, stage, mg, start),
+        &mut |stage| log.stage(out, stage),
     )
-}
-
-/// The line of the report for a stage of the setup.
-fn write_setup_stage(
-    out: &mut dyn Write,
-    stage: SetupStage<'_>,
-    mg: &MultigridBlock,
-    start: Instant,
-) -> std::io::Result<()> {
-    match stage {
-                    SetupStage::Filtered(theta) => writeln!(
-                        out,
-                        "  filter: Ritz values of Ã†Ã {:.3e} .. {:.3e} ({:.0} s)",
-                        theta[0],
-                        theta[theta.len() - 1],
-                        start.elapsed().as_secs_f64()
-                    ),
-                    SetupStage::Levels {
-                        pauli_villars: false,
-                        applications,
-                        seconds,
-                    } => writeln!(
-                        out,
-                        "  levels below the coarse lattice {:?} (refinement {:?}): {applications} coarse applications ({seconds:.0} s)",
-                        mg.super_blocks(),
-                        mg.level_bootstrap().iter().map(|b| (b.rounds, b.iterations)).collect::<Vec<_>>(),
-                    ),
-                    SetupStage::Levels {
-                        pauli_villars: true,
-                        applications,
-                        seconds,
-                    } => writeln!(
-                        out,
-                        "  the same levels for the Pauli-Villars factor: {applications} coarse applications ({seconds:.0} s)"
-                    ),
-                    SetupStage::Round { round, lowest } => writeln!(
-                        out,
-                        "  bootstrap round {}: lowest Ritz value of Ã†Ã {lowest:.3e}; {:.0} s",
-                        round + 1,
-                        start.elapsed().as_secs_f64()
-                    ),
-                    SetupStage::Ended {
-                        round,
-                        lowest,
-                        probed,
-                    } => writeln!(
-                        out,
-                        "  bootstrap round {} not needed: its cycle lowers {lowest:.3e} to {probed:.3e}; {:.0} s",
-                        round + 1,
-                        start.elapsed().as_secs_f64()
-                    ),
-                    SetupStage::Kept | SetupStage::Checksum(..) => Ok(()),
-    }
 }
 
 /// The preconditioner of the file, the same for all solves; `built`: the multigrid.
@@ -954,6 +907,313 @@ impl SolveRecord {
     }
 }
 
+/// The block of the multigrid setup in the log, written as its stages end.
+pub(super) struct SetupLog {
+    start: Instant,
+    /// When the stage before ended.
+    last: Instant,
+    /// Whether the line of the bootstrap rounds is not ended yet.
+    in_rounds: bool,
+    lowest: Vec<f64>,
+}
+
+impl SetupLog {
+    pub(super) fn begin(out: &mut dyn Write) -> std::io::Result<Self> {
+        block(out, "Multigrid Setup")?;
+        let start = Instant::now();
+        Ok(Self {
+            start,
+            last: start,
+            in_rounds: false,
+            lowest: Vec::new(),
+        })
+    }
+
+    /// The seconds since the stage before.
+    fn lap(&mut self) -> f64 {
+        let s = self.last.elapsed().as_secs_f64();
+        self.last = Instant::now();
+        s
+    }
+
+    /// Ends the line of the bootstrap rounds, before another line of the block.
+    pub(super) fn end_line(&mut self, out: &mut dyn Write) -> std::io::Result<()> {
+        match std::mem::take(&mut self.in_rounds) {
+            true => writeln!(out),
+            false => Ok(()),
+        }
+    }
+
+    /// One more entry of the line of the bootstrap rounds.
+    fn round(&mut self, out: &mut dyn Write, text: &str) -> std::io::Result<()> {
+        match std::mem::replace(&mut self.in_rounds, true) {
+            true => write!(out, ", {text}")?,
+            false => write!(out, "  {:<11}: {text}", "Bootstrap")?,
+        }
+        // Seen while the next round runs.
+        out.flush()
+    }
+
+    pub(super) fn stage(
+        &mut self,
+        out: &mut dyn Write,
+        stage: SetupStage<'_>,
+    ) -> std::io::Result<()> {
+        match stage {
+            SetupStage::Filtered(theta) => {
+                let text = format!(
+                    "{:.2} s (Ritz values of A^dag A {:.3e} .. {:.3e})",
+                    self.lap(),
+                    theta[0],
+                    theta[theta.len() - 1]
+                );
+                item(out, "Filter", text)
+            }
+            SetupStage::Round { round, lowest } => {
+                self.lowest.push(lowest);
+                let text = format!("round {} ({:.2} s)", round + 1, self.lap());
+                self.round(out, &text)
+            }
+            SetupStage::Ended {
+                round,
+                lowest,
+                probed,
+            } => {
+                let text = format!(
+                    "round {} not needed ({:.2} s, Ritz value {lowest:.3e} -> {probed:.3e})",
+                    round + 1,
+                    self.lap()
+                );
+                self.round(out, &text)
+            }
+            SetupStage::Levels {
+                pauli_villars,
+                applications,
+                seconds,
+            } => {
+                self.end_line(out)?;
+                let name = if pauli_villars {
+                    "Levels D_PV"
+                } else {
+                    "Levels D"
+                };
+                item(
+                    out,
+                    name,
+                    format_args!("{seconds:.2} s ({applications} coarse applications)"),
+                )
+            }
+            SetupStage::Kept => Ok(()),
+            SetupStage::Checksum(what, sum) => {
+                if crate::env::checksums() {
+                    self.end_line(out)?;
+                    writeln!(out, "  checksum of {what}: {:016x}", sum())?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The last lines of the block; the seconds of the setup.
+    pub(super) fn end(mut self, out: &mut dyn Write) -> std::io::Result<f64> {
+        self.end_line(out)?;
+        if self.lowest.iter().any(|l| l.is_finite() && *l > 0.0) {
+            let values: Vec<String> = self.lowest.iter().map(|l| format!("{l:.3e}")).collect();
+            item(out, "Lowest Ritz", values.join(", "))?;
+        }
+        let text = format!("{:.2} s (basis + levels + coarse D / D_PV)", self.lap());
+        item(out, "Coarse op", text)?;
+        let total = self.start.elapsed().as_secs_f64();
+        item(out, "Setup total", format_args!("{total:.2} s"))?;
+        Ok(total)
+    }
+}
+
+/// The table of the solves in the log, and their sums for the last blocks.
+#[derive(Default)]
+pub(super) struct SolveTable {
+    pub(super) outcome: Outcome,
+    /// (right-hand sides, iterations, coarse applications per right-hand side) of every solve.
+    rows: Vec<(usize, usize, Option<usize>)>,
+    /// The seconds of the solvers, and with the residuals and the solutions around them.
+    solving: f64,
+    all: f64,
+    work: Counts,
+    /// Wilson sweeps of the solves per right-hand side, where they are counted (the CPU).
+    sweeps: usize,
+    /// The seconds of the multigrid setup.
+    pub(super) setup: Option<f64>,
+}
+
+impl SolveTable {
+    pub(super) fn head(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        block(out, "Solve")?;
+        writeln!(
+            out,
+            "  {:<13} {:>5} {:>8}   {:>15} {:>10}   Status",
+            "Source", "Iter", "Coarse", "|Dx-b|^2/|b|^2", "Time (s)"
+        )
+    }
+
+    /// The row of a solve of `nv` right-hand sides; `coarse`: the coarse applications per
+    /// right-hand side, with the multigrid. An error where the solver converged and the residual
+    /// of D says otherwise.
+    pub(super) fn row(
+        &mut self,
+        out: &mut dyn Write,
+        label: &str,
+        record: SolveRecord,
+        nv: usize,
+        coarse: Option<usize>,
+        tolerance: f64,
+    ) -> Result<(), Box<dyn Error>> {
+        let iterations = super::iterations_of(&record.results);
+        let converged = record.results.last().is_some_and(|r| r.is_ok());
+        let seconds = record.solving.as_secs_f64();
+        let mut status = match record.results.last() {
+            Some(Ok(_)) | None => "OK".to_string(),
+            Some(Err(SolveError::NotConverged(_))) => "NOT CONVERGED".to_string(),
+            Some(Err(e)) => format!("NOT CONVERGED: {e}"),
+        };
+        match record.results.len() - 1 - record.added {
+            0 => {}
+            1 => status += " (1 correction)",
+            n => status += &format!(" ({n} corrections)"),
+        }
+        if record.added > 0 {
+            status += &format!(
+                " ({} bootstrap rounds added, {:.1} s)",
+                record.added, record.adding
+            );
+        }
+        writeln!(
+            out,
+            "  {label:<13} {iterations:>5} {:>8}   {:>15.2e} {seconds:>10.2}   {status}",
+            coarse.map_or("-".to_string(), |c| c.to_string()),
+            record.worst
+        )?;
+        self.outcome.add(converged);
+        self.rows.push((nv, iterations, coarse));
+        self.solving += seconds;
+        self.all += record.start.elapsed().as_secs_f64();
+        self.work.add(&Counts::now().since(&record.counted));
+        super::history_lines(out, label, record.history);
+        if converged {
+            super::check_solution(label, record.worst, tolerance)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn average(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        let n = self.rows.len().max(1) as f64;
+        let iterations = self.rows.iter().map(|r| r.1).sum::<usize>() as f64 / n;
+        let coarse: Option<usize> = self.rows.iter().map(|r| r.2).sum();
+        writeln!(
+            out,
+            "  {:<13} {iterations:>5.1} {:>8}   {:>15} {:>10.2}   {}/{} converged",
+            "Average",
+            coarse.map_or("-".to_string(), |c| format!("{:.1}", c as f64 / n)),
+            "",
+            self.solving / n,
+            self.outcome.solves - self.outcome.not_converged,
+            self.outcome.solves
+        )
+    }
+
+    /// The block of the times, the work and the memory of the run, which began at `start`. Every
+    /// process calls it: the work is summed over them.
+    pub(super) fn performance(
+        &self,
+        out: &mut dyn Write,
+        comm: &dyn crate::Comm,
+        start: Instant,
+        device: Option<(usize, Option<usize>)>,
+    ) -> std::io::Result<()> {
+        let work = self.work.over_processes(comm);
+        let ranks = comm.size();
+        let total = start.elapsed().as_secs_f64();
+        let vectors: usize = self.rows.iter().map(|r| r.0).sum();
+        block(out, "Performance")?;
+        writeln!(out, "  Timing")?;
+        let mut time = |name: &str, s: f64| {
+            writeln!(
+                out,
+                "    {name:<18}: {s:>8.2} s   ({:>4.1}%)",
+                100.0 * s / total
+            )
+        };
+        if let Some(s) = self.setup {
+            time("MG Setup", s)?;
+        }
+        time(&format!("Solve ({vectors} RHS)"), self.all)?;
+        time("Measure / IO", total - self.all - self.setup.unwrap_or(0.0))?;
+        writeln!(out, "    {:<18}: {total:>8.2} s", "Total")?;
+
+        let (flops, bytes) = (work.total_flops(), work.total_bytes());
+        let of = |a: f64, b: f64| if b > 0.0 { a / b } else { 0.0 };
+        let who = match ranks {
+            1 => "1 rank".to_string(),
+            n => format!("all {n} ranks"),
+        };
+        writeln!(
+            out,
+            "\n  Solve Throughput ({who}; byte model = min kernel traffic)"
+        )?;
+        let rate = |by: f64| {
+            format!(
+                "{:.2e} Flop | {:>7.1} GFlop/s | {:>7.1} GB/s",
+                flops / by,
+                of(flops / by, self.all) * 1e-9,
+                of(bytes / by, self.all) * 1e-9
+            )
+        };
+        let intensity = of(flops, bytes);
+        writeln!(
+            out,
+            "    {:<18}: {} | {intensity:.2} Flop/B",
+            "Total",
+            rate(1.0)
+        )?;
+        if ranks > 1 {
+            writeln!(out, "    {:<18}: {}", "Per rank", rate(ranks as f64))?;
+        }
+
+        if self.sweeps > 0 {
+            let average = self.sweeps as f64 / self.rows.len().max(1) as f64;
+            writeln!(
+                out,
+                "    {:<18}: {average:.1} per right-hand side",
+                "Wilson sweeps"
+            )?;
+        }
+
+        writeln!(
+            out,
+            "\n  Solve Flop Breakdown (share by work and precision)"
+        )?;
+        for (kind, precision, f, b) in work.kinds() {
+            writeln!(
+                out,
+                "    {:<8} {precision:<9}: {:>5.1}%   ({:.2} Flop/B)",
+                format!("{kind:?}"),
+                100.0 * of(f, flops),
+                of(f, b)
+            )?;
+        }
+
+        writeln!(out, "\n  Memory (rank 0)")?;
+        let gib = |bytes: usize| bytes as f64 / (1u64 << 30) as f64;
+        if let Some((peak, whole)) = device {
+            let whole = whole.map_or(String::new(), |w| format!(" / {:.2} GiB", gib(w)));
+            writeln!(out, "    {:<18}: {:>6.2} GiB{whole}", "GPU peak", gib(peak))?;
+        }
+        if let Some((_, peak)) = super::memory_usage() {
+            writeln!(out, "    {:<18}: {peak:>6.2} GiB", "Host RSS peak")?;
+        }
+        Ok(())
+    }
+}
+
 /// Applications of the operator and of the preconditioner in the solves of one right-hand side,
 /// each counted once per vector.
 #[derive(Default)]
@@ -980,6 +1240,8 @@ struct CpuSolver<'a, L: CycleLayout<f64> + CycleLayout<f32>> {
     single: Option<(SingleSolver<L>, f64)>,
     /// Whether the residuals of every step are printed.
     detailed: bool,
+    /// The solves so far, for the log.
+    table: SolveTable,
 }
 
 impl<'a, L: CycleLayout<f64> + CycleLayout<f32>> CpuSolver<'a, L>
@@ -1024,6 +1286,7 @@ where
                 params.main.verbose_level,
                 VerboseLevel::Detailed | VerboseLevel::Paranoiac
             ),
+            table: SolveTable::default(),
         })
     }
 
@@ -1091,7 +1354,14 @@ where
                 self.add_round(&mut record, steps, label, out)?;
             }
         };
-        self.report(record, &applications, label, tolerance, nv, out)?;
+        let coarse = self
+            .params
+            .multigrid()
+            .map(|_| record.coarse_applications / nv);
+        // An application of the even-odd operator is two Wilson sweeps.
+        let inside = applications.preconditioner.get() * applications.inside.get();
+        self.table.sweeps += 2 * (applications.operator.get() + inside) / nv;
+        self.table.row(out, label, record, nv, coarse, tolerance)?;
         Ok(x)
     }
 
@@ -1209,55 +1479,6 @@ where
         )?;
         Ok(())
     }
-
-    /// The line of a solve of `nv` right-hand sides, with the residuals of its steps where they
-    /// were kept; an error for a solution far from the tolerance that the solver reported
-    /// reached.
-    fn report(
-        &self,
-        record: SolveRecord,
-        applications: &Applications,
-        label: &str,
-        tolerance: f64,
-        nv: usize,
-        out: &mut dyn Write,
-    ) -> Result<(), Box<dyn Error>> {
-        let (seconds, all) = (
-            record.solving.as_secs_f64(),
-            record.start.elapsed().as_secs_f64(),
-        );
-        let work = Counts::now().since(&record.counted);
-        let preconditioner = applications.preconditioner.get();
-        // Applications of the operator, per right-hand side.
-        let operator =
-            (applications.operator.get() + preconditioner * applications.inside.get()) / nv;
-        let coarse = record.coarse_applications / nv;
-        let added = match &self.preconditioner {
-            Preconditioner::Fixed(_) => String::new(),
-            Preconditioner::Stalling(_) => format!(
-                "; bootstrap rounds added {} ({:.0} s)",
-                record.added, record.adding
-            ),
-        };
-        let (results, worst) = (&record.results, record.worst);
-        writeln!(
-            out,
-            "  {label}: {}{} {} iterations; per right-hand side {} preconditioner applications, {operator} applications of the operator = {} Wilson sweeps, {coarse} coarse{added}; worst |Dx−b|² {worst:.0e}; {seconds:.1} s, {}; {}; corrections {}",
-            self.params.solver.solver_type,
-            if self.single.is_some() { " (mixed precision)" } else { "" },
-            super::rounds_text(results),
-            preconditioner / nv,
-            2 * operator,
-            work.line(all),
-            memory_line(),
-            results.len() - 1
-        )?;
-        super::history_lines(out, label, record.history);
-        if results.last().is_some_and(|r| r.is_ok()) {
-            super::check_solution(label, worst, tolerance)?;
-        }
-        Ok(())
-    }
 }
 
 /// Where a backend keeps the five-dimensional fields of a propagator run, and how it makes
@@ -1286,13 +1507,13 @@ pub(super) fn solve_sources<S: SourceFields>(
     fields: &mut S,
     mut solve: impl FnMut(S::Fifth, &str, &mut dyn Write) -> Result<S::Fifth, Box<dyn Error>>,
     out: &mut dyn Write,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<Option<(F, F)>, Box<dyn Error>> {
     let Some(src) = &params.source else {
         for seed in seed_lo..=seed_hi {
             let b = fields.random(seed)?;
             solve(b, &format!("seed {seed}"), out)?;
         }
-        return Ok(());
+        return Ok(None);
     };
     let eta = point_source::<f64>(lat, src.source_position);
     let (mut prop, mut mid) = (eta.zeros_like(), eta.zeros_like());
@@ -1300,18 +1521,42 @@ pub(super) fn solve_sources<S: SourceFields>(
     for chunk in columns.chunks(src.number_of_rhs_per_solve) {
         let eta_c = eta.select(chunk);
         let b = fields.source(&eta_c)?;
-        let psi = solve(b, &format!("columns {chunk:?}"), out)?;
+        let psi = solve(b, &source_label(chunk), out)?;
         let (q, m) = fields.project(&psi, &eta_c)?;
         prop.assign(chunk, &q);
         mid.assign(chunk, &m);
     }
-    write_measurements(
-        src.source_position,
-        params.main.lattice_size[3],
-        &prop,
-        &mid,
-        out,
-    )
+    Ok(Some((prop, mid)))
+}
+
+/// The name of the columns `chunk` of the propagator in the log: "c0 s1" for one, color and spin
+/// of the source, else the first and the last ("columns 0-3").
+fn source_label(chunk: &[usize]) -> String {
+    match chunk {
+        [k] => format!("c{} s{}", k % NColor, k / NColor),
+        _ => format!("columns {}-{}", chunk[0], chunk[chunk.len() - 1]),
+    }
+}
+
+/// The end of the log of a run that began at `start`: the average of the solves, what is measured
+/// on the quark fields `quark` (whole and at the midpoint), and the performance. `device`: the
+/// most bytes held on the device, and those it has.
+pub(super) fn write_results(
+    params: &Params,
+    lat: &Arc<Lattice>,
+    table: &SolveTable,
+    quark: Option<(F, F)>,
+    start: Instant,
+    device: Option<(usize, Option<usize>)>,
+    out: &mut dyn Write,
+) -> Result<Outcome, Box<dyn Error>> {
+    table.average(out)?;
+    if let (Some(src), Some((prop, mid))) = (&params.source, &quark) {
+        let nt = params.main.lattice_size[3];
+        write_measurements(src.source_position, nt, prop, mid, out)?;
+    }
+    table.performance(out, lat.comm.as_ref(), start, device)?;
+    Ok(table.outcome)
 }
 
 /// The fields of a run on the CPU, in the layout `L`, made with the plain operator `op`.
@@ -1369,6 +1614,7 @@ pub(super) fn write_measurements(
 ) -> Result<(), Box<dyn Error>> {
     // Bridge++'s layout of the output: one block per channel, t from the source.
     let t0 = position[3];
+    block(out, "Correlators")?;
     let shift = |c: &[C64]| -> Vec<C64> { (0..nt).map(|t| c[(t + t0) % nt]).collect() };
     for name in CHANNELS {
         let (sink, source) = channel::<Dirac>(name).expect("a channel of the list");
@@ -1385,7 +1631,8 @@ pub(super) fn write_measurements(
         }
     }
     let (pp, j5q) = (pion_correlator(prop), pion_correlator(mid));
-    writeln!(out, "  residual mass m_res(t) = C_J5q(t) / C_PS(t):")?;
+    block(out, "Residual Mass")?;
+    writeln!(out, "  m_res(t) = C_J5q(t) / C_PS(t):")?;
     for t in 0..nt {
         let at = (t + t0) % nt;
         writeln!(

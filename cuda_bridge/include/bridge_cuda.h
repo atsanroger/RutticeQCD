@@ -38,6 +38,13 @@ extern "C" {
 //   bridge_cuda_blas_* (int) cudaError_t; cudaSuccess means h_* outputs are ready.
 //   bridge_cuda_hop_gemm*    1 on launch, or 0 if Ls does not fit (no-op).
 //   bridge_cuda_dense_*      0 on success, > 0 for singular cuSOLVER info, or < 0 on error.
+//   bridge_cuda_device_info  cudaError_t.
+
+// The name of `device` (cut to `length` bytes with its end), its compute capability (80 for 8.0)
+// and its memory in bytes.
+int bridge_cuda_device_info(
+    int device, char* h_name, int length, int* h_compute_capability, size_t* h_memory
+);
 
 // =========================================================================
 // Mobius Domain Wall Fermion (MDWF) and hops

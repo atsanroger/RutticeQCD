@@ -6,6 +6,7 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    describe_build();
     if std::env::var_os("CARGO_FEATURE_CUDA_BRIDGE").is_none() {
         return;
     }
@@ -59,6 +60,7 @@ fn main() {
             &jobs,
         ])
         .current_dir(&build));
+    describe_cuda_build(&build, &nvcc);
     println!("cargo:rustc-link-search=native={}", build.display());
     println!("cargo:rustc-link-lib=static=bridge_cuda_static");
     // The runtime, and cuSOLVER and cuBLAS for the dense matrices of the last level below the
@@ -94,6 +96,162 @@ fn main() {
         }
         println!("cargo:rustc-link-lib=dylib=nccl");
     }
+}
+
+/// Gives the crate what the log says of the build (`app::log`): only what cargo, rustc and git say.
+fn describe_build() {
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    let set = |name: &str, value: &str| println!("cargo:rustc-env={name}={value}");
+    set("RUTTICE_GIT", &commit().unwrap_or("unknown".into()));
+    let version = first_line(Command::new(var("RUSTC")).arg("--version"));
+    let version = version.unwrap_or("rustc".into());
+    let short: Vec<&str> = version.split_whitespace().take(2).collect();
+    set("RUTTICE_RUSTC", &short.join(" "));
+    let flags = var("CARGO_ENCODED_RUSTFLAGS").replace('\u{1f}', " ");
+    set("RUTTICE_RUSTFLAGS", &flags);
+    // Cargo does not say lto and codegen-units: the profile of Cargo.toml has them. Its name is
+    // the directory of the build, `<profile>/build/<package>/out`.
+    let out = PathBuf::from(var("OUT_DIR"));
+    let profile = out.ancestors().nth(3).and_then(|dir| dir.file_name());
+    let profile = profile.map_or("unknown".into(), |name| name.to_string_lossy());
+    let cpu = flags
+        .split("target-cpu=")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next());
+    set("RUTTICE_OPT_LEVEL", &var("OPT_LEVEL"));
+    set("RUTTICE_PROFILE", &profile);
+    set("RUTTICE_DEBUG", &var("DEBUG"));
+    set("RUTTICE_TARGET", &var("TARGET"));
+    set("RUTTICE_TARGET_CPU", cpu.unwrap_or("default"));
+    // Of the many features of a CPU, the vector instructions the kernels are compiled for.
+    let has = var("CARGO_CFG_TARGET_FEATURE");
+    let vector: Vec<&str> = has
+        .split(',')
+        .filter(|f| {
+            matches!(
+                *f,
+                "sse2" | "avx" | "avx2" | "fma" | "avx512f" | "neon" | "sve"
+            )
+        })
+        .collect();
+    set("RUTTICE_TARGET_FEATURES", &vector.join(","));
+    let features: Vec<&str> = ["cuda-bridge", "mpi", "nccl", "hdf5"]
+        .into_iter()
+        .filter(|f| {
+            let name = f.to_uppercase().replace('-', "_");
+            std::env::var_os(format!("CARGO_FEATURE_{name}")).is_some()
+        })
+        .collect();
+    set("RUTTICE_FEATURES", &features.join(", "));
+}
+
+/// The commit of the source, watched so that a new commit is seen; none outside a git checkout.
+/// Changes not committed are not seen here, so the log does not speak of them.
+fn commit() -> Option<String> {
+    let git = |args: &[&str]| first_line(Command::new("git").args(args));
+    // The checkout must be of this package, not of a directory around an unpacked copy.
+    let top = std::fs::canonicalize(git(&["rev-parse", "--show-toplevel"])?).ok()?;
+    if top != std::fs::canonicalize(std::env::var_os("CARGO_MANIFEST_DIR")?).ok()? {
+        return None;
+    }
+    let mut watched = vec!["HEAD".to_string(), "packed-refs".to_string()];
+    watched.extend(git(&["symbolic-ref", "-q", "HEAD"]));
+    for name in watched {
+        let path = git(&["rev-parse", "--git-path", &name])?;
+        // A path that does not exist would run this script at every build.
+        if Path::new(&path).exists() {
+            println!("cargo:rerun-if-changed={path}");
+        }
+    }
+    git(&["rev-parse", "--short", "HEAD"])
+}
+
+/// The first line a command prints, if it succeeds.
+fn first_line(command: &mut Command) -> Option<String> {
+    let out = command.output().ok().filter(|out| out.status.success())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.lines().next()?.trim().to_string())
+}
+
+/// Gives the crate the version of nvcc and the flags and architectures the kernels are compiled
+/// with, and what the flags say of the arithmetic.
+fn describe_cuda_build(build: &Path, nvcc: &Path) {
+    let cache = std::fs::read_to_string(build.join("CMakeCache.txt")).unwrap_or_default();
+    let of = |name: &str| {
+        cache
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .find(|(key, _)| key.split(':').next() == Some(name))
+            .map_or(String::new(), |(_, value)| value.trim().to_string())
+    };
+    // The flags of the command lines, with those CMakeLists.txt adds; else those of the cache.
+    let flags = kernel_flags(&build.join("CMakeFiles")).unwrap_or_else(|| {
+        format!(
+            "{} {}",
+            of("CMAKE_CUDA_FLAGS"),
+            of("CMAKE_CUDA_FLAGS_RELEASE")
+        )
+    });
+    // The architectures are given apart; the others say nothing of the speed or the results.
+    let shown: Vec<&str> = flags
+        .split_whitespace()
+        .filter(|f| {
+            !["--generate-code", "-Xcompiler", "-DNDEBUG"]
+                .iter()
+                .any(|p| f.starts_with(p))
+        })
+        .collect();
+    println!("cargo:rustc-env=RUTTICE_CUDA_FLAGS={}", shown.join(" "));
+    println!("cargo:rustc-env=RUTTICE_CUDA_MATH={}", arithmetic(&shown));
+    println!("cargo:rustc-env=RUTTICE_CUDA_FLAGS_ALL={}", flags.trim());
+    println!("cargo:rustc-env=RUTTICE_CUDA_COMPILER={}", nvcc.display());
+    println!("cargo:rustc-env=RUTTICE_CXX={}", of("CMAKE_CXX_COMPILER"));
+    let built_for = of("CMAKE_CUDA_ARCHITECTURES");
+    println!("cargo:rustc-env=RUTTICE_CUDA_BUILT_FOR={built_for}");
+    let out = Command::new(nvcc).arg("--version").output().ok();
+    let text = out.map_or(String::new(), |o| {
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    });
+    // "Cuda compilation tools, release 12.4, V12.4.131"
+    let version = text
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix('V').filter(|v| v.contains('.')))
+        .unwrap_or("unknown");
+    println!("cargo:rustc-env=RUTTICE_NVCC={version}");
+}
+
+/// The CUDA flags in the makefiles of the library, whose target cmake keeps in `targets`.
+fn kernel_flags(targets: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(targets.join("bridge_cuda_objects.dir/flags.make")).ok()?;
+    let line = text.lines().find_map(|l| l.strip_prefix("CUDA_FLAGS = "))?;
+    Some(line.trim().to_string())
+}
+
+/// The options of nvcc that change results, as `flags` set them or by its defaults: fused
+/// multiply-adds, denormal numbers taken as zero, exactly rounded division and square root.
+fn arithmetic(flags: &[&str]) -> String {
+    let fast = flags
+        .iter()
+        .any(|f| matches!(*f, "--use_fast_math" | "-use_fast_math"));
+    [
+        ("fmad", true, true),
+        ("ftz", false, true),
+        ("prec-div", true, false),
+        ("prec-sqrt", true, false),
+    ]
+    .map(|(name, default, in_fast_math)| {
+        // `--ftz=true` or `--ftz true`; the last one counts.
+        let given = flags.iter().enumerate().rev().find_map(|(i, f)| {
+            let rest = f.trim_start_matches('-').strip_prefix(name)?;
+            match rest.strip_prefix('=') {
+                Some(value) => Some(value == "true"),
+                None => rest.is_empty().then(|| flags.get(i + 1) == Some(&"true")),
+            }
+        });
+        let on = given.unwrap_or(if fast { in_fast_math } else { default });
+        format!("{name}={}", if on { "on" } else { "off" })
+    })
+    .join(" ")
 }
 
 /// What to do when the toolkit is not found.
