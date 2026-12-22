@@ -10,7 +10,7 @@ pub mod hmc_params;
 pub mod keyword;
 pub mod mdwf;
 #[cfg(feature = "cuda-bridge")]
-mod mdwf_cuda;
+pub(crate) mod mdwf_cuda;
 pub mod params;
 mod wilson;
 #[cfg(feature = "cuda-bridge")]
