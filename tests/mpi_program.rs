@@ -54,13 +54,13 @@ fn main_section(grid: Option<&str>, simd: usize) -> String {
     main
 }
 
-/// The table lines of the program's output: (label, re, im).
+/// The rows of the correlators in the program's output, which begin with the pair of quarks
+/// ("12"): (label, re, im).
 fn table(text: &str) -> Vec<(String, f64, f64)> {
     text.lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| {
-            let f: Vec<&str> = l.split_whitespace().collect();
-            assert_eq!(f.len(), 5, "unexpected line: {l}");
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .filter(|f| f.len() == 5 && f[0].len() == 2 && f[0].parse::<usize>().is_ok())
+        .map(|f| {
             (
                 f[..3].join(" "),
                 f[3].parse().unwrap(),

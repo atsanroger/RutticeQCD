@@ -127,11 +127,12 @@ pub(super) fn banner(
         env!("RUTTICE_CUDA_FLAGS"),
         env!("RUTTICE_CUDA_BUILT_FOR")
     )?;
+    let threads = rayon::current_num_threads();
     writeln!(
         out,
-        "CPU     : {} ({} threads per process)",
+        "CPU     : {} ({threads} thread{} per process)",
         cpu_name().unwrap_or_else(|| "unknown".into()),
-        rayon::current_num_threads()
+        if threads == 1 { "" } else { "s" }
     )?;
     #[cfg(feature = "cuda-bridge")]
     if device {
