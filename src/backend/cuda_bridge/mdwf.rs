@@ -10,7 +10,7 @@
 //! on the tensor cores). So `(C Q)⁻¹` is one pass, and so is `(C Q)†⁻¹ (B Q)†` after the
 //! adjoint hops.
 
-use super::exchange::CommExchange;
+use super::exchange::{CommExchange, FaceUse};
 use super::wilson::{gamma5, scratch};
 use super::*;
 use crate::fermion::{
@@ -1113,8 +1113,8 @@ impl CudaMdwf<f64> {
         let faces = self.exchange.as_ref().map(|h| {
             let plain = FifthInHops::NONE;
             (
-                h.exchanged(&self.geometry, gauge, &w, plain, 1),
-                h.exchanged(&self.geometry, gauge, &g5zeta, plain, 2),
+                h.exchanged(&self.geometry, gauge, &w, plain, FaceUse::ForceFirst),
+                h.exchanged(&self.geometry, gauge, &g5zeta, plain, FaceUse::ForceSecond),
             )
         });
         let (comm_eta, comm_g5zeta) = faces

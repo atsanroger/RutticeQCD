@@ -1,6 +1,6 @@
 //! The Wilson and the clover operator on the device.
 
-use super::exchange::CommExchange;
+use super::exchange::{CommExchange, FaceUse};
 use super::*;
 use crate::fermion::{CloverParams, Dagger, EvenOdd, FermionOp, Variant, WilsonParams};
 use crate::hmc::{EvenOddForceOp, EvenOddHalves, ForceOp, Mseries};
@@ -61,8 +61,8 @@ fn hop_derivative_kernel(
     let plain = FifthInHops::NONE;
     let faces = exchange.map(|h| {
         (
-            h.exchanged(geometry, links, eta, plain, 1),
-            h.exchanged(geometry, links, &g5zeta, plain, 2),
+            h.exchanged(geometry, links, eta, plain, FaceUse::ForceFirst),
+            h.exchanged(geometry, links, &g5zeta, plain, FaceUse::ForceSecond),
         )
     });
     let (comm_eta, comm_g5zeta) = faces

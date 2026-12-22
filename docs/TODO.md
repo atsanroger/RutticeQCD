@@ -1348,6 +1348,20 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   solver; not planned. (`Subspace::rotate` of more than 32 vectors used to make n full copies
   one after the other; since 2026-10-19 it needs one more set only.)
 
+## Several GPUs: what is left (2026-12-23)
+
+- **Not run yet**: several real GPUs, several nodes, weak scaling.
+- **Copies.** CUDA-aware MPI copies each face twice more on the device, into buffers the library
+  can register. The path through the host copies it once more on the host.
+- **Kernels of a coarse application.** One GPU needs 1. A cut in one direction makes it 6, and cuts in
+  four directions 18: a gather and a place for each face. One gather and one place for all faces would
+  make it 4.
+- **Waits of the coarse solve.** The HMC of `examples/hmc_domainwall_mg.yaml` on two processes makes
+  79359 exchanges and 65478 sums in 427 iterations. NCCL takes the host out of the exchanges, not
+  out of the sums.
+- **Sums.** `MpiComm::sum` gathers the terms of every process, so its data grows with their number.
+  That is small up to tens of GPUs and has to be looked at for thousands.
+
 ## Hop kernel (from the review of 2026-12-17)
 
 - **Single-precision hops read the neighbor terms they drop.** The single-precision branch of

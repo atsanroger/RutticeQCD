@@ -42,7 +42,7 @@ pub use coarse_op::DeviceCoarseOp;
 pub use correction::{DeviceCorrection, DeviceParts};
 #[cfg(feature = "mpi")]
 pub(crate) use exchange::release_exchanges;
-pub use exchange::CommReal;
+pub use exchange::{face_buffer_bytes, CommReal};
 pub use ffi::DeviceReal;
 pub use ffi::{Geometry, MdwfKernelParams};
 pub(crate) use field::Stashed;

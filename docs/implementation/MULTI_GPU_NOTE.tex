@@ -280,6 +280,25 @@ face forward and its face backward. NCCL matches the messages of a pair in the o
 posted. Posting the sends in the order of the faces $f=0,\dots,7$ and the receives in the order
 of the faces the data left by keeps the two orders the same on both sides.
 
+\subsection{The memory of the faces}
+
+A face of $\mu$ holds 12 reals per spinor. With $V$ local sites, $n$ vectors and reals of $w$ bytes, the
+faces of one output on one parity take
+\begin{equation}
+M(n) = 2\sum_{\mu\ \text{cut}} 2\cdot\frac{V}{2L_\mu}\cdot 12\,L_s\,n\,w ,
+\end{equation}
+the first 2 for the send and the receive buffer, the second for the two faces of $\mu$. For
+$V=24^4$, $L_s=8$, double precision and four cut directions, $M(1)=85$\,MB.
+
+The exchanges of the hops follow one another, so the operators, the parities and the numbers of
+vectors share one set of buffers. It grows to the largest $M$ asked for and is kept. Exchanges whose
+faces are read together have a set each (\code{FaceUse}): the two fields of the fermion force, the
+probing, the coarse fields, the links. CUDA-aware MPI has one more set, which the library registers.
+
+A set grows after the device has finished, since the last exchange may have used the old buffer on
+another stream. The objects that move the faces depend on the length of the message. The eight last
+used are kept.
+
 \subsection{NVSHMEM: an evaluation (not implemented)}
 
 \textbf{A model of one application.} Let an operator take $t_c$ to compute on a GPU and an exchange
