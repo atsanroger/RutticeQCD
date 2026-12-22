@@ -13,21 +13,24 @@
 //! device as well: the CPU has the four-dimensional source, the random right-hand sides and
 //! the contractions.
 
-use super::mdwf::{load, solve_sources, SourceFields};
+use super::mdwf::{solve_sources, stall_rounds, Attempt, Built, SolveRecord, SourceFields};
 use super::memory_line;
-use super::params::{Params, PrecisionType, PreconditionerType, SolverType};
+use super::params::{
+    MultigridBlock, Params, PrecisionType, PreconditionerType, SolverType, VerboseLevel,
+};
 use crate::backend::cuda_bridge::mdwf_backend::OnDevice;
 use crate::backend::cuda_bridge::multigrid::top_of;
 use crate::backend::cuda_bridge::{
     CudaError, CudaMdwf, DeviceCorrection, DeviceParities, DeviceReal, DeviceSpinor,
 };
-use crate::fermion::{FermionOp, PvRatio};
+use crate::fermion::{EoForm, FermionOp, PvRatio, SingleEven};
 use crate::field::park::{Park, Parked};
-use crate::kernel::NColorSpinorReals;
-use crate::solver::preconditioner::multigrid::{MdwfBackend, SetupStage};
-use crate::solver::SolveError;
-use crate::solver::{Chebyshev, Stop};
-use crate::{random_fifth, Field, Gauge, Half, Lattice, LinearFn, Parity, Spinor, Vector, C64};
+use crate::meter::Counts;
+use crate::solver::preconditioner::multigrid::{
+    memdiag, Cycles, MdwfBackend, MdwfMultigridSettings, Outer, SetupStage,
+};
+use crate::solver::{Chebyshev, Gcr, SolveError, Solver, Stop};
+use crate::{random_fifth, Field, Gauge, Lattice, LinearFn, Parity, Spinor, Vector, C64};
 use std::error::Error;
 use std::io::Write;
 use std::path::Path;
@@ -63,7 +66,6 @@ pub(crate) fn memory() -> String {
         gb(peak)
     )
 }
-type H = Field<f64, Spinor, Half>;
 
 /// (D, the second factor): the operators a multigrid is built from, or is for. The second
 /// factor is D_PV, or D itself for the normal equations.
@@ -80,6 +82,8 @@ struct Operators<T: DeviceReal> {
     plain_pv: Option<CudaMdwf<T>>,
     even: DeviceSpinor<T>,
     odd: DeviceSpinor<T>,
+    /// The even-odd form of the operator that is solved.
+    form: EoForm,
 }
 
 impl<T: DeviceReal> Operators<T> {
@@ -99,7 +103,7 @@ impl<T: DeviceReal> Operators<T> {
             other.set_alpha(alpha);
             Ok(other)
         };
-        let (m_pv, (_, normal)) = (fo.quark_mass_pauli_villars, params.form());
+        let (m_pv, (form, normal)) = (fo.quark_mass_pauli_villars, params.form());
         Ok(Self {
             pv: match normal {
                 true => None,
@@ -115,6 +119,7 @@ impl<T: DeviceReal> Operators<T> {
             },
             even: DeviceSpinor::shape_half(lat, fo.ls(), Parity::Even)?,
             odd: DeviceSpinor::shape_half(lat, fo.ls(), Parity::Odd)?,
+            form,
             op,
         })
     }
@@ -132,6 +137,40 @@ impl<T: DeviceReal> Operators<T> {
     }
 }
 
+type DeviceCycles<'a> = Box<dyn Cycles<DeviceSpinor> + 'a>;
+
+impl Operators<f64> {
+    /// The operator the solver works on. Its work fields are made for each product: between
+    /// products they would wait beside those of the cycle.
+    fn pv_ratio(&self) -> PvRatio<'_, CudaMdwf<f64>, DeviceSpinor> {
+        let (d, pv) = self.outer();
+        PvRatio::new(d, pv, self.form, &self.even, &self.odd).release_scratch()
+    }
+
+    /// The operator the cycle preconditions, as the setup takes it.
+    fn outers(&self) -> [Outer<'_, CudaMdwf<f64>>; 1] {
+        let (d, pv) = self.outer();
+        [(d, pv, self.form)]
+    }
+
+    /// The cycle made of `built`.
+    fn cycles(
+        &self,
+        lat: &Arc<Lattice>,
+        built: &Built<OnDevice>,
+    ) -> Result<DeviceCycles<'_>, Box<dyn Error>> {
+        let backend: &'static OnDevice = &OnDevice;
+        backend.cycles(
+            self.plain()?,
+            &self.outers(),
+            lat,
+            &built.settings,
+            &built.parts,
+        )
+    }
+}
+
+/// A propagator run on the device: the setup, then the solves of the sources.
 pub(super) fn run(
     params: &Params,
     file: &Path,
@@ -140,60 +179,138 @@ pub(super) fn run(
     seeds: (u64, u64),
     out: &mut dyn Write,
 ) -> Result<(), Box<dyn Error>> {
-    let fo = &params.fopr;
-    let ls = fo.ls();
-    let (form, _) = params.form();
-    let s = &params.solver;
-    let detailed = matches!(
-        params.main.verbose_level,
-        super::params::VerboseLevel::Detailed | super::params::VerboseLevel::Paranoiac
-    );
     let start = Instant::now();
+    let settings = multigrid_settings(params, lat)?;
+    let ops = Operators::<f64>::new(params, lat, u, settings.is_some())?;
+    let mut built = match &settings {
+        Some(m) => Some(setup_multigrid(params, file, lat, &ops, m, start, out)?),
+        None => None,
+    };
 
-    // The multigrid, all of it on the device (`mdwf_backend::OnDevice`, as in HMC).
-    let mg = match (params.multigrid(), &params.multigrid) {
-        (Some(_), Some(mg)) => Some(mg),
+    // The cycle: one for all solves, or with stall rounds made for every solve.
+    let stall_rounds = stall_rounds(params, built.as_ref().map(|b| &b.settings));
+    if stall_rounds.is_some() && crate::diag::dagger_test() {
+        return Err("MultiGrid.Setup.bootstrap_maximum_number_of_rounds: not with the diagnostic RUTTICE_DAGGER_TEST".into());
+    }
+    let cycles = match (stall_rounds, &built) {
+        (None, Some(built)) => Some(ops.cycles(lat, built)?),
         _ => None,
     };
-    let settings = mg.map(|mg| mg.mdwf_settings(PrecisionType::Single));
+    let mut preconditioner = match stall_rounds {
+        Some(max_rounds) => {
+            let built = built.take().ok_or("the multigrid was not made")?;
+            Preconditioner::Stalling(Box::new(StallRounds::new(&ops, lat, built, max_rounds)?))
+        }
+        None => fixed_preconditioner(params, lat, &ops, cycles.as_deref())?,
+    };
+    writeln!(
+        out,
+        "  setup on the device: {:.0} s; {}",
+        start.elapsed().as_secs_f64(),
+        memory()
+    )?;
+    crate::diag::arm_ghost_modes();
+    writeln!(
+        out,
+        "  basis lifts: {:?}",
+        crate::solver::preconditioner::multigrid::Lifts::from_env()
+    )?;
+
+    // The diagnostic of the note, instead of the sources.
+    if crate::diag::dagger_test() {
+        let Preconditioner::Fixed { map: Some(m), .. } = &mut preconditioner else {
+            return Err("RUTTICE_DAGGER_TEST needs preconditioner_type MG".into());
+        };
+        let coarse_applications = || cycles.as_ref().map_or(0, |c| c.coarse_applications());
+        return crate::diag::dagger_solves(
+            params,
+            lat,
+            ops.outer(),
+            (&ops.even, &ops.odd),
+            m.as_mut(),
+            &coarse_applications,
+            out,
+        );
+    }
+
+    let mut solver = DeviceSolver::new(params, lat, &ops, preconditioner)?;
+    let mut fields = DeviceFields {
+        lat,
+        op: &ops.op,
+        work: ops.op.work(),
+        ls: params.fopr.ls(),
+    };
+    solve_sources(
+        params,
+        lat,
+        seeds,
+        &mut fields,
+        |b, label, out| solver.solve(b, label, out),
+        out,
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// The setup
+// ---------------------------------------------------------------------------------------------
+
+/// What the file asks of the multigrid (all of it on the device, `mdwf_backend::OnDevice`, as in
+/// HMC), none without one; refused where the device or several processes cannot do it.
+fn multigrid_settings(
+    params: &Params,
+    lat: &Arc<Lattice>,
+) -> Result<Option<MdwfMultigridSettings>, Box<dyn Error>> {
+    let (Some(_), Some(mg)) = (params.multigrid(), &params.multigrid) else {
+        return Ok(None);
+    };
+    let m = mg.mdwf_settings(PrecisionType::Single);
     if lat.comm.size() > 1 {
-        if let Some(why) = settings
-            .as_ref()
-            .and_then(|m| m.refused_on_several(lat.local))
-        {
+        if let Some(why) = m.refused_on_several(lat.local) {
             return Err(format!("Main.backend cuda_bridge on several processes: {why}").into());
         }
     }
-    if settings.is_some_and(|m| {
-        !DeviceCorrection::<f64, f32>::supports(&m.cycle)
-            || !DeviceCorrection::<f64, f32>::supports(&m.bootstrap.cycle)
-    }) {
+    if !DeviceCorrection::<f64, f32>::supports(&m.cycle)
+        || !DeviceCorrection::<f64, f32>::supports(&m.bootstrap.cycle)
+    {
         return Err("the coarse solvers of this multigrid are not on the device".into());
     }
-    let ops = Operators::<f64>::new(params, lat, u, settings.is_some())?;
-    let (even, odd, outer) = (&ops.even, &ops.odd, ops.outer());
-    let outers = [(outer.0, outer.1, form)];
-    let backend = OnDevice;
-    // The test vectors from a checkpoint, or filtered; improved by the bootstrap, P, the levels
-    // and the coarse parts made of them; reported as they are made.
-    let built = match (mg, &settings) {
-        (Some(mg), Some(m)) => {
-            let kept = match &mg.setup.checkpoint {
-                Some(path) => {
-                    let mut like = H::with_shape(lat, NColorSpinorReals, ls, 1, 1);
-                    like.set_parity(Parity::Even);
-                    let path = file.parent().map_or(path.clone(), |dir| dir.join(path));
-                    Some(backend.vectors_from_host(&load(&path, &like, m.test_vectors)?, m)?)
-                }
-                None => None,
-            };
-            let mut failed: Option<std::io::Error> = None;
-            let mut ended = None;
-            let mut report = |stage: SetupStage<'_>| {
-                if let SetupStage::Ended { round, .. } = stage {
-                    ended = Some(round);
-                }
-                let line = match stage {
+    Ok(Some(m))
+}
+
+/// The multigrid the file asks for; reported as it is made. `start`: when the run began.
+fn setup_multigrid(
+    params: &Params,
+    file: &Path,
+    lat: &Arc<Lattice>,
+    ops: &Operators<f64>,
+    m: &MdwfMultigridSettings,
+    start: Instant,
+    out: &mut dyn Write,
+) -> Result<Built<OnDevice>, Box<dyn Error>> {
+    let mg = params
+        .multigrid
+        .as_ref()
+        .ok_or("the file has no MultiGrid block")?;
+    Built::setup(
+        &OnDevice,
+        params,
+        file,
+        lat,
+        ops.plain()?,
+        &ops.outers(),
+        m,
+        &mut |stage| write_setup_stage(out, stage, mg, start),
+    )
+}
+
+/// The line of the report for a stage of the setup.
+fn write_setup_stage(
+    out: &mut dyn Write,
+    stage: SetupStage<'_>,
+    mg: &MultigridBlock,
+    start: Instant,
+) -> std::io::Result<()> {
+    match stage {
                     SetupStage::Filtered(theta) => writeln!(
                         out,
                         "  filter on the device: Ritz values of Ã†Ã {:.3e} .. {:.3e} ({:.0} s); {}",
@@ -250,228 +367,192 @@ pub(super) fn run(
                         true => writeln!(out, "  checksum of {what}: {:016x}", sum()),
                         false => Ok(()),
                     },
-                };
-                if let Err(e) = line {
-                    failed.get_or_insert(e);
-                }
-            };
-            let plain = ops.plain()?;
-            let (vectors, parts, _) =
-                backend.rebuild(plain, &outers, lat, m, kept, true, None, &mut report)?;
-            if let Some(e) = failed {
-                return Err(e.into());
-            }
-            Some((vectors, parts, super::rounds_done(m, ended)))
-        }
-        _ => None,
-    };
-    // `Setup.bootstrap_maximum_number_of_rounds`: where GCR stalls, one more bootstrap round
-    // of the kept test vectors, P and the coarse parts made again, and the solve goes on from
-    // the solution so far, up to that many rounds in all. The cycle is then made for every
-    // solve from the parts of now.
-    let stall_rounds = built
-        .as_ref()
-        .and_then(|(_, _, m)| m.bootstrap.max_rounds)
-        .filter(|_| {
-            s.preconditioner_type == PreconditionerType::Multigrid
-                && s.solver_type == SolverType::Gcr
-        });
-    if stall_rounds.is_some() && crate::diag::dagger_test() {
-        return Err("MultiGrid.Setup.bootstrap_maximum_number_of_rounds: not with the diagnostic RUTTICE_DAGGER_TEST".into());
     }
-    let mut built = built;
-    let cycles = match (stall_rounds, &built) {
-        (None, Some((_, parts, m))) => {
-            Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?)
-        }
-        _ => None,
-    };
-    let mut stall_cycles = match (stall_rounds, &built) {
-        (Some(_), Some((_, parts, m))) => {
-            Some(backend.cycles(ops.plain()?, &outers, lat, m, parts)?)
-        }
-        _ => None,
-    };
-    // With stall rounds the cycle is made for every solve from the parts. Making it once now
-    // puts M_c (made with the first cycle, then kept with the parts) into the setup.
-    if let Some(c) = &stall_cycles {
-        drop(c.cycle(0));
-    }
-    // Its work fields are made for each product: between products they would wait beside
-    // those of the cycle.
-    let operator = || PvRatio::new(outer.0, outer.1, form, even, odd).release_scratch();
-    let mut pre: Option<Box<dyn LinearFn<DeviceSpinor> + '_>> = match s.preconditioner_type {
+}
+
+/// The preconditioner of the file, the same for all solves; `cycles`: that of the multigrid.
+fn fixed_preconditioner<'a>(
+    params: &Params,
+    lat: &Arc<Lattice>,
+    ops: &'a Operators<f64>,
+    cycles: Option<&'a (dyn Cycles<DeviceSpinor> + 'a)>,
+) -> Result<Preconditioner<'a>, Box<dyn Error>> {
+    let map: Option<Box<dyn LinearFn<DeviceSpinor> + 'a>> = match params.solver.preconditioner_type
+    {
+        PreconditionerType::None => None,
         PreconditionerType::Chebyshev => {
-            let c = s.chebyshev_settings();
-            let hi = top_of(&mut operator(), lat, even, 5, 50)?;
+            let c = params.solver.chebyshev_settings();
+            let hi = top_of(&mut ops.pv_ratio(), lat, &ops.even, 5, 50)?;
             Some(Box::new(Chebyshev::new(
-                operator(),
+                ops.pv_ratio(),
                 c.number_of_steps,
                 hi / c.interval_ratio,
                 hi,
-                even,
+                &ops.even,
             )))
         }
-        PreconditionerType::None => None,
-        PreconditionerType::Multigrid if stall_rounds.is_some() => None,
-        PreconditionerType::Multigrid => Some(
-            cycles
-                .as_ref()
-                .ok_or("the multigrid was not made")?
-                .cycle(0),
-        ),
+        PreconditionerType::Multigrid => Some(cycles.ok_or("the multigrid was not made")?.cycle(0)),
     };
-    writeln!(
-        out,
-        "  setup on the device: {:.0} s; {}",
-        start.elapsed().as_secs_f64(),
-        memory()
-    )?;
-    crate::diag::arm_ghost_modes();
-    writeln!(
-        out,
-        "  basis lifts: {:?}",
-        crate::solver::preconditioner::multigrid::Lifts::from_env()
-    )?;
+    Ok(Preconditioner::Fixed { map, cycles })
+}
 
-    let op = &ops.op;
-    let mut a = operator();
-    // The solvers stop on |D x − b|²/|b|² (one more field on the even sites).
-    a.keep_true_residual();
-    // Mixed precision (CGNE only): CG in single precision on K†K, K the left Schur factor of the
-    // operator in single precision on the links of `op`, with reliable updates in double
-    // precision each time |r|² has fallen by `drop_sqr`.
-    let mut single = match s.mixed() {
-        Some(drop_sqr) => {
-            let mut op32 = CudaMdwf::<f32>::converted_from(op, params.mdwf_params(fo.mass()))?;
-            op32.set_alpha(op.alpha());
-            Some((
-                crate::fermion::SingleEven::new(op32, lat, drop_sqr),
-                drop_sqr,
-            ))
-        }
-        None => None,
-    };
-    // The diagnostic of the note, instead of the sources.
-    if crate::diag::dagger_test() {
-        let m = pre
-            .as_mut()
-            .ok_or("RUTTICE_DAGGER_TEST needs preconditioner_type MG")?
-            .as_mut();
-        let coarse_applications = || cycles.as_ref().map_or(0, |c| c.coarse_applications());
-        return crate::diag::dagger_solves(
-            params,
+// ---------------------------------------------------------------------------------------------
+// The solves
+// ---------------------------------------------------------------------------------------------
+
+/// What preconditions the solves.
+enum Preconditioner<'a> {
+    /// The same map for all of them, or none; `cycles`, the multigrid's, count its work.
+    Fixed {
+        map: Option<Box<dyn LinearFn<DeviceSpinor> + 'a>>,
+        cycles: Option<&'a (dyn Cycles<DeviceSpinor> + 'a)>,
+    },
+    /// The multigrid, improved where GCR stalls.
+    Stalling(Box<StallRounds<'a>>),
+}
+
+/// `Setup.bootstrap_maximum_number_of_rounds`: where GCR stalls, one more bootstrap round of
+/// the kept test vectors, P and the coarse parts made again, and the solve goes on from the
+/// solution so far, up to `max_rounds` rounds in all. The cycle is made for every solve from the
+/// parts of now.
+struct StallRounds<'a> {
+    ops: &'a Operators<f64>,
+    lat: &'a Arc<Lattice>,
+    max_rounds: usize,
+    /// Both are there except while `add` replaces them.
+    built: Option<Built<OnDevice>>,
+    cycles: Option<DeviceCycles<'a>>,
+}
+
+impl<'a> StallRounds<'a> {
+    fn new(
+        ops: &'a Operators<f64>,
+        lat: &'a Arc<Lattice>,
+        built: Built<OnDevice>,
+        max_rounds: usize,
+    ) -> Result<Self, Box<dyn Error>> {
+        let mut rounds = Self {
+            ops,
             lat,
-            outer,
-            (even, odd),
-            m,
-            &coarse_applications,
-            out,
-        );
+            max_rounds,
+            built: None,
+            cycles: None,
+        };
+        rounds.take(built)?;
+        Ok(rounds)
     }
 
-    // Solves D ψ = b (any number of vectors) and reports it in one line, under `label`.
-    let solve = |b: DeviceSpinor,
-                 label: &str,
-                 out: &mut dyn Write|
-     -> Result<DeviceSpinor, Box<dyn Error>> {
+    /// The cycles of `built`. Making the cycle once now puts M_c (made with the first cycle,
+    /// then kept with the parts) into the time of the setup or of the round.
+    fn take(&mut self, built: Built<OnDevice>) -> Result<(), Box<dyn Error>> {
+        let cycles = self.ops.cycles(self.lat, &built)?;
+        drop(cycles.cycle(0));
+        self.cycles = Some(cycles);
+        self.built = Some(built);
+        Ok(())
+    }
+
+    fn cycles(&self) -> &DeviceCycles<'a> {
+        self.cycles.as_ref().expect("there between rounds")
+    }
+
+    /// The bootstrap rounds done so far.
+    fn done(&self) -> usize {
+        self.built.as_ref().map_or(0, Built::rounds)
+    }
+
+    /// One more round (`Built::one_more_round`), the cycles dropped first: the device holds one
+    /// set.
+    fn add(&mut self) -> Result<Option<f64>, Box<dyn Error>> {
+        self.cycles = None;
+        let built = self.built.take().expect("there between rounds");
+        let (built, lowest) =
+            built.one_more_round(&OnDevice, self.lat, self.ops.plain()?, &self.ops.outers())?;
+        self.take(built)?;
+        Ok(lowest)
+    }
+}
+
+/// Solves D ψ = b on the device for `solve_sources`.
+struct DeviceSolver<'a> {
+    params: &'a Params,
+    ops: &'a Operators<f64>,
+    /// The operator the solver works on.
+    a: PvRatio<'a, CudaMdwf<f64>, DeviceSpinor>,
+    preconditioner: Preconditioner<'a>,
+    /// Mixed precision (CGNE only): CG in single precision on K†K, K the left Schur factor of
+    /// the operator in single precision on the links of `ops.op`, with reliable updates in
+    /// double precision each time |r|² has fallen by the second member.
+    single: Option<(SingleEven<CudaMdwf<f32>>, f64)>,
+    /// Whether the residuals of every step are printed.
+    detailed: bool,
+}
+
+impl<'a> DeviceSolver<'a> {
+    fn new(
+        params: &'a Params,
+        lat: &Arc<Lattice>,
+        ops: &'a Operators<f64>,
+        preconditioner: Preconditioner<'a>,
+    ) -> Result<Self, Box<dyn Error>> {
+        let mut a = ops.pv_ratio();
+        // The solvers stop on |D x − b|²/|b|² (one more field on the even sites).
+        a.keep_true_residual();
+        let single = match params.solver.mixed() {
+            Some(drop_sqr) => {
+                let mass = params.fopr.mass();
+                let mut op32 = CudaMdwf::<f32>::converted_from(&ops.op, params.mdwf_params(mass))?;
+                op32.set_alpha(ops.op.alpha());
+                Some((SingleEven::new(op32, lat, drop_sqr), drop_sqr))
+            }
+            None => None,
+        };
+        Ok(Self {
+            params,
+            ops,
+            a,
+            preconditioner,
+            single,
+            detailed: matches!(
+                params.main.verbose_level,
+                VerboseLevel::Detailed | VerboseLevel::Paranoiac
+            ),
+        })
+    }
+
+    /// Solves D ψ = b (any number of vectors) and reports it in one line, under `label`.
+    ///
+    /// The tolerance of the parameter file is on |D x − b|²/|b|²: after the first solve,
+    /// corrections D δ = b − D x until it is reached. b, the solution so far and the right-hand
+    /// side of a correction wait on the host during the solves.
+    fn solve(
+        &mut self,
+        b: DeviceSpinor,
+        label: &str,
+        out: &mut dyn Write,
+    ) -> Result<DeviceSpinor, Box<dyn Error>> {
         let nv = b.num_vectors();
-        // The tolerance of the parameter file is on |D x − b|²/|b|²: after the first solve,
-        // corrections D δ = b − D x until it is reached. b, the solution so far and the
-        // right-hand side of a correction wait on the host during the solves.
-        let tolerance = s.stop().tolerance_sqr;
+        let stop = self.params.solver.stop();
+        let tolerance = stop.tolerance_sqr;
         let mut bb = vec![0.0; nv];
         b.norm_sqr(&mut bb);
         let b_host = b.park()?;
-        let (mut x_host, mut target_host): (
-            Option<Parked<DeviceSpinor>>,
-            Option<Parked<DeviceSpinor>>,
-        ) = (None, None);
+        let mut x_host: Option<Parked<DeviceSpinor>> = None;
+        let mut target_host: Option<Parked<DeviceSpinor>> = None;
         let mut rr = vec![0.0; nv];
-        let coarse_before = cycles.as_ref().map(|c| c.coarse_applications());
-        // With `stall_rounds`: the coarse applications of the cycles made per solve, the rounds
-        // added and their seconds.
-        let (mut coarse_own, mut added, mut adding) = (0, 0, 0.0);
-        let counted = crate::meter::Counts::now();
-        let start = Instant::now();
-        // The seconds of the solves themselves, as without corrections: not the right-hand
-        // sides, the solutions, the residuals of D or the copies to the host between them.
-        let mut solving = std::time::Duration::ZERO;
-        let (mut results, mut history) = (Vec::new(), None);
-        let mut worst;
+        let mut record = SolveRecord::begin();
         let x = loop {
-            let target = match &target_host {
-                None => DeviceSpinor::restore(&b_host)?,
-                Some(t) => DeviceSpinor::restore(t)?,
-            };
-            let stop = match results.len() {
-                0 => s.stop(),
-                _ => Stop {
+            let target = DeviceSpinor::restore(target_host.as_ref().unwrap_or(&b_host))?;
+            let first = record.results.is_empty();
+            let stop = match first {
+                true => stop,
+                false => Stop {
                     tolerance_sqr: super::correction_tolerance(tolerance, &rr, &bb),
-                    ..s.stop()
+                    ..stop
                 },
             };
-            crate::solver::preconditioner::multigrid::memdiag("solve start");
-            let mut rhs = even.zeros_with(nv);
-            a.right_hand_side(&DeviceParities, &mut rhs, &target);
-            let target = target.park()?;
-            let mut sol = rhs.zeros_like();
-            crate::solver::preconditioner::multigrid::memdiag("solve rhs and solution");
-            let began = Instant::now();
-            let mut stalled = false;
-            let (result, recorded) = if stall_rounds.is_some() {
-                let cycles = stall_cycles.as_ref().expect("checked above");
-                let before = cycles.coarse_applications();
-                let mut cycle = cycles.cycle(0);
-                let mut g = crate::solver::Gcr::new(stop, s.number_of_kept_directions)
-                    .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
-                if detailed {
-                    g = g.recording();
-                }
-                let solved = crate::solver::Solver::solve(
-                    &mut g,
-                    &mut a,
-                    Some(cycle.as_mut()),
-                    &mut sol,
-                    &rhs,
-                );
-                stalled = g.stalled;
-                drop(cycle);
-                coarse_own += cycles.coarse_applications() - before;
-                (solved, g.history.take())
-            } else {
-                let m = pre
-                    .as_mut()
-                    .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
-                match (s.solver_type, single.as_mut()) {
-                    (SolverType::Cg, Some((sc, drop_sqr))) => {
-                        let solved = sc.reliable_normal(&mut a, &mut sol, &rhs, stop, *drop_sqr);
-                        (solved, None)
-                    }
-                    _ => s.solve_with(stop, &mut a, m, &mut sol, &rhs, detailed),
-                }
-            };
-            solving += began.elapsed();
-            crate::solver::preconditioner::multigrid::memdiag("solve end");
-            match (&mut history, recorded) {
-                (None, r) => history = r,
-                // After an added round: the steps of the solve that goes on, after those before.
-                (Some(h), Some(r)) if added > 0 => h.extend(r),
-                _ => {}
-            }
-            if results.is_empty() {
-                checksum_line(out, &format!("the solution of {label}"), || sol.checksum())?;
-            }
-            // δ^(α), then δ = Q δ^(α), the correction for the plain operator.
-            let target = DeviceSpinor::unpark(target)?;
-            let mut delta = target.zeros_like();
-            a.solution(&DeviceParities, &mut delta, &sol, &target);
-            drop((rhs, sol, target));
-            if op.alpha() != 1.0 {
-                let mut plain = delta.zeros_like();
-                op.mult_q(&mut plain, &delta, false);
-                delta = plain;
-            }
+            let checksum = first.then_some(label);
+            let (delta, attempt) = self.solve_once(target, stop, &mut record, checksum, out)?;
             let x = match x_host.take() {
                 None => delta,
                 Some(h) => {
@@ -481,109 +562,205 @@ pub(super) fn run(
                     x
                 }
             };
-            // Its residual by the plain operator on the whole lattice, with three fields there.
-            let b = DeviceSpinor::restore(&b_host)?;
-            let mut r = b.zeros_like();
-            op.mult_plain(&mut r, &x);
-            r.aypx(&vec![C64::new(-1.0, 0.0); nv], &b);
-            drop(b);
+            let r = self.residual(&x, &b_host)?;
             r.norm_sqr(&mut rr);
-            worst = rr.iter().zip(&bb).fold(0.0_f64, |m, (r, b)| m.max(r / b));
-            let failed = result.is_err();
-            let steps = match &result {
+            record.worst = rr.iter().zip(&bb).fold(0.0_f64, |m, (r, b)| m.max(r / b));
+
+            let reached = record.worst <= tolerance;
+            let failed = attempt.result.is_err();
+            let steps = match &attempt.result {
                 Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
                 _ => 0,
             };
-            results.push(result);
-            let done = built.as_ref().map_or(0, |(_, _, m)| m.bootstrap.rounds);
-            let more = stalled && worst > tolerance && stall_rounds.is_some_and(|n| done < n);
-            if !more
-                && (failed || worst <= tolerance || results.len() - added > super::MAX_CORRECTIONS)
-            {
+            record.results.push(attempt.result);
+            let more = !reached && attempt.stalled && self.may_add_round();
+            if !more && (failed || reached || record.out_of_corrections()) {
                 break x;
             }
             x_host = Some(x.park()?);
             target_host = Some(r.park()?);
             if more {
-                // One more round of the kept vectors, as the run with `done + 1` rounds would do
-                // it: its cycle is made of the parts of now (the P of the same vectors), then P
-                // and the coarse parts of the new vectors (the cycles dropped first: the device
-                // holds one set).
-                let t = Instant::now();
-                stall_cycles = None;
-                let (vectors, parts, m) = built.take().expect("checked above");
-                let mut next = m;
-                next.bootstrap.first_round = done;
-                next.bootstrap.rounds = done + 1;
-                let mut lowest = None;
-                let mut report = |stage: SetupStage<'_>| {
-                    if let SetupStage::Round { lowest: l, .. } = stage {
-                        lowest = Some(l);
-                    }
-                };
-                let (vectors, parts, _) = backend.rebuild(
-                    ops.plain()?,
-                    &outers,
-                    lat,
-                    &next,
-                    Some(vectors),
-                    true,
-                    Some(parts),
-                    &mut report,
-                )?;
-                stall_cycles = Some(backend.cycles(ops.plain()?, &outers, lat, &next, &parts)?);
-                // M_c of the new parts, into the time of the round (as at the setup).
-                if let Some(c) = &stall_cycles {
-                    drop(c.cycle(0));
+                self.add_round(&mut record, steps, label, out)?;
+            }
+        };
+        self.report(record, label, tolerance, out)?;
+        Ok(x)
+    }
+
+    /// One run of the solver on D δ = `target`: δ for the plain operator, and how it ended. With
+    /// `checksum`, the label under which that of the solution of the solver's system is printed.
+    fn solve_once(
+        &mut self,
+        target: DeviceSpinor,
+        stop: Stop,
+        record: &mut SolveRecord,
+        checksum: Option<&str>,
+        out: &mut dyn Write,
+    ) -> Result<(DeviceSpinor, Attempt), Box<dyn Error>> {
+        memdiag("solve start");
+        let mut rhs = self.ops.even.zeros_with(target.num_vectors());
+        self.a.right_hand_side(&DeviceParities, &mut rhs, &target);
+        let target = target.park()?;
+        let mut sol = rhs.zeros_like();
+        memdiag("solve rhs and solution");
+        let (applied, began) = (self.coarse_applications(), Instant::now());
+        let mut attempt = self.krylov(stop, &mut sol, &rhs);
+        record.solving += began.elapsed();
+        record.coarse_applications += self.coarse_applications() - applied;
+        memdiag("solve end");
+        record.keep_history(attempt.history.take());
+        if let Some(label) = checksum {
+            checksum_line(out, &format!("the solution of {label}"), || sol.checksum())?;
+        }
+
+        // δ^(α), then δ = Q δ^(α), the correction for the plain operator.
+        let op = &self.ops.op;
+        let target = DeviceSpinor::unpark(target)?;
+        let mut delta = target.zeros_like();
+        self.a.solution(&DeviceParities, &mut delta, &sol, &target);
+        drop((rhs, sol, target));
+        if op.alpha() != 1.0 {
+            let mut plain = delta.zeros_like();
+            op.mult_q(&mut plain, &delta, false);
+            delta = plain;
+        }
+        Ok((delta, attempt))
+    }
+
+    /// The solver of the file on Ã `sol` = `rhs`, with its preconditioner.
+    fn krylov(&mut self, stop: Stop, sol: &mut DeviceSpinor, rhs: &DeviceSpinor) -> Attempt {
+        let s = &self.params.solver;
+        match (&mut self.preconditioner, &mut self.single) {
+            (Preconditioner::Stalling(rounds), _) => {
+                let mut cycle = rounds.cycles().cycle(0);
+                let mut gcr = Gcr::new(stop, s.number_of_kept_directions)
+                    .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
+                if self.detailed {
+                    gcr = gcr.recording();
                 }
-                built = Some((vectors, parts, next));
-                added += 1;
-                adding += t.elapsed().as_secs_f64();
-                writeln!(
-                    out,
-                    "  {label}: GCR stalled after {steps} iterations at |Dx−b|²/|b|² {worst:.1e}: bootstrap round {}, lowest Ritz value of Ã†Ã {:.3e}; {:.0} s; {}",
-                    done + 1,
-                    lowest.unwrap_or(f64::NAN),
-                    t.elapsed().as_secs_f64(),
-                    memory()
-                )?;
+                let result = gcr.solve(&mut self.a, Some(cycle.as_mut()), sol, rhs);
+                Attempt {
+                    result,
+                    stalled: gcr.stalled,
+                    history: gcr.history.take(),
+                }
             }
+            (_, Some((single, drop_sqr))) if s.solver_type == SolverType::Cg => Attempt {
+                result: single.reliable_normal(&mut self.a, sol, rhs, stop, *drop_sqr),
+                history: None,
+                stalled: false,
+            },
+            (Preconditioner::Fixed { map, .. }, _) => {
+                let m = map
+                    .as_mut()
+                    .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
+                let (result, history) = s.solve_with(stop, &mut self.a, m, sol, rhs, self.detailed);
+                Attempt {
+                    result,
+                    history,
+                    stalled: false,
+                }
+            }
+        }
+    }
+
+    /// b − D x by the plain operator on the whole lattice, with three fields there.
+    fn residual(
+        &self,
+        x: &DeviceSpinor,
+        b_host: &Parked<DeviceSpinor>,
+    ) -> Result<DeviceSpinor, Box<dyn Error>> {
+        let b = DeviceSpinor::restore(b_host)?;
+        let mut r = b.zeros_like();
+        self.ops.op.mult_plain(&mut r, x);
+        r.aypx(&vec![C64::new(-1.0, 0.0); b.num_vectors()], &b);
+        Ok(r)
+    }
+
+    /// Applications of the coarse operators by the multigrid so far.
+    fn coarse_applications(&self) -> usize {
+        match &self.preconditioner {
+            Preconditioner::Fixed { cycles, .. } => {
+                cycles.as_ref().map_or(0, |c| c.coarse_applications())
+            }
+            Preconditioner::Stalling(rounds) => rounds.cycles().coarse_applications(),
+        }
+    }
+
+    fn may_add_round(&self) -> bool {
+        match &self.preconditioner {
+            Preconditioner::Fixed { .. } => false,
+            Preconditioner::Stalling(rounds) => rounds.done() < rounds.max_rounds,
+        }
+    }
+
+    /// One more bootstrap round after a solve that stalled at step `steps`, and its line.
+    fn add_round(
+        &mut self,
+        record: &mut SolveRecord,
+        steps: usize,
+        label: &str,
+        out: &mut dyn Write,
+    ) -> Result<(), Box<dyn Error>> {
+        let Preconditioner::Stalling(rounds) = &mut self.preconditioner else {
+            return Ok(());
         };
-        let (seconds, all) = (solving.as_secs_f64(), start.elapsed().as_secs_f64());
-        let work = crate::meter::Counts::now().since(&counted);
-        let coarse = match (&cycles, coarse_before) {
-            (Some(c), Some(before)) => {
-                format!("; {} coarse applications", c.coarse_applications() - before)
-            }
-            _ if stall_rounds.is_some() => format!(
-                "; {coarse_own} coarse applications; bootstrap rounds added {added} ({adding:.0} s)"
+        let t = Instant::now();
+        let lowest = rounds.add()?;
+        record.added += 1;
+        record.adding += t.elapsed().as_secs_f64();
+        writeln!(
+            out,
+            "  {label}: GCR stalled after {steps} iterations at |Dx−b|²/|b|² {:.1e}: bootstrap round {}, lowest Ritz value of Ã†Ã {:.3e}; {:.0} s; {}",
+            record.worst,
+            rounds.done(),
+            lowest.unwrap_or(f64::NAN),
+            t.elapsed().as_secs_f64(),
+            memory()
+        )?;
+        Ok(())
+    }
+
+    /// The line of a solve, with the residuals of its steps where they were kept; an error for a
+    /// solution far from the tolerance that the solver reported reached.
+    fn report(
+        &self,
+        record: SolveRecord,
+        label: &str,
+        tolerance: f64,
+        out: &mut dyn Write,
+    ) -> Result<(), Box<dyn Error>> {
+        let (seconds, all) = (
+            record.solving.as_secs_f64(),
+            record.start.elapsed().as_secs_f64(),
+        );
+        let work = Counts::now().since(&record.counted);
+        let applications = record.coarse_applications;
+        let coarse = match &self.preconditioner {
+            Preconditioner::Fixed { cycles: None, .. } => String::new(),
+            Preconditioner::Fixed { .. } => format!("; {applications} coarse applications"),
+            Preconditioner::Stalling(_) => format!(
+                "; {applications} coarse applications; bootstrap rounds added {} ({:.0} s)",
+                record.added, record.adding
             ),
-            _ => String::new(),
         };
+        let (results, worst) = (&record.results, record.worst);
         writeln!(
             out,
             "  {label}: {}{} {} iterations on the device{coarse}; worst |Dx−b|² {worst:.0e}; {seconds:.1} s, {}; {}; corrections {}",
-            s.solver_type,
-            if single.is_some() { " (mixed precision)" } else { "" },
-            super::rounds_text(&results),
+            self.params.solver.solver_type,
+            if self.single.is_some() { " (mixed precision)" } else { "" },
+            super::rounds_text(results),
             work.line(all),
             memory(),
             results.len() - 1
         )?;
-        super::history_lines(out, label, history);
+        super::history_lines(out, label, record.history);
         if results.last().is_some_and(|r| r.is_ok()) {
             super::check_solution(label, worst, tolerance)?;
         }
-        Ok(x)
-    };
-
-    let mut fields = DeviceFields {
-        lat,
-        op,
-        work: op.work(),
-        ls,
-    };
-    solve_sources(params, lat, seeds, &mut fields, solve, out)
+        Ok(())
+    }
 }
 
 /// The fields of a run on the device, made with the operator `op` (its plain part).
