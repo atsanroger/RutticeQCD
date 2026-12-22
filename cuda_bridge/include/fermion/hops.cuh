@@ -36,7 +36,7 @@
 
 namespace bridge_cuda {
 
-// スレッドあたりのレジスト上限は255
+// ブロックあたりのスレッド数の上限
 constexpr int MaxThreads = 256;
 // MAX_LS = 32 に合わせるだけ、どんな数字が一番いいのかまたわからない, wlchen 2026 Dec17
 constexpr int MaxSiteSpinorsInBlock = 32;
