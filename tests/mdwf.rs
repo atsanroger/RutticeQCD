@@ -2191,7 +2191,8 @@ fn test_bridge_spectrum_domainwall_pion_and_residual_mass() {
         let mut rhs = even.zeros_like();
         a.right_hand_side(&mut rhs, &b);
         let mut y = even.zeros_like();
-        BiCgStab::new(Stop::simple(1e-28, 4000))
+        // 1e-28 is where rounding stops the residual in double precision.
+        BiCgStab::new(Stop::simple(1e-26, 4000))
             .solve(&mut a, None, &mut y, &rhs)
             .unwrap();
         let mut psi = b.zeros_like();

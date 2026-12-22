@@ -12,6 +12,9 @@
   input once, not on each of the eight neighbor terms. The results are the same bit for bit. On
   16⁴ × 8 with 2 threads and 4 lanes the hop takes 25.5 ms (46.4 ms before) and Ã 142 ms (187 ms);
   with α = 0.6, Ã takes 147 ms (222 ms). It needs one more field on half the sites per operator.
+- C⁻¹ of the domain-wall operator on the CPU works on half spinors: 192 Flop per spinor (984 before).
+  Results change by rounding. On 16⁴ × 8 with 2 vectors, 2 threads and 4 lanes, C⁻¹ takes 10.5 ms
+  (21.5 ms before) and Ã 231 ms (277 ms).
 - The coarse operator of the multigrid on the CPU sums the rows of its blocks in registers. The sums
   are added in another order, so results change by rounding; runs still repeat bit for bit. On
   256 coarse sites of dimension 64 in double precision with 2 threads, one application takes 8.6 ms

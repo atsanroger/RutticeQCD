@@ -3,6 +3,8 @@
 
 use super::*;
 
+use crate::kernel::{project, sink_spinor, Cplx, HalfSpinor, Sign};
+
 /// The flops of the fifth-dimension arithmetic, as this code does it, per spinor (24 reals):
 /// `sub_scaled` is 2 a real, `add` 1. The device does the same matrices as dense Ls × Ls
 /// products (96 Ls a spinor), so the two count differently, each what it computes.
@@ -31,32 +33,10 @@ pub(super) mod flops {
         AXPY + if y { Y + AXPY } else { 0.0 }
     }
 
-    /// C⁻¹ in place (`site_inv_in_place`): for each chirality, the first recursion
-    /// ((Ls − 1) projected rows and steps), the first x, then every row projected, stepped,
-    /// solved and written back: 504 Ls − 96 a chirality; a mean per spinor.
-    pub(in crate::fermion::mdwf) fn site_inv_in_place(ls: usize) -> f64 {
-        let ls = ls as f64;
-        2.0 * (504.0 * ls - 96.0) / ls
-    }
-
-    /// C⁻¹ in its own pass (`site_inv_plain`): for each chirality 432 Ls − 192 (the projected
-    /// row recomputed in each step), the second adding 24 a spinor; Q on its 2 Ls − 1 inputs and
-    /// its Ls outputs a chirality when asked. A mean per spinor.
-    pub(in crate::fermion::mdwf) fn site_inv_plain(
-        ls: usize,
-        alpha_in: bool,
-        alpha_out: bool,
-    ) -> f64 {
-        let n = ls as f64;
-        let mut total = 2.0 * (432.0 * n - 192.0) + ADD * n;
-        if alpha_in {
-            total += 2.0 * (2.0 * n - 1.0) * q(ls);
-        }
-        if alpha_out {
-            total += 2.0 * n * q(ls);
-        }
-        total / n
-    }
+    /// C⁻¹ (`site_inv_in_place`), per spinor: the two projections 24, for each chirality a step of
+    /// the recursion 36 (at the first row the step for x_0) and the step for x 24, and the sum of
+    /// the two chiralities 48.
+    pub(in crate::fermion::mdwf) const SITE_INV: f64 = 24.0 + 2.0 * (36.0 + 24.0) + 48.0;
 }
 
 /// Counts fifth-dimension work (`meter`): `sites` sites with `spinors` spinors each, `flops` and
@@ -228,16 +208,36 @@ impl Combine {
     };
 }
 
-/// The constants of the substitution along s for C⁻¹ at one mass (see `mult_site_inv`).
+/// The constants of the substitution along s for C⁻¹, C = d+ + d- Y, at one mass. On one chirality
+/// C joins row i, counted in the direction of the substitution, to row i − 1 only, and row 0 to
+/// the last row through the mass. With h_i = (1 ± γ5) r_i = 2 P± r_i the solution of C x = r is
+///
+///   p_0 = 0,    p_i = (P± r_i + d- p_(i-1)) / d+ = from_row h_i + q p_(i-1),
+///   d+ x_0 + m d- (p_last + q^(Ls-1) x_0) = P± r_0,
+///   x_0 = first_from_row h_0 + first_from_last p_last,    x_i = p_i + q^i x_0,    q = d- / d+.
 pub(super) struct Substitution<N> {
-    /// x at the first row of the substitution, from the corner row:
-    /// d+ x_first + m d- (p_last + q^(Ls-1) x_first) = r_first.
-    corner: N,
-    to_last: N,
-    per_step: N,
-    d_minus: f64,
-    /// d- / d+
-    q: f64,
+    from_row: N,
+    q: N,
+    first_from_row: N,
+    first_from_last: N,
+    /// q^i for the rows i.
+    powers: Vec<N>,
+}
+
+/// `a x + b y`.
+#[inline(always)]
+fn combined<N: Number>(a: N, x: &HalfSpinor<N>, b: N, y: &HalfSpinor<N>) -> HalfSpinor<N> {
+    HalfSpinor(core::array::from_fn(|k| {
+        core::array::from_fn(|c| x.0[k][c].scale(a) + y.0[k][c].scale(b))
+    }))
+}
+
+/// `p + b y`.
+#[inline(always)]
+fn plus_scaled<N: Number>(p: &HalfSpinor<N>, b: N, y: &HalfSpinor<N>) -> HalfSpinor<N> {
+    HalfSpinor(core::array::from_fn(|k| {
+        core::array::from_fn(|c| p.0[k][c] + y.0[k][c].scale(b))
+    }))
 }
 
 impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
@@ -248,19 +248,18 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     /// `substitution` for the site part d+ + d- Y with the coefficients given.
     fn substitution_of(&self, mass: f64, (d_plus, d_minus): (f64, f64)) -> Substitution<L::Num> {
         let number = <L::Num as Number>::from_f64;
-        let ls = self.params.ls;
         let q = d_minus / d_plus;
+        let mut powers = vec![1.0; self.params.ls];
+        for i in 1..powers.len() {
+            powers[i] = powers[i - 1] * q;
+        }
+        let corner = 1.0 / (d_plus + mass * d_minus * powers[self.params.ls - 1]);
         Substitution {
-            corner: number(
-                1.0 / (d_plus
-                    + mass
-                        * d_minus
-                        * q.powi(i32::try_from(ls - 1).expect("Ls is at most MAX_LS"))),
-            ),
-            to_last: number(-mass * d_minus),
-            per_step: number(1.0 / d_plus),
-            d_minus,
-            q,
+            from_row: number(0.5 / d_plus),
+            q: number(q),
+            first_from_row: number(0.5 * corner),
+            first_from_last: number(-mass * d_minus * corner),
+            powers: powers.into_iter().map(number).collect(),
         }
     }
 
@@ -313,6 +312,11 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
 
     /// C⁻¹ (C†⁻¹ with `dagger`) of the plain operator on the `ls` spinors of one vector at
     /// one site, in place: for a result that is in the cache, in the pass that made it.
+    ///
+    /// The substitution runs up the fifth dimension on one chirality and down on the other. Three
+    /// sweeps do both, the half spinors of the two chiralities kept where the spinors were:
+    /// up with the recursion of the first, down with its x and the recursion of the second, up
+    /// with the x of the second.
     #[inline(always)]
     pub(super) fn site_inv_in_place(
         k: &Substitution<L::Num>,
@@ -321,37 +325,56 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         dagger: bool,
     ) {
         let sp = NColorSpinorReals * L::LANES;
-        let number = <L::Num as Number>::from_f64;
-        let scaled = |c: L::Num, x: &SiteSpinor<L::Num>| SiteSpinor::zero().sub_scaled(-c, x);
-        for (sign, up) in [(1.0, !dagger), (-1.0, dagger)] {
-            let at = |i: usize| if up { i } else { ls - 1 - i };
-            // (1 + sign γ5) / 2 of a spinor
-            let project = |phi: &SiteSpinor<L::Num>| {
-                let both = phi.sub_scaled(number(-sign), &G::GAMMA5.apply(phi));
-                scaled(number(0.5), &both)
-            };
-            // p_0 = 0, p_i = (r_i + d- p_(i-1)) / d+
-            let step = |r: &SiteSpinor<L::Num>, p: &SiteSpinor<L::Num>| {
-                scaled(k.per_step, &r.sub_scaled(number(-k.d_minus), p))
-            };
-            let row = |v: &[T], i: usize| project(&L::load(&v[at(i) * sp..(at(i) + 1) * sp]));
-            let mut last = SiteSpinor::zero();
-            for i in 1..ls {
-                last = step(&row(v, i), &last);
+        let (up, down) = if dagger {
+            (Sign::Minus, Sign::Plus)
+        } else {
+            (Sign::Plus, Sign::Minus)
+        };
+        let load = |v: &[T], s_5th: usize| L::load(&v[s_5th * sp..(s_5th + 1) * sp]);
+        let store_halves = |v: &mut [T], s_5th: usize, u: &HalfSpinor<_>, d: &HalfSpinor<_>| {
+            let both = SiteSpinor([u.0[0], u.0[1], d.0[0], d.0[1]]);
+            L::store(&both, &mut v[s_5th * sp..(s_5th + 1) * sp]);
+        };
+        let load_halves = |v: &[T], s_5th: usize| {
+            let [u0, u1, d0, d1] = load(v, s_5th).0;
+            (HalfSpinor([u0, u1]), HalfSpinor([d0, d1]))
+        };
+        let zero = HalfSpinor([[Cplx::<L::Num>::ZERO; NColor]; 2]);
+
+        let mut p = zero;
+        let mut row_0 = zero;
+        for s_5th in 0..ls {
+            let r = load(v, s_5th);
+            let h = project(&G::GAMMA5, up, &r);
+            if s_5th == 0 {
+                row_0 = h;
+            } else {
+                p = combined(k.from_row, &h, k.q, &p);
             }
-            let first = scaled(k.corner, &row(v, 0).sub_scaled(-k.to_last, &last));
-            let (mut p, mut power) = (SiteSpinor::zero(), 1.0);
-            for i in 0..ls {
-                let reals = &mut v[at(i) * sp..(at(i) + 1) * sp];
-                let phi = L::load(reals);
-                let r = project(&phi);
-                if i > 0 {
-                    p = step(&r, &p);
-                }
-                let x_i = p.sub_scaled(number(-power), &first);
-                L::store(&phi.sub_scaled(number(1.0), &r).add(&x_i), reals);
-                power *= k.q;
+            store_halves(v, s_5th, &p, &project(&G::GAMMA5, down, &r));
+        }
+        let first_up = combined(k.first_from_row, &row_0, k.first_from_last, &p);
+
+        p = zero;
+        for s_5th in (0..ls).rev() {
+            let (p_up, h) = load_halves(v, s_5th);
+            if s_5th == ls - 1 {
+                row_0 = h;
+            } else {
+                p = combined(k.from_row, &h, k.q, &p);
             }
+            let x_up = plus_scaled(&p_up, k.powers[s_5th], &first_up);
+            store_halves(v, s_5th, &x_up, &p);
+        }
+        let first_down = combined(k.first_from_row, &row_0, k.first_from_last, &p);
+
+        for s_5th in 0..ls {
+            let (x_up, p_down) = load_halves(v, s_5th);
+            let x_down = plus_scaled(&p_down, k.powers[ls - 1 - s_5th], &first_down);
+            let mut x = SiteSpinor::zero();
+            sink_spinor(&mut x, &x_up, &G::GAMMA5, up);
+            sink_spinor(&mut x, &x_down, &G::GAMMA5, down);
+            L::store(&x, &mut v[s_5th * sp..(s_5th + 1) * sp]);
         }
     }
 
@@ -439,63 +462,25 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         coefficients: (f64, f64),
     ) {
         let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
-        let number = <L::Num as Number>::from_f64;
-        let Substitution {
-            corner,
-            to_last,
-            per_step,
-            d_minus,
-            q,
-        } = self.substitution_of(mass, coefficients);
-        let per_spinor = flops::site_inv_plain(ls, alpha_in != 1.0, alpha_out != 1.0);
+        let constants = self.substitution_of(mass, coefficients);
+        let mut per_spinor = flops::SITE_INV;
+        for alpha in [alpha_in, alpha_out] {
+            if alpha != 1.0 {
+                per_spinor += flops::q(ls);
+            }
+        }
         count_fifth::<T>(out.num_sites(), out.copies(), per_spinor, 2.0);
-        let scaled = |k: L::Num, x: &SiteSpinor<L::Num>| SiteSpinor::zero().sub_scaled(-k, x);
         let site_len = out.block_len();
         for_sites(out.slab_mut(0), site_len, |x, o| {
-            for (v, o) in o.chunks_exact_mut(ls * sp).enumerate() {
-                let from = &block(inp, x)[v * ls * sp..(v + 1) * ls * sp];
-                // The two chiralities, P+ first. `up`: the substitution runs from s = 0. The
-                // recursion runs twice, first for the last p only (which fixes the first
-                // x), then writing every x: no buffer of a site's spinors is needed.
-                for (pass, (sign, up)) in [(1.0, !dagger), (-1.0, dagger)].into_iter().enumerate() {
-                    let at = |i: usize| if up { i } else { ls - 1 - i };
-                    // (1 + sign γ5) / 2 of the spinor at row i
-                    let r = |i: usize| {
-                        let mut phi = L::load(&from[at(i) * sp..(at(i) + 1) * sp]);
-                        if alpha_in != 1.0 {
-                            phi = neff_q::<L::Num, G>(alpha_in, at(i), ls, &phi);
-                        }
-                        let both = phi.sub_scaled(number(-sign), &G::GAMMA5.apply(&phi));
-                        scaled(number(0.5), &both)
-                    };
-                    // p_0 = 0, p_i = (r_i + d- p_(i-1)) / d+
-                    let step = |i: usize, p: &SiteSpinor<L::Num>| {
-                        scaled(per_step, &r(i).sub_scaled(number(-d_minus), p))
-                    };
-                    let mut last = SiteSpinor::zero();
-                    for i in 1..ls {
-                        last = step(i, &last);
-                    }
-                    let first = scaled(corner, &r(0).sub_scaled(-to_last, &last));
-                    let (mut p, mut power) = (SiteSpinor::zero(), 1.0);
-                    for i in 0..ls {
-                        if i > 0 {
-                            p = step(i, &p);
-                        }
-                        let mut x_i = p.sub_scaled(number(-power), &first);
-                        // x_i has one chirality, which Q only scales.
-                        if alpha_out != 1.0 {
-                            x_i = neff_q::<L::Num, G>(alpha_out, at(i), ls, &x_i);
-                        }
-                        let reals = &mut o[at(i) * sp..(at(i) + 1) * sp];
-                        if pass == 0 {
-                            L::store(&x_i, reals);
-                        } else {
-                            L::store(&L::load(reals).add(&x_i), reals);
-                        }
-                        power *= q;
-                    }
-                }
+            o.copy_from_slice(block(inp, x));
+            if alpha_in != 1.0 {
+                Self::q_in_place(alpha_in, o, ls);
+            }
+            for v in o.chunks_exact_mut(ls * sp) {
+                Self::site_inv_in_place(&constants, v, ls, dagger);
+            }
+            if alpha_out != 1.0 {
+                Self::q_in_place(alpha_out, o, ls);
             }
         });
     }

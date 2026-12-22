@@ -908,6 +908,22 @@ precision, c, α and vectors). Xeon Silver 4310, 2 threads, `target-cpu=native`,
 | double, 4 lanes | 0.5, 0.6 | 63.2, 27.2 | 222.0, 146.8 |
 | single, 8 lanes | 0.5, 1 | 25.3, 13.7 | 99.4, 74.5 |
 
+### 21a. CPU domain-wall: C⁻¹ on half spinors (done 2026-12-22)
+
+`site_inv_in_place` ran the substitution twice for each chirality on whole spinors, of which only
+12 of the 24 reals are independent. Now it keeps the half spinors of the two chiralities in the
+place of the spinors and solves both in three sweeps along s: 984 → 192 Flop per spinor, with no
+memory of its own. C⁻¹ in its own pass uses the same code. |C C⁻¹ x − x| / |x| is as before (1e-16
+double, 7e-8 single; Ls 2 to 16, m 0.001 to 1). Xeon Silver 4310, 2 threads, native, 16⁴, Ls 8, 2
+vectors:
+
+| layout | C⁻¹ before, after (ms) | Ã before, after (ms) |
+|---|---|---|
+| double, sites | 32.4, 10.8 | 531, 434 |
+| double, 4 lanes | 21.5, 10.5 | 277, 231 |
+| double, 8 lanes | 26.1, 12.2 | 264, 229 |
+| single, 8 lanes | 10.8, 5.2 | 146, 121 |
+
 ### 21b. CPU: the memory of a run (user, 2026-12-22, not started)
 
 After the performance work: measure the peak memory of a domain-wall solve and of the multigrid
