@@ -512,8 +512,12 @@ multigrid with and without a second level, MINRES or GCR for the Pauli-Villars f
 (CG, mixed CG, the multigrid with a second level) take the same iterations as one process,
 $\Delta H$ to $10^{-10}$.
 
-We have not checked NCCL itself, several real GPUs (one GPU here; NCCL refuses two processes on one
-GPU, so the host path ran), or the speed of the exchanges (on one shared GPU each exchange incurs a
+NCCL refuses two processes on one GPU, so those runs took the host path or CUDA-aware MPI. We
+checked the NCCL path with one process that is its own neighbor, with $t$ cut and with all four
+directions cut. The tests of the device against the CPU pass that way, except one of a shortcut that
+exists on an uncut lattice only. With the receives in the wrong order they fail.
+
+We have not checked several real GPUs or several nodes, or the speed of the exchanges (on one shared GPU each exchange incurs a
 context switch: HMC with the multigrid 48\,s on two processes against 1.6\,s on one, which says
 nothing about several GPUs).
 
