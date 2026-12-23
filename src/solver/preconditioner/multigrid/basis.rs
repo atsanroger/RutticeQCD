@@ -1,3 +1,4 @@
+use super::coarse::two_dots;
 use super::{Aggregation, MultigridError};
 use crate::kernel::{
     Cplx, Gamma, NColor, NColorSpinorReals, NHalfColorSpinorReals, NSpin, Number, Real,
@@ -30,6 +31,35 @@ pub struct Basis<T: Storage, S: Storage = T> {
 /// g is a spin matrix with g² = 1 (γ5 of the representation), the color untouched.
 #[derive(Clone, Copy, Debug)]
 pub struct Reflection(pub Gamma);
+
+/// What P† multiplies at one fine site, in the two forms that make a complex product real sums:
+/// with b = (re, im) of each element of P as it is stored,
+///
+///   Re Σ b* f = Σ (b_re, b_im) · (f_re, f_im),    Im Σ b* f = Σ (b_re, b_im) · (f_im, −f_re).
+///
+/// Folded, one for either chirality; unfolded, the first serves both.
+struct RestrictInput<C> {
+    for_re: [Vec<C>; 2],
+    for_im: [Vec<C>; 2],
+}
+
+impl<C: Real> RestrictInput<C> {
+    fn new(reals: usize) -> Self {
+        let zeros = || [vec![C::ZERO; reals], vec![C::ZERO; reals]];
+        Self {
+            for_re: zeros(),
+            for_im: zeros(),
+        }
+    }
+
+    #[inline(always)]
+    fn set(&mut self, form: usize, k: usize, f: Cplx<C>) {
+        self.for_re[form][2 * k] = f.re;
+        self.for_re[form][2 * k + 1] = f.im;
+        self.for_im[form][2 * k] = f.im;
+        self.for_im[form][2 * k + 1] = -f.re;
+    }
+}
 
 /// `out = g inp` on one spinor (24 reals, the layout of [`crate::kernel::Spinor`]).
 #[inline(always)]
@@ -226,7 +256,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
         let site_len = coarse.site_len();
         for_sites(coarse.slab_mut(0), site_len, |coarse_site, out| {
             out.fill(T::default());
-            let mut folded = [[T::Compute::ZERO; 2 * MAX_HALF_REALS]; 2];
+            let mut input = RestrictInput::new(self.kept);
             let mut site_p = Vec::new();
             for x in self.agg.fine_sites(coarse_site) {
                 let x = *x as usize;
@@ -238,7 +268,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
                     .chunks_exact_mut(2 * dim)
                     .zip(fine.site(0, x).chunks_exact(reals))
                 {
-                    self.restrict_site(&site_p, f, out, &mut folded);
+                    self.restrict_site(&site_p, f, out, &mut input);
                 }
             }
         });
@@ -260,7 +290,7 @@ impl<T: Storage, S: Storage> Basis<T, S> {
         let site_len = coarse.site_len();
         for_sites(coarse.slab_mut(0), site_len, |coarse_site, out| {
             out.fill(T::default());
-            let mut folded = [[T::Compute::ZERO; 2 * MAX_HALF_REALS]; 2];
+            let mut input = RestrictInput::new(self.kept);
             let mut site_p = Vec::new();
             for x in self.agg.fine_sites(coarse_site) {
                 let x = *x as usize;
@@ -273,59 +303,59 @@ impl<T: Storage, S: Storage> Basis<T, S> {
                     .chunks_exact_mut(2 * dim)
                     .zip(half.site(0, h).chunks_exact(reals))
                 {
-                    self.restrict_site(&site_p, f, out, &mut folded);
+                    self.restrict_site(&site_p, f, out, &mut input);
                 }
             }
         });
     }
 
     /// Add P† restricted to fine site `x` of one vector `f` to `out` (that vector's part of
-    /// the coarse site); `folded` is scratch.
+    /// the coarse site); `input` is scratch.
     #[inline(always)]
     fn restrict_site(
         &self,
         site_p: &[T::Compute],
         f: &[T],
         out: &mut [T],
-        folded: &mut [[T::Compute; 2 * MAX_HALF_REALS]; 2],
+        input: &mut RestrictInput<T::Compute>,
     ) {
-        let (n, reals, kept) = (self.n, self.reals, self.kept);
-        // When folded: f_s ± g f_(Ls−1−s) for s < Ls/2, one for either chirality.
-        if let Some(g) = &self.fold {
-            let ls = reals / NColorSpinorReals;
-            let mut gf = [T::Compute::ZERO; NColorSpinorReals];
-            let mut far = [T::Compute::ZERO; NColorSpinorReals];
-            for s_5th in 0..ls / 2 {
-                let mirror = (ls - 1 - s_5th) * NColorSpinorReals;
-                for (d, v) in far.iter_mut().zip(&f[mirror..mirror + NColorSpinorReals]) {
-                    *d = v.load();
+        let (n, kept) = (self.n, self.kept);
+        match &self.fold {
+            None => {
+                for (k, f) in f.as_chunks::<2>().0.iter().enumerate() {
+                    input.set(0, k, Cplx::new(f[0].load(), f[1].load()));
                 }
-                spin_apply(g, &far, &mut gf);
-                let near = &f[s_5th * NColorSpinorReals..(s_5th + 1) * NColorSpinorReals];
-                for (k, (v, w)) in near.iter().zip(&gf).enumerate() {
-                    let at = s_5th * NColorSpinorReals + k;
-                    folded[0][at] = v.load() + *w;
-                    folded[1][at] = v.load() - *w;
+            }
+            // f_s ± g f_(Ls−1−s) for s < Ls/2, one for either chirality.
+            Some(g) => {
+                let ls = self.reals / NColorSpinorReals;
+                let mut gf = [T::Compute::ZERO; NColorSpinorReals];
+                let mut far = [T::Compute::ZERO; NColorSpinorReals];
+                for s_5th in 0..ls / 2 {
+                    let mirror = (ls - 1 - s_5th) * NColorSpinorReals;
+                    for (d, v) in far.iter_mut().zip(&f[mirror..mirror + NColorSpinorReals]) {
+                        *d = v.load();
+                    }
+                    spin_apply(g, &far, &mut gf);
+                    let near = &f[s_5th * NColorSpinorReals..(s_5th + 1) * NColorSpinorReals];
+                    let pairs = near.as_chunks::<2>().0.iter().zip(gf.as_chunks::<2>().0);
+                    for (k, (v, w)) in pairs.enumerate() {
+                        let at = s_5th * (NColorSpinorReals / 2) + k;
+                        let v = Cplx::new(v[0].load(), v[1].load());
+                        let w = Cplx::new(w[0], w[1]);
+                        input.set(0, at, v + w);
+                        input.set(1, at, v - w);
+                    }
                 }
             }
         }
         for i in 0..n {
             for c in 0..2 {
-                let mut z = Cplx::<T::Compute>::ZERO;
-                let b = site_p[(i * 2 + c) * kept..][..kept].as_chunks::<2>().0;
-                if self.fold.is_some() {
-                    for (b, f) in b.iter().zip(folded[c][..kept].as_chunks::<2>().0) {
-                        let b = Cplx::new(b[0], b[1]);
-                        z += b.conj() * Cplx::new(f[0], f[1]);
-                    }
-                } else {
-                    for (b, f) in b.iter().zip(f.as_chunks::<2>().0) {
-                        let b = Cplx::new(b[0], b[1]);
-                        z += b.conj() * Cplx::new(f[0].load(), f[1].load());
-                    }
-                }
+                let b = &site_p[(i * 2 + c) * kept..][..kept];
+                let form = if self.fold.is_some() { c } else { 0 };
+                let (re, im) = two_dots(b, |b| b, &input.for_re[form], &input.for_im[form]);
                 let k = 2 * (c * n + i);
-                add(&mut out[k..k + 2], z);
+                add(&mut out[k..k + 2], Cplx::new(re, im));
             }
         }
     }

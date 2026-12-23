@@ -84,32 +84,37 @@ struct EvenOdd<T> {
 const LANES: usize = 8;
 
 /// `(Σ_k m_k a_k, Σ_k m_k b_k)` of real numbers, each in two registers of partial sums. The order
-/// of the additions depends on the length only.
+/// of the additions depends on the length only. `load` takes a stored m_k to the arithmetic.
 #[inline(always)]
-fn two_dots<T: Storage>(m: &[T], a: &[T::Compute], b: &[T::Compute]) -> (T::Compute, T::Compute) {
-    type Sum<T> = <<T as Storage>::Compute as LaneOf<LANES>>::Lane;
+pub(super) fn two_dots<S: Copy, C: Real + LaneOf<LANES>>(
+    m: &[S],
+    load: impl Fn(S) -> C + Copy,
+    a: &[C],
+    b: &[C],
+) -> (C, C) {
+    type Sum<C> = <C as LaneOf<LANES>>::Lane;
     let ((m, m_rest), (a, a_rest), (b, b_rest)) = (
         m.as_chunks::<LANES>(),
         a.as_chunks::<LANES>(),
         b.as_chunks::<LANES>(),
     );
-    let mut sum_a = [Sum::<T>::ZERO; 2];
-    let mut sum_b = [Sum::<T>::ZERO; 2];
+    let mut sum_a = [Sum::<C>::ZERO; 2];
+    let mut sum_b = [Sum::<C>::ZERO; 2];
     for ((m, a), b) in m.chunks(2).zip(a.chunks(2)).zip(b.chunks(2)) {
         for (k, ((m, a), b)) in m.iter().zip(a).zip(b).enumerate() {
-            let m = Sum::<T>::from_array(m.map(T::load));
+            let m = Sum::<C>::from_array(m.map(load));
             sum_a[k] += m * Lane::from_array(*a);
             sum_b[k] += m * Lane::from_array(*b);
         }
     }
-    let total = |sum: [Sum<T>; 2]| {
+    let total = |sum: [Sum<C>; 2]| {
         let s = (sum[0] + sum[1]).to_array();
         ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
     };
     let (mut total_a, mut total_b) = (total(sum_a), total(sum_b));
     for ((m, a), b) in m_rest.iter().zip(a_rest).zip(b_rest) {
-        total_a += m.load() * *a;
-        total_b += m.load() * *b;
+        total_a += load(*m) * *a;
+        total_b += load(*m) * *b;
     }
     (total_a, total_b)
 }
@@ -156,7 +161,7 @@ fn add_block<T: Storage>(dim: usize, m: &[T], x: &BlockInput<T::Compute>, acc: &
             .chunks_exact(2 * dim)
             .zip(x.for_im.chunks_exact(2 * dim));
         for ((for_re, for_im), acc) in vectors.zip(acc.chunks_exact_mut(2 * dim)) {
-            let (re, im) = two_dots::<T>(m, for_re, for_im);
+            let (re, im) = two_dots(m, T::load, for_re, for_im);
             acc[2 * row] += re;
             acc[2 * row + 1] += im;
         }

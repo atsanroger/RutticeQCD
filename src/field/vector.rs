@@ -264,24 +264,79 @@ fn aypx_block<T: Storage>(d: &mut [T], k: Cplx<T::Compute>, s: &[T], lanes: usiz
     }
 }
 
-/// `acc += |a|^2`.
+/// The registers of `W` partial sums. The sums are in double precision.
+type SumLane<const W: usize> = <f64 as LaneOf<W>>::Lane;
+
+/// `x` in double precision, in a register.
 #[inline(always)]
-fn norm_block<T: Storage>(acc: &mut f64, a: &[T]) {
-    for x in a {
-        let x = x.load().to_f64();
-        *acc += x * x;
-    }
+fn load_f64<T: Storage, const W: usize>(x: &[T; W]) -> SumLane<W>
+where
+    f64: LaneOf<W>,
+{
+    Lane::from_array(x.map(|x| x.load().to_f64()))
 }
 
-/// `(re, im) += <a | b>`.
+/// The sum of the lanes, first to last.
+#[inline(always)]
+fn sum_lanes<const W: usize>(x: SumLane<W>) -> f64
+where
+    f64: LaneOf<W>,
+{
+    x.to_array().into_iter().sum()
+}
+
+/// `acc += |a|^2`, in eight partial sums over the block.
+#[inline(always)]
+fn norm_block<T: Storage>(acc: &mut f64, a: &[T]) {
+    let (chunks, rest) = a.as_chunks::<8>();
+    let mut sum = SumLane::<8>::ZERO;
+    for x in chunks {
+        let x = load_f64(x);
+        sum += x * x;
+    }
+    let mut total = sum_lanes::<8>(sum);
+    for x in rest {
+        let x = x.load().to_f64();
+        total += x * x;
+    }
+    *acc += total;
+}
+
+/// `(re, im) += <a | b>`: with lanes, in one partial sum per lane over the block. Without, the
+/// pairs one after another, since a register would first have to sort them into re and im.
 #[inline(always)]
 fn dot_block<T: Storage>(re: &mut f64, im: &mut f64, a: &[T], b: &[T], lanes: usize) {
-    for ((a_re, a_im), (b_re, b_im)) in complex_runs(a, lanes).zip(complex_runs(b, lanes)) {
-        for l in 0..lanes {
-            let (ar, ai) = (a_re[l].load().to_f64(), a_im[l].load().to_f64());
-            let (br, bi) = (b_re[l].load().to_f64(), b_im[l].load().to_f64());
-            *re += ar * br + ai * bi;
-            *im += ar * bi - ai * br;
+    #[inline(always)]
+    fn wide<T: Storage, const W: usize>(re: &mut f64, im: &mut f64, a: &[T], b: &[T])
+    where
+        f64: LaneOf<W>,
+    {
+        let mut sum = Cplx::<SumLane<W>>::ZERO;
+        let a = a.as_chunks::<W>().0.as_chunks::<2>().0;
+        let b = b.as_chunks::<W>().0.as_chunks::<2>().0;
+        for (a, b) in a.iter().zip(b) {
+            let a = Cplx::new(load_f64(&a[0]), load_f64(&a[1]));
+            let b = Cplx::new(load_f64(&b[0]), load_f64(&b[1]));
+            sum.re += a.re * b.re + a.im * b.im;
+            sum.im += a.re * b.im - a.im * b.re;
+        }
+        *re += sum_lanes::<W>(sum.re);
+        *im += sum_lanes::<W>(sum.im);
+    }
+    match lanes {
+        2 => wide::<T, 2>(re, im, a, b),
+        4 => wide::<T, 4>(re, im, a, b),
+        8 => wide::<T, 8>(re, im, a, b),
+        16 => wide::<T, 16>(re, im, a, b),
+        _ => {
+            for ((a_re, a_im), (b_re, b_im)) in complex_runs(a, lanes).zip(complex_runs(b, lanes)) {
+                for l in 0..lanes {
+                    let (ar, ai) = (a_re[l].load().to_f64(), a_im[l].load().to_f64());
+                    let (br, bi) = (b_re[l].load().to_f64(), b_im[l].load().to_f64());
+                    *re += ar * br + ai * bi;
+                    *im += ar * bi - ai * br;
+                }
+            }
         }
     }
 }

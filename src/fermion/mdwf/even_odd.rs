@@ -260,7 +260,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             per_spinor += super::site::flops::factor(ls, fifth.y != 0.0, false);
         }
         if then.site_inv {
-            per_spinor += super::site::flops::site_inv_in_place(ls);
+            per_spinor += super::site::flops::SITE_INV;
         }
         if alpha_out != 1.0 {
             per_spinor += super::site::flops::q(ls);
