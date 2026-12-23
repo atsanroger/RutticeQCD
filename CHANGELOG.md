@@ -8,6 +8,8 @@
   before. The smeared links of HMC were kept whole and now follow the same rule, so the results of such
   runs change by rounding. `12` refuses links outside SU(3), and all processes make the same choice.
   The CPU keeps whole links and refuses `12`.
+- `bridge_cuda_hop_aggregate_faces*` no longer spills registers when compiled for sm_100 (up to
+  616 bytes before). The results are the same bit for bit.
 - A link with a NaN no longer passes as a link in SU(3).
 - `bridge_cuda` has `bridge_cuda_links_su3_check`, which finds the first link outside SU(3), and
   `bridge_cuda_links_two_rows_f32` and `_f64`, which copy the first two rows of the links.

@@ -789,6 +789,14 @@ constexpr int AggregateFacesSites = WarpSize;
 constexpr int AggregateFacesSiteSpinors = 4;
 constexpr int AggregateFacesThreads = AggregateFacesSites * AggregateFacesSiteSpinors;
 
+// Returns x. The compiler has to assume that x may have changed, so it does not move what is
+// computed from it out of a loop. The asm is empty and makes no instruction.
+__device__ __forceinline__ int prevent_loop_hoisting(int x)
+{
+    asm volatile("" : "+r"(x));
+    return x;
+}
+
 __device__ __forceinline__ float add_rn(float a, float b) { return __fadd_rn(a, b); }
 __device__ __forceinline__ double add_rn(double a, double b) { return __dadd_rn(a, b); }
 
@@ -837,13 +845,19 @@ __global__ void __launch_bounds__(AggregateFacesThreads, sizeof(Float) == 4 ? 4 
     size_t face_first = 0;
     #pragma unroll 1
     for (int neighbor = 0; neighbor < 2 * NDim; ++neighbor) {
+        // Without this nvcc computes the addresses of all eight neighbors before the loop for sm_100,
+        // and they take the registers the whole time (KERNELS_NOTE).
+        int xc_here[NDim];
+        #pragma unroll
+        for (int mu = 0; mu < NDim; ++mu) xc_here[mu] = prevent_loop_hoisting(xc[mu]);
+
         const int face_sites = sites_in_aggregate_face(neighbor, dims, block);
         Float site_out[NSpin][NColor][NComplex] = {0};
 
         // hops of one neighbor term known at compile time: with the neighbor term known only at run time it keeps
         // the code of all eight and spills.
         auto neighbor_of = [&](auto known) {
-            hops<Float, Comm>(site_out, d_in + floats_before_vector, d_gauge, link_rows, xc, s_5th, lattice, coefficients,
+            hops<Float, Comm>(site_out, d_in + floats_before_vector, d_gauge, link_rows, xc_here, s_5th, lattice, coefficients,
                               1 << decltype(known)::value, &info, vector);
         };
         switch (neighbor) {

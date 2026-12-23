@@ -702,6 +702,16 @@ $L_s=8$. With the neighbor term known only at run time, \code{hops} kept the cod
 spilled 384 bytes. The kernel takes 20~ms for two vectors. The eight launches of one neighbor term each
 took $8\times6.2$~ms for one vector, so the pass is 4.9 times faster.
 
+For sm\_100 the compiler has to be kept from moving code out of this loop. The addresses of a neighbor
+term depend only on the site, so they are the same in every iteration, and a compiler may compute
+them once before the loop. Each address serves one of the eight cases, so this saves no work, but the
+addresses of all eight cases then hold registers through the whole loop. With nvcc~13.1 the compiler
+front end for sm\_100 (NVVM~21) does this and the one for sm\_80 and sm\_90 (NVVM~7) does not. Without a cap the
+kernel in single precision had at most 249 live registers for sm\_100 and 122 for sm\_90. Under the
+cap of 128 it spilled 432 bytes, and 616 bytes with several processes. The loop therefore takes its
+coordinates through \code{prevent\_loop\_hoisting}, an empty \code{asm} whose result the compiler must
+assume to be new. It makes no instruction, and the kernel spills on none of the three.
+
 One function makes this for the three operators (\code{coarse::coarse\_blocks}); an operator
 gives its part within a site, $C\phi_j$ above, and the coefficients of its hops: $C$ and the hops
 of $b-cY$ at $\tfrac12$ for domain-wall fermions, $1$ and the hops at $\kappa$ for Wilson
