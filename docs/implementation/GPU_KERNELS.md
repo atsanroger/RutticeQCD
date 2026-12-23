@@ -68,6 +68,9 @@ same data uses `site_block`.
 
 New `.cu` files go into `BRIDGE_CUDA_SOURCES` in `cuda_bridge/CMakeLists.txt`.
 
+In a kernel, write one declaration per line (two only for the real and imaginary part of one
+number), and leave a blank line between the stages of a long kernel.
+
 A kernel header and its launchers share a name (`multigrid/coarse_op.cuh`, `multigrid/coarse_op.cu`),
 and only that `.cu` includes a header that defines a kernel outside a template: with `-rdc` a
 second one would define the kernel twice. Where one operator has a function that builds its
@@ -90,6 +93,9 @@ probing, not the SU(3) color); the variants for several processes end in `_comm`
   has its own stream for NCCL, joined by events).
 - Do not synchronize in a wrapper. Kernels are asynchronous; what needs their result on the host
   waits (a reduction, a transfer). `finish()` exists for the places that must wait.
+- Host memory that data crosses the bus to or from often is pinned (`PinnedHost`, reused from a
+  cache). A copy into a new `Vec` runs at 1.8 GB/s, into pinned memory at about 20 GB/s on the GPU.
+  A copy into pageable memory goes at least into memory already written, never into a fresh `Vec`.
 
 ## 5. Determinism
 
@@ -101,6 +107,9 @@ Runs repeat bit for bit; keep it so.
 - Keep the order of a sum the same in every variant of a kernel (the bulk and boundary kernels
   of several processes sum the neighbor terms in the order of one process, which is why they agree bit for
   bit).
+- Write the multiply-adds of anything two kernels compute (a neighbor term of the hops, a link
+  product) as explicit `fma` in a fixed order, and a product that must stay unfused as `mul_rn`.
+  nvcc fuses `a * b + c` kernel by kernel, so otherwise two kernels round the same sum differently.
 
 ## 6. Registers, shared memory, precision
 
