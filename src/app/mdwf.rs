@@ -628,6 +628,7 @@ impl<B: MdwfBackend> Built<B> {
                 let mut like = H::with_shape(lat, NColorSpinorReals, params.fopr.ls(), 1, 1);
                 like.set_parity(Parity::Even);
                 let path = file.parent().map_or(path.clone(), |dir| dir.join(path));
+                crate::io::same_on_every_process(&path, lat.comm.as_ref())?;
                 Some(backend.vectors_from_host(&load(&path, &like, m.test_vectors)?, m)?)
             }
             None => None,

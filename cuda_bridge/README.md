@@ -97,7 +97,7 @@ for periodic, antiperiodic and Dirichlet boundaries:
   applied by `bridge_cuda_coarse_apply_*`, |B|^-1 of their blocks for the Pauli-Villars factor
   (`bridge_cuda_blocks_abs_inverse`), and the last level as a dense matrix
   (`bridge_cuda_dense_assemble`) inverted, or |H|^-1 of it, by cuSOLVER and cuBLAS
-  (`multigrid/dense.cu`: `bridge_cuda_dense_inverse`, `bridge_cuda_dense_abs_inverse`, of any
+  (`multigrid/dense.cu`: `bridge_cuda_dense_inverse`, `bridge_cuda_dense_abs_inverse`, or some of their rows (`_rows`), of any
   size) and applied by `bridge_cuda_dense_apply_*`. Their test vectors, the V-cycle of the
   quark factor with the bootstrap of a level and the preconditioner of the Pauli-Villars
   factor agree with those of the CPU to 1e-12, with a last level of up to 1536 complex numbers
@@ -246,6 +246,36 @@ bridge_cuda_hop_comm_f64(d_out, d_in, d_links, d_from, NULL, &geom, 0.5, mass, b
   NCCL matches by order, so receive in the order in which the neighbor sends.
 
 `src/backend/cuda_bridge/exchange.rs` of RutticeQCD does this with each of MPI and NCCL.
+
+**Stout smearing.** `bridge_cuda_stout_step` reads links of 3 rows in double precision, as
+`bridge_cuda_gauge_from_bridge_f64` writes them with `link_rows = 3`. Its result has the same layout,
+so the hops take it with `geom.link_rows = 3`. On one process `dims.depth` is 0. On several processes
+the links are first extended by one layer on both sides of every cut direction (`dims.depth[mu] = 1`):
+
+```c
+bridge_cuda_links_extend(d_ext, d_u, &dims, stream);
+for (int mu = 0; mu < 4; ++mu) {                                  /* one direction after the other */
+    if (dims.depth[mu] == 0) continue;
+    const int L = dims.local[mu];
+    bridge_cuda_links_comm_layers(d_send_back, d_ext, mu, 1, 1, &dims, stream);
+    bridge_cuda_links_comm_layers(d_send_ahead, d_ext, mu, L, 1, &dims, stream);
+    cudaStreamSynchronize(stream);
+    /* d_send_back to the neighbor behind, which receives it in d_from_ahead;
+       d_send_ahead to the neighbor ahead, which receives it in d_from_behind; wait for both */
+    bridge_cuda_links_comm_layers(d_from_ahead, d_ext, mu, L + 1, 0, &dims, stream);
+    bridge_cuda_links_comm_layers(d_from_behind, d_ext, mu, 0, 0, &dims, stream);
+}
+bridge_cuda_stout_step(d_v, d_ext, &dims, rho, stream);
+```
+
+- The directions must not travel together. The layers of a direction contain the extension of the
+  directions before it, and that fills the corners the staples read. With all directions sent at once
+  only links near the corners are wrong, and nothing reports it.
+- `d_ext` has the extents `local + 2 depth`, its sites padded to whole blocks of 32, with 72 reals per
+  site. A buffer holds the sites of the extended lattice with one value of x_mu, padded and stored in
+  the same way.
+- Every smearing step repeats the exchange. To check it, compare each smeared link with that of one
+  process.
 
 ### Mistakes the library cannot detect
 

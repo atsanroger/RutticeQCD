@@ -1391,6 +1391,10 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   out of the sums.
 - **Sums.** `MpiComm::sum` gathers the terms of every process, so its data grows with their number.
   That is small up to tens of GPUs and has to be looked at for thousands.
+- **The last level.** Its LU factorization still needs the matrix of the whole level on every GPU
+  during the setup, which grows with the square of the number of GPUs at a fixed local lattice. With
+  one site per GPU and 48 components, 64 GPUs need 0.14 GiB and 512 GPUs 9 GiB. Beyond that the last
+  level needs a factorization over the GPUs or an iterative solver.
 
 ## Hop kernel (from the review of 2026-12-17)
 

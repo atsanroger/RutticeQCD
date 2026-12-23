@@ -1,7 +1,7 @@
 //! Gauge configurations in a LIME container: the ILDG format and the lattice-color-matrix
 //! records of the SciDAC QIO library.
 
-use super::{write_on_root, FilePrecision, IoError, LINK_REALS};
+use super::{same_on_every_process, write_on_root, FilePrecision, IoError, LINK_REALS};
 use crate::{Field, Gauge, Lattice, NDim};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -236,6 +236,7 @@ fn layout(file: &mut (impl Read + Seek), records: &[Record]) -> Result<Layout, I
 /// Read a gauge configuration from a LIME file: ILDG, or a lattice-color-matrix record
 /// written by QIO. The checksum is verified if the file has one.
 pub fn read_lime(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, IoError> {
+    same_on_every_process(path, lat.comm.as_ref())?;
     let mut file = BufReader::new(File::open(path)?);
     let records = records(&mut file)?;
     let Layout { dims, precision } = layout(&mut file, &records)?;

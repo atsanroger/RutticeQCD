@@ -103,6 +103,37 @@ fn main() -> ExitCode {
             format!("relative difference {error:e}"),
         );
 
+        // Longer than what MpiComm gathers at once, and not a multiple of it.
+        let term = |rank: usize, k: usize| (rank + 1) as f64 / (k + 3) as f64;
+        let mut long: Vec<f64> = (0..150_001).map(|k| term(lat.comm.rank(), k)).collect();
+        lat.comm.sum(&mut long);
+        let wrong = long
+            .iter()
+            .enumerate()
+            .filter(|(k, x)| (0..lat.comm.size()).fold(0.0, |s, r| s + term(r, *k)) != **x)
+            .count();
+        report(
+            "long sum",
+            wrong == 0,
+            format!("{wrong} reals differ from the sum in the order of the ranks"),
+        );
+
+        // The processes of a node count from 0 in the order of their ranks.
+        let mut nodes = vec![0.0; lat.comm.size()];
+        nodes[lat.comm.rank()] = lat.comm.node() as f64;
+        lat.comm.sum(&mut nodes);
+        let before = nodes[..lat.comm.rank()]
+            .iter()
+            .filter(|n| **n == lat.comm.node() as f64)
+            .count();
+        let mut wrong = [f64::from(u8::from(lat.comm.rank_on_node() != before))];
+        lat.comm.sum(&mut wrong);
+        report(
+            "rank on the node",
+            wrong[0] == 0.0,
+            format!("{} processes have another number", wrong[0]),
+        );
+
         // An even-odd preconditioned solve, checked by its residual against the global norm.
         let stop = Stop {
             tolerance_sqr: 1e-24,

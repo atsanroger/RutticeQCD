@@ -38,10 +38,24 @@ pub(crate) fn choice(name: &str, choices: &[&str]) -> Option<usize> {
     })
 }
 
-/// The number of this process on its node, as the MPI launcher or Slurm sets it; none without
-/// one. These variables belong to the launchers, so one that does not parse is passed over.
+/// The number of this process on its node, as MPI says (`set_local_rank`).
+#[cfg(feature = "cuda-bridge")]
+static LOCAL_RANK: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+
+/// Keeps what MPI says of the place of this process on its node.
+#[cfg(all(feature = "cuda-bridge", feature = "mpi"))]
+pub(crate) fn set_local_rank(rank: i32) {
+    // MPI is initialized once in a program, so there is no second value.
+    let _ = LOCAL_RANK.set(rank);
+}
+
+/// The number of this process on its node, from MPI, else from the variable of a launcher; none
+/// without one. A variable that does not parse is passed over, because it is not one of ours.
 #[cfg(feature = "cuda-bridge")]
 pub(crate) fn local_rank() -> Option<i32> {
+    if let Some(rank) = LOCAL_RANK.get() {
+        return Some(*rank);
+    }
     [
         "OMPI_COMM_WORLD_LOCAL_RANK",
         "MV2_COMM_WORLD_LOCAL_RANK",
@@ -51,6 +65,46 @@ pub(crate) fn local_rank() -> Option<i32> {
     ]
     .iter()
     .find_map(|name| std::env::var(name).ok()?.parse().ok())
+}
+
+/// How many processes the launcher started, where it says more than one.
+pub(crate) fn launched_processes() -> Option<usize> {
+    [
+        "OMPI_COMM_WORLD_SIZE",
+        "MV2_COMM_WORLD_SIZE",
+        "PMI_SIZE",
+        "SLURM_STEP_NUM_TASKS",
+    ]
+    .iter()
+    .find_map(|name| std::env::var(name).ok()?.parse().ok())
+    .filter(|n| *n > 1)
+}
+
+/// Variables that may differ between the processes of a run. They choose the device, the threads
+/// and what is printed, and no number depends on them.
+const OF_ONE_PROCESS: [&str; 7] = [
+    "RUTTICE_DEVICE",
+    "RUTTICE_MEMDIAG",
+    "RUTTICE_MIN_SITES_PER_TASK",
+    "RUTTICE_NONTEMPORAL_MIN_BYTES",
+    "RUTTICE_PIN",
+    "RUTTICE_POOL_SPIN",
+    "RUTTICE_SCHEDULE",
+];
+
+/// The `RUTTICE_*` variables that every process of a run must have alike, sorted, a line each.
+pub(crate) fn of_the_run() -> String {
+    let mut set: Vec<String> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
+        .filter(|(name, value)| {
+            name.starts_with("RUTTICE_")
+                && !value.is_empty()
+                && !OF_ONE_PROCESS.contains(&name.as_str())
+        })
+        .map(|(name, value)| format!("{name}={}\n", value.to_string_lossy()))
+        .collect();
+    set.sort();
+    set.concat()
 }
 
 /// The switches of experiments that are no longer in the program (their code is in the git

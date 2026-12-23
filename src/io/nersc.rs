@@ -6,15 +6,19 @@
 //! Written from the description of the format; there is no file of another program in the
 //! tests.
 
-use super::{write_on_root, FilePrecision, IoError, LINK_REALS};
+use super::{
+    for_local_sites, same_on_every_process, write_on_root, FilePrecision, IoError, LINK_REALS,
+};
 use crate::gauge::plaquette;
 use crate::{Boundary, Field, Gauge, Lattice, NDim, Stencil};
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
 const END: &[u8] = b"END_HEADER\n";
+/// Bytes in which the header has to end.
+const LONGEST_HEADER: u64 = 1 << 20;
 
 fn malformed<T>(what: impl Into<String>) -> Result<T, IoError> {
     Err(IoError::Format(what.into()))
@@ -33,14 +37,21 @@ fn third_row(m: &mut [f64]) {
     }
 }
 
-/// Read a gauge configuration in the NERSC format. The checksum is verified when the header
-/// has one.
+/// Read a gauge configuration in the NERSC format, a process its own part (`for_local_sites`). The
+/// checksum is verified when the header has one.
 pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, IoError> {
-    let bytes = std::fs::read(path).map_err(IoError::Read)?;
-    let Some(end) = bytes.windows(END.len()).position(|w| w == END) else {
+    same_on_every_process(path, lat.comm.as_ref())?;
+    let mut file = BufReader::new(File::open(path).map_err(IoError::Read)?);
+    // The header is text of some hundred bytes. A file without its end is another format.
+    let mut start = Vec::new();
+    (&mut file)
+        .take(LONGEST_HEADER)
+        .read_to_end(&mut start)
+        .map_err(IoError::Read)?;
+    let Some(end) = start.windows(END.len()).position(|w| w == END) else {
         return malformed("NERSC: no END_HEADER");
     };
-    let header = String::from_utf8_lossy(&bytes[..end]);
+    let header = String::from_utf8_lossy(&start[..end]);
     let value = |key: &str| -> Option<String> {
         header.lines().find_map(|line| {
             let (k, v) = line.split_once('=')?;
@@ -73,34 +84,17 @@ pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, 
         "IEEE32LITTLE" => (FilePrecision::Single, false),
         other => return malformed(format!("NERSC: FLOATING_POINT {other:?} is not supported")),
     };
-    let data = &bytes[end + END.len()..];
+    let data = (end + END.len()) as u64;
+    let bytes = file.get_ref().metadata().map_err(IoError::Read)?.len() - data;
     let (real, link) = (precision.bytes(), rows * 6);
     let expected = NDim * lat.num_global_sites() * link;
-    if data.len() != expected * real {
+    if bytes != (expected * real) as u64 {
         return Err(IoError::Count {
             expected,
-            found: data.len() / real,
+            found: bytes as usize / real,
         });
     }
-    if let Some(text) = value("CHECKSUM") {
-        let recorded = u32::from_str_radix(text.trim_start_matches("0x"), 16)
-            .map_err(|_| IoError::Format(format!("NERSC: CHECKSUM = {text:?}")))?;
-        let computed = data.as_chunks::<4>().0.iter().fold(0u32, |sum, w| {
-            sum.wrapping_add(if big {
-                u32::from_be_bytes(*w)
-            } else {
-                u32::from_le_bytes(*w)
-            })
-        });
-        if recorded != computed {
-            return Err(IoError::Checksum {
-                recorded: (recorded, 0),
-                computed: (computed, 0),
-            });
-        }
-    }
-    let load = |at: usize| -> f64 {
-        let b = &data[at * real..(at + 1) * real];
+    let load = |b: &[u8]| -> f64 {
         match (precision, big) {
             (FilePrecision::Double, true) => f64::from_be_bytes(b.try_into().expect("8 bytes")),
             (FilePrecision::Double, false) => f64::from_le_bytes(b.try_into().expect("8 bytes")),
@@ -115,19 +109,35 @@ pub fn read_nersc(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, 
     let mut u = Field::<f64, Gauge>::gauge(lat);
     let num_sites = lat.num_sites();
     let out = u.as_mut_slice();
-    for global in 0..lat.num_global_sites() {
-        let Some(site) = lat.local_site(lat.global_site_coords(global)) else {
-            continue;
-        };
+    // The sum of 32-bit words does not depend on their order: every process adds its own.
+    let mut words = 0u32;
+    for_local_sites(&mut file, data, NDim * link * real, lat, |site, bytes| {
+        for w in bytes.as_chunks::<4>().0 {
+            words = words.wrapping_add(match big {
+                true => u32::from_be_bytes(*w),
+                false => u32::from_le_bytes(*w),
+            });
+        }
         // The field keeps the direction outermost; the file keeps the site outermost.
-        for mu in 0..NDim {
+        for (mu, bytes) in bytes.chunks_exact(link * real).enumerate() {
             let to = &mut out[LINK_REALS * (site + num_sites * mu)..][..LINK_REALS];
-            for (c, v) in to[..link].iter_mut().enumerate() {
-                *v = load((global * NDim + mu) * link + c);
+            for (v, b) in to.iter_mut().zip(bytes.chunks_exact(real)) {
+                *v = load(b);
             }
             if rows == 2 {
                 third_row(to);
             }
+        }
+    })?;
+    if let Some(text) = value("CHECKSUM") {
+        let recorded = u32::from_str_radix(text.trim_start_matches("0x"), 16)
+            .map_err(|_| IoError::Format(format!("NERSC: CHECKSUM = {text:?}")))?;
+        let computed = over_processes(words, lat);
+        if recorded != computed {
+            return Err(IoError::Checksum {
+                recorded: (recorded, 0),
+                computed: (computed, 0),
+            });
         }
     }
     // The header's averages, checked as Grid checks them: they catch what the checksum does
@@ -176,6 +186,13 @@ fn link_trace(u: &Field<f64, Gauge>) -> f64 {
     sum[0] / (3 * NDim * lat.num_global_sites()) as f64
 }
 
+/// The sum of the `words` of all processes modulo 2³².
+fn over_processes(words: u32, lat: &Lattice) -> u32 {
+    let mut sums = [f64::from(words)];
+    lat.comm.sum(&mut sums);
+    (sums[0] % 4294967296.0) as u32
+}
+
 /// Write a gauge configuration in the NERSC format: whole matrices, big-endian doubles.
 pub fn write_nersc(path: &Path, u: &Field<f64, Gauge>) -> Result<(), IoError> {
     let lat = u.lattice();
@@ -191,9 +208,7 @@ pub fn write_nersc(path: &Path, u: &Field<f64, Gauge>) -> Result<(), IoError> {
             }
         }
     }
-    let mut sums = [f64::from(words)];
-    lat.comm.sum(&mut sums);
-    let checksum = (sums[0] % 4294967296.0) as u32;
+    let checksum = over_processes(words, lat);
     let link_trace = link_trace(u);
     let plaq = plaquette(u, &Stencil::nearest(lat, [Boundary::Periodic; NDim]));
     let [lx, ly, lz, lt] = lat.global;

@@ -16,6 +16,30 @@
   size of the faces, on 24⁴ × 8 sites per GPU in double precision with four directions cut, one set
   is 85 MB per vector. A propagator of 12 columns by CG on 16⁴ × 8, cut in t between two processes,
   has a peak of 4.37 GiB per process (4.51 GiB before). Single GPUs are not affected.
+- Several processes: an error of one process alone (a file only its node cannot read) ends the run
+  with its message. Before, the other processes waited for ever and nothing was printed.
+- Several processes: a run ends with an error if the processes find different input files (parameters,
+  configuration, random numbers, rational approximations, test vectors) or have different `RUTTICE_*`
+  variables. Before, it went on and could report a wrong result as converged. Files are compared by
+  their length and by their first, middle and last 64 KiB.
+- Several GPUs: MPI itself tells a process its number on the node, which chooses its GPU. Before, a
+  launcher that sets none of the variables Ruttice knew put every process of a node on GPU 0. The log
+  warns if processes share a GPU.
+- Several GPUs: the processes build the coarse operator with batches of one size. Before, each took
+  its own from the memory of its GPU, so GPUs with different memory could disagree on the exchanges.
+- The log warns if a launcher started several processes and each of them runs alone, which happens
+  with the launcher of another MPI library.
+- A process no longer holds a whole configuration file in memory. It reads its own layers of the
+  binary format of Bridge++ and of the NERSC format, and the text format a line at a time. Long
+  reductions gather in parts, so their buffer no longer grows with the length.
+- Several GPUs: each GPU keeps only the rows of the dense inverse of the last multigrid level that
+  belong to its sites. Before, each kept and applied the whole matrix. The setup holds one whole
+  matrix at a time (three before). If that does not fit, the error says to add a level.
+- `bridge_cuda` has `bridge_cuda_dense_inverse_rows`, `bridge_cuda_dense_abs_inverse_rows` and
+  `bridge_cuda_dense_apply_rows_*` for some rows of a dense matrix.
+- With several processes only process 0 writes the file of the eigenvalues.
+- Propagator files with `backend : cuda_bridge` do the stout smearing on the GPU on several processes
+  too, as HMC did. Before, they did it on the CPU. The links agree to rounding.
 - The `simd` backend computes `axpy` and `aypx` in registers when built with `target-cpu=native`. The
   results are the same bit for bit. On 16⁴ with 2 threads, an iteration of CG for Wilson fermions
   with 4 lanes takes 17.8 ms (29.0 ms before), and one of BiCGStab 22.7 ms (45.5 ms).

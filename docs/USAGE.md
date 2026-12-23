@@ -225,6 +225,10 @@ Every `RUTTICE_*` variable is checked when read: a value it cannot take (`RUTTIC
 `RUTTICE_POOL_SPIN=4k`, `RUTTICE_EXCHANGE=gpu`, a `RUTTICE_DEVICE` the process does not see) stops
 the run with a message naming the variable and what it takes. An empty value is unset.
 
+On several processes every process needs the same parameter file and the same `RUTTICE_*` variables,
+or the run stops with an error. Only `RUTTICE_DEVICE`, `RUTTICE_MEMDIAG` and the variables for tuning
+may differ. Open MPI passes a variable on to other nodes with `mpirun -x NAME`.
+
 ### GPU
 
 With `backend : cuda_bridge` the solve runs on an NVIDIA GPU, with the CUDA kernels extracted
@@ -361,8 +365,8 @@ Wilson and clover multigrid. Not on the device yet: the flow, boundary phases ot
 and 0.
 
 **Several GPUs.** `ruttice-mpi` (features `mpi` and `cuda-bridge`) runs every fermion on
-several processes, one GPU each (the rank within its node modulo the GPUs it sees, or
-`RUTTICE_DEVICE`), the lattice cut by `Main.grid_size` into local lattices of even extents:
+several processes, one GPU each (its number on the node, from MPI, modulo the GPUs it sees, or
+`RUTTICE_DEVICE`; the log warns if processes share a GPU), the lattice cut by `Main.grid_size` into local lattices of even extents:
 the propagator solves without the multigrid (CGNE, mixed CGNE, Chebyshev), the eigensolvers and
 pseudospectra, stout smearing, and HMC with the Standard and Ratio actions without the multigrid
 (smeared or not, Neff's α, Lexical or Even_odd, CG or mixed CG), and the multigrid of both

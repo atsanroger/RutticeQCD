@@ -319,9 +319,8 @@ pub(crate) fn load_links_on_device(
     file: &Path,
     out: &mut dyn Write,
 ) -> Result<Field<f64, Gauge>, Box<dyn std::error::Error>> {
-    // On several processes on the CPU, which exchanges the links the staples need.
     let g = match smearing.map(|g| g.to_config()) {
-        Some(g @ GaugeSmearingConfig::Stout { .. }) if lat.comm.size() == 1 => g,
+        Some(g @ GaugeSmearingConfig::Stout { .. }) => g,
         _ => return Ok(load_links(lat, gauge, smearing, file, out)?),
     };
     let u = read_links(lat, gauge, file)?;
@@ -479,6 +478,12 @@ pub(crate) fn run_file_on(
         ));
     }
     let p = params::Params::load(path)?;
+    if let Some(file) = &p.multigrid_file {
+        same_input(
+            &path.parent().map_or(file.clone(), |d| d.join(file)),
+            comm.as_ref(),
+        )?;
+    }
     set_threads(p.main.cpu_thread)?;
     if banner {
         log::banner(stdout, comm.as_ref(), p.main.backend).map_err(io_error)?;
@@ -592,6 +597,36 @@ quark propagators it describes (Wilson, clover or domain-wall fermions), printin
 two-point functions; with an Eigensolver section, the eigenvalues of the fermion operator; or
 an HMC file, and generates gauge configurations. See examples/.";
 
+/// How long a process whose run failed waits for the others to end too, before it stops them.
+const WAIT_FOR_THE_OTHERS: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// An error on every process unless all of them have the same parameter file and the same
+/// `RUTTICE_*` variables. With different ones they would compute different things together, or
+/// wait for each other for ever.
+fn same_on_every_process(file: &Path, comm: &dyn Comm) -> Result<(), CliError> {
+    if comm.size() == 1 {
+        return Ok(());
+    }
+    same_input(file, comm)?;
+    // A checksum of 48 bits, which a real holds exactly.
+    let variables = crate::numerics::fnv1a(crate::env::of_the_run().as_bytes()) >> 16;
+    let mut of_rank = vec![0.0; comm.size()];
+    of_rank[comm.rank()] = variables as f64;
+    comm.sum(&mut of_rank);
+    match of_rank.iter().position(|v| *v != of_rank[0]) {
+        Some(rank) => invalid(format!(
+            "the RUTTICE_* variables of process {rank} differ from those of process 0; the \
+             launcher must pass them on (mpirun -x NAME of Open MPI)"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// An input file `path` next to the parameter file, the same on every process of `comm`.
+fn same_input(path: &Path, comm: &dyn Comm) -> Result<(), CliError> {
+    crate::io::same_on_every_process(path, comm).map_err(|e| CliError::Invalid(e.to_string()))
+}
+
 /// The whole program: interpret the command line (without the program name), run, and
 /// return the exit code: 0; 1 for a run that failed; 2 where a solve did not reach its tolerance,
 /// after the rest of the run. Every process of `comm` makes this call, with one result; only
@@ -637,11 +672,34 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
     let several = comm.size() > 1;
     let rank = comm.rank();
     crate::notice::open(root);
+    if let (false, Some(n)) = (several, crate::env::launched_processes()) {
+        crate::notice::warn(format!(
+            "the launcher started {n} processes, but each of them runs alone and writes the same \
+             files: start ruttice-mpi with the launcher of the MPI library it was built with"
+        ));
+    }
     let stdout = &mut log::Log::new(stdout);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_file_on(Path::new(file), stdout, comm, true)
+        same_on_every_process(Path::new(file), comm.as_ref())?;
+        run_file_on(Path::new(file), stdout, comm.clone(), true)
     }));
+    let mut failed_first = 0;
+    if let (true, Ok(outcome)) = (several, &result) {
+        // An error met by this process alone leaves the others waiting for it.
+        if !comm.all_done(outcome.as_ref().err().map(|_| WAIT_FOR_THE_OTHERS)) {
+            if let Err(e) = outcome {
+                eprintln!("ruttice: process {rank}: {e}");
+            }
+            // `mpi::run` takes the other processes down.
+            std::panic::resume_unwind(Box::new("the other processes were still running"));
+        }
+        let mut failed = vec![0.0; comm.size()];
+        failed[rank] = f64::from(u8::from(outcome.is_err()));
+        comm.sum(&mut failed);
+        failed_first = failed.iter().position(|f| *f > 0.0).unwrap_or(0);
+    }
     let message = match &result {
+        Ok(Ok(_)) if failed_first > 0 => Err(format!("process {failed_first} failed")),
         Ok(Ok(outcome)) => Ok(outcome),
         Ok(Err(e)) => Err(e.to_string()),
         Err(payload) => Err(match out_of_device_memory(&**payload) {
@@ -657,6 +715,9 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
             false => eprintln!("ruttice: {message}"),
         },
         (Err(message), Ok(_)) if root => eprintln!("ruttice: {message}"),
+        (Err(message), Ok(_)) if rank == failed_first => {
+            eprintln!("ruttice: process {rank}: {message}")
+        }
         _ => {}
     }
     if root {
