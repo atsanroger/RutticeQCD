@@ -39,6 +39,8 @@ pub struct HmcConfig {
     pub process_grid: Option<[usize; NDim]>,
     /// Threads of each process; without it `RAYON_NUM_THREADS`, or every core.
     pub(crate) cpu_thread: Option<usize>,
+    /// Whose formulas count the Flop of the report (`Main.flop_scheme`).
+    pub(crate) flop_scheme: crate::meter::FlopScheme,
     /// How the operators of the device keep the links (`HMC.su3_recon`).
     pub(crate) su3_recon: crate::fermion::Su3Recon,
     pub start: StartConfig,

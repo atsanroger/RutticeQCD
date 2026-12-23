@@ -446,6 +446,7 @@ pub(crate) fn run_file_on(
     if hmc::is_hmc_file(path)? {
         let config = hmc::HmcConfig::load(path)?;
         set_threads(config.cpu_thread)?;
+        crate::meter::set_flop_scheme(config.flop_scheme);
         set_su3_recon(config.su3_recon, config.device, "HMC.su3_recon")?;
         if banner {
             let backend = match config.device {
@@ -465,6 +466,7 @@ pub(crate) fn run_file_on(
     if params::EigenParams::is_eigen_file(path)? {
         let p = params::EigenParams::load(path)?;
         set_threads(p.main.cpu_thread)?;
+        crate::meter::set_flop_scheme(p.main.flop_scheme);
         let device = p.main.backend == params::Backend::CudaBridge;
         set_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
         if banner {
@@ -489,6 +491,7 @@ pub(crate) fn run_file_on(
         )?;
     }
     set_threads(p.main.cpu_thread)?;
+    crate::meter::set_flop_scheme(p.main.flop_scheme);
     let device = p.main.backend == params::Backend::CudaBridge;
     set_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
     if banner {

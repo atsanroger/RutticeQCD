@@ -255,19 +255,20 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
             };
         // The fifth dimension in the sweep, which counts the hops and the fields: B† on the result
         // (`apply_factor` counts B), C⁻¹, Q and the subtraction, `from` read as well.
+        let scheme = crate::meter::flop_scheme();
         let mut per_spinor = 0.0;
         if adjoint {
-            per_spinor += super::site::flops::factor(ls, fifth.y != 0.0, false);
+            per_spinor += scheme.factor_b(ls);
         }
         if then.site_inv {
-            per_spinor += super::site::flops::SITE_INV;
+            per_spinor += scheme.inverse_c(ls);
         }
         if alpha_out != 1.0 {
-            per_spinor += super::site::flops::q(ls);
+            per_spinor += scheme.neff_q(ls);
         }
         let read_from = then.from.is_some();
         if read_from {
-            per_spinor += NColorSpinorReals as f64;
+            per_spinor += scheme.subtract();
         }
         super::site::count_fifth::<T>(
             out.num_sites(),

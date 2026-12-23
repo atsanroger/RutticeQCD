@@ -154,27 +154,66 @@ impl FifthMatrix {
     }
 }
 
+/// A matrix of the fifth dimension on the device and the factors it is made of, which count its
+/// flops (`meter::FlopScheme`): the kernel multiplies by one dense matrix whatever they are.
+struct FifthProduct<T> {
+    matrix: DeviceBuffer<T>,
+    factors: &'static [Factor],
+}
+
+/// A factor of a `FifthProduct` or its adjoint, `B = b − c Y` and `C = d₊ + d₋ Y`.
+#[derive(Clone, Copy)]
+enum Factor {
+    B,
+    C,
+    /// C⁻¹, and B⁻¹, which has the same form.
+    Inverse,
+    /// Neff's Q or Q⁻¹.
+    Q,
+}
+
+impl<T: DeviceReal> FifthProduct<T> {
+    fn new(matrix: &FifthMatrix, factors: &'static [Factor]) -> Result<Self, CudaError> {
+        Ok(Self {
+            matrix: matrix.on_device()?,
+            factors,
+        })
+    }
+
+    /// Flops per spinor.
+    fn flops(&self, ls: usize) -> f64 {
+        let scheme = crate::meter::flop_scheme();
+        let of = |factor: &Factor| match factor {
+            Factor::B => scheme.factor_b(ls),
+            Factor::C => scheme.factor_c(ls),
+            Factor::Inverse => scheme.inverse_c(ls),
+            Factor::Q => scheme.neff_q(ls),
+        };
+        self.factors.iter().map(of).sum()
+    }
+}
+
 /// The matrices of an operator with Neff's α, on the device. `[_; 2]`: the operator and its
 /// adjoint (`Dagger::No`, `Dagger::Yes`).
 struct Matrices<T> {
     /// The part within a site, `C Q`.
-    diag: [DeviceBuffer<T>; 2],
+    diag: [FifthProduct<T>; 2],
     /// Its inverse.
-    inv: [DeviceBuffer<T>; 2],
+    inv: [FifthProduct<T>; 2],
     /// `B Q`, what the hops act on. Without α the hop kernel makes `B ψ` as it reads.
-    pre: Option<DeviceBuffer<T>>,
+    pre: Option<FifthProduct<T>>,
     /// `B Q (C Q)⁻¹ = B C⁻¹`: the inverse within a site followed by what the next hops act on,
     /// for two hops of `D^(α)` in a row (`inverse_hops_twice`), with or without α.
-    pre_inv: DeviceBuffer<T>,
+    pre_inv: FifthProduct<T>,
     /// `(B Q)†`, what follows the adjoint hops.
-    post: DeviceBuffer<T>,
+    post: FifthProduct<T>,
     /// `(C Q)†⁻¹ (B Q)†`: the adjoint hop followed by the inverse within the site.
-    inv_post: DeviceBuffer<T>,
+    inv_post: FifthProduct<T>,
     /// Q and Q⁻¹.
-    q: [DeviceBuffer<T>; 2],
+    q: [FifthProduct<T>; 2],
     /// The unit matrix: hops with nothing after them through the kernel of `hops_then` (two
     /// blocks an SM, the field subtracted from read early) rather than the plain hop kernel.
-    unit: DeviceBuffer<T>,
+    unit: FifthProduct<T>,
 }
 
 impl<T: DeviceReal> Matrices<T> {
@@ -187,19 +226,40 @@ impl<T: DeviceReal> Matrices<T> {
         let diag = FifthMatrix::linear(ls, 1.0 + b * height, 1.0 - c * height, mass).times(&q);
         let pre = FifthMatrix::linear(ls, b, -c, mass).times(&q);
         let (inv, post) = (diag.inverse(), pre.adjoint());
+        // Q only where α is not 1.
+        let with_q = alpha != 1.0;
+        let or = |with: &'static [Factor], without: &'static [Factor]| match with_q {
+            true => with,
+            false => without,
+        };
+        let of_diag = or(&[Factor::C, Factor::Q], &[Factor::C]);
+        let of_inv = or(&[Factor::Inverse, Factor::Q], &[Factor::Inverse]);
+        let of_pre = or(&[Factor::B, Factor::Q], &[Factor::B]);
+        let of_q = or(&[Factor::Q], &[]);
+        // Q cancels in these two.
+        let of_both: &[Factor] = &[Factor::B, Factor::Inverse];
+        let unit = FifthMatrix::linear(ls, 1.0, 0.0, mass);
         Ok(Self {
-            diag: [diag.on_device()?, diag.adjoint().on_device()?],
-            inv: [inv.on_device()?, inv.adjoint().on_device()?],
-            pre: if alpha == 1.0 {
-                None
-            } else {
-                Some(pre.on_device()?)
+            diag: [
+                FifthProduct::new(&diag, of_diag)?,
+                FifthProduct::new(&diag.adjoint(), of_diag)?,
+            ],
+            inv: [
+                FifthProduct::new(&inv, of_inv)?,
+                FifthProduct::new(&inv.adjoint(), of_inv)?,
+            ],
+            pre: match with_q {
+                true => Some(FifthProduct::new(&pre, of_pre)?),
+                false => None,
             },
-            pre_inv: pre.times(&inv).on_device()?,
-            inv_post: inv.adjoint().times(&post).on_device()?,
-            post: post.on_device()?,
-            q: [q.on_device()?, q.inverse().on_device()?],
-            unit: FifthMatrix::linear(ls, 1.0, 0.0, mass).on_device()?,
+            pre_inv: FifthProduct::new(&pre.times(&inv), of_both)?,
+            inv_post: FifthProduct::new(&inv.adjoint().times(&post), of_both)?,
+            post: FifthProduct::new(&post, of_pre)?,
+            q: [
+                FifthProduct::new(&q, of_q)?,
+                FifthProduct::new(&q.inverse(), of_q)?,
+            ],
+            unit: FifthProduct::new(&unit, &[])?,
         })
     }
 }
@@ -348,7 +408,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         &self,
         out: &mut DeviceSpinor<T>,
         inp: &DeviceSpinor<T>,
-        matrix: &DeviceBuffer<T>,
+        matrix: &FifthProduct<T>,
         from: Option<&DeviceSpinor<T>>,
     ) {
         assert!(out.same_shape(inp) && inp.ls == self.params.ls);
@@ -360,10 +420,12 @@ impl<T: DeviceReal> CudaMdwf<T> {
             }
             None => std::ptr::null(),
         };
-        // An Ls × Ls matrix on the 12 complex numbers of every spinor of the fifth dimension.
-        let ls = inp.ls as f64;
-        let spinors = if from.is_null() { 2.0 } else { 3.0 };
-        count_fine::<T>(inp.sites(), inp.ls * inp.vectors, 96.0 * ls, spinors, 0.0);
+        let (mut flops, mut spinors) = (matrix.flops(inp.ls), 2.0);
+        if !from.is_null() {
+            flops += crate::meter::flop_scheme().subtract();
+            spinors += 1.0;
+        }
+        count_fine::<T>(inp.sites(), inp.ls * inp.vectors, flops, spinors, 0.0);
         let sites = (inp.vectors * padded(inp.sites())) as i32;
         if self.tf32 {
             // SAFETY: as below; `tf32` is set on an operator in single precision only, so the
@@ -373,7 +435,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                     out.data.ptr.cast(),
                     inp.data.ptr.cast(),
                     from.cast(),
-                    matrix.ptr.cast_const().cast(),
+                    matrix.matrix.ptr.cast_const().cast(),
                     sites,
                     inp.ls as i32,
                     STREAM,
@@ -389,7 +451,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                 out.data.ptr,
                 inp.data.ptr,
                 from,
-                matrix.ptr,
+                matrix.matrix.ptr,
                 sites,
                 inp.ls as i32,
             );
@@ -402,17 +464,22 @@ impl<T: DeviceReal> CudaMdwf<T> {
         self.gemm(out, inp, &self.matrices.q[usize::from(inverse)], None);
     }
 
-    /// `out = [from −] H (b − c Y) inp`, or with `H†`, for the given b and c: on the whole
+    /// `out = [from −] H (b − c Y) inp`, or with `H†`, for `factor` = (b, c) or none: on the whole
     /// lattice, or `out` on the sites of parity `to` and `inp` on the others.
     fn hops(
         &self,
         out: &mut DeviceSpinor<T>,
         inp: &DeviceSpinor<T>,
         from: Option<&DeviceSpinor<T>>,
-        (b, c): (f64, f64),
+        factor: Option<(f64, f64)>,
         dagger: bool,
         to: Option<Parity>,
     ) {
+        if factor.is_some() {
+            let flops = crate::meter::flop_scheme().factor_b(inp.ls);
+            count_fine::<T>(inp.sites(), inp.ls * inp.vectors, flops, 0.0, 0.0);
+        }
+        let (b, c) = factor.unwrap_or((1.0, 0.0));
         let fifth = FifthInHops {
             mass: self.params.mass,
             b,
@@ -441,10 +508,10 @@ impl<T: DeviceReal> CudaMdwf<T> {
         out: &mut DeviceSpinor<T>,
         inp: &DeviceSpinor<T>,
         from: Option<&DeviceSpinor<T>>,
-        (b, c): (f64, f64),
+        factor: Option<(f64, f64)>,
         dagger: bool,
         to: Parity,
-        matrix: &DeviceBuffer<T>,
+        matrix: &FifthProduct<T>,
     ) {
         let ls = self.params.ls;
         assert!(inp.is(out, ls, Some(to.flip())) && out.ls == ls);
@@ -457,9 +524,24 @@ impl<T: DeviceReal> CudaMdwf<T> {
             }
             None => std::ptr::null(),
         };
+        let (b, c) = factor.unwrap_or((1.0, 0.0));
+        // B where the hops make it as they read, then the matrix.
+        let count_product = |inp: &DeviceSpinor<T>| {
+            let scheme = crate::meter::flop_scheme();
+            let before = factor.map_or(0.0, |_| scheme.factor_b(ls));
+            let flops = before + matrix.flops(ls);
+            count_hops(
+                &self.geometry,
+                inp,
+                from.is_some(),
+                scheme.subtract(),
+                flops,
+                0.0,
+            );
+        };
         if let Some(exchange) = self.exchange.as_deref() {
             if T::hop_gemm_fits(ls) {
-                count_hops(&self.geometry, inp, from.is_some(), 96.0 * ls as f64, 0.0);
+                count_product(inp);
                 let gauge = self.gauge.links.ptr.cast_const();
                 let fifth = FifthInHops {
                     mass: self.params.mass,
@@ -483,7 +565,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                                 inp.data.ptr,
                                 gauge,
                                 from_ptr,
-                                matrix.ptr,
+                                matrix.matrix.ptr,
                                 &self.geometry,
                                 fifth,
                                 i32::from(dagger),
@@ -496,13 +578,13 @@ impl<T: DeviceReal> CudaMdwf<T> {
                     },
                 );
             } else {
-                self.hops(scratch, inp, None, (b, c), dagger, Some(to));
+                self.hops(scratch, inp, None, factor, dagger, Some(to));
                 self.gemm(out, scratch, matrix, from);
             }
             return;
         }
         if !T::hop_gemm_fits(ls) {
-            self.hops(scratch, inp, None, (b, c), dagger, Some(to));
+            self.hops(scratch, inp, None, factor, dagger, Some(to));
             self.gemm(out, scratch, matrix, from);
             return;
         }
@@ -515,7 +597,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                 inp.data.ptr,
                 self.gauge.links.ptr,
                 from_ptr,
-                matrix.ptr,
+                matrix.matrix.ptr,
                 &self.geometry,
                 self.params.mass,
                 b,
@@ -525,7 +607,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                 inp.vectors as i32,
             )
         }
-        count_hops(&self.geometry, inp, from.is_some(), 96.0 * ls as f64, 0.0);
+        count_product(inp);
     }
 
     /// `out = [from −] H B Q inp`: the hops of the operator onto `to` (the whole lattice for
@@ -539,11 +621,18 @@ impl<T: DeviceReal> CudaMdwf<T> {
         to: Option<Parity>,
     ) {
         match &self.matrices.pre {
-            None => self.hops(out, inp, from, (self.params.b, self.params.c), false, to),
+            None => self.hops(
+                out,
+                inp,
+                from,
+                Some((self.params.b, self.params.c)),
+                false,
+                to,
+            ),
             Some(pre) => {
                 let t = scratch(t, inp);
                 self.gemm(t, inp, pre, None);
-                self.hops(out, t, from, (1.0, 0.0), false, to);
+                self.hops(out, t, from, None, false, to);
             }
         }
     }
@@ -580,7 +669,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         }
         from.copy_from(b);
         from.scale(&vec![1.0 - c * (4.0 - m5); from.vectors]);
-        self.hops(out, b, Some(from), (c, 0.0), false, None);
+        self.hops(out, b, Some(from), Some((c, 0.0)), false, None);
     }
 
     /// `out = P− ψ_minus + P+ ψ_plus`, a field of one spinor per site.
@@ -680,7 +769,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
                 site.plus[s_5th * ls + s_5th] += 4.0 - m5;
                 site.minus[s_5th * ls + s_5th] += 4.0 - m5;
             }
-            let site = site.on_device::<T>()?;
+            let site = FifthProduct::new(&site, &[Factor::C, Factor::Inverse])?;
             return super::coarse_op::coarse_blocks(
                 basis,
                 (&*self.gauge, &self.geometry, self.exchange.as_deref()),
@@ -717,8 +806,8 @@ impl<T: DeviceReal> CudaMdwf<T> {
             c5: self.params.c,
         };
         let gauge = self.gauge.links.ptr.cast_const();
-        // Bridge++'s count of the operator; eight neighbors, the spinor itself and the result.
-        let flops = (464 * NColor + 240) as f64;
+        // Eight neighbors, the spinor itself and the result.
+        let flops = super::HOP_FLOPS + crate::meter::flop_scheme().beyond_hops(ls);
         count_fine::<T>(
             inp.sites(),
             ls * inp.vectors,
@@ -794,7 +883,7 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaMdwf<T> {
             // ((B Q)†) H†
             Dagger::Yes => {
                 let h = scratch(h, out);
-                self.hops_then(h, out, inp, None, (1.0, 0.0), true, to, &self.matrices.post);
+                self.hops_then(h, out, inp, None, None, true, to, &self.matrices.post);
             }
         }
     }
@@ -851,13 +940,13 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaMdwf<T> {
                 };
                 match &self.matrices.pre {
                     None => {
-                        let bc = (self.params.b, self.params.c);
+                        let bc = Some((self.params.b, self.params.c));
                         self.hops_then(scratch, out, inp, then.from, bc, false, to, m);
                     }
                     Some(pre) => {
                         let t = super::wilson::scratch(t, inp);
                         self.gemm(t, inp, pre, None);
-                        self.hops_then(scratch, out, t, then.from, (1.0, 0.0), false, to, m);
+                        self.hops_then(scratch, out, t, then.from, None, false, to, m);
                     }
                 }
             }
@@ -867,7 +956,7 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaMdwf<T> {
                 } else {
                     &self.matrices.post
                 };
-                self.hops_then(scratch, out, inp, then.from, (1.0, 0.0), true, to, m);
+                self.hops_then(scratch, out, inp, then.from, None, true, to, m);
             }
         }
     }
@@ -900,16 +989,16 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaMdwf<T> {
                 let [_, t] = work;
                 let t = super::wilson::scratch(t, inp);
                 self.gemm(t, inp, pre, None);
-                self.hops_then(o1, o2, t, None, (1.0, 0.0), false, odd, pre_inv);
+                self.hops_then(o1, o2, t, None, None, false, odd, pre_inv);
             }
             None => {
-                let bc = (self.params.b, self.params.c);
+                let bc = Some((self.params.b, self.params.c));
                 self.hops_then(o1, o2, inp, None, bc, false, odd, pre_inv);
             }
         }
         e.parity = Some(even);
         let inv = &self.matrices.inv[0];
-        self.hops_then(e, out, o2, Some(inp), (1.0, 0.0), false, even, inv);
+        self.hops_then(e, out, o2, Some(inp), None, false, even, inv);
     }
 }
 
@@ -956,12 +1045,13 @@ impl<T: DeviceReal> FermionOp<DeviceSpinor<T>> for CudaMdwf<T> {
                 } = self.params;
                 let height = 4.0 - m5;
                 let h = scratch(h, inp);
-                self.hops(h, inp, None, (1.0, 0.0), true, None);
+                self.hops(h, inp, None, None, true, None);
                 // The plain D† inp = (d+ + d− Y†) inp + (b − c Y†) h.
                 let plain = |dst: &mut DeviceSpinor<T>| {
                     assert!(dst.same_shape(inp));
                     dst.parity = None;
-                    count_fine::<T>(inp.sites(), ls * inp.vectors, 120.0, 3.0, 0.0);
+                    let flops = crate::meter::flop_scheme().beyond_hops(ls);
+                    count_fine::<T>(inp.sites(), ls * inp.vectors, flops, 3.0, 0.0);
                     // SAFETY: buffers of the same shape, the output none of the inputs.
                     unsafe {
                         T::mdwf_fifth(
@@ -1011,7 +1101,10 @@ impl<T: DeviceReal> NeffQ<DeviceSpinor<T>> for CudaMdwf<T> {
         [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
     }
     fn mult_b_inverse(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
-        let m = must(self.dsym_b().inverse().on_device::<T>());
+        let m = must(FifthProduct::new(
+            &self.dsym_b().inverse(),
+            &[Factor::Inverse],
+        ));
         self.gemm(out, inp, &m, None);
     }
 }
@@ -1026,7 +1119,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
     }
     /// `out = B inp`, on the whole lattice or one parity.
     pub(crate) fn dsym_lift(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
-        let m = must(self.dsym_b().on_device::<T>());
+        let m = must(FifthProduct::new(&self.dsym_b(), &[Factor::B]));
         self.gemm(out, inp, &m, None);
     }
     /// For the ghost diagnostic: `x ← A x` on the whole lattice for the operator A that the
@@ -1047,7 +1140,10 @@ impl<T: DeviceReal> CudaMdwf<T> {
     pub(crate) fn mult_coarsened_dagger_in_place(&self, x: &mut DeviceSpinor<T>, split: bool) {
         let mut u = x.zeros_like();
         super::wilson::gamma5(&mut u, x, true);
-        let binv = must(self.dsym_b().inverse().on_device::<T>());
+        let binv = must(FifthProduct::new(
+            &self.dsym_b().inverse(),
+            &[Factor::Inverse],
+        ));
         self.gemm(x, &u, &binv, None);
         self.mult_plain(&mut u, x);
         if split {
@@ -1097,7 +1193,8 @@ impl CudaMdwf<f64> {
             );
         }
         // w = (b − c Y) Q η: the fifth dimension, as `one_pass` counts it (`mdwf_fifth`).
-        count_fine::<f64>(eta.sites(), ls, 120.0, 3.0, 0.0);
+        let flops = crate::meter::flop_scheme().factor_b(ls);
+        count_fine::<f64>(eta.sites(), ls, flops, 3.0, 0.0);
         let (mut g5w, mut g5zeta) = (eta.zeros_like(), eta.zeros_like());
         // Inside the force's one formula (`hmc::count::hop_force`), as on the CPU.
         crate::meter::uncounted(|| {

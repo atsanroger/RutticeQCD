@@ -43,7 +43,7 @@ The sections of a file that solves for propagators:
 
 | Section | What it holds |
 |---|---|
-| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (propagator runs: how much of the solves is printed, see [below](#the-residuals-of-every-step)) |
+| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (propagator runs: how much of the solves is printed, see [below](#the-residuals-of-every-step)); `flop_scheme` (`bridge` or `quda`), whose formulas count the Flop of the report |
 | `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`); `su3_recon` (`auto`, `12` or `18`), how the GPU keeps the links |
 | `GaugeFixing` | optional: `gauge_fixing_type : Coulomb` and its parameters (Bridge++'s keys; `iteration_to_reset` a multiple of `interval_of_measurement`, since a reset uses the violation measured at that sweep) |
 | `GaugeSmearing` | optional: `smear_type` (`Stout`, `APE`), `rho_uniform`, `number_of_smearing`, `spatial_only`; APE also `convergence_criterion` (1e-15) and `maximum_number_of_iteration` (100) of its projection to SU(3), refused with stout |
@@ -339,8 +339,12 @@ links alone (`Gauge`: plaquettes, the gauge actions and forces, smearing and its
 algebra of links and momenta in HMC, the clover blocks) and the fermion forces (`Force`), each in
 single or double precision. The block `[Performance]` at the end of the log gives it, and HMC adds
 a line `Work` to each trajectory. The file of `Output` for Wilson and clover has it on a `# perf`
-line per quark, after its `# solve` lines, with the kinds in lower case. The flops of the operators are
-Bridge++'s counts, the rest the arithmetic of the code (a product of two 3 × 3 complex matrices
+line per quark, after its `# solve` lines, with the kinds in lower case. The hops of the operators
+count as in Bridge++, 1320 a spinor. `Main.flop_scheme` picks the formulas of the fifth dimension
+of domain-wall fermions, `bridge` (the default, `flop_count` of Bridge++ 2.1.3, C⁻¹ by its
+substitution) or `quda` (C⁻¹ as a dense Ls × Ls matrix). The kernels do the same work under both,
+and only the Flop, GFlop/s and Flop/byte of the report change. The block `[Performance]` names the
+scheme. The rest is the arithmetic of the code (a product of two 3 × 3 complex matrices
 198, a sum 18, as QUDA); the bytes are a model (QUDA's: every value a kernel reads from memory,
 no caches), so the intensity is an estimate to place a run on a roofline before measuring it with
 Nsight Compute. On several processes the log has the sum over them, the file of `Output` the
@@ -350,8 +354,8 @@ Every kernel and every operation of the CPU counts itself. The same file reports
 every kind on the CPU and on the device for Wilson and clover fermions (to the iterations the
 solvers take, which may differ by a few), where both do the same arithmetic; but for:
 
-- domain-wall fermions: the device applies the fifth dimension as dense Ls × Ls products (96 Ls
-  Flop a spinor), the CPU by its structure (the hop Y and the substitution for C⁻¹);
+- domain-wall fermions: the even-odd solves count the same Flop on both, and the operator on the
+  whole lattice counts its parts on the CPU;
 - ln det T of even-odd clover HMC, which the CPU recomputes from twelve columns of T (counted
   under `Gauge`) and the device takes from the blocks it made;
 - the setup of the Wilson and clover multigrid, whose coarse operator the two make in other ways;

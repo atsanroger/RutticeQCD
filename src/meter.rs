@@ -13,6 +13,7 @@
 //! and after a piece of a run gives what it did.
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What kind of work a count is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,105 @@ pub enum Work {
     Gauge = 4,
     /// The fermion forces: the derivatives of fermion actions by the links.
     Force = 5,
+}
+
+/// Whose formulas count the Flop of the fifth dimension (`Main.flop_scheme`). The same work counts
+/// the same whatever a kernel does to get it, so GFlop/s of two programs compare their speed. The
+/// hops count 1320 a spinor in both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FlopScheme {
+    /// Bridge++ 2.1.3, `AFopr_Domainwall_5din_eo::flop_count` in the Dirac representation: C⁻¹ by
+    /// its substitution.
+    #[default]
+    Bridge,
+    /// QUDA, `Dslash5::flops`: C⁻¹ as a dense Ls × Ls matrix.
+    Quda,
+}
+
+static QUDA: AtomicBool = AtomicBool::new(false);
+
+/// Tells every thread of this process whose formulas to count by.
+pub fn set_flop_scheme(scheme: FlopScheme) {
+    QUDA.store(scheme == FlopScheme::Quda, Ordering::Relaxed);
+}
+
+pub fn flop_scheme() -> FlopScheme {
+    match QUDA.load(Ordering::Relaxed) {
+        true => FlopScheme::Quda,
+        false => FlopScheme::Bridge,
+    }
+}
+
+impl std::fmt::Display for FlopScheme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            FlopScheme::Bridge => "Bridge++",
+            FlopScheme::Quda => "QUDA",
+        })
+    }
+}
+
+/// Flops per spinor of the fifth dimension of the Möbius operator. The names are those of
+/// `fermion::mdwf`: B = b − c Y, C = d₊ + d₋ Y.
+impl FlopScheme {
+    /// B or its adjoint: 14 flops a real component in Bridge++ (`flop_pre`), `DSLASH5_MOBIUS_PRE`
+    /// in QUDA, whose two walls take 10 in place of 8.
+    pub(crate) fn factor_b(self, ls: usize) -> f64 {
+        match self {
+            FlopScheme::Bridge => 168.0,
+            FlopScheme::Quda => Self::quda_hop(ls) + 168.0,
+        }
+    }
+
+    /// C or its adjoint: as B in Bridge++, `DSLASH5_MOBIUS` in QUDA.
+    pub(crate) fn factor_c(self, ls: usize) -> f64 {
+        match self {
+            FlopScheme::Bridge => 168.0,
+            FlopScheme::Quda => Self::quda_hop(ls) + 96.0,
+        }
+    }
+
+    /// C⁻¹ or its adjoint: 12 (22 Ls − 16) a site in Bridge++ (`flop_LU_inv`), (2 + 8 · 12) Ls a
+    /// spinor in QUDA (`M5_INV_MOBIUS`).
+    pub(crate) fn inverse_c(self, ls: usize) -> f64 {
+        let ls = ls as f64;
+        match self {
+            FlopScheme::Bridge => 12.0 * (22.0 * ls - 16.0) / ls,
+            FlopScheme::Quda => 98.0 * ls,
+        }
+    }
+
+    /// Neff's Q, which neither program has: a scaling (48) inside, twice that at the two walls.
+    pub(crate) fn neff_q(self, ls: usize) -> f64 {
+        48.0 * (ls as f64 + 2.0) / ls as f64
+    }
+
+    /// The result subtracted from another spinor: 24 in Bridge++, a multiplication and an addition
+    /// in QUDA.
+    pub(crate) fn subtract(self) -> f64 {
+        match self {
+            FlopScheme::Bridge => 24.0,
+            FlopScheme::Quda => 48.0,
+        }
+    }
+
+    /// What the whole operator D or D† has besides its hops: Bridge++'s 1632 less 1320, and B, C
+    /// and their sum in QUDA (`DiracMobius::M`).
+    // Only the device counts D and D† in one piece.
+    #[cfg_attr(not(feature = "cuda-bridge"), allow(dead_code))]
+    pub(crate) fn beyond_hops(self, ls: usize) -> f64 {
+        match self {
+            FlopScheme::Bridge => 312.0,
+            FlopScheme::Quda => self.factor_b(ls) + self.factor_c(ls) + 48.0,
+        }
+    }
+
+    /// Y of QUDA (`DSLASH5_DWF`): 8 flops a real component inside, 10 at the two walls.
+    fn quda_hop(ls: usize) -> f64 {
+        let ls = ls as f64;
+        12.0 * (8.0 * (ls - 2.0) + 10.0 * 2.0) / ls
+    }
 }
 
 const KINDS: usize = 6;
@@ -246,6 +346,18 @@ impl Counts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The whole sites of Bridge++ 2.1.3 and QUDA for Ls = 8 and 16, worked out by hand from their
+    /// sources.
+    #[test]
+    fn the_fifth_dimension_counts_as_in_bridge_and_quda() {
+        let (bridge, quda) = (FlopScheme::Bridge, FlopScheme::Quda);
+        let hop = |scheme: FlopScheme, ls| 1320.0 + scheme.factor_b(ls) + scheme.inverse_c(ls);
+        assert_eq!((hop(bridge, 8), hop(bridge, 16)), (1728.0, 1740.0));
+        assert_eq!((hop(quda, 8), hop(quda, 16)), (2374.0, 3155.0));
+        assert_eq!(1320.0 + bridge.beyond_hops(8), 1632.0);
+        assert_eq!(1320.0 + quda.beyond_hops(8), 1836.0);
+    }
 
     #[test]
     fn counts_add_up_by_kind_and_precision() {

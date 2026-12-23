@@ -2,12 +2,13 @@
 //! site-local part C and its exact inverse.
 
 use super::*;
+use crate::meter::flop_scheme;
 
 use crate::kernel::{project, sink_spinor, Cplx, HalfSpinor, Sign};
 
-/// The flops of the fifth-dimension arithmetic, as this code does it, per spinor (24 reals):
-/// `sub_scaled` is 2 a real, `add` 1. The device does the same matrices as dense Ls × Ls
-/// products (96 Ls a spinor), so the two count differently, each what it computes.
+/// The flops per spinor (24 reals) of the sums `combine` makes, as this code does them:
+/// `sub_scaled` is 2 a real, `add` 1. The factors of the even-odd operator count by
+/// `meter::FlopScheme`, on the CPU as on the device.
 pub(super) mod flops {
     const AXPY: f64 = 48.0;
     const ADD: f64 = 24.0;
@@ -16,27 +17,10 @@ pub(super) mod flops {
     /// (Y φ)_s: two projected neighbors added (`fifth_hop`).
     const Y: f64 = 2.0 * PROJECT + ADD;
 
-    /// Neff's Q on the spinors of a vector, a mean per spinor: a scaling inside, a scaling and
-    /// a γ5 term at the two walls (`neff_q`).
-    pub(in crate::fermion::mdwf) fn q(ls: usize) -> f64 {
-        let ls = ls as f64;
-        (AXPY * (ls - 2.0) + 2.0 * 2.0 * AXPY) / ls
-    }
-
-    /// The factor B = a + y Y, with Neff's Q on its three inputs when `with_q` (`Fifth::apply`).
-    pub(in crate::fermion::mdwf) fn factor(ls: usize, y: bool, with_q: bool) -> f64 {
-        term(y) + if with_q { 3.0 * q(ls) } else { 0.0 }
-    }
-
-    /// One term `a x + y Y x` of `combine`, or the factor B without Q.
+    /// One term `a x + y Y x` of `combine`.
     pub(in crate::fermion::mdwf) fn term(y: bool) -> f64 {
         AXPY + if y { Y + AXPY } else { 0.0 }
     }
-
-    /// C⁻¹ (`site_inv_in_place`), per spinor: the two projections 24, for each chirality a step of
-    /// the recursion 36 (at the first row the step for x_0) and the step for x 24, and the sum of
-    /// the two chiralities 48.
-    pub(in crate::fermion::mdwf) const SITE_INV: f64 = 24.0 + 2.0 * (36.0 + 24.0) + 48.0;
 }
 
 /// Counts fifth-dimension work (`meter`): `sites` sites with `spinors` spinors each, `flops` and
@@ -78,7 +62,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         } else {
             self.alpha
         };
-        count_fifth::<T>(out.num_sites(), out.copies(), flops::q(ls), 2.0);
+        count_fifth::<T>(out.num_sites(), out.copies(), flop_scheme().neff_q(ls), 2.0);
         let site_len = out.block_len();
         for_sites(out.slab_mut(0), site_len, |x, o| {
             for (v, o) in o.chunks_exact_mut(ls * sp).enumerate() {
@@ -136,13 +120,26 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         how: Combine,
         mass: f64,
     ) {
+        let per_spinor = terms.iter().map(|(_, _, y)| flops::term(*y != 0.0)).sum();
+        self.combine_as(out, terms, how, mass, per_spinor);
+    }
+
+    /// `combine`, counted as `per_spinor` flops: for the factors B and C, whose count
+    /// `meter::FlopScheme` gives.
+    fn combine_as<S: Sites>(
+        &self,
+        out: &mut Field<T, Spinor, S, L>,
+        terms: &[Term<'_, T, S, L>],
+        how: Combine,
+        mass: f64,
+        per_spinor: f64,
+    ) {
         let Combine {
             y_dagger: dagger,
             then_gamma5: reflect,
         } = how;
         let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         let number = <L::Num as Number>::from_f64;
-        let per_spinor: f64 = terms.iter().map(|(_, _, y)| flops::term(*y != 0.0)).sum();
         count_fifth::<T>(
             out.num_sites(),
             out.copies(),
@@ -271,7 +268,10 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     ) {
         let (ls, sp) = (fifth.ls, NColorSpinorReals * L::LANES);
         assert!(inp.ls() == ls && out.same_shape(inp));
-        let per_spinor = flops::factor(ls, fifth.y != 0.0, fifth.neff_alpha != 1.0);
+        let mut per_spinor = flop_scheme().factor_b(ls);
+        if fifth.neff_alpha != 1.0 {
+            per_spinor += flop_scheme().neff_q(ls);
+        }
         count_fifth::<T>(out.num_sites(), out.copies(), per_spinor, 2.0);
         let site_len = out.block_len();
         for_sites(out.slab_mut(0), site_len, |x, o| {
@@ -395,26 +395,29 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     ) {
         assert!(inp.ls() == self.params.ls && out.same_shape(inp));
         let (d_plus, d_minus) = self.site_coefficients();
+        let count = flop_scheme().factor_c(self.params.ls);
         if !self.has_alpha() {
-            self.combine(
-                out,
-                &[(inp, d_plus, d_minus)],
-                Combine {
-                    y_dagger: dagger,
-                    then_gamma5: false,
-                },
-                mass,
-            );
+            let how = Combine {
+                y_dagger: dagger,
+                then_gamma5: false,
+            };
+            self.combine_as(out, &[(inp, d_plus, d_minus)], how, mass, count);
             return;
         }
         // C^(α) = C Q and (C Q)† = Q C†.
         let mut t = inp.zeros_like();
         if dagger {
-            self.combine(&mut t, &[(inp, d_plus, d_minus)], Combine::Y_DAGGER, mass);
+            self.combine_as(
+                &mut t,
+                &[(inp, d_plus, d_minus)],
+                Combine::Y_DAGGER,
+                mass,
+                count,
+            );
             self.mult_q(out, &t, false);
         } else {
             self.mult_q(&mut t, inp, false);
-            self.combine(out, &[(&t, d_plus, d_minus)], Combine::PLAIN, mass);
+            self.combine_as(out, &[(&t, d_plus, d_minus)], Combine::PLAIN, mass, count);
         }
     }
 
@@ -445,7 +448,10 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
         assert!(inp.ls() == self.params.ls && out.same_shape(inp));
         let (b5, mass) = ((self.params.b, -self.params.c), self.params.mass);
         match inverse {
-            false => self.combine(out, &[(inp, b5.0, b5.1)], Combine::PLAIN, mass),
+            false => {
+                let count = flop_scheme().factor_b(self.params.ls);
+                self.combine_as(out, &[(inp, b5.0, b5.1)], Combine::PLAIN, mass, count);
+            }
             true => self.site_inv_plain(out, inp, mass, false, (1.0, 1.0), b5),
         }
     }
@@ -463,10 +469,10 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     ) {
         let (ls, sp) = (self.params.ls, NColorSpinorReals * L::LANES);
         let constants = self.substitution_of(mass, coefficients);
-        let mut per_spinor = flops::SITE_INV;
+        let mut per_spinor = flop_scheme().inverse_c(ls);
         for alpha in [alpha_in, alpha_out] {
             if alpha != 1.0 {
-                per_spinor += flops::q(ls);
+                per_spinor += flop_scheme().neff_q(ls);
             }
         }
         count_fifth::<T>(out.num_sites(), out.copies(), per_spinor, 2.0);

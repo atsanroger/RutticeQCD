@@ -91,6 +91,10 @@ name = "mdwf_layout_bench"
 path = "examples/bench/mdwf_layout_bench.rs"
 
 [[example]]
+name = "roofline"
+path = "examples/bench/roofline.rs"
+
+[[example]]
 name = "smear_bench"
 path = "examples/bench/smear_bench.rs"
 

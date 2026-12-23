@@ -8,6 +8,11 @@
   before. The smeared links of HMC were kept whole and now follow the same rule, so the results of such
   runs change by rounding. `12` refuses links outside SU(3), and all processes make the same choice.
   The CPU keeps whole links and refuses `12`.
+- `Main.flop_scheme` (`bridge` or `quda`) picks the formulas that count the fifth dimension of
+  domain-wall fermions. The default is Bridge++'s. The device counted dense Ls × Ls products before,
+  so its Flop and GFlop/s are lower now for the same speed, and must not be compared with older logs.
+- The example `roofline` times the kernels of the domain-wall solvers and compares each with the
+  memory bandwidth it measures.
 - `bridge_cuda_hop_aggregate_faces*` no longer spills registers when compiled for sm_100 (up to
   616 bytes before). The results are the same bit for bit.
 - A link with a NaN no longer passes as a link in SU(3).

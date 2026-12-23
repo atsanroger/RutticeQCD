@@ -267,8 +267,9 @@ impl Performance<'_> {
         };
         writeln!(
             out,
-            "\n  {} Throughput ({who}; byte model = min kernel traffic)",
-            self.part
+            "\n  {} Throughput ({who}; Flop as {}; byte model = min kernel traffic)",
+            self.part,
+            crate::meter::flop_scheme()
         )?;
         let rate = |by: f64| {
             format!(

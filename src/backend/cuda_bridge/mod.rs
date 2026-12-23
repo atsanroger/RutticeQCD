@@ -757,16 +757,17 @@ fn hop_link_reals(geometry: &Geometry) -> f64 {
 }
 
 /// Counts the hops of `inp` (`hops`, the parts of the several processes): eight neighbors and
-/// the result a spinor, one more with `from`.
+/// the result a spinor, one more with `from`, whose subtraction is `subtract` flops.
 fn count_hops<T: DeviceReal>(
     geometry: &Geometry,
     inp: &DeviceSpinor<T>,
     from: bool,
+    subtract: f64,
     extra_flops: f64,
     extra_site_reals: f64,
 ) {
     let (flops, spinors) = if from {
-        (HOP_FLOPS + 48.0, 10.0)
+        (HOP_FLOPS + subtract, 10.0)
     } else {
         (HOP_FLOPS, 9.0)
     };
@@ -836,7 +837,19 @@ fn hops<T: DeviceReal>(
     } else {
         (0.0, 0.0)
     };
-    count_hops(geometry, inp, from.is_some(), site_flops, site_reals);
+    // The B of domain-wall fermions is counted by `CudaMdwf`, which knows when it is there.
+    let subtract = match ls {
+        1 => 48.0,
+        _ => crate::meter::flop_scheme().subtract(),
+    };
+    count_hops(
+        geometry,
+        inp,
+        from.is_some(),
+        subtract,
+        site_flops,
+        site_reals,
+    );
     let from = match from {
         Some(f) => {
             assert!(f.is(out, ls, to) && f.data.len == out.data.len);

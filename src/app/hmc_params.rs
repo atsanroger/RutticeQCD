@@ -747,6 +747,7 @@ impl HmcParams {
             lattice: self.main.lattice_size,
             process_grid: (grid != [1; NDim]).then_some(grid),
             cpu_thread: self.main.cpu_thread,
+            flop_scheme: self.main.flop_scheme,
             su3_recon: run.su3_recon,
             start,
             gauge_smearing: self.gauge_smearing.map(|g| g.to_config()),

@@ -79,6 +79,9 @@ pub struct MainBlock {
     /// Threads of each process; without it `RAYON_NUM_THREADS`, or every core.
     #[serde(default)]
     pub(crate) cpu_thread: Option<usize>,
+    /// Whose formulas count the Flop of the report: `bridge` or `quda`.
+    #[serde(default)]
+    pub(crate) flop_scheme: crate::meter::FlopScheme,
 }
 
 impl MainBlock {
