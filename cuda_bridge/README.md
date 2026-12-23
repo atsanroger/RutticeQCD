@@ -297,6 +297,9 @@ These give wrong numbers without an error:
 - **Neff's alpha.** `bridge_cuda_mdwf_dslash_*` is the operator with alpha = 1.
 - **Matrices of the fifth dimension.** `bridge_cuda_fifth_matrix_*` takes its two matrices by rows,
   `bridge_cuda_fifth_matrix_dense_*` its one matrix by columns.
+- **Large fields.** The kernels of the fermions index one vector with an `int`, so it holds at most
+  2^31 - 1 reals: sites times Ls times 24, the sites padded to whole blocks. RutticeQCD refuses a
+  larger one. Split the lattice over more processes.
 - **Errors of CUDA.** Functions that return `void` launch and return. Check `cudaGetLastError`, and
   synchronize the stream before the host reads a result.
 

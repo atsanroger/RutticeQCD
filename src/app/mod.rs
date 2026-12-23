@@ -683,7 +683,8 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
         same_on_every_process(Path::new(file), comm.as_ref())?;
         run_file_on(Path::new(file), stdout, comm.clone(), true)
     }));
-    let mut failed_first = 0;
+    // The first process that failed, where every process came to the end.
+    let mut failed_first = None;
     if let (true, Ok(outcome)) = (several, &result) {
         // An error met by this process alone leaves the others waiting for it.
         if !comm.all_done(outcome.as_ref().err().map(|_| WAIT_FOR_THE_OTHERS)) {
@@ -696,11 +697,13 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
         let mut failed = vec![0.0; comm.size()];
         failed[rank] = f64::from(u8::from(outcome.is_err()));
         comm.sum(&mut failed);
-        failed_first = failed.iter().position(|f| *f > 0.0).unwrap_or(0);
+        failed_first = failed.iter().position(|f| *f > 0.0);
     }
     let message = match &result {
-        Ok(Ok(_)) if failed_first > 0 => Err(format!("process {failed_first} failed")),
-        Ok(Ok(outcome)) => Ok(outcome),
+        Ok(Ok(outcome)) => match failed_first {
+            Some(process) => Err(format!("process {process} failed")),
+            None => Ok(outcome),
+        },
         Ok(Err(e)) => Err(e.to_string()),
         Err(payload) => Err(match out_of_device_memory(&**payload) {
             Some(message) => message.to_string(),
@@ -715,7 +718,7 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
             false => eprintln!("ruttice: {message}"),
         },
         (Err(message), Ok(_)) if root => eprintln!("ruttice: {message}"),
-        (Err(message), Ok(_)) if rank == failed_first => {
+        (Err(message), Ok(_)) if Some(rank) == failed_first => {
             eprintln!("ruttice: process {rank}: {message}")
         }
         _ => {}
@@ -736,6 +739,8 @@ pub fn command_line(args: &[String], comm: Arc<dyn Comm>, stdout: &mut dyn Write
         Err(payload) => std::panic::resume_unwind(payload),
     };
     match result {
+        // The run failed, though not on this process.
+        Ok(_) if failed_first.is_some() => 1,
         Ok(outcome) if outcome.not_converged == 0 => 0,
         Ok(_) => 2,
         Err(e) if e.is_not_converged() => 2,

@@ -240,3 +240,38 @@ fn test_mpi_different_parameter_files_are_refused() {
         "{stderr}"
     );
 }
+
+/// Only process 0 writes the file of `Output`. Where it cannot, every process ends with exit code
+/// 1: a launcher may look at the code of any of them.
+#[test]
+fn test_mpi_a_failure_of_one_process_is_the_exit_code_of_all() {
+    let dir = std::env::temp_dir().join(format!("ruttice_mpi_code_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let whole = Lattice::single_node([4, 4, 4, 8]);
+    write_bridge_text(&dir.join("conf.txt"), &random_gauge(&whole, 700)).unwrap();
+    let text = format!(
+        "{}{PARAMETERS}Output:\n  file : no_such_directory/c.txt\n",
+        main_section(None, 1)
+    );
+    std::fs::write(dir.join("run.yaml"), text).unwrap();
+    // The shell ends with 0, so that mpirun does not stop the other process before it has written
+    // its code.
+    let output = common::mpirun(2)
+        .args(["sh", "-c"])
+        .arg("cd \"$0\" && { \"$1\" run.yaml; echo $? > code.${OMPI_COMM_WORLD_RANK:-$PMI_RANK}; }")
+        .arg(&dir)
+        .arg(env!("CARGO_BIN_EXE_ruttice-mpi"))
+        .output();
+    let code = |rank: usize| {
+        std::fs::read_to_string(dir.join(format!("code.{rank}")))
+            .map(|c| c.trim().to_string())
+            .unwrap_or_default()
+    };
+    let codes = [code(0), code(1)];
+    let _ = std::fs::remove_dir_all(&dir);
+    match output {
+        Ok(o) => assert_eq!(codes, ["1", "1"], "{}", String::from_utf8_lossy(&o.stderr)),
+        Err(e) if e.kind() == ErrorKind::NotFound => eprintln!("SKIPPED: mpirun was not found"),
+        Err(e) => panic!("could not launch mpirun: {e}"),
+    }
+}

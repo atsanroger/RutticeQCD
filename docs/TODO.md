@@ -1425,6 +1425,14 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
 - (Open, from the review of ac8a6bb, 2026-11-18.) The HMC unit tests in `src/hmc/mod.rs` run only
   Through_D, so Γ5 M Γ5 has no unit test there; `b5_of` builds B5 again for every solve.
 
+- (Open, 2026-12-23.) A `[WARN]` of one process other than 0 (`notice::warn_here`, the fallback to
+  Gram-Schmidt) is printed but not in the count of the last line of the log. Sum the counts of the
+  processes before that line.
+- (Open, 2026-12-23.) The launchers of `bridge_cuda` do not refuse a vector of more than 2^31 - 1
+  reals; RutticeQCD does (`DeviceSpinor::new`). The README of `cuda_bridge` says so. A test in
+  `check_hop` would refuse it for other callers. `fifth_gemm` also numbers its threads with 32 bits,
+  which end at 8.9e7 sites times vectors (69 GB for one single-precision field at Ls 8).
+
 ## Known, not understood
 
 - **The filter is weak** (2026-10-23, 24⁴ m 0.001, 20 test vectors). Its degree is

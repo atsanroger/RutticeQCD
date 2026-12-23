@@ -26,7 +26,8 @@
   is 85 MB per vector. A propagator of 12 columns by CG on 16⁴ × 8, cut in t between two processes,
   has a peak of 4.37 GiB per process (4.51 GiB before). Single GPUs are not affected.
 - Several processes: an error of one process alone (a file only its node cannot read) ends the run
-  with its message. Before, the other processes waited for ever and nothing was printed.
+  with its message, and every process that ends by itself has the exit code of a failure. Before, the
+  other processes waited for ever and nothing was printed.
 - Several processes: a run ends with an error if the processes find different input files (parameters,
   configuration, random numbers, rational approximations, test vectors) or have different `RUTTICE_*`
   variables. Before, it went on and could report a wrong result as converged. Files are compared by
