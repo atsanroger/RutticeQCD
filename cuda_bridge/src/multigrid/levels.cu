@@ -90,16 +90,28 @@ void bridge_cuda_level_probe_##SUFFIX(                                          
 LEVEL_FUNCTIONS(f32, float)
 LEVEL_FUNCTIONS(f64, double)
 
+void bridge_cuda_dense_apply_rows_f32(
+    float* d_out, const float* d_r, const float* d_m, int rows, int n, int vectors, cudaStream_t stream)
+{
+    dim3 grid(bridge_cuda::grid_size_for(rows, BLOCK_SIZE), vectors);
+    bridge_cuda::dense_apply_kernel<float><<<grid, BLOCK_SIZE, 0, stream>>>(d_out, d_r, d_m, rows, n);
+}
+
 void bridge_cuda_dense_apply_f32(float* d_out, const float* d_r, const float* d_m, int n, int vectors, cudaStream_t stream)
 {
-    dim3 grid(bridge_cuda::grid_size_for(n, BLOCK_SIZE), vectors);
-    bridge_cuda::dense_apply_kernel<float><<<grid, BLOCK_SIZE, 0, stream>>>(d_out, d_r, d_m, n);
+    bridge_cuda_dense_apply_rows_f32(d_out, d_r, d_m, n, n, vectors, stream);
+}
+
+void bridge_cuda_dense_apply_rows_f64(
+    double* d_out, const double* d_r, const double* d_m, int rows, int n, int vectors, cudaStream_t stream)
+{
+    dim3 grid(bridge_cuda::grid_size_for(rows, BLOCK_SIZE), vectors);
+    bridge_cuda::dense_apply_kernel<double><<<grid, BLOCK_SIZE, 0, stream>>>(d_out, d_r, d_m, rows, n);
 }
 
 void bridge_cuda_dense_apply_f64(double* d_out, const double* d_r, const double* d_m, int n, int vectors, cudaStream_t stream)
 {
-    dim3 grid(bridge_cuda::grid_size_for(n, BLOCK_SIZE), vectors);
-    bridge_cuda::dense_apply_kernel<double><<<grid, BLOCK_SIZE, 0, stream>>>(d_out, d_r, d_m, n);
+    bridge_cuda_dense_apply_rows_f64(d_out, d_r, d_m, n, n, vectors, stream);
 }
 
 void bridge_cuda_dense_assemble(

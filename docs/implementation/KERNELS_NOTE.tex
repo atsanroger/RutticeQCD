@@ -874,7 +874,7 @@ double, once per block.
 \code{level\_sources}:&\quad e_j = 1\ \text{at component }j\text{ of the sites of one color},\\
 \code{level\_probe}:&\quad A(t)_{\cdot j} = r_j(t)\ \text{if }t\text{ has the color},\quad B_d(t)_{\cdot j} = r_j(t)\ \text{if }N[d][t]\text{ has it},\\
 \code{dense\_assemble}:&\quad \text{the last level as one }n\times n\text{ matrix},\ n=\text{sites}\times\text{components},\\
-\code{dense\_apply}:&\quad \text{out} = M\,r .
+\code{dense\_apply}:&\quad \text{out} = M\,r\ \text{for the rows of }M\text{ of the local sites}.
 \end{align}
 Probing works because the sources of one color are at least 3 apart in every direction, so
 \begin{equation}
@@ -884,6 +884,17 @@ The response at $t$ comes from one source only, and which one tells whether it i
 $B_d(t)$. The dense inverse (LU) and $|H|^{-1}$ of the last level are done by cuSOLVER
 (\code{dense.cu}), on the caller's stream with scratch from the stream-ordered pool. Each of the
 two waits once, at its end, because the caller needs the info of cuSOLVER on the host.
+
+A process applies only the rows $R$ of $M$ that belong to its sites, so only those are computed.
+For $M=A^{-1}$, row $i$ of $A^{-1}$ is a column of $(A^T)^{-1}$,
+\begin{equation}
+A^T x^{(i)} = e_i\quad\Longrightarrow\quad x^{(i)}_c = \big((A^T)^{-1}\big)_{ci} = (A^{-1})_{ic},
+\end{equation}
+and the LU factors of $A^T$, written over the matrix, are solved for $e_i$, $i\in R$. For
+$M=|H|^{-1}=V\,|\Lambda|^{-1}V\dg$ the rows $i\in R$ need all of $V|\Lambda|^{-1}$ but only the rows
+$i\in R$ of $V$. With $n$ complex numbers on the whole level and $P$ processes, a process keeps
+$n^2/P$ elements. The setup holds one $n\times n$ matrix in double precision, these rows and the
+work space of cuSOLVER.
 
 \code{level\_restrict} takes a warp per output because the last level has fewer outputs than a
 block of threads. With a thread per output the launch is one block on one multiprocessor,

@@ -60,7 +60,14 @@ pub trait LevelReal: DeviceReal {
         sites: i32,
         level_dim: i32,
     );
-    unsafe fn dense_apply(out: *mut Self, r: *const Self, m: *const Self, n: i32, vectors: i32);
+    unsafe fn dense_apply(
+        out: *mut Self,
+        r: *const Self,
+        m: *const Self,
+        rows: i32,
+        n: i32,
+        vectors: i32,
+    );
     unsafe fn coarse_adjoint_assemble(
         out: *mut Self,
         m: *const Self,
@@ -120,6 +127,7 @@ macro_rules! level_real {
                 out: *mut $t,
                 r: *const $t,
                 m: *const $t,
+                rows: i32,
                 n: i32,
                 vectors: i32,
                 stream: *mut c_void,
@@ -288,10 +296,11 @@ macro_rules! level_real {
                 out: *mut Self,
                 r: *const Self,
                 m: *const Self,
+                rows: i32,
                 n: i32,
                 vectors: i32,
             ) {
-                $dense_apply(out, r, m, n, vectors, STREAM)
+                $dense_apply(out, r, m, rows, n, vectors, STREAM)
             }
             unsafe fn level_sources(
                 e: *mut Self,
@@ -332,10 +341,10 @@ macro_rules! level_real {
 
 level_real!(f32: bridge_cuda_level_restrict_f32, bridge_cuda_level_prolong_f32,
     bridge_cuda_level_basis_f32, bridge_cuda_level_sources_f32, bridge_cuda_level_probe_f32,
-    bridge_cuda_dense_apply_f32, bridge_cuda_coarse_adjoint_assemble_f32, bridge_cuda_coarse_adjoint_apply_f32);
+    bridge_cuda_dense_apply_rows_f32, bridge_cuda_coarse_adjoint_assemble_f32, bridge_cuda_coarse_adjoint_apply_f32);
 level_real!(f64: bridge_cuda_level_restrict_f64, bridge_cuda_level_prolong_f64,
     bridge_cuda_level_basis_f64, bridge_cuda_level_sources_f64, bridge_cuda_level_probe_f64,
-    bridge_cuda_dense_apply_f64, bridge_cuda_coarse_adjoint_assemble_f64, bridge_cuda_coarse_adjoint_apply_f64);
+    bridge_cuda_dense_apply_rows_f64, bridge_cuda_coarse_adjoint_assemble_f64, bridge_cuda_coarse_adjoint_apply_f64);
 
 /// The dense matrix of the operator of the last level (`last`, with the links `probed`, on the
 /// lattice `lat`), in double precision, n × n for n = its sites times its components. On
@@ -345,8 +354,23 @@ fn dense_of<T: LevelReal>(
     last: &DeviceCoarseOp<T>,
     probed: &Probed,
     lat: &Lattice,
-) -> Result<(DeviceBuffer<f64>, usize), CudaError> {
+) -> Result<(DeviceBuffer<f64>, usize), Box<dyn Error>> {
     let level_dim = last.dim();
+    let n = lat.global.iter().product::<usize>() * level_dim;
+    // The matrix and the rows of its inverse this process keeps, without the work space of cuSOLVER.
+    let needed = 16 * n * (n + lat.num_sites() * level_dim);
+    let room = lat.comm.smallest(super::device_room() as f64);
+    if needed as f64 > room {
+        let gb = |bytes: f64| bytes / (1u64 << 30) as f64;
+        return Err(format!(
+            "the last level of the multigrid has {n} complex numbers on all processes, and its dense \
+             inverse needs {:.1} GB on every GPU, which has room for {:.1} GB: add a level \
+             (MultiGrid_Level2, MultiGrid_Level3, ...) or give super_block_size a larger value",
+            gb(needed as f64),
+            gb(room)
+        )
+        .into());
+    }
     let dense_from = |sites: usize,
                       diag: &DeviceBuffer<f64>,
                       links: &DeviceBuffer<f64>,
@@ -371,12 +395,12 @@ fn dense_of<T: LevelReal>(
         Ok((dense, n))
     };
     if lat.comm.size() == 1 {
-        return dense_from(
+        return Ok(dense_from(
             last.sites(),
             last.diag_f64(),
             &probed.links,
             &probed.neighbors,
-        );
+        )?);
     }
     // Every matrix of a site to its place in the whole level, summed over the processes (the
     // others add zeros, so the sum is a copy).
@@ -407,12 +431,12 @@ fn dense_of<T: LevelReal>(
             neighbors[(NDim + mu) * total + g] = site_index(&b, &lat.global) as u32;
         }
     }
-    dense_from(
+    Ok(dense_from(
         total,
         &DeviceBuffer::from_host(&all_diag)?,
         &DeviceBuffer::from_host(&all_links)?,
         &DeviceTable::from_host(&neighbors)?,
-    )
+    )?)
 }
 
 /// The global number (x fastest) of every local site of `lat`.
@@ -423,7 +447,7 @@ fn global_order(lat: &Lattice) -> Vec<usize> {
 }
 
 /// A field of the last level, of the local sites of `lat`, as the field of the whole level (in
-/// its global order) on every process, or back.
+/// its global order) on every process.
 fn gathered<T: LevelReal>(r: &DeviceCoarse<T>, lat: &Lattice) -> DeviceCoarse<T> {
     let (sites, dim, nv) = (r.sites, r.dim, r.vectors);
     let total: usize = lat.global.iter().product();
@@ -447,94 +471,83 @@ fn gathered<T: LevelReal>(r: &DeviceCoarse<T>, lat: &Lattice) -> DeviceCoarse<T>
     out
 }
 
-fn scattered<T: LevelReal>(
-    all: &DeviceCoarse<T>,
-    like: &DeviceCoarse<T>,
-    lat: &Lattice,
-) -> DeviceCoarse<T> {
-    let (sites, dim, nv) = (like.sites, like.dim, like.vectors);
-    let total: usize = lat.global.iter().product();
-    let host = must(all.data.download());
-    let (one, all_one) = (2 * padded(sites * dim), 2 * padded(total * dim));
-    let mut mine = vec![0.0; nv * one];
-    for v in 0..nv {
-        for (t, g) in global_order(lat).into_iter().enumerate() {
-            for k in 0..dim {
-                let (q, p) = (t * dim + k, g * dim + k);
-                for part in 0..2 {
-                    mine[v * one + at(part, q, 2)] = host[v * all_one + at(part, p, 2)];
-                }
+/// The rows of a dense n × n matrix of the last level that belong to the local sites, in the
+/// precision `T`: what a process needs to apply it.
+struct DenseRows<T: LevelReal> {
+    m: DeviceBuffer<T>,
+    rows: usize,
+    n: usize,
+}
+
+impl<T: LevelReal> DenseRows<T> {
+    /// The rows of the local sites of `lat` of the matrix `make` (out, the dense operator, the rows,
+    /// their number, n) makes in double precision from `dense`, which it overwrites. It gives its
+    /// status (0: done).
+    fn new(
+        dense: DeviceBuffer<f64>,
+        n: usize,
+        lat: &Lattice,
+        what: &str,
+        make: impl FnOnce(*mut f64, *mut f64, *const u32, i32, i32) -> i32,
+    ) -> Result<Self, Box<dyn Error>> {
+        assert_eq!(dense.len, 2 * n * n, "{what}: not a dense {n} x {n} matrix");
+        let dim = n / lat.global.iter().product::<usize>();
+        let of_site = |g: usize| (g * dim..(g + 1) * dim).map(|row| row as u32);
+        let numbers: Vec<u32> = global_order(lat).into_iter().flat_map(of_site).collect();
+        let rows = numbers.len();
+        let table = DeviceTable::from_host(&numbers)?;
+        let out = DeviceBuffer::<f64>::uninitialized(2 * rows * n)?;
+        // `make` waits for its stream before it returns the status.
+        let status = make(out.ptr, dense.ptr, table.ptr, rows as i32, n as i32);
+        launched();
+        drop(dense);
+        match status {
+            0 => {}
+            s if s > 0 => {
+                return Err(Box::new(MultigridError::SingularCoarseDiagonal {
+                    coarse_site: 0,
+                }))
+            }
+            s => {
+                return Err(
+                    format!("{what} of the last level ({n} complex numbers): status {s}").into(),
+                )
             }
         }
+        let mut m = DeviceBuffer::<T>::uninitialized(out.len)?;
+        convert(&mut m, &out);
+        Ok(Self { m, rows, n })
     }
-    let mut out = like.zeros_like();
-    out.data = must(DeviceBuffer::from_host(&mine));
-    out
-}
 
-/// A dense n × n matrix of the last level in the precision `T`, made in double precision by
-/// `make` (out, the dense operator, n: two n × n matrices) with its status (0: done).
-fn dense_map<T: LevelReal>(
-    dense: &DeviceBuffer<f64>,
-    n: usize,
-    what: &str,
-    make: impl FnOnce(*mut f64, *const f64, i32) -> i32,
-) -> Result<DeviceBuffer<T>, Box<dyn Error>> {
-    assert_eq!(dense.len, 2 * n * n, "{what}: not a dense {n} x {n} matrix");
-    let out = DeviceBuffer::<f64>::zeros(dense.len)?;
-    // `make` waits for its stream before it returns the status.
-    let status = make(out.ptr, dense.ptr, n as i32);
-    launched();
-    match status {
-        0 => {}
-        s if s > 0 => {
-            return Err(Box::new(MultigridError::SingularCoarseDiagonal {
-                coarse_site: 0,
-            }))
-        }
-        s => {
-            return Err(
-                format!("{what} of the last level ({n} complex numbers): status {s}").into(),
+    /// The local sites of `M r`, r on the lattice `lat` of the last level. On several processes r is
+    /// gathered to the whole level first.
+    fn apply(&self, r: &DeviceCoarse<T>, lat: &Lattice) -> DeviceCoarse<T> {
+        assert_eq!(r.sites * r.dim, self.rows);
+        let whole = (lat.comm.size() > 1).then(|| gathered(r, lat));
+        let all = whole.as_ref().unwrap_or(r);
+        assert_eq!(all.sites * all.dim, self.n);
+        crate::solver::preconditioner::multigrid::count::dense_apply(
+            self.rows,
+            self.n,
+            r.vectors,
+            std::mem::size_of::<T>(),
+        );
+        let out = r.zeros_like();
+        // SAFETY: the fields of the last level have the layout of one site of all their complex
+        // numbers (`real_part_index` of q = X dim + k), `all` has n of them and `out` as many as
+        // the matrix has rows.
+        unsafe {
+            T::dense_apply(
+                out.data.ptr,
+                all.data.ptr,
+                self.m.ptr,
+                self.rows as i32,
+                self.n as i32,
+                r.vectors as i32,
             )
-        }
+        };
+        out
     }
-    let mut converted = DeviceBuffer::<T>::uninitialized(out.len)?;
-    convert(&mut converted, &out);
-    Ok(converted)
-}
-
-/// `out = M r` for the dense matrix `m` of n × n of the last level, on the lattice `lat` (on
-/// several processes r of the local sites, gathered to the whole level and back).
-fn dense_apply<T: LevelReal>(
-    m: &DeviceBuffer<T>,
-    n: usize,
-    r: &DeviceCoarse<T>,
-    lat: &Lattice,
-) -> DeviceCoarse<T> {
-    if lat.comm.size() > 1 {
-        let all = gathered(r, lat);
-        let out = dense_apply_here(m, n, &all);
-        return scattered(&out, r, lat);
-    }
-    dense_apply_here(m, n, r)
-}
-
-fn dense_apply_here<T: LevelReal>(
-    m: &DeviceBuffer<T>,
-    n: usize,
-    r: &DeviceCoarse<T>,
-) -> DeviceCoarse<T> {
-    assert_eq!(r.sites * r.dim, n);
-    crate::solver::preconditioner::multigrid::count::dense_apply(
-        n,
-        r.vectors,
-        std::mem::size_of::<T>(),
-    );
-    let out = r.zeros_like();
-    // SAFETY: the fields of the last level have the layout of one site of all their complex
-    // numbers (`real_part_index` of q = X dim + k), and m is n × n.
-    unsafe { T::dense_apply(out.data.ptr, r.data.ptr, m.ptr, n as i32, r.vectors as i32) };
-    out
 }
 
 fn site_index(c: &[usize; NDim], ext: &[usize; NDim]) -> usize {
@@ -808,8 +821,7 @@ pub struct DeviceMultilevel<T: LevelReal> {
     ops: Vec<DeviceCoarseOp<T>>,
     /// Of the last of `ops`.
     last: Option<Probed>,
-    coarsest_inv: Option<DeviceBuffer<T>>,
-    coarsest_dim: usize,
+    coarsest_inv: Option<DenseRows<T>>,
     /// Applications of A_c to build it.
     pub setup_applications: usize,
 }
@@ -876,7 +888,6 @@ impl<T: LevelReal> DeviceMultilevel<T> {
             ops: vec![op],
             last: Some(probed),
             coarsest_inv: None,
-            coarsest_dim: 0,
             setup_applications: applications,
         };
         me.rebuild(1, &below, super_blocks)?;
@@ -886,7 +897,7 @@ impl<T: LevelReal> DeviceMultilevel<T> {
 
     /// Complex components of the coarsest level, solved densely.
     pub fn coarsest_dim(&self) -> usize {
-        self.coarsest_dim
+        self.coarsest_inv.as_ref().map_or(0, |inverse| inverse.n)
     }
 
     /// `SignedMultilevel::extend` of the CPU.
@@ -946,11 +957,17 @@ impl<T: LevelReal> DeviceMultilevel<T> {
         let lat = &self.levels.last().expect("at least one level").lat;
         let (dense, n) = dense_of(last, probed, lat)?;
         crate::solver::preconditioner::multigrid::count::invert_blocks(1, n);
-        self.coarsest_inv = Some(dense_map(&dense, n, "the inverse", |out, a, n| {
-            // SAFETY: two n × n matrices on the device; STREAM is the stream of every kernel.
-            unsafe { bridge_cuda_dense_inverse(out, a, n, STREAM) }
-        })?);
-        self.coarsest_dim = n;
+        self.coarsest_inv = Some(DenseRows::new(
+            dense,
+            n,
+            lat,
+            "the inverse",
+            // SAFETY: an n × n matrix, room for the rows and their numbers on the device; STREAM is
+            // the stream of every kernel.
+            |out, a, d_rows, rows, n| unsafe {
+                bridge_cuda_dense_inverse_rows(out, a, d_rows, rows, n, STREAM)
+            },
+        )?);
         Ok(())
     }
 
@@ -958,7 +975,7 @@ impl<T: LevelReal> DeviceMultilevel<T> {
     fn coarsest(&self, r: &DeviceCoarse<T>) -> DeviceCoarse<T> {
         let inverse = self.coarsest_inv.as_ref().expect("the coarsest inverse");
         let lat = &self.levels.last().expect("at least one level").lat;
-        dense_apply(inverse, self.coarsest_dim, r, lat)
+        inverse.apply(r, lat)
     }
 
     /// The V-cycle from the lattice of level `l`'s operator down.
@@ -1004,8 +1021,7 @@ pub struct DeviceAbsMultilevel<T: LevelReal> {
     /// |B_ℓ|⁻¹ of every level but the last, and the operators of those levels.
     abs_blocks: Vec<DeviceBuffer<T>>,
     ops: Vec<DeviceCoarseOp<T>>,
-    coarsest_abs_inv: DeviceBuffer<T>,
-    coarsest_dim: usize,
+    coarsest_abs_inv: DenseRows<T>,
     /// Applications of the coarse operator to build it.
     pub setup_applications: usize,
 }
@@ -1050,10 +1066,16 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
         let probed = last.expect("at least one level");
         let (dense, n) = dense_of(ops.last().expect("at least one level"), &probed, &parent)?;
         crate::solver::preconditioner::multigrid::count::abs_inverse_blocks(1, n);
-        let coarsest_abs_inv = dense_map(&dense, n, "|H|⁻¹", |out, a, n| {
-            // SAFETY: two n × n matrices on the device; STREAM is the stream of every kernel.
-            unsafe { bridge_cuda_dense_abs_inverse(out, a, n, ABS_CUTOFF, STREAM) }
-        })?;
+        let coarsest_abs_inv = DenseRows::new(
+            dense,
+            n,
+            &parent,
+            "|H|⁻¹",
+            // SAFETY: as for the inverse in `DeviceMultilevel`.
+            |out, a, d_rows, rows, n| unsafe {
+                bridge_cuda_dense_abs_inverse_rows(out, a, d_rows, rows, n, ABS_CUTOFF, STREAM)
+            },
+        )?;
         // |B_ℓ|⁻¹ of the levels but the last, by the Jacobi method on the device.
         let mut abs_blocks = Vec::new();
         for op in &ops[..ops.len() - 1] {
@@ -1093,21 +1115,20 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
             abs_blocks,
             ops,
             coarsest_abs_inv,
-            coarsest_dim: n,
             setup_applications,
         })
     }
 
     /// Complex components of the coarsest level, solved densely.
     pub fn coarsest_dim(&self) -> usize {
-        self.coarsest_dim
+        self.coarsest_abs_inv.n
     }
 
     /// M of the lattice the level `l` restricts to, applied to `r` there.
     fn m(&self, l: usize, r: &DeviceCoarse<T>) -> DeviceCoarse<T> {
         if l + 1 == self.levels.len() {
             let lat = &self.levels[l].lat;
-            return dense_apply(&self.coarsest_abs_inv, self.coarsest_dim, r, lat);
+            return self.coarsest_abs_inv.apply(r, lat);
         }
         let below = &self.levels[l + 1];
         let mut z = r.zeros_like();

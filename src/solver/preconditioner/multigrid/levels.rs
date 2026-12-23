@@ -8,7 +8,7 @@ use crate::{Coarse, Field, LinearFn, LinearOp, NDim, Storage, Vector, C64};
 
 /// `out = m v` for a dense row-major n × n m.
 fn mat_vec(m: &[C64], n: usize, v: &[C64]) -> Vec<C64> {
-    super::count::dense_apply(n, 1, 8);
+    super::count::dense_apply(n, n, 1, 8);
     (0..n)
         .map(|i| (0..n).fold(C64::ZERO, |s, k| s + m[i * n + k] * v[k]))
         .collect()

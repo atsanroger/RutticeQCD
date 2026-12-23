@@ -467,8 +467,10 @@ its sites at their global places in an array of zeros, and the arrays are summed
 \text{whole}[g] = \sum_{p} \text{part}_p[g],\qquad
 \text{part}_p[g] = \begin{cases}\text{value}, & g\text{ on }p,\\ 0, & \text{otherwise},\end{cases}
 \end{equation}
-and $\text{value}+0+\dots+0=\text{value}$ exactly. Every GPU then inverts the same matrix. (The CPU
-does the same for its levels.)
+and $\text{value}+0+\dots+0=\text{value}$ exactly. Every GPU then factorizes the same matrix and computes the rows of the inverse that belong to
+its own sites. To apply the inverse a process gathers the right-hand side in the same way and
+multiplies it by its rows, which gives the result on its sites. (The CPU inverts and applies the
+whole matrix.)
 
 %======================================================================
 \section{Sums over the processes}

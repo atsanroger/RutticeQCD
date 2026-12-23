@@ -24,7 +24,7 @@ extern "C" {
 // The caller creates and owns `stream` (pass 0 / NULL for the default stream).
 // Functions enqueue work on `stream` and return asynchronously.
 // The exceptions are BLAS reductions (bridge_cuda_blas_* returning int),
-// bridge_cuda_dense_inverse, and bridge_cuda_dense_abs_inverse.
+// bridge_cuda_dense_inverse*, and bridge_cuda_dense_abs_inverse*.
 // Those functions synchronize `stream` before returning results to the host.
 // BLAS reduction scratch and cuSOLVER/cuBLAS handles persist per host thread and device.
 // Other temporary buffers use cudaMallocAsync and cudaFreeAsync on `stream`.
@@ -456,12 +456,23 @@ void bridge_cuda_dense_apply_f32(
     float* d_out, const float* d_r, const float* d_m, int n, int vectors, cudaStream_t stream);
 void bridge_cuda_dense_apply_f64(
     double* d_out, const double* d_r, const double* d_m, int n, int vectors, cudaStream_t stream);
+// The same for `rows` rows of M: d_m is rows x n, d_out has `rows` complex numbers, d_r has n.
+void bridge_cuda_dense_apply_rows_f32(
+    float* d_out, const float* d_r, const float* d_m, int rows, int n, int vectors, cudaStream_t stream);
+void bridge_cuda_dense_apply_rows_f64(
+    double* d_out, const double* d_r, const double* d_m, int rows, int n, int vectors, cudaStream_t stream);
 // n x n complex row-major double matrix (multigrid/dense.cu):
 //   dense_inverse:     d_inverse = A^-1 by LU factorization.
 //   dense_abs_inverse: d_out = |H|^+ for H = (A + A^dag) / 2, dropping eigenvalues < cutoff * lambda_max.
 // Synchronizes `stream` before returning 0, cuSOLVER singular info (> 0), or a negative error code.
 int bridge_cuda_dense_inverse(double* d_inverse, const double* d_a, int n, cudaStream_t stream);
 int bridge_cuda_dense_abs_inverse(double* d_out, const double* d_a, int n, double cutoff, cudaStream_t stream);
+// The rows d_rows[0 .. rows - 1] of the same matrices, as a row-major rows x n matrix. A null d_rows
+// means rows 0 .. rows - 1. These overwrite d_a, so they need less memory.
+int bridge_cuda_dense_inverse_rows(
+    double* d_inverse, double* d_a, const unsigned* d_rows, int rows, int n, cudaStream_t stream);
+int bridge_cuda_dense_abs_inverse_rows(
+    double* d_out, double* d_a, const unsigned* d_rows, int rows, int n, double cutoff, cudaStream_t stream);
 
 // =========================================================================
 // Multigrid: Schwarz smoother (multigrid/sap.cuh)
