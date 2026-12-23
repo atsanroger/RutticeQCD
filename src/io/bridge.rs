@@ -1,17 +1,18 @@
 //! The plain-text format of Bridge++: one real per line.
 
-use super::{write_on_root, IoError};
+use super::{same_on_every_process, write_on_root, IoError};
 use crate::kernel::NLinkMatrixReals;
 use crate::{Field, Gauge, Lattice, NDim};
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::sync::Arc;
 
 /// Read a gauge configuration in the plain-text format used by Bridge++ (one real per
-/// line).
+/// line), a line at a time.
 pub fn read_bridge_text(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, IoError> {
-    let text = std::fs::read_to_string(path).map_err(IoError::Read)?;
+    same_on_every_process(path, lat.comm.as_ref())?;
+    let mut file = BufReader::new(File::open(path).map_err(IoError::Read)?);
     let mut u = Field::<f64, Gauge>::gauge(lat);
     let num_sites = lat.num_sites();
     let expected = NDim * lat.num_global_sites() * NLinkMatrixReals;
@@ -19,26 +20,30 @@ pub fn read_bridge_text(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Ga
     // The local site of the global site being read, if this process holds it.
     let mut local = None;
     let mut found = 0;
-    for token in text.split_ascii_whitespace() {
-        if found < expected {
-            // The field keeps the direction outermost; the file keeps the site outermost.
-            let (site, mu, c) = (
-                found / (NDim * NLinkMatrixReals),
-                (found / NLinkMatrixReals) % NDim,
-                found % NLinkMatrixReals,
-            );
-            if mu == 0 && c == 0 {
-                local = lat.local_site(lat.global_site_coords(site));
+    let mut line = String::new();
+    while file.read_line(&mut line).map_err(IoError::Read)? > 0 {
+        for token in line.split_ascii_whitespace() {
+            if found < expected {
+                // The field keeps the direction outermost; the file keeps the site outermost.
+                let (site, mu, c) = (
+                    found / (NDim * NLinkMatrixReals),
+                    (found / NLinkMatrixReals) % NDim,
+                    found % NLinkMatrixReals,
+                );
+                if mu == 0 && c == 0 {
+                    local = lat.local_site(lat.global_site_coords(site));
+                }
+                let value: f64 = token.parse().map_err(|_| IoError::Parse {
+                    index: found,
+                    token: token.to_string(),
+                })?;
+                if let Some(site) = local {
+                    out[c + NLinkMatrixReals * (site + num_sites * mu)] = value;
+                }
             }
-            let value: f64 = token.parse().map_err(|_| IoError::Parse {
-                index: found,
-                token: token.to_string(),
-            })?;
-            if let Some(site) = local {
-                out[c + NLinkMatrixReals * (site + num_sites * mu)] = value;
-            }
+            found += 1;
         }
-        found += 1;
+        line.clear();
     }
     if found != expected {
         return Err(IoError::Count { expected, found });

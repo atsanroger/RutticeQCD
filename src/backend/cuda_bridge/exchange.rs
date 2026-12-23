@@ -1467,6 +1467,11 @@ impl<T: DeviceReal> CommExchange<T> {
         }))
     }
 
+    /// The smallest `n` of the processes. Every process calls it.
+    pub(super) fn smallest_of_processes(&self, n: usize) -> usize {
+        self.lat.comm.smallest(n as f64) as usize
+    }
+
     /// The sites of a face, on the whole lattice or on one parity.
     fn sites_in_face(&self, mu: usize, half: bool) -> usize {
         let all = self.lat.num_sites() / self.lat.local[mu];

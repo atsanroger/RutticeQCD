@@ -68,6 +68,27 @@ pub trait Comm: Send + Sync {
     fn comm_buffers_f32(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f32>>;
     /// Buffers for a face exchange of double-precision data.
     fn comm_buffers_f64(&self, spec: &ExchangeSpec) -> Box<dyn CommBuffers<f64>>;
+    /// The smallest `x` of the processes, the same on every one of them.
+    fn smallest(&self, x: f64) -> f64 {
+        let mut all = vec![0.0; self.size()];
+        all[self.rank()] = x;
+        self.sum(&mut all);
+        all.into_iter().fold(f64::INFINITY, f64::min)
+    }
+    /// The first rank of the node of this process: the same for the processes of one node.
+    fn node(&self) -> usize {
+        0
+    }
+    /// The number of this process among those of its node.
+    fn rank_on_node(&self) -> usize {
+        self.rank()
+    }
+    /// Waits until every process has made this call, `within` this time (for ever if `None`).
+    /// False if they have not: another process may be waiting in a reduction or an exchange
+    /// this one will not take part in.
+    fn all_done(&self, _within: Option<Duration>) -> bool {
+        true
+    }
     /// The name and version of the library, where the processes are those of one.
     fn library(&self) -> Option<String> {
         None

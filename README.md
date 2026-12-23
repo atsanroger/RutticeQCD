@@ -168,7 +168,7 @@ CPU backends (`cpu`, `simd`) support multithreading, MPI, or hybrid MPI + thread
 |---|---|
 | Threads | Uses all cores by default; set `Main.cpu_thread` or `RAYON_NUM_THREADS` (also controls host work under `cuda_bridge`) |
 | MPI | Build with `--features mpi` and run `ruttice-mpi`; set the process grid via `Main.grid_size` |
-| Multi-GPU | One GPU per process (local rank modulo visible GPUs, or `RUTTICE_DEVICE`); build `ruttice-mpi` with `--features mpi,cuda-bridge` (face exchange uses NCCL with `--features nccl`, CUDA-aware MPI, or host staging) |
+| Multi-GPU | One GPU per process (its number on the node, from MPI, modulo visible GPUs, or `RUTTICE_DEVICE`); build `ruttice-mpi` with `--features mpi,cuda-bridge` (face exchange uses NCCL with `--features nccl`, CUDA-aware MPI, or host staging) |
 
 ```bash
 cargo build --release --features mpi        # requires an MPI installation and libclang

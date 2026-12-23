@@ -1,7 +1,7 @@
 //! Binary without a header, the format Bridge++ calls `Binary`: the reals of the text format
 //! as big-endian doubles.
 
-use super::{write_on_root, IoError, LINK_REALS};
+use super::{for_local_sites, same_on_every_process, write_on_root, IoError, LINK_REALS};
 use crate::{Field, Gauge, Lattice, NDim};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -9,33 +9,34 @@ use std::path::Path;
 use std::sync::Arc;
 
 const REAL: usize = std::mem::size_of::<f64>();
+/// The four links of a site.
+const SITE_BYTES: usize = NDim * LINK_REALS * REAL;
 
-/// Read a gauge configuration in the binary format of Bridge++.
+/// Read a gauge configuration in the binary format of Bridge++. A process reads its own part
+/// (`for_local_sites`).
 pub fn read_binary(path: &Path, lat: &Arc<Lattice>) -> Result<Field<f64, Gauge>, IoError> {
-    let bytes = std::fs::read(path).map_err(IoError::Read)?;
+    same_on_every_process(path, lat.comm.as_ref())?;
+    let mut file = File::open(path).map_err(IoError::Read)?;
     let expected = NDim * lat.num_global_sites() * LINK_REALS;
-    if bytes.len() != expected * REAL {
+    let bytes = file.metadata().map_err(IoError::Read)?.len();
+    if bytes != (expected * REAL) as u64 {
         return Err(IoError::Count {
             expected,
-            found: bytes.len() / REAL,
+            found: bytes as usize / REAL,
         });
     }
     let mut u = Field::<f64, Gauge>::gauge(lat);
     let num_sites = lat.num_sites();
     let out = u.as_mut_slice();
-    let (reals, _) = bytes.as_chunks::<REAL>();
-    let (sites, _) = reals.as_chunks::<{ NDim * LINK_REALS }>();
-    for (global, links) in sites.iter().enumerate() {
-        let Some(site) = lat.local_site(lat.global_site_coords(global)) else {
-            continue;
-        };
+    for_local_sites(&mut file, 0, SITE_BYTES, lat, |site, bytes| {
         // The field keeps the direction outermost; the file keeps the site outermost.
+        let (links, _) = bytes.as_chunks::<REAL>();
         for (mu, link) in links.as_chunks::<LINK_REALS>().0.iter().enumerate() {
             for (c, value) in link.iter().enumerate() {
                 out[c + LINK_REALS * (site + num_sites * mu)] = f64::from_be_bytes(*value);
             }
         }
-    }
+    })?;
     Ok(u)
 }
 

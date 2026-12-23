@@ -11,6 +11,13 @@ pub use rational::{RationalApprox, RationalError, RationalSpec};
 use crate::C64;
 use std::fmt;
 
+/// The FNV-1a checksum of `bytes`.
+pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// The matrix has no inverse to working precision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Singular;

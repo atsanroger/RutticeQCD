@@ -744,7 +744,7 @@ pub fn run_on(
     let work = crate::meter::Counts::now().since(&counted);
     let table = write_eigenvalues(p, &found, out).map_err(run)?;
     write_work(p, &found, &work, start, out, lat.comm.as_ref()).map_err(run)?;
-    if let Some(path) = &p.output.file {
+    if let Some(path) = p.output.file.as_ref().filter(|_| lat.comm.rank() == 0) {
         let path = relative(path);
         std::fs::write(&path, &table).map_err(|e| CliError::Io { path, source: e })?;
     }

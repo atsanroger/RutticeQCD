@@ -91,6 +91,8 @@ extern "C" {
     pub(super) fn cudaGetDevice(device: *mut i32) -> i32;
     pub(super) fn cudaSetDevice(device: i32) -> i32;
     pub(super) fn cudaGetDeviceCount(count: *mut i32) -> i32;
+    pub(super) fn cudaDeviceGetPCIBusId(id: *mut std::ffi::c_char, length: i32, device: i32)
+        -> i32;
     pub(super) fn cudaStreamCreateWithFlags(stream: *mut *mut c_void, flags: u32) -> i32;
     pub(super) fn cudaEventCreateWithFlags(event: *mut *mut c_void, flags: u32) -> i32;
     pub(super) fn cudaStreamDestroy(stream: *mut c_void) -> i32;
@@ -998,15 +1000,19 @@ extern "C" {
 
 // Dense matrices of the levels below the coarse lattice (levels.rs).
 extern "C" {
-    pub(super) fn bridge_cuda_dense_inverse(
+    pub(super) fn bridge_cuda_dense_inverse_rows(
         d_inverse: *mut f64,
-        d_a: *const f64,
+        d_a: *mut f64,
+        d_rows: *const u32,
+        rows: i32,
         n: i32,
         stream: *mut c_void,
     ) -> i32;
-    pub(super) fn bridge_cuda_dense_abs_inverse(
+    pub(super) fn bridge_cuda_dense_abs_inverse_rows(
         d_out: *mut f64,
-        d_a: *const f64,
+        d_a: *mut f64,
+        d_rows: *const u32,
+        rows: i32,
         n: i32,
         cutoff: f64,
         stream: *mut c_void,

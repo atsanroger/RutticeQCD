@@ -9,6 +9,11 @@ use ::mpi::Threading;
 use std::os::raw::{c_int, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// Reals of a reduction gathered at once. The buffer for them has this length times the number of
+/// processes, however long the reduction is.
+const SUMMED_AT_ONCE: usize = 1 << 16;
 
 /// The world communicator, and the lock that serializes the calls made through it.
 #[derive(Clone)]
@@ -43,6 +48,61 @@ pub struct MpiComm {
     rank: usize,
     size: usize,
     world: World,
+    /// The first rank of the node of this process, and its number among those of the node.
+    node: usize,
+    rank_on_node: usize,
+    /// A copy of the world for `all_done` alone, so that it is never matched with a reduction.
+    ending: ffi::MPI_Comm,
+}
+
+// SAFETY: `ending` is a handle made in `run` and freed in `drop`; it is used under the lock of
+// `world`, as every other call.
+unsafe impl Send for MpiComm {}
+// SAFETY: as above.
+unsafe impl Sync for MpiComm {}
+
+impl Drop for MpiComm {
+    fn drop(&mut self) {
+        let _serialized = self.world.lock();
+        // SAFETY: the handle made in `run`, freed once, while MPI runs (`run` drops this first).
+        unsafe { ffi::MPI_Comm_free(&mut self.ending) };
+    }
+}
+
+/// The first rank of the node of this process and the number of this process on the node. MPI
+/// itself knows them, whatever launcher started the processes.
+fn place_on_node(world: ffi::MPI_Comm, rank: c_int) -> (c_int, c_int) {
+    let mut local_rank: c_int = 0;
+    let mut first = rank;
+    // SAFETY: a zeroed handle is a valid value to be overwritten by MPI. The calls are collective
+    // over the world and made by every process at its start; the pointers are places for one
+    // int each, and the handle is freed once.
+    unsafe {
+        let mut node: ffi::MPI_Comm = core::mem::zeroed();
+        check(
+            ffi::MPI_Comm_split_type(
+                world,
+                ffi::RSMPI_COMM_TYPE_SHARED,
+                rank,
+                ffi::RSMPI_INFO_NULL,
+                &mut node,
+            ),
+            "MPI_Comm_split_type",
+        );
+        check(ffi::MPI_Comm_rank(node, &mut local_rank), "MPI_Comm_rank");
+        check(
+            ffi::MPI_Bcast(
+                (&mut first as *mut c_int).cast::<c_void>(),
+                1,
+                ffi::RSMPI_INT32_T,
+                0,
+                node,
+            ),
+            "MPI_Bcast",
+        );
+        ffi::MPI_Comm_free(&mut node);
+    }
+    (first, local_rank)
 }
 
 /// Initialize MPI, call `f` with the communicator of all processes, and finalize.
@@ -57,6 +117,16 @@ pub fn run<R>(f: impl FnOnce(Arc<MpiComm>) -> R) -> R {
         "the MPI library does not support calls from more than one thread"
     );
     let world = universe.world();
+    let (node, rank_on_node) = place_on_node(world.as_raw(), world.rank());
+    #[cfg(feature = "cuda-bridge")]
+    crate::env::set_local_rank(rank_on_node);
+    // SAFETY: a zeroed handle is a valid value to be overwritten by MPI; every process makes this
+    // call here.
+    let ending = unsafe {
+        let mut copy: ffi::MPI_Comm = core::mem::zeroed();
+        check(ffi::MPI_Comm_dup(world.as_raw(), &mut copy), "MPI_Comm_dup");
+        copy
+    };
     let comm = Arc::new(MpiComm {
         rank: usize::try_from(world.rank()).expect("MPI ranks are not negative"),
         size: usize::try_from(world.size()).expect("MPI sizes are not negative"),
@@ -64,6 +134,9 @@ pub fn run<R>(f: impl FnOnce(Arc<MpiComm>) -> R) -> R {
             raw: world.as_raw(),
             calls: Arc::new(Mutex::new(())),
         },
+        node: usize::try_from(node).expect("MPI ranks are not negative"),
+        rank_on_node: usize::try_from(rank_on_node).expect("MPI ranks are not negative"),
+        ending,
     });
     match catch_unwind(AssertUnwindSafe(|| f(comm.clone()))) {
         Ok(result) => {
@@ -86,22 +159,9 @@ pub fn run<R>(f: impl FnOnce(Arc<MpiComm>) -> R) -> R {
     }
 }
 
-impl Comm for MpiComm {
-    fn rank(&self) -> usize {
-        self.rank
-    }
-
-    fn size(&self) -> usize {
-        self.size
-    }
-
-    /// Every process gathers all the contributions and adds them in rank order, as
-    /// `LocalComm` does: the result has the same bits on every process and on `LocalComm`.
-    /// `MPI_Allreduce` adds in an order of the library's choosing (Open MPI 5 on 4 processes:
-    /// not rank order), which the MPI standard does not even require to be the same on
-    /// every process. The cost is `size` times the data of a reduction: a few numbers for a norm,
-    /// 2n² for the Gram matrix of n complex vectors.
-    fn sum(&self, x: &mut [f64]) {
+impl MpiComm {
+    /// `sum` of at most `SUMMED_AT_ONCE` reals, not none.
+    fn sum_part(&self, x: &mut [f64]) {
         let n = x.len();
         let mut all = vec![0.0f64; n * self.size];
         {
@@ -123,14 +183,33 @@ impl Comm for MpiComm {
             };
             check(code, "MPI_Allgather");
         }
-        if n == 0 {
-            return;
-        }
         x.fill(0.0);
         for part in all.chunks_exact(n) {
             for (t, p) in x.iter_mut().zip(part) {
                 *t += p;
             }
+        }
+    }
+}
+
+impl Comm for MpiComm {
+    fn rank(&self) -> usize {
+        self.rank
+    }
+
+    fn size(&self) -> usize {
+        self.size
+    }
+
+    /// Every process gathers all the contributions and adds them in rank order, as
+    /// `LocalComm` does: the result has the same bits on every process and on `LocalComm`.
+    /// `MPI_Allreduce` adds in an order of the library's choosing (Open MPI 5 on 4 processes:
+    /// not rank order), which the MPI standard does not even require to be the same on
+    /// every process. The cost is `size` times the data of a reduction: a few numbers for a norm,
+    /// 2n² for the Gram matrix of n complex vectors.
+    fn sum(&self, x: &mut [f64]) {
+        for part in x.chunks_mut(SUMMED_AT_ONCE) {
+            self.sum_part(part);
         }
     }
 
@@ -225,6 +304,45 @@ impl Comm for MpiComm {
         // MPI_Init.
         let query: extern "C" fn() -> c_int = unsafe { std::mem::transmute(symbol) };
         Some(query() == 1)
+    }
+
+    fn node(&self) -> usize {
+        self.node
+    }
+
+    fn rank_on_node(&self) -> usize {
+        self.rank_on_node
+    }
+
+    fn all_done(&self, within: Option<Duration>) -> bool {
+        let start = Instant::now();
+        // SAFETY: a zeroed request handle is a valid value to be overwritten by MPI.
+        let mut request: ffi::MPI_Request = unsafe { core::mem::zeroed() };
+        {
+            let _serialized = self.world.lock();
+            // SAFETY: `ending` is used by this call alone, once by every process.
+            let code = unsafe { ffi::MPI_Ibarrier(self.ending, &mut request) };
+            check(code, "MPI_Ibarrier");
+        }
+        loop {
+            let mut done: c_int = 0;
+            {
+                let _serialized = self.world.lock();
+                // SAFETY: the request made above, which MPI sets to null once it is complete;
+                // this loop ends then. Left behind after the time given, it ends with the
+                // program: the caller stops every process.
+                let code =
+                    unsafe { ffi::MPI_Test(&mut request, &mut done, ffi::RSMPI_STATUS_IGNORE) };
+                check(code, "MPI_Test");
+            }
+            if done != 0 {
+                return true;
+            }
+            if within.is_some_and(|limit| start.elapsed() > limit) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     fn library(&self) -> Option<String> {

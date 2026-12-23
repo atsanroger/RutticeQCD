@@ -150,3 +150,93 @@ fn test_mpi_the_program_gives_the_same_correlators_on_several_processes() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Runs the program on two processes, each in a directory of its own with the parameter file and
+/// the configuration, after `change` has changed those of process 1. `None` without `mpirun`.
+fn run_apart(name: &str, change: impl FnOnce(&std::path::Path)) -> Option<(bool, String)> {
+    let dir = std::env::temp_dir().join(format!("ruttice_mpi_{name}_{}", std::process::id()));
+    let whole = Lattice::single_node([4, 4, 4, 8]);
+    for rank in ["0", "1"] {
+        let own = dir.join(rank);
+        std::fs::create_dir_all(&own).unwrap();
+        write_bridge_text(&own.join("conf.txt"), &random_gauge(&whole, 700)).unwrap();
+        let text = format!("{}{PARAMETERS}", main_section(None, 1));
+        std::fs::write(own.join("run.yaml"), text).unwrap();
+    }
+    change(&dir.join("1"));
+    let output = common::mpirun(2)
+        .args(["sh", "-c"])
+        .arg("cd \"$0/${OMPI_COMM_WORLD_RANK:-$PMI_RANK}\" && exec \"$1\" run.yaml")
+        .arg(&dir)
+        .arg(env!("CARGO_BIN_EXE_ruttice-mpi"))
+        .output();
+    let _ = std::fs::remove_dir_all(&dir);
+    match output {
+        Ok(o) => Some((
+            o.status.success(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            eprintln!("SKIPPED: mpirun was not found");
+            None
+        }
+        Err(e) => panic!("could not launch mpirun: {e}"),
+    }
+}
+
+#[test]
+fn test_mpi_a_file_missing_on_one_process_is_refused() {
+    let Some((ok, stderr)) = run_apart("no_conf", |own| {
+        std::fs::remove_file(own.join("conf.txt")).unwrap();
+    }) else {
+        return;
+    };
+    assert!(
+        !ok && stderr.contains("process 1 cannot read it"),
+        "{stderr}"
+    );
+}
+
+/// Another configuration of the same size on one node.
+#[test]
+fn test_mpi_different_configurations_are_refused() {
+    let Some((ok, stderr)) = run_apart("other_conf", |own| {
+        let whole = Lattice::single_node([4, 4, 4, 8]);
+        write_bridge_text(&own.join("conf.txt"), &random_gauge(&whole, 701)).unwrap();
+    }) else {
+        return;
+    };
+    assert!(
+        !ok && stderr.contains("conf.txt: process 1 has another file than process 0"),
+        "{stderr}"
+    );
+}
+
+/// A damaged byte that the comparison does not read: process 1 alone meets the error, while process
+/// 0 waits for it.
+#[test]
+fn test_mpi_an_error_of_one_process_ends_the_run() {
+    let Some((ok, stderr)) = run_apart("damaged", |own| {
+        let mut bytes = std::fs::read(own.join("conf.txt")).unwrap();
+        let at = bytes.len() / 4;
+        bytes[at..at + 40].fill(b'x');
+        std::fs::write(own.join("conf.txt"), bytes).unwrap();
+    }) else {
+        return;
+    };
+    assert!(!ok && stderr.contains("ruttice: process 1: "), "{stderr}");
+}
+
+#[test]
+fn test_mpi_different_parameter_files_are_refused() {
+    let Some((ok, stderr)) = run_apart("other_file", |own| {
+        let text = std::fs::read_to_string(own.join("run.yaml")).unwrap();
+        std::fs::write(own.join("run.yaml"), text.replace("0.12", "0.11")).unwrap();
+    }) else {
+        return;
+    };
+    assert!(
+        !ok && stderr.contains("process 1 has another file than process 0"),
+        "{stderr}"
+    );
+}

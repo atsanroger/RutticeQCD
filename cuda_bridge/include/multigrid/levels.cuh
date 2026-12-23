@@ -283,14 +283,14 @@ __global__ void dense_assemble_kernel(
 }
 
 // -------------------------------------------------------------------------
-// out = M r for a dense n x n matrix M, row-major (re, im), and fields of n complex numbers, by
-// GridStride over the rows, blockIdx.y the vector.
+// out = M r for a dense matrix M of `rows` rows and n columns, row-major (re, im), r of n and out
+// of `rows` complex numbers, by GridStride over the rows, blockIdx.y the vector.
 // -------------------------------------------------------------------------
 template <typename Float>
 __global__ void dense_apply_kernel(
-    Float* __restrict__ d_out, const Float* __restrict__ d_r, const Float* __restrict__ d_m, int n)
+    Float* __restrict__ d_out, const Float* __restrict__ d_r, const Float* __restrict__ d_m, int rows, int n)
 {
-    for (const size_t index : GridStride(static_cast<size_t>(n))) {
+    for (const size_t index : GridStride(static_cast<size_t>(rows))) {
         const int row = static_cast<int>(index);
         const Float* r = d_r + blockIdx.y * complex_field_reals(1, n);
         const Float* m = d_m + 2 * static_cast<size_t>(row) * n;
@@ -302,7 +302,7 @@ __global__ void dense_apply_kernel(
             re += a * xr - b * xi;
             im += a * xi + b * xr;
         }
-        const size_t at = blockIdx.y * complex_field_reals(1, n) + real_part_index(row);
+        const size_t at = blockIdx.y * complex_field_reals(1, rows) + real_part_index(row);
         d_out[at] = re;
         d_out[at + WarpSize] = im;
     }

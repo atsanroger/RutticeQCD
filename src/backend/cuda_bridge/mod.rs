@@ -229,7 +229,7 @@ fn pool() -> *mut c_void {
 }
 
 /// The device of this process: `RUTTICE_DEVICE` if set, else its rank among the processes of
-/// its node (as the MPI launchers and Slurm tell it) modulo the devices it sees, so that the
+/// its node (from MPI, else as a launcher tells it) modulo the devices it sees, so that the
 /// processes of a node take one device each. Chosen once for each thread, before its first
 /// allocation (the device is the runtime's state of a thread).
 pub(crate) fn device_of_this_process() -> i32 {
@@ -249,6 +249,43 @@ pub(crate) fn device_of_this_process() -> i32 {
         return d;
     }
     crate::env::local_rank().unwrap_or(0) % count
+}
+
+/// Warns if processes of `comm` share a device: they compute one after another there, and their
+/// fields must fit into its memory together. Every process calls it.
+pub(crate) fn warn_of_shared_devices(comm: &dyn crate::Comm) {
+    let mut id = [0u8; 32];
+    // SAFETY: `id` has the length given with it.
+    let code = unsafe {
+        cudaDeviceGetPCIBusId(
+            id.as_mut_ptr().cast(),
+            id.len() as i32,
+            device_of_this_process(),
+        )
+    };
+    if code != 0 {
+        // SAFETY: no arguments; the failed query is not an error of the kernels.
+        unsafe { cudaGetLastError() };
+    }
+    // The node and the place on its bus name a device. A checksum of 48 bits is exact in a real.
+    let mut of_rank = vec![0.0; 2 * comm.size()];
+    of_rank[2 * comm.rank()] = comm.node() as f64;
+    of_rank[2 * comm.rank() + 1] = (checksum_of(&id) >> 16) as f64;
+    comm.sum(&mut of_rank);
+    let devices: std::collections::BTreeSet<[u64; 2]> = of_rank
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|d| d.map(f64::to_bits))
+        .collect();
+    if devices.len() < comm.size() {
+        crate::notice::warn(format!(
+            "{} processes share {} GPU{}: start one process per GPU, or choose with RUTTICE_DEVICE",
+            comm.size(),
+            devices.len(),
+            if devices.len() == 1 { "" } else { "s" }
+        ));
+    }
 }
 
 /// What the log says of the GPU of this process.
@@ -394,9 +431,7 @@ fn checksum_of<T: Copy>(data: &[T]) -> u64 {
     let bytes = unsafe {
         std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), std::mem::size_of_val(data))
     };
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    crate::numerics::fnv1a(bytes)
 }
 
 /// With `RUTTICE_CHECKSUM=1`, the checksum of `what` on the standard error: for the stages

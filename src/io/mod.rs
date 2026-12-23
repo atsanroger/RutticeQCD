@@ -15,8 +15,9 @@ pub use lime::{read_lime, write_ildg, write_scidac};
 pub use nersc::{read_nersc, write_nersc};
 
 use crate::kernel::NLinkMatrixReals;
-use crate::{Field, Gauge, Lattice, NDim};
+use crate::{Comm, Field, Gauge, Lattice, NDim};
 use std::fmt;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -45,6 +46,8 @@ pub enum IoError {
         computed: (u32, u32),
     },
     Unsupported(&'static str),
+    /// The processes have different files under one name.
+    Differs(String),
     /// Rank 0, the process that writes the file, failed; it has the error itself.
     Elsewhere,
 }
@@ -69,6 +72,7 @@ impl fmt::Display for IoError {
                 recorded.0, recorded.1, computed.0, computed.1
             ),
             IoError::Unsupported(what) => write!(f, "not supported yet: {what}"),
+            IoError::Differs(what) => write!(f, "{what}"),
             IoError::Elsewhere => write!(f, "rank 0 could not write the file"),
         }
     }
@@ -80,6 +84,52 @@ impl From<std::io::Error> for IoError {
     fn from(e: std::io::Error) -> Self {
         IoError::Read(e)
     }
+}
+
+/// Bytes compared of each of three places of a file (`same_on_every_process`).
+const COMPARED: u64 = 1 << 16;
+
+/// The length of a file and a checksum of its first, middle and last `COMPARED` bytes.
+fn fingerprint(path: &Path) -> std::io::Result<[f64; 2]> {
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut bytes = Vec::new();
+    for start in [
+        0,
+        (len / 2).saturating_sub(COMPARED / 2),
+        len.saturating_sub(COMPARED),
+    ] {
+        file.seek(SeekFrom::Start(start))?;
+        (&mut file).take(COMPARED).read_to_end(&mut bytes)?;
+    }
+    // 48 bits, which a real holds exactly.
+    Ok([len as f64, (crate::numerics::fnv1a(&bytes) >> 16) as f64])
+}
+
+/// An error on every process unless all of them find the same file under `path`: nodes may have
+/// copies of their own, or an old one. Every process calls it. It compares the lengths and three
+/// parts of the file, which tells two configurations apart. A file that no process can read is left
+/// to the reader, whose error names the reason.
+pub(crate) fn same_on_every_process(path: &Path, comm: &dyn Comm) -> Result<(), IoError> {
+    if comm.size() == 1 {
+        return Ok(());
+    }
+    let mut of_rank = vec![0.0; 2 * comm.size()];
+    let mine = fingerprint(path).unwrap_or([-1.0; 2]);
+    of_rank[2 * comm.rank()..][..2].copy_from_slice(&mine);
+    comm.sum(&mut of_rank);
+    let of_rank = of_rank.as_chunks::<2>().0;
+    let Some(rank) = of_rank.iter().position(|f| *f != of_rank[0]) else {
+        return Ok(());
+    };
+    let path = path.display();
+    Err(IoError::Differs(
+        match (of_rank[0][0] < 0.0, of_rank[rank][0] < 0.0) {
+            (true, _) => format!("{path}: process 0 cannot read it, but process {rank} can"),
+            (_, true) => format!("{path}: process {rank} cannot read it, but process 0 can"),
+            _ => format!("{path}: process {rank} has another file than process 0"),
+        },
+    ))
 }
 
 /// A file format for gauge configurations.
@@ -216,6 +266,33 @@ impl GaugeFile for Hdf5 {
 
 /// Reals of one link: a 3x3 complex matrix.
 const LINK_REALS: usize = NLinkMatrixReals;
+
+/// Calls `take` with every local site of `lat` and its `site_bytes` bytes in `file`, where the sites
+/// of the whole lattice follow one another from `start` on, x fastest. A process reads the layers in
+/// z and t that it holds a part of, one time slice at a time, so its memory does not grow with the
+/// file.
+fn for_local_sites(
+    file: &mut (impl Read + Seek),
+    start: u64,
+    site_bytes: usize,
+    lat: &Lattice,
+    mut take: impl FnMut(usize, &[u8]),
+) -> Result<(), IoError> {
+    let [lx, ly, lz, _] = lat.global;
+    let mut layers = vec![0u8; lx * ly * lat.local[2] * site_bytes];
+    for t in lat.origin[3]..lat.origin[3] + lat.local[3] {
+        let first = lx * ly * (lat.origin[2] + lz * t);
+        file.seek(SeekFrom::Start(start + (first * site_bytes) as u64))
+            .and_then(|_| file.read_exact(&mut layers))
+            .map_err(IoError::Read)?;
+        for (k, bytes) in layers.chunks_exact(site_bytes).enumerate() {
+            if let Some(site) = lat.local_site(lat.global_site_coords(first + k)) {
+                take(site, bytes);
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Where a file is written before it is complete: beside it, so that the rename is atomic.
 fn partial(path: &Path) -> std::path::PathBuf {
@@ -584,6 +661,38 @@ mod tests {
         assert!(matches!(results[0], Err(IoError::Read(_))));
         for r in &results[1..] {
             assert!(matches!(r, Err(IoError::Elsewhere)));
+        }
+    }
+
+    type Writer = fn(&Path, &Field<f64, Gauge>) -> Result<(), IoError>;
+    type Reader = fn(&Path, &Arc<Lattice>) -> Result<Field<f64, Gauge>, IoError>;
+
+    /// Each process reads its own part of every format, with a cut in every direction once.
+    #[test]
+    fn several_processes_read_the_links_of_one() {
+        let whole = Lattice::single_node([4, 4, 4, 4]);
+        let u = crate::gauge::random_gauge(&whole, 11);
+        let formats: [(&str, Writer, Reader); 3] = [
+            ("text", write_bridge_text, read_bridge_text),
+            ("binary", write_binary, read_binary),
+            ("nersc", write_nersc, read_nersc),
+        ];
+        for (name, write, read) in formats {
+            let path = std::env::temp_dir()
+                .join(format!("ruttice_io_cut_{name}_{}.dat", std::process::id()));
+            write(&path, &u).unwrap();
+            for grid in [[2, 1, 1, 2], [1, 2, 2, 1]] {
+                crate::comm::LocalComm::run([4, 4, 4, 4], grid, |lat| {
+                    let part = read(&path, &lat).unwrap();
+                    for site in 0..lat.num_sites() {
+                        let there = whole.local_site(lat.global_coords(site)).unwrap();
+                        for mu in 0..NDim {
+                            assert_eq!(part.site(mu, site), u.site(mu, there), "{name}");
+                        }
+                    }
+                });
+            }
+            let _ = std::fs::remove_file(path);
         }
     }
 }

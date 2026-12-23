@@ -38,14 +38,14 @@ pub(crate) fn abs_inverse_blocks(sites: usize, n: usize) {
     );
 }
 
-/// A dense complex n × n matrix applied to `vectors` vectors.
-pub(crate) fn dense_apply(n: usize, vectors: usize, real_bytes: usize) {
-    let (m, v) = (n as f64, vectors as f64);
+/// `rows` rows of a dense complex matrix with n columns applied to `vectors` vectors.
+pub(crate) fn dense_apply(rows: usize, n: usize, vectors: usize, real_bytes: usize) {
+    let (k, m, v) = (rows as f64, n as f64, vectors as f64);
     count(
         Work::Coarse,
         real_bytes,
-        8.0 * m * m * v,
-        2.0 * m * m + 4.0 * m * v,
+        8.0 * k * m * v,
+        2.0 * k * m + 2.0 * (k + m) * v,
     );
 }
 

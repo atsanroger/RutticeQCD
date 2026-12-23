@@ -880,7 +880,7 @@ impl HmcConfig {
                                 _ => unreachable!("checked when the file is read"),
                             },
                             c,
-                            base,
+                            (base, lat.comm.as_ref()),
                         )?,
                         _ => wilson_type(
                             a,
@@ -893,7 +893,7 @@ impl HmcConfig {
                                 _ => unreachable!("checked when the file is read"),
                             },
                             c,
-                            base,
+                            (base, lat.comm.as_ref()),
                         )?,
                     };
                     return Ok(Term { level, action });
@@ -1057,7 +1057,7 @@ impl HmcConfig {
                                 _ => unreachable!("checked when the file is read"),
                             },
                             c,
-                            base,
+                            (base, lat.comm.as_ref()),
                         )?,
                         _ => wilson_type(
                             a,
@@ -1077,7 +1077,7 @@ impl HmcConfig {
                                 _ => unreachable!("checked when the file is read"),
                             },
                             c,
-                            base,
+                            (base, lat.comm.as_ref()),
                         )?,
                     };
                     return Ok(Term { level, action });
@@ -1444,7 +1444,7 @@ fn wilson_type<O: EvenOddForceOp + 'static>(
     a: &ActionConfig,
     make: &dyn Fn(&HmcFermion) -> Result<O, CliError>,
     c: Common,
-    base: &Path,
+    (base, comm): (&Path, &dyn Comm),
 ) -> Result<Box<dyn MdAction<O::Links>>, CliError> {
     Ok(match a {
         ActionConfig::TwoFlavor {
@@ -1487,11 +1487,12 @@ fn wilson_type<O: EvenOddForceOp + 'static>(
             };
             let g = gcd(*p, 2 * q);
             let approximations = (
-                approximation(&spec, coefficients.as_deref(), base)?,
+                approximation(&spec, coefficients.as_deref(), base, comm)?,
                 approximation(
                     &spec.with_power(p / g, 2 * q / g),
                     coefficients.as_deref(),
                     base,
+                    comm,
                 )?,
             );
             rational(
@@ -1569,10 +1570,13 @@ fn approximation(
     spec: &RationalSpec,
     dir: Option<&Path>,
     base: &Path,
+    comm: &dyn Comm,
 ) -> Result<RationalApprox, CliError> {
     match dir {
         Some(dir) => {
-            RationalApprox::read_bridge(&base.join(dir).join(spec.bridge_file_name()), spec)
+            let path = base.join(dir).join(spec.bridge_file_name());
+            super::same_input(&path, comm)?;
+            RationalApprox::read_bridge(&path, spec)
         }
         None => RationalApprox::minimax(spec),
     }
@@ -1749,6 +1753,7 @@ fn chain<U: LinkField>(
         // Every process reads the state: they all draw the same numbers.
         Some(file) => {
             let path = base.join(file);
+            super::same_input(&path, lat.comm.as_ref())?;
             let text = std::fs::read_to_string(&path).map_err(|source| CliError::Io {
                 path: path.clone(),
                 source,

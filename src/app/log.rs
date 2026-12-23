@@ -339,10 +339,14 @@ pub(super) fn banner(
     comm: &dyn Comm,
     backend: Backend,
 ) -> std::io::Result<()> {
+    let device = backend == Backend::CudaBridge;
+    #[cfg(feature = "cuda-bridge")]
+    if device && comm.size() > 1 {
+        crate::backend::cuda_bridge::warn_of_shared_devices(comm);
+    }
     if comm.rank() != 0 {
         return Ok(());
     }
-    let device = backend == Backend::CudaBridge;
     let or = |text: &str, none: &str| match text.is_empty() {
         true => none.to_string(),
         false => text.to_string(),

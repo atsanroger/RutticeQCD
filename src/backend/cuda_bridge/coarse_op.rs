@@ -92,6 +92,9 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
     let budget = (super::device_room() / 4 * 3).clamp(1 << 29, 8 << 30);
     let per_component = 2 * phi.data.bytes() + AggregateFaces::<T>::bytes_per_vector(basis);
     let fit = (budget / per_component).clamp(1, dim);
+    // The processes exchange the faces of a batch, so they take the same number: devices may differ
+    // in memory.
+    let fit = exchange.map_or(fit, |e| e.smallest_of_processes(fit));
     let batch = if fit >= 8 { fit / 8 * 8 } else { fit };
     // Columns `first ..` of the matrices from `target` on (f32 with `single`, else f64) from
     // the vectors of a coarse field.
