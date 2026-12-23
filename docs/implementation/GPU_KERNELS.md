@@ -1,7 +1,7 @@
 # Writing a GPU kernel in RutticeQCD
 
 How a CUDA kernel is written here and how it reaches Rust, with the rules the existing kernels
-follow and why. What each existing kernel computes is in [KERNELS_NOTE.pdf](KERNELS_NOTE.pdf).
+follow and why. The rules alone are in [CLAUDE.md](../../CLAUDE.md); a change of a rule goes into both. What each existing kernel computes is in [KERNELS_NOTE.pdf](KERNELS_NOTE.pdf).
 
 ## 1. The layout decides everything
 
