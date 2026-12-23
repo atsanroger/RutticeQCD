@@ -542,6 +542,161 @@ comm_real!(f64: bridge_cuda_hop_comm_f64, bridge_cuda_hop_gemm_comm_f64, bridge_
     bridge_cuda_hop_pack_f64, comm_buffers_f64, 8, bridge_cuda_hop_aggregate_faces_comm_f64,
     bridge_cuda_coarse_apply_comm_f64, bridge_cuda_coarse_gather_f64, bridge_cuda_coarse_place_f64);
 
+/// What the faces in a set of buffers belong to. Exchanges of one use follow one another, so one
+/// set of buffers serves them all; the faces of different uses may be read by one kernel or be
+/// under way together.
+#[derive(Clone, Copy)]
+pub(super) enum FaceUse {
+    /// The hops of an operator, whose boundary is computed right after the exchange.
+    Hops,
+    /// The two fields of the fermion force, which one kernel reads together.
+    ForceFirst,
+    ForceSecond,
+    /// The probing of the coarse operator.
+    Probing,
+    /// The faces of a coarse field.
+    Coarse,
+    /// The layers of an extended field of links.
+    Links,
+    /// The buffers a CUDA-aware MPI library sends from and receives into.
+    #[doc(hidden)]
+    MpiStaging,
+}
+
+const FACE_USES: usize = 7;
+
+/// Device memory of at least the size last asked for: it grows and is kept.
+struct FaceBuffer {
+    ptr: *mut c_void,
+    bytes: usize,
+    /// From `cudaMalloc` and not the stream-ordered pool, which some MPI libraries cannot
+    /// register.
+    outside_pool: bool,
+}
+
+impl FaceBuffer {
+    const fn empty(outside_pool: bool) -> Self {
+        Self {
+            ptr: std::ptr::null_mut(),
+            bytes: 0,
+            outside_pool,
+        }
+    }
+
+    /// The buffer with room for `bytes` bytes. What it held is lost if it grows.
+    fn with_room(&mut self, bytes: usize) -> *mut c_void {
+        if bytes > self.bytes {
+            self.free();
+            self.ptr = match self.outside_pool {
+                false => must(device_alloc(bytes)),
+                true => {
+                    let mut ptr = std::ptr::null_mut();
+                    // SAFETY: a place for the pointer.
+                    must(check(unsafe { cudaMalloc(&mut ptr, bytes) }));
+                    ptr
+                }
+            };
+            self.bytes = bytes;
+        }
+        self.ptr
+    }
+
+    fn free(&mut self) {
+        if self.bytes == 0 {
+            return;
+        }
+        // SAFETY: the pointer came from `device_alloc` or `cudaMalloc` with this size and is
+        // freed once. The device is waited for first: a transport may still use the buffer on a
+        // stream of its own, which the order of the default stream does not cover.
+        unsafe {
+            cudaDeviceSynchronize();
+            match self.outside_pool {
+                false => device_free(self.ptr, self.bytes),
+                true => {
+                    cudaFree(self.ptr);
+                }
+            }
+        }
+        (self.ptr, self.bytes) = (std::ptr::null_mut(), 0);
+    }
+}
+
+impl Drop for FaceBuffer {
+    fn drop(&mut self) {
+        self.free();
+    }
+}
+
+/// The buffers of one use: a send and a receive buffer per face.
+struct FaceMemory {
+    send: [FaceBuffer; FACES],
+    recv: [FaceBuffer; FACES],
+}
+
+thread_local! {
+    /// The buffers of this thread's process by use, shared by all its operators, parities and
+    /// numbers of vectors.
+    static FACE_MEMORY: RefCell<[FaceMemory; FACE_USES]> = RefCell::new(core::array::from_fn(|k| {
+        let buffer = |_| FaceBuffer::empty(k == FaceUse::MpiStaging as usize);
+        FaceMemory {
+            send: core::array::from_fn(buffer),
+            recv: core::array::from_fn(buffer),
+        }
+    }));
+}
+
+/// The faces of one exchange in the shared buffers of their use: `len[f]` reals on face f, null
+/// where there are none. They are good until the next exchange of the same use.
+#[derive(Clone, Copy)]
+pub(super) struct Faces<T> {
+    pub(super) send: [*mut T; FACES],
+    pub(super) recv: [*mut T; FACES],
+    len: [usize; FACES],
+}
+
+impl<T: DeviceReal> Faces<T> {
+    /// Room for `len[f]` reals to and from each face in the buffers of `of`.
+    pub(super) fn new(of: FaceUse, len: [usize; FACES]) -> Self {
+        FACE_MEMORY.with(|memory| {
+            let memory = &mut memory.borrow_mut()[of as usize];
+            let room = |buffers: &mut [FaceBuffer; FACES]| {
+                core::array::from_fn(|f| match len[f] {
+                    0 => std::ptr::null_mut(),
+                    n => buffers[f].with_room(n * std::mem::size_of::<T>()).cast(),
+                })
+            };
+            Self {
+                send: room(&mut memory.send),
+                recv: room(&mut memory.recv),
+                len,
+            }
+        })
+    }
+
+    /// What is in `send` to the neighbors in `lat`, into `recv` from them; `between` launches
+    /// the work that needs neither while the faces travel. When this returns, what is launched
+    /// next on the default stream sees what arrived.
+    pub(super) fn exchange(&self, lat: &Lattice, between: impl FnOnce()) {
+        let transport = kept_transport::<T>(lat, self.len);
+        travel(
+            &mut transport.borrow_mut(),
+            self,
+            &neighbor_ranks(lat),
+            between,
+        );
+    }
+}
+
+/// The device memory of the buffers of this thread's process, in bytes.
+#[doc(hidden)]
+pub fn face_buffer_bytes() -> usize {
+    FACE_MEMORY.with(|memory| {
+        let of = |b: &[FaceBuffer; FACES]| b.iter().map(|b| b.bytes).sum::<usize>();
+        let memory = memory.borrow();
+        memory.iter().map(|m| of(&m.send) + of(&m.recv)).sum()
+    })
+}
+
 /// NCCL between the devices of the processes.
 #[cfg(feature = "nccl")]
 mod nccl {
@@ -629,10 +784,11 @@ mod nccl {
 
     impl Drop for Nccl {
         fn drop(&mut self) {
-            // SAFETY: the handles made in `new`, destroyed once. The stream finishes what was
-            // launched on it before it is destroyed; the events may still be pending, which
+            // SAFETY: the handles made in `new`, destroyed once. The last exchange is waited for
+            // before its communicator goes; the events may still be pending, which
             // `cudaEventDestroy` allows.
             unsafe {
+                cudaStreamSynchronize(self.stream);
                 ncclCommDestroy(self.comm);
                 cudaStreamDestroy(self.stream);
                 cudaEventDestroy(self.packed);
@@ -733,8 +889,7 @@ mod nccl {
         /// from `wait` on, which is called after the work that does not need them is launched.
         pub(in super::super) fn exchange<T: CommReal>(
             &self,
-            send: &[Option<DeviceBuffer<T>>],
-            recv: &[Option<DeviceBuffer<T>>],
+            faces: &Faces<T>,
             neighbor_ranks: &[usize; FACES],
         ) {
             // An error NCCL found in an earlier exchange (a peer or the network gone) stops the
@@ -760,24 +915,24 @@ mod nccl {
                 // left by (what arrives on face f left the neighbor by the opposite face), so
                 // that two messages between the same two processes (two processes along a
                 // direction) are matched in the same order on both sides.
-                for (face, buf) in send.iter().enumerate() {
-                    if let Some(b) = buf {
+                for (face, &n) in faces.len.iter().enumerate() {
+                    if n > 0 {
                         let peer = neighbor_ranks[face] as i32;
-                        let p = b.ptr.cast_const().cast();
+                        let p = faces.send[face].cast_const().cast();
                         nccl_check(
-                            ncclSend(p, b.len, T::NCCL_TYPE, peer, self.comm, self.stream),
+                            ncclSend(p, n, T::NCCL_TYPE, peer, self.comm, self.stream),
                             "ncclSend",
                         );
                     }
                 }
                 for left_by in 0..FACES {
                     let face = crate::comm::opposite_face(left_by);
-                    if let Some(b) = &recv[face] {
+                    if faces.len[face] > 0 {
                         let peer = neighbor_ranks[face] as i32;
                         nccl_check(
                             ncclRecv(
-                                b.ptr.cast(),
-                                b.len,
+                                faces.recv[face].cast(),
+                                faces.len[face],
                                 T::NCCL_TYPE,
                                 peer,
                                 self.comm,
@@ -810,119 +965,75 @@ enum Transport<T> {
     #[cfg(feature = "nccl")]
     Nccl(Rc<nccl::Nccl>),
     /// From device memory by MPI itself (CUDA-aware MPI).
-    DeviceMpi(DeviceMpiTransport<T>),
+    DeviceMpi(DeviceMpiTransport),
 }
 
 /// The faces handed to a CUDA-aware MPI library (`Comm::device_exchange`) from buffers of
-/// their own, allocated by `cudaMalloc` outside the stream-ordered pool, which some libraries
+/// their own (`FaceUse::MpiStaging`), allocated by `cudaMalloc` outside the stream-ordered pool, which some libraries
 /// cannot register; the faces are copied there and back on the device (default stream).
 ///
 /// The host waits for the copies into the buffers, after the caller has launched the bulk;
 /// MPI then moves the faces while the bulk runs, and the copies back follow on the default
 /// stream.
-struct DeviceMpiTransport<T> {
+struct DeviceMpiTransport {
     exchange: Box<dyn crate::comm::DeviceExchange>,
-    /// The buffers MPI sends from and receives into, `len[f]` reals each (null where none).
-    send: [*mut T; FACES],
-    recv: [*mut T; FACES],
-    len: [usize; FACES],
-    /// The faces copied into `send` (default stream).
+    /// The faces copied into the buffers MPI sends from (default stream).
     copied: *mut c_void,
 }
 
-impl<T: DeviceReal> DeviceMpiTransport<T> {
-    fn new(exchange: Box<dyn crate::comm::DeviceExchange>, len: [usize; FACES]) -> Self {
-        let buffer = |n: usize| -> *mut T {
-            let mut ptr: *mut c_void = std::ptr::null_mut();
-            if n > 0 {
-                // SAFETY: a place for the pointer.
-                must(check(unsafe {
-                    cudaMalloc(&mut ptr, n * std::mem::size_of::<T>())
-                }));
-            }
-            ptr.cast()
-        };
+impl DeviceMpiTransport {
+    fn new(exchange: Box<dyn crate::comm::DeviceExchange>) -> Self {
         let mut copied = std::ptr::null_mut();
         // SAFETY: a place for the handle; 2 is cudaEventDisableTiming.
         must(check(unsafe { cudaEventCreateWithFlags(&mut copied, 2) }));
-        Self {
-            exchange,
-            send: len.map(buffer),
-            recv: len.map(buffer),
-            len,
-            copied,
-        }
+        Self { exchange, copied }
     }
 
-    /// `send` to the neighbors and `recv` from them, `between` launched before the host waits.
-    fn travel(
-        &mut self,
-        send: &[Option<DeviceBuffer<T>>],
-        recv: &[Option<DeviceBuffer<T>>],
-        between: impl FnOnce(),
-    ) {
-        let bytes = |f: usize| self.len[f] * std::mem::size_of::<T>();
-        for (f, buf) in send.iter().enumerate() {
-            if let Some(b) = buf {
-                assert_eq!(b.len, self.len[f]);
-                // SAFETY: both ranges hold `len[f]` reals on the device; `send[f]` is read by
-                // MPI only after the host has waited for this copy.
+    /// The faces to the neighbors and from them, `between` launched before the host waits.
+    fn travel<T: DeviceReal>(&mut self, faces: &Faces<T>, between: impl FnOnce()) {
+        let staging = Faces::<T>::new(FaceUse::MpiStaging, faces.len);
+        let copy = |to: *mut T, from: *mut T, n: usize| {
+            if n > 0 {
+                // SAFETY: both ranges hold `n` reals on the device (`Faces::new`) and belong to
+                // different uses, so they do not overlap.
                 must(check(unsafe {
                     cudaMemcpyAsync(
-                        self.send[f].cast(),
-                        b.ptr.cast_const().cast(),
-                        bytes(f),
+                        to.cast(),
+                        from.cast_const().cast(),
+                        n * std::mem::size_of::<T>(),
                         DEVICE_TO_DEVICE,
                         STREAM,
                     )
                 }));
             }
+        };
+        for (f, &n) in faces.len.iter().enumerate() {
+            copy(staging.send[f], faces.send[f], n);
         }
         // SAFETY: the handle is this transport's.
         must(check(unsafe { cudaEventRecord(self.copied, STREAM) }));
         between();
-        // SAFETY: as above. After the wait the faces are in `send`, and the copies back of the
-        // last exchange out of `recv` are complete (they were before on the stream).
+        // SAFETY: as above. After the wait the faces are in `staging.send`, and the copies out of
+        // `staging.recv` of the last exchange are complete (they were before on the stream).
         must(check(unsafe { cudaEventSynchronize(self.copied) }));
         // SAFETY: the buffers hold `len[f]` reals of device memory, left to MPI until `wait`.
         unsafe {
             self.exchange.start(
-                self.send.map(|p| p.cast_const().cast()),
-                self.recv.map(|p| p.cast()),
+                staging.send.map(|p| p.cast_const().cast()),
+                staging.recv.map(|p| p.cast()),
             );
         }
         self.exchange.wait();
-        for (f, buf) in recv.iter().enumerate() {
-            if let Some(b) = buf {
-                assert_eq!(b.len, self.len[f]);
-                // SAFETY: as above; MPI has written `recv[f]`.
-                must(check(unsafe {
-                    cudaMemcpyAsync(
-                        b.ptr.cast(),
-                        self.recv[f].cast_const().cast(),
-                        bytes(f),
-                        DEVICE_TO_DEVICE,
-                        STREAM,
-                    )
-                }));
-            }
+        for (f, &n) in faces.len.iter().enumerate() {
+            copy(faces.recv[f], staging.recv[f], n);
         }
     }
 }
 
-impl<T> Drop for DeviceMpiTransport<T> {
+impl Drop for DeviceMpiTransport {
     fn drop(&mut self) {
-        // SAFETY: the handles and buffers are this transport's, freed once after the copies
-        // that use them (the exchange has been waited for in `travel`).
-        unsafe {
-            cudaDeviceSynchronize();
-            cudaEventDestroy(self.copied);
-            for p in self.send.iter().chain(self.recv.iter()) {
-                if !p.is_null() {
-                    cudaFree(p.cast());
-                }
-            }
-        }
+        // SAFETY: the handle is this transport's, destroyed once.
+        unsafe { cudaEventDestroy(self.copied) };
     }
 }
 
@@ -979,32 +1090,28 @@ impl<T: DeviceReal> HostTransport<T> {
         }
     }
 
-    /// `send` to the neighbors and `recv` from them, `between` launched once the copies off the
+    /// The faces to the neighbors and from them, `between` launched once the copies off the
     /// device are under way.
-    fn travel(
-        &mut self,
-        send: &[Option<DeviceBuffer<T>>],
-        recv: &[Option<DeviceBuffer<T>>],
-        between: impl FnOnce(),
-    ) {
+    fn travel(&mut self, faces: &Faces<T>, between: impl FnOnce()) {
+        let bytes = |n: usize| n * std::mem::size_of::<T>();
         // SAFETY: the handles are this transport's; the stream of the copies starts after what
         // the default stream has launched (the packing).
         unsafe {
             must(check(cudaEventRecord(self.packed, STREAM)));
             must(check(cudaStreamWaitEvent(self.stream, self.packed, 0)));
         }
-        for (face, buf) in send.iter().enumerate() {
-            if let Some(send) = buf {
+        for (face, &n) in faces.len.iter().enumerate() {
+            if n > 0 {
                 let to = &mut self.send_pinned[face];
-                assert_eq!(to.len(), send.len);
+                assert_eq!(to.len(), n);
                 // SAFETY: both ranges hold `len` reals of T. The host buffer is not touched
                 // again before `copied_off` has been waited for below; the device buffer is
                 // packed again only by a later exchange, after that wait.
                 must(check(unsafe {
                     cudaMemcpyAsync(
                         to.as_mut_ptr().cast(),
-                        send.ptr.cast_const().cast(),
-                        send.bytes(),
+                        faces.send[face].cast_const().cast(),
+                        bytes(n),
                         DEVICE_TO_HOST,
                         self.stream,
                     )
@@ -1020,8 +1127,8 @@ impl<T: DeviceReal> HostTransport<T> {
         // everything before them on the stream, the copies back of the last exchange too: MPI
         // may write the receive buffers, and the pinned buffers may be written, from now on.
         must(check(unsafe { cudaEventSynchronize(self.copied_off) }));
-        for (face, buf) in send.iter().enumerate() {
-            if buf.is_some() {
+        for (face, &n) in faces.len.iter().enumerate() {
+            if n > 0 {
                 self.buffers
                     .send_buffer(face)
                     .copy_from_slice(&self.send_pinned[face]);
@@ -1029,20 +1136,20 @@ impl<T: DeviceReal> HostTransport<T> {
         }
         self.buffers.start();
         self.buffers.wait();
-        for (face, buf) in recv.iter().enumerate() {
-            if let Some(recv) = buf {
+        for (face, &n) in faces.len.iter().enumerate() {
+            if n > 0 {
                 let from = &mut self.recv_pinned[face];
                 from.copy_from_slice(self.buffers.recv_buffer(face));
-                assert_eq!(from.len(), recv.len);
+                assert_eq!(from.len(), n);
                 // SAFETY: as above, the other way. The host buffer is next written in the
                 // next exchange, after its wait for `copied_off`, which comes after this copy
                 // on the stream; the device buffer is read by what the default stream launches
                 // after its wait for `copied_back`.
                 must(check(unsafe {
                     cudaMemcpyAsync(
-                        recv.ptr.cast(),
+                        faces.recv[face].cast(),
                         from.as_ptr().cast(),
-                        recv.bytes(),
+                        bytes(n),
                         HOST_TO_DEVICE,
                         self.stream,
                     )
@@ -1137,7 +1244,7 @@ fn transport_for<T: DeviceReal>(lat: &Lattice, spec: &ExchangeSpec) -> Transport
         match exchange {
             Some(exchange) => {
                 report_transport(lat, "by MPI from device memory (CUDA-aware MPI)", false);
-                return Transport::DeviceMpi(DeviceMpiTransport::new(exchange, spec.len));
+                return Transport::DeviceMpi(DeviceMpiTransport::new(exchange));
             }
             None => assert!(
                 wanted != "cuda-mpi",
@@ -1167,8 +1274,45 @@ thread_local! {
     /// `transport_for`), voted on once: every process makes its transports at the same points,
     /// so all of them vote the first time together.
     static VOTED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
-    /// The transports of `exchange_now`, one for each length of the faces.
-    static KEPT: RefCell<Vec<([usize; FACES], Transport<f64>)>> = const { RefCell::new(Vec::new()) };
+    /// The transports of this thread's process, the last used at the end.
+    static KEPT: RefCell<Vec<(TransportKey, Rc<dyn std::any::Any>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// What a transport is made for: the precision, the ranks across the faces, the reals of each face.
+type TransportKey = (std::any::TypeId, [usize; FACES], [usize; FACES]);
+
+/// Transports kept. Through the host each has host memory for its faces, and a solve that drops
+/// converged vectors goes through many sizes, so the one not used for longest is given up.
+const TRANSPORTS_KEPT: usize = 8;
+
+/// The transport for faces of `len` reals between the processes of `lat`, made on first use. The
+/// processes use the same sizes in the same order, so they make and drop transports together.
+fn kept_transport<T: DeviceReal>(lat: &Lattice, len: [usize; FACES]) -> Rc<RefCell<Transport<T>>> {
+    let neighbor_ranks = neighbor_ranks(lat);
+    let key = (std::any::TypeId::of::<T>(), neighbor_ranks, len);
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        let entry = match kept.iter().position(|(k, _)| *k == key) {
+            Some(at) => kept.remove(at),
+            None => {
+                if kept.len() == TRANSPORTS_KEPT {
+                    kept.remove(0);
+                }
+                let spec = ExchangeSpec {
+                    neighbor_ranks,
+                    len,
+                };
+                let made: Rc<dyn std::any::Any> =
+                    Rc::new(RefCell::new(transport_for::<T>(lat, &spec)));
+                (key, made)
+            }
+        };
+        let transport = entry.1.clone();
+        kept.push(entry);
+        transport
+            .downcast()
+            .unwrap_or_else(|_| unreachable!("kept for this precision"))
+    })
 }
 
 /// The index into `choices` (unset, then the values of `RUTTICE_EXCHANGE`) that every process
@@ -1189,24 +1333,23 @@ fn vote(lat: &Lattice, choices: &[&str]) -> usize {
     choice
 }
 
-/// The faces `send` to the neighbors and `recv` from them, `between` launched while they
-/// travel; when this returns, what is launched next on the default stream sees them.
+/// The faces to the neighbors and from them, `between` launched while they travel; when this
+/// returns, what is launched next on the default stream sees them.
 fn travel<T: DeviceReal>(
     transport: &mut Transport<T>,
-    send: &[Option<DeviceBuffer<T>>],
-    recv: &[Option<DeviceBuffer<T>>],
+    faces: &Faces<T>,
     #[allow(unused_variables)] neighbor_ranks: &[usize; FACES],
     between: impl FnOnce(),
 ) {
     match transport {
         #[cfg(feature = "nccl")]
         Transport::Nccl(nccl) => {
-            nccl.exchange(send, recv, neighbor_ranks);
+            nccl.exchange(faces, neighbor_ranks);
             between();
             nccl.wait();
         }
-        Transport::Host(host) => host.travel(send, recv, between),
-        Transport::DeviceMpi(mpi) => mpi.travel(send, recv, between),
+        Transport::Host(host) => host.travel(faces, between),
+        Transport::DeviceMpi(mpi) => mpi.travel(faces, between),
     }
 }
 
@@ -1217,87 +1360,23 @@ pub(super) fn neighbor_ranks(lat: &Lattice) -> [usize; FACES] {
         .neighbor_ranks
 }
 
-/// One exchange of buffers of the device between the processes of `lat`, as `travel`, with
-/// nothing between (for what is exchanged once in a while: the layers of an extended field of
-/// links). A face with no buffer is not exchanged. The transport is kept for the next exchange
-/// of faces of the same lengths (`KEPT`).
-pub(super) fn exchange_now(
-    lat: &Lattice,
-    send: &[Option<DeviceBuffer<f64>>],
-    recv: &[Option<DeviceBuffer<f64>>],
-) {
-    let neighbor_ranks = neighbor_ranks(lat);
-    let len: [usize; FACES] = core::array::from_fn(|face| send[face].as_ref().map_or(0, |b| b.len));
-    KEPT.with(|kept| {
-        let mut kept = kept.borrow_mut();
-        let at = match kept.iter().position(|(l, _)| *l == len) {
-            Some(at) => at,
-            None => {
-                let spec = ExchangeSpec {
-                    neighbor_ranks,
-                    len,
-                };
-                kept.push((len, transport_for::<f64>(lat, &spec)));
-                kept.len() - 1
-            }
-        };
-        travel(&mut kept[at].1, send, recv, &neighbor_ranks, || {});
-    });
-}
-
-/// Drops the transports this thread keeps (`KEPT`, and NCCL's communicator), so that they are
+/// Drops the transports this thread keeps (`KEPT`, and NCCL's communicator) and the buffers MPI may
+/// have registered, so that they are
 /// destroyed while MPI still runs: thread-local values are dropped only when their thread
 /// ends, after `MPI_Finalize`.
 #[cfg(feature = "mpi")]
 pub(crate) fn release_exchanges() {
     KEPT.with(|kept| kept.borrow_mut().clear());
+    FACE_MEMORY.with(|memory| {
+        for m in memory.borrow_mut().iter_mut() {
+            m.send
+                .iter_mut()
+                .chain(&mut m.recv)
+                .for_each(FaceBuffer::free);
+        }
+    });
     #[cfg(feature = "nccl")]
     nccl::release();
-}
-
-/// Buffers of the device kept for the exchanges of fields of one shape (the faces of a coarse
-/// field of some number of vectors): made once, exchanged as often as the field changes.
-pub(super) struct Faces<T> {
-    pub(super) send: Vec<Option<DeviceBuffer<T>>>,
-    pub(super) recv: Vec<Option<DeviceBuffer<T>>>,
-    transport: Transport<T>,
-    neighbor_ranks: [usize; FACES],
-}
-
-impl<T: DeviceReal> Faces<T> {
-    /// Buffers of `len[face]` reals for each face (none for 0) between the processes of `lat`.
-    pub(super) fn new(lat: &Lattice, len: [usize; FACES]) -> Self {
-        let neighbor_ranks = neighbor_ranks(lat);
-        let buffers = || -> Vec<Option<DeviceBuffer<T>>> {
-            len.iter()
-                .map(|&n| (n > 0).then(|| must(DeviceBuffer::zeros(n))))
-                .collect()
-        };
-        Self {
-            send: buffers(),
-            recv: buffers(),
-            transport: transport_for::<T>(
-                lat,
-                &ExchangeSpec {
-                    neighbor_ranks,
-                    len,
-                },
-            ),
-            neighbor_ranks,
-        }
-    }
-
-    /// What is in `send` to the neighbors, into `recv` from them; `between` launches the work
-    /// that needs neither while the faces travel.
-    pub(super) fn exchange(&mut self, between: impl FnOnce()) {
-        travel(
-            &mut self.transport,
-            &self.send,
-            &self.recv,
-            &self.neighbor_ranks,
-            between,
-        );
-    }
 }
 
 /// Site numbers on the device: the boundary of an output.
@@ -1328,27 +1407,17 @@ impl Drop for DeviceSites {
     }
 }
 
-/// The buffers of the exchanges of one output: its parity, the vectors and Ls of the fields,
-/// and which of the fields exchanged together it is (the force exchanges two).
-struct Exchange<T> {
-    key: (Option<Parity>, usize, usize, usize),
-    send: Vec<Option<DeviceBuffer<T>>>,
-    recv: Vec<Option<DeviceBuffer<T>>>,
-    boundary: DeviceSites,
-    transport: Transport<T>,
-}
-
-/// How the lattice of an operator is cut between processes, and the buffers of its exchanges.
+/// How the lattice of an operator is cut between processes, and the boundary of its outputs.
 pub(super) struct CommExchange<T> {
     lat: Arc<Lattice>,
     /// Directions cut between processes.
     do_comm: [bool; NDim],
-    /// The rank on the other side of each face.
-    neighbor_ranks: [usize; FACES],
     /// What multiplies a neighbor term that arrives on each face: the boundary of the whole lattice where
     /// the face is on it, 1 elsewhere.
     bc: [f64; FACES],
-    exchanges: RefCell<Vec<Exchange<T>>>,
+    /// The boundary sites of the outputs so far: on the whole lattice, the even, the odd sites.
+    boundaries: [std::cell::OnceCell<DeviceSites>; 3],
+    reals: std::marker::PhantomData<T>,
 }
 
 /// The factor of a boundary.
@@ -1392,9 +1461,9 @@ impl<T: DeviceReal> CommExchange<T> {
         Some(Rc::new(Self {
             lat: lat.clone(),
             do_comm,
-            neighbor_ranks: neighbor_ranks(lat),
             bc,
-            exchanges: RefCell::new(Vec::new()),
+            boundaries: Default::default(),
+            reals: std::marker::PhantomData,
         }))
     }
 
@@ -1437,47 +1506,25 @@ impl<T: DeviceReal> CommExchange<T> {
         sites
     }
 
-    /// Index of the exchange for an output, made on first use.
-    fn exchange(&self, to: Option<Parity>, vectors: usize, ls: usize, which: usize) -> usize {
-        let key = (to, vectors, ls, which);
-        let mut exchanges = self.exchanges.borrow_mut();
-        if let Some(i) = exchanges.iter().position(|e| e.key == key) {
-            return i;
-        }
-        let half = to.is_some();
-        let len: [usize; FACES] = core::array::from_fn(|face| {
+    /// The faces of `vectors` fields with `ls` spinors per site, for an output on parity `to` or on
+    /// the whole lattice.
+    fn faces(&self, of: FaceUse, to: Option<Parity>, vectors: usize, ls: usize) -> Faces<T> {
+        let len = core::array::from_fn(|face| {
             let mu = face % NDim;
             if self.do_comm[mu] {
-                12 * ls * vectors * self.sites_in_face(mu, half)
+                12 * ls * vectors * self.sites_in_face(mu, to.is_some())
             } else {
                 0
             }
         });
-        let buffers = || -> Vec<Option<DeviceBuffer<T>>> {
-            len.iter()
-                .map(|&n| (n > 0).then(|| must(DeviceBuffer::uninitialized(n))))
-                .collect()
-        };
-        let spec = ExchangeSpec {
-            neighbor_ranks: self.neighbor_ranks,
-            len,
-        };
-        exchanges.push(Exchange {
-            key,
-            send: buffers(),
-            recv: buffers(),
-            boundary: must(DeviceSites::upload(&self.boundary(to))),
-            transport: transport_for(&self.lat, &spec),
-        });
-        exchanges.len() - 1
+        Faces::new(of, len)
     }
 
-    /// Packs the faces of `inp` into the buffers of exchange `ex` and gives what the kernels
-    /// take of it.
+    /// Packs the faces of `inp` into `faces` and gives what the kernels take of them.
     #[allow(clippy::too_many_arguments)]
     fn pack(
         &self,
-        ex: &Exchange<T>,
+        faces: &Faces<T>,
         geometry: &Geometry,
         gauge: *const T,
         inp: &DeviceSpinor<T>,
@@ -1487,12 +1534,12 @@ impl<T: DeviceReal> CommExchange<T> {
     ) -> CommInfo {
         let in_even_odd = parity_number(to.map(Parity::flip));
         for face in 0..FACES {
-            if let Some(send) = &ex.send[face] {
+            if faces.len[face] > 0 {
                 // SAFETY: the buffer holds the face for these vectors and Ls; `inp` is on the
                 // parity the kernel is told.
                 unsafe {
                     T::hop_pack(
-                        send.ptr,
+                        faces.send[face],
                         inp.data.ptr,
                         gauge,
                         geometry,
@@ -1505,19 +1552,15 @@ impl<T: DeviceReal> CommExchange<T> {
                 }
             }
         }
-        let mut args = CommInfo {
-            d_recv: [std::ptr::null(); FACES],
+        let boundary = self.boundaries[to.map_or(0, |p| 1 + p.index())]
+            .get_or_init(|| must(DeviceSites::upload(&self.boundary(to))));
+        CommInfo {
+            d_recv: faces.recv.map(|p| p.cast_const().cast()),
             bc: self.bc,
             do_comm: self.do_comm.map(i32::from),
-            d_boundary: ex.boundary.ptr,
-            boundary_sites: ex.boundary.len as i32,
-        };
-        for face in 0..FACES {
-            if let Some(recv) = &ex.recv[face] {
-                args.d_recv[face] = recv.ptr.cast_const().cast();
-            }
+            d_boundary: boundary.ptr,
+            boundary_sites: boundary.len as i32,
         }
-        args
     }
 
     /// The hops `run(info, part)` with the faces of `inp` exchanged around them: the faces packed
@@ -1535,42 +1578,25 @@ impl<T: DeviceReal> CommExchange<T> {
         dagger: bool,
         mut run: impl FnMut(&CommInfo, i32),
     ) {
-        let i = self.exchange(to, inp.vectors, inp.ls, 0);
-        let mut exchanges = self.exchanges.borrow_mut();
-        let ex = &mut exchanges[i];
-        let args = self.pack(ex, geometry, gauge, inp, to, fifth, dagger);
-        travel(
-            &mut ex.transport,
-            &ex.send,
-            &ex.recv,
-            &self.neighbor_ranks,
-            || run(&args, BULK_SITES),
-        );
+        let faces = self.faces(FaceUse::Hops, to, inp.vectors, inp.ls);
+        let args = self.pack(&faces, geometry, gauge, inp, to, fifth, dagger);
+        faces.exchange(&self.lat, || run(&args, BULK_SITES));
         run(&args, BOUNDARY_SITES);
     }
 
     /// The faces of `inp` on the whole lattice exchanged, for a kernel that reads every neighbor term of
-    /// every site from them (the force): `which` tells apart the fields exchanged for one
-    /// kernel, whose buffers it reads together.
+    /// every site from them. The faces are good until the next exchange for the use `of`.
     pub(super) fn exchanged(
         &self,
         geometry: &Geometry,
         gauge: *const T,
         inp: &DeviceSpinor<T>,
         fifth: FifthInHops,
-        which: usize,
+        of: FaceUse,
     ) -> CommInfo {
-        let i = self.exchange(None, inp.vectors, inp.ls, which);
-        let mut exchanges = self.exchanges.borrow_mut();
-        let ex = &mut exchanges[i];
-        let args = self.pack(ex, geometry, gauge, inp, None, fifth, false);
-        travel(
-            &mut ex.transport,
-            &ex.send,
-            &ex.recv,
-            &self.neighbor_ranks,
-            || {},
-        );
+        let faces = self.faces(of, None, inp.vectors, inp.ls);
+        let args = self.pack(&faces, geometry, gauge, inp, None, fifth, false);
+        faces.exchange(&self.lat, || {});
         args
     }
 }

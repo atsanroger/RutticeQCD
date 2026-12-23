@@ -10,6 +10,12 @@
 - The hops of `bridge_cuda` end the program with an error when the output is the input, or when
   `link_rows` is neither 2 nor 3. The clover term takes its volume from `dims`, as the hops do.
 - `cuda_bridge/README.md` lists the mistakes the library cannot detect.
+- Several GPUs: the buffers of the faces are shared by the operators, the parities and the numbers of
+  vectors, and grow only to the largest exchange. Before, each combination kept its own for the life
+  of the operator, and a solve that went on with fewer vectors added a set for each number. By the
+  size of the faces, on 24⁴ × 8 sites per GPU in double precision with four directions cut, one set
+  is 85 MB per vector. A propagator of 12 columns by CG on 16⁴ × 8, cut in t between two processes,
+  has a peak of 4.37 GiB per process (4.51 GiB before). Single GPUs are not affected.
 - The `simd` backend computes `axpy` and `aypx` in registers when built with `target-cpu=native`. The
   results are the same bit for bit. On 16⁴ with 2 threads, an iteration of CG for Wilson fermions
   with 4 lanes takes 17.8 ms (29.0 ms before), and one of BiCGStab 22.7 ms (45.5 ms).

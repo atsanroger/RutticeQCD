@@ -2,6 +2,7 @@
 //! with the chain rule of its force (`gauge/stout.cuh`): `gauge::smearing` of the CPU, step
 //! for step.
 
+use super::exchange::{FaceUse, Faces};
 use super::*;
 use crate::gauge::smearing::{Stout, Weights};
 use crate::gauge::{GaugeSmearing, Smear};
@@ -126,40 +127,39 @@ impl DeviceLinks {
                     .map(|nu| ext[nu])
                     .product::<usize>();
             let len = padded(layers) * SITE_REALS;
-            let buffers = |faces: [usize; 2]| -> Vec<Option<DeviceBuffer<f64>>> {
-                (0..2 * NDim)
-                    .map(|f| faces.contains(&f).then(|| must(DeviceBuffer::zeros(len))))
-                    .collect()
-            };
             let (forward, backward) = (mu, NDim + mu);
-            let (send, recv) = (buffers([forward, backward]), buffers([forward, backward]));
-            let layers_of = |buf: &DeviceBuffer<f64>,
-                             first: usize,
-                             pack: bool,
-                             ext_buf: &mut DeviceBuffer<f64>| {
-                // SAFETY: the buffer holds the layers of this direction; the extended field
-                // has these extents.
-                unsafe {
-                    bridge_cuda_links_comm_layers(
-                        buf.ptr,
-                        ext_buf.ptr,
-                        mu as i32,
-                        first as i32,
-                        i32::from(pack),
-                        &dims,
-                        STREAM,
-                    )
+            let faces = Faces::<f64>::new(
+                FaceUse::Links,
+                core::array::from_fn(|f| if f % NDim == mu { len } else { 0 }),
+            );
+            let layers_of =
+                |buf: *mut f64, first: usize, pack: bool, ext_buf: &mut DeviceBuffer<f64>| {
+                    // SAFETY: the buffer holds the layers of this direction; the extended field
+                    // has these extents.
+                    unsafe {
+                        bridge_cuda_links_comm_layers(
+                            buf,
+                            ext_buf.ptr,
+                            mu as i32,
+                            first as i32,
+                            i32::from(pack),
+                            &dims,
+                            STREAM,
+                        )
+                    };
                 };
-            };
-            let sent = |f: usize| send[f].as_ref().expect("a buffer of the direction");
-            let got = |f: usize| recv[f].as_ref().expect("a buffer of the direction");
-            layers_of(sent(backward), d[mu], true, &mut extended);
-            layers_of(sent(forward), ext[mu] - 2 * d[mu], true, &mut extended);
-            super::exchange::exchange_now(&self.lat, &send, &recv);
+            layers_of(faces.send[backward], d[mu], true, &mut extended);
+            layers_of(
+                faces.send[forward],
+                ext[mu] - 2 * d[mu],
+                true,
+                &mut extended,
+            );
+            faces.exchange(&self.lat, || {});
             // What arrives from ahead is the neighbor's first layers, the extension above; from
             // behind its last, the extension below.
-            layers_of(got(forward), ext[mu] - d[mu], false, &mut extended);
-            layers_of(got(backward), 0, false, &mut extended);
+            layers_of(faces.recv[forward], ext[mu] - d[mu], false, &mut extended);
+            layers_of(faces.recv[backward], 0, false, &mut extended);
         }
         Neighborhood {
             field: self,

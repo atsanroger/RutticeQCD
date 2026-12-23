@@ -1,7 +1,7 @@
 //! The coarse operators of the multigrid on the device (`multigrid/coarse_op.cuh`): P† D P made
 //! from the blocks and links of the fine operator, applied, and its even-odd form.
 
-use super::exchange::CommExchange;
+use super::exchange::{CommExchange, FaceUse};
 use super::*;
 use crate::kernel::Real;
 use crate::solver::preconditioner::multigrid::{CoarseOp, CoarseOperator, MultigridError};
@@ -132,9 +132,15 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
         // the others into their faces. On several processes the neighbor terms across a cut read the
         // faces of phi.
         let links_ptr = gauge.links.ptr.cast_const();
-        match exchange
-            .map(|h| h.exchanged(geometry, links_ptr, &phi, FifthInHops { mass, b, c }, 3))
-        {
+        match exchange.map(|h| {
+            h.exchanged(
+                geometry,
+                links_ptr,
+                &phi,
+                FifthInHops { mass, b, c },
+                FaceUse::Probing,
+            )
+        }) {
             // SAFETY: as below; the faces of the exchange are those of phi.
             Some(info) => unsafe {
                 T::hop_aggregate_faces_comm(

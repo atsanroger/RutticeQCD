@@ -4009,3 +4009,68 @@ fn test_op_pv_ratio_true_residual_is_that_of_d() {
         }
     }
 }
+
+/// The buffers of the faces on several processes are shared by the operators, the parities of the
+/// output and the numbers of vectors: after the largest exchange nothing smaller adds to them, and
+/// an operator applied after others with buffers of other sizes gives what it gave before.
+#[test]
+fn test_comm_the_buffers_of_the_faces_are_shared() {
+    use ruttice::backend::cuda_bridge::face_buffer_bytes;
+    let (global, grid) = ([4, 4, 4, 8], [1, 1, 1, 2]);
+    let whole = Lattice::single_node(global);
+    let u = random_gauge(&whole, 411);
+    let ls = 4;
+    let most = 6;
+    let psi = random_fifth(&whole, ls * most, 412);
+    ruttice::LocalComm::run(global, grid, |lat| {
+        let u = ruttice::local_part(&u, &lat);
+        let fields = ruttice::local_part(&psi, &lat);
+        let operator = |mass: f64| {
+            let params = MdwfParams {
+                ls,
+                m5: 1.8,
+                mass,
+                b: 1.5,
+                c: 0.5,
+                boundary: ANTIPERIODIC_T,
+            };
+            let mut op = CudaMdwf::<f64>::new(&lat, params).unwrap();
+            op.set_gauge(&u).unwrap();
+            op
+        };
+        let (op, pv) = (operator(0.05), operator(1.0));
+        let vectors = |n: usize| {
+            let mut f = Field::<f64, Spinor>::with_shape(&lat, 24, ls, n, 1);
+            let len = f.site_len();
+            for (to, from) in f
+                .as_mut_slice()
+                .chunks_exact_mut(len)
+                .zip(fields.as_slice().chunks_exact(24 * ls * most))
+            {
+                to.copy_from_slice(&from[..len]);
+            }
+            DeviceSpinor::from_host(&f).unwrap()
+        };
+        let apply = |op: &CudaMdwf<f64>, n: usize| {
+            let x = vectors(n);
+            let mut y = x.zeros_like();
+            Bound::new(op, Variant::D).mult(&mut y, &x);
+            y.to_host().unwrap().as_slice().to_vec()
+        };
+        let first = apply(&op, most);
+        // One send and one receive buffer for each of the two faces cut: 12 reals per spinor.
+        let face = lat.num_sites() / lat.local[3];
+        let bytes = 4 * 12 * ls * most * face * std::mem::size_of::<f64>();
+        assert_eq!(face_buffer_bytes(), bytes);
+        for n in (1..=most).rev() {
+            let (a, b) = (apply(&op, n), apply(&pv, n));
+            assert!(a != b);
+        }
+        assert_eq!(
+            face_buffer_bytes(),
+            bytes,
+            "smaller exchanges added buffers"
+        );
+        assert!(apply(&op, most) == first);
+    });
+}

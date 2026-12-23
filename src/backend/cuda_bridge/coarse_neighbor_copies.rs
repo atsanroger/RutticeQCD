@@ -1,14 +1,11 @@
 //! The copies of the neighbors' sites of a coarse lattice cut between processes, which the
 //! hops of the coarse operator read.
 
-use super::exchange::Faces;
+use super::exchange::{FaceUse, Faces};
 use super::*;
 use std::cell::RefCell;
 
 use super::coarse::DeviceTable;
-
-/// The precision and the number of vectors of the fields whose exchanges `CoarseNeighborCopies` keeps.
-type KeptKey = (std::any::TypeId, usize);
 
 /// Site numbers on the device and how many; none for an empty list.
 pub(super) type SiteList = (Option<DeviceTable>, usize);
@@ -36,8 +33,9 @@ pub(super) struct CoarseNeighborCopies {
     pub(super) neighbor_copy_sites: usize,
     /// The global coordinates of every neighbor copy.
     pub(super) neighbor_copy_coords: Vec<[usize; NDim]>,
-    /// The buffers of the exchanges and the neighbor copies, for each precision and number of vectors.
-    kept: RefCell<Vec<(KeptKey, Box<dyn std::any::Any>)>>,
+    /// The neighbor copies of a field, one buffer per precision, as large as the largest number of
+    /// vectors so far needs.
+    kept: RefCell<Vec<(std::any::TypeId, Box<dyn std::any::Any>)>>,
     /// The sites of the passes over all sites, the even and the odd ones (`sites_of`).
     passes: [PassSites; 3],
 }
@@ -187,8 +185,8 @@ impl CoarseNeighborCopies {
 
     /// The neighbor copies of `field`: its faces gathered, exchanged with the neighboring processes,
     /// and placed, a coarse field of `neighbor_copy_sites` sites; `between` is launched while the
-    /// faces travel. The buffers are kept for each number of vectors and precision (a coarse
-    /// solve exchanges hundreds of times).
+    /// faces travel. The buffers are kept (a coarse solve exchanges hundreds of times), and are good
+    /// until the next exchange of a coarse field.
     pub(super) fn of<T: DeviceReal>(
         &self,
         field: &DeviceCoarse<T>,
@@ -196,31 +194,36 @@ impl CoarseNeighborCopies {
     ) -> std::cell::RefMut<'_, DeviceBuffer<T>> {
         let (dim, vectors) = (field.dim, field.vectors);
         let reals = |n: usize| vectors * DeviceCoarse::<T>::reals_of(n.max(1), dim);
-        let key = (std::any::TypeId::of::<T>(), vectors);
+        let key = std::any::TypeId::of::<T>();
+        let len = reals(self.neighbor_copy_sites);
         let mut kept = self.kept.borrow_mut();
+        let made = || -> Box<dyn std::any::Any> { Box::new(must(DeviceBuffer::<T>::zeros(len))) };
         let at = match kept.iter().position(|(k, _)| *k == key) {
             Some(at) => at,
             None => {
-                let len = self.count.map(|n| if n > 0 { reals(n) } else { 0 });
-                let made: (Faces<T>, DeviceBuffer<T>) = (
-                    Faces::new(&self.lat, len),
-                    must(DeviceBuffer::zeros(reals(self.neighbor_copy_sites))),
-                );
-                kept.push((key, Box::new(made)));
+                kept.push((key, made()));
                 kept.len() - 1
             }
         };
-        let (faces, copies) = kept[at]
+        let small = |b: &DeviceBuffer<T>| b.len < len;
+        if kept[at].1.downcast_ref().is_some_and(small) {
+            kept[at].1 = made();
+        }
+        let faces = Faces::<T>::new(
+            FaceUse::Coarse,
+            self.count.map(|n| if n > 0 { reals(n) } else { 0 }),
+        );
+        let copies = kept[at]
             .1
-            .downcast_mut::<(Faces<T>, DeviceBuffer<T>)>()
+            .downcast_mut::<DeviceBuffer<T>>()
             .expect("kept for this precision");
         for (f, s) in self.send.iter().enumerate() {
-            if let (Some((table, n)), Some(buf)) = (s, &faces.send[f]) {
+            if let Some((table, n)) = s {
                 // SAFETY: the buffer is a coarse field of `n` sites of this dim and vectors,
                 // the table `n` sites of `field`.
                 unsafe {
                     T::coarse_gather(
-                        buf.ptr,
+                        faces.send[f],
                         field.data.ptr,
                         table.ptr,
                         *n as i32,
@@ -231,15 +234,15 @@ impl CoarseNeighborCopies {
                 }
             }
         }
-        faces.exchange(between);
-        for (f, buf) in faces.recv.iter().enumerate() {
-            if let Some(buf) = buf {
+        faces.exchange(&self.lat, between);
+        for (f, &recv) in faces.recv.iter().enumerate() {
+            if self.count[f] > 0 {
                 // SAFETY: what arrived is a coarse field of `count[f]` sites; the neighbor copies one of
                 // `neighbor_copy_sites` sites, which places them from `first[f]` on.
                 unsafe {
                     T::coarse_place(
                         copies.ptr,
-                        buf.ptr,
+                        recv,
                         self.first[f] as i32,
                         self.count[f] as i32,
                         self.neighbor_copy_sites as i32,
@@ -250,11 +253,10 @@ impl CoarseNeighborCopies {
             }
         }
         std::cell::RefMut::map(kept, |k| {
-            &mut k[at]
+            k[at]
                 .1
-                .downcast_mut::<(Faces<T>, DeviceBuffer<T>)>()
+                .downcast_mut::<DeviceBuffer<T>>()
                 .expect("kept for this precision")
-                .1
         })
     }
 }
