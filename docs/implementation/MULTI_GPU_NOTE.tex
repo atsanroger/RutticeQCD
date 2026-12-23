@@ -472,6 +472,10 @@ its own sites. To apply the inverse a process gathers the right-hand side in the
 multiplies it by its rows, which gives the result on its sites. (The CPU inverts and applies the
 whole matrix.)
 
+With very few rows on a GPU (one site of the last level), cuSOLVER and cuBLAS compute the rows in
+another order, and the result differs from that of one GPU in the last bits. This changes only the
+preconditioner.
+
 %======================================================================
 \section{Sums over the processes}
 
