@@ -70,3 +70,6 @@ target_link_libraries(gauge_from_bridge PRIVATE bridge_cuda_static)
 # The example of README.md: a caller in plain C.
 add_executable(example_dslash tests/example_dslash.c)
 target_link_libraries(example_dslash PRIVATE bridge_cuda_static CUDA::toolkit m)
+# The hop and stout smearing on several processes, on one GPU without MPI.
+add_executable(example_several_processes tests/example_several_processes.c)
+target_link_libraries(example_several_processes PRIVATE bridge_cuda_static CUDA::toolkit m)

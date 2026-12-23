@@ -9,8 +9,8 @@ authors:
   - family-names: "Chen"
     given-names: "Wei-Lun"
     orcid: "https://orcid.org/0000-0002-8542-9126"
-version: "0.11.0"
-date-released: "2026-12-22"
+version: "0.11.1"
+date-released: "2026-12-23"
 doi: "10.5281/zenodo.23627792"
 identifiers:
   - type: doi

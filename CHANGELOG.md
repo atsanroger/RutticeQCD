@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.11.1 (2026-12-23)
 
+- **Parameter files:** `Setup.bootstrap_number_of_rounds : N` together with
+  `Setup.bootstrap_minimum_gain` is refused. Before, N was the most rounds, and for N ≤ 2 the gain was
+  ignored silently. Remove one of the two keys; `auto` ends the rounds on the gain.
+- `examples/multi_gpu_check.py` checks RutticeQCD on several GPUs against one, through each transport,
+  and measures weak scaling. `cuda_bridge/tests/example_several_processes.c` shows the hop and stout
+  smearing on several processes, and `cuda_bridge/README.md` describes the exchange of the smearing.
+- HMC with the domain-wall multigrid: `dagger_solve : Through_D` is refused where B5 = b − cY is
+  singular, (−b/c)^L_s = −m, or badly conditioned, |c| > |b|. Without the key such a file now uses
+  `Gamma5_cycle`. Before, only b = 0 was looked at. Files with b > c ≥ 0 and 0 ≤ m < 1 are not affected.
 - `bridge_cuda_hop_gemm*` and `bridge_cuda_fifth_gemm_tf32_f32` print an error and end the program
   for an Ls they do not take. Before, they did nothing and left the old values in the output. Both
   take Ls up to 32. In double precision `bridge_cuda_hop_gemm*` takes 2-6, 8, 10, 12, 16, 20 and 24.

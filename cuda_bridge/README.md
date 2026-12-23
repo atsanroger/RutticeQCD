@@ -52,7 +52,7 @@ cuda_bridge/
 │   ├── gauge/                    # stout.cu, links.cu, from_bridge.cu
 │   ├── multigrid/                # interpolation.cu, coarse_op.cu, block_linalg.cu, levels.cu, sap.cu, dense.cu
 │   └── linalg/blas.cu
-└── tests/                        # test_mdwf_dslash.cu, test_mdwf_alpha.cu, example_dslash.c, gauge_from_bridge.cu
+└── tests/                        # test_mdwf_dslash.cu, test_mdwf_alpha.cu, example_dslash.c, example_several_processes.c, gauge_from_bridge.cu
 ```
 
 ---
@@ -246,6 +246,9 @@ bridge_cuda_hop_comm_f64(d_out, d_in, d_links, d_from, NULL, &geom, 0.5, mass, b
   NCCL matches by order, so receive in the order in which the neighbor sends.
 
 `src/backend/cuda_bridge/exchange.rs` of RutticeQCD does this with each of MPI and NCCL.
+`tests/example_several_processes.c` runs the hop and the smearing below on one GPU, the process its own
+neighbor. It checks them bit for bit against the uncut lattice and needs no MPI, so it is a start for
+a caller of one's own.
 
 **Stout smearing.** `bridge_cuda_stout_step` reads links of 3 rows in double precision, as
 `bridge_cuda_gauge_from_bridge_f64` writes them with `link_rows = 3`. Its result has the same layout,
