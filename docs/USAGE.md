@@ -364,7 +364,7 @@ far: the levels below the coarse lattice (`MultiGrid_Level2`) and `precondition_
 Wilson and clover multigrid. Not on the device yet: the flow, boundary phases other than ±1
 and 0.
 
-**Several GPUs.** `examples/multi_gpu_check.py` checks a machine and writes a report. `ruttice-mpi` (features `mpi` and `cuda-bridge`) runs every fermion on
+**Multi-GPU runs.** `examples/multi_gpu_check.py` checks a machine and writes a report. `ruttice-mpi` (features `mpi` and `cuda-bridge`) runs every fermion on
 several processes, one GPU each (its number on the node, from MPI, modulo the GPUs it sees, or
 `RUTTICE_DEVICE`; the log warns if processes share a GPU), the lattice cut by `Main.grid_size` into local lattices of even extents:
 the propagator solves without the multigrid (CGNE, mixed CGNE, Chebyshev), the eigensolvers and

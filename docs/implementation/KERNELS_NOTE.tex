@@ -24,7 +24,7 @@
 
 \noindent For every kernel: what it computes, written out line by line, how its threads are laid
 out, and what in memory decides its speed. File names are under \code{cuda\_bridge/include/}.
-The communication kernels are in the note on several GPUs.
+The communication kernels are in the multi-GPU note.
 
 \tableofcontents
 
@@ -237,7 +237,7 @@ $k\oplus8(j\bmod2)$ shifts the odd rows by 8 doubles = 16 banks:
 \text{bank}(j,k) = 2\big(k\oplus8(j\bmod2)\big)\bmod 32,
 \end{equation}
 so even and odd rows use the two halves of the banks; rows $j$ and $j+2$ share, two-way, again the
-least for 32 doubles. This is the XOR seen in the code; the face buffers of several GPUs need none
+least for 32 doubles. This is the XOR seen in the code; the face buffers of a multi-GPU run need none
 (they are in global memory).
 
 \textbf{Single precision.} A thread sums the two rows $2s$, $2s+1$ of its own $s$ over the $2L_s$
@@ -504,7 +504,7 @@ with $b_{ij}$ derivatives of the $f_j$ by $c_0$, $c_1$ (in the code, \code{r01}.
 i\Theta &= i\Lambda\,U .
 \end{align}
 The first kernel makes the first two terms and $i\Theta$; the second adds the six staple terms of
-each plane, which read $i\Theta$ at the neighbors. On several GPUs $i\Theta$ is extended between
+each plane, which read $i\Theta$ at the neighbors. In a multi-GPU run $i\Theta$ is extended between
 the two.
 
 \subsection{\code{gauge\_force\_kernel} and \code{gauge\_traces\_kernel}}

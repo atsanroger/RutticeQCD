@@ -12,7 +12,7 @@ GPUs through CUDA kernels extracted from Bridge++ (`cuda_bridge/`, Rust side
 
 - `docs/implementation/ARCHITECTURE.md` — the layers, the traits between them, the backends
 - `docs/implementation/GPU_KERNELS.md` — how a CUDA kernel is written and bound to Rust
-- `docs/implementation/KERNELS_NOTE.pdf`, `MULTI_GPU_NOTE.pdf` — every kernel; several GPUs
+- `docs/implementation/KERNELS_NOTE.pdf`, `MULTI_GPU_NOTE.pdf` — every kernel; multi-GPU runs
 - `docs/DEVELOPMENT.md` (layout, tests), `docs/USAGE.md` (parameter files), `docs/TODO.md` (open items)
 
 ## Principles

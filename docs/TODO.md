@@ -26,7 +26,7 @@ The sections below were written as the work went and are not all current; this o
    slower per trajectory than CG, because CG needs only about 300 iterations there. It needs a
    volume where CG takes more than about 1300 iterations, so it waits for compute access (the
    talk with Kanamori).
-3. **The way to 1.0**: the section after the next one. Runs on several real GPUs come first there.
+3. **The way to 1.0**: the section after the next one. Real multi-GPU runs come first there.
 4. **Low priority:** a HIP port (on hold).
 5. **Done:** the review of the CUDA code against CLAUDE.md (2026-12-11 to 12-15), and 0.11.0,
    released 2026-12-22 on GitHub and crates.io (CHANGELOG).
@@ -41,7 +41,7 @@ with confidence:
 - **Correct**: propagators, HMC (ΔH, reversibility) and the ILDG I/O checked against Bridge++,
   Grid and QUDA; the multigrid reliable for D and for D† (the dual cycle of "Known, not
   understood" solved).
-- **Multi-GPU**: the device backend over several GPUs (face exchange of the fine operator, the
+- **Multi-GPU**: the device backend over multiple GPUs (face exchange of the fine operator, the
   coarse operators and the levels below), with the single-GPU results reproduced.
 - **Fast**: the multigrid clearly faster than mixed CGNE on one GPU, and on an A100 at least
   comparable with Grid's HDCG, or a documented reason why not.
@@ -55,8 +55,8 @@ Not needed for 1.0: autotuning, CUDA graphs, a QUDA backend.
 
 What the aim above still lacks, in this order. Items 1, 3 and 4 need compute access (R-CCS).
 
-1. **Several real GPUs.** So far several processes shared one GPU. To run: NCCL and CUDA-aware MPI
-   between GPUs and between nodes, the results against those of one GPU, and the scaling. The
+1. **Real multi-GPU runs.** So far several processes shared one GPU. The runs to do are NCCL and
+   CUDA-aware MPI between GPUs and between nodes, the results against one GPU, and the scaling. The
    domain-wall HMC example takes 79 s on two processes that share a GPU against 2.8 s on one, also
    by the exchange through the host. Whether real GPUs show it is to be measured first.
 2. **The open entries of "Bugs"**: the two of the parameter files were fixed on 2026-12-23.
@@ -161,9 +161,9 @@ once a pole; on the CPU too), ln det T for the even-odd action. Checked: the der
 device against the CPU to 1e-16 relative, ln det T to 1e-15; Bridge++'s test_HMC_Clover_RHMC_Nf2p1
 on the device gives the CPU's trajectory (plaquette 0.627668186553636, Bridge++
 0.627668186553629) and so do its even-odd clover Standard and a Wilson even-odd Ratio variant.
-Next (§7.8): Wilson and clover on several GPUs, then their multigrid on the device.
+Next (§7.8): multi-GPU Wilson and clover, then their multigrid on the device.
 
-**Wilson and clover on several GPUs (2026-10-25)**: DESIGN §7.8 step 2. The operators are the
+**Multi-GPU Wilson and clover (2026-10-25)**: DESIGN §7.8 step 2. The operators are the
 hop kernel (`FourD`, `Clover`), with its bulk and boundary sites and `CommExchange`; the clover
 blocks and force read extended links. Checked with `LocalComm` on 1×1×1×2, 2×1×1×2 and 2×2×2×2
 against one process: D, D†, γ5 D, the hops, T, T⁻¹ and the HMC derivatives bit for bit, ln det T
@@ -185,19 +185,19 @@ now does every fermion, solver and multigrid of the CPU on one GPU or several, b
 the levels below the coarse lattice and `precondition_diagonal` of the Wilson multigrid
 (refused when the file is read), the gradient flow, boundary phases other than ±1 and 0. Checked
 against the CPU (iterations, correlators, HMC trajectories) and several processes against one
-(P bit for bit, the same iterations). Not checked: NCCL and several real GPUs, two MPI processes
+(P bit for bit, the same iterations). Not checked: NCCL and multiple real GPUs, two MPI processes
 for the Wilson and clover multigrid (LocalComm only), the speed of the device multigrid beyond
 4³×8 (its P is made on the host: a setup on a large lattice spends its time there).
 
-**Several GPUs (2026-10-24)**: domain-wall fermions without the multigrid on several GPUs
-(CHANGELOG). Not checked: NCCL itself and several real GPUs (the test machine has one GPU; there NCCL is
+**Multi-GPU (2026-10-24)**: domain-wall fermions without the multigrid on multiple GPUs
+(CHANGELOG). Not checked: NCCL itself and multiple real GPUs (the test machine has one GPU; there NCCL is
 refused for ranks sharing a device and the host path runs), the speed of the exchanges (on one
 GPU shared by two processes every exchange pays a context switch: HMC with the multigrid 48 s
-against 1.6 s). The multigrid, its levels and the exact adjoint of the second factor run on several
+against 1.6 s). The multigrid, its levels and the exact adjoint of the second factor run on multiple
 GPUs, and the CPU's multigrid on several processes (checked with two MPI processes: the same
 iterations). NVSHMEM: evaluated, not implemented (docs/implementation/MULTI_GPU_NOTE, Sec. 4.2: the coarse
 neighbor copies are latency-bound, an estimated 1.5-3x faster coarse solve; nothing to gain on the fine
-operator of a large local lattice); to be measured on a machine with several GPUs, after checking
+operator of a large local lattice); to be measured on a multi-GPU machine, after checking
 whether NCCL's own symmetric memory does the same. Notes:
 `docs/implementation/` (the layout of the faces, coalescing, the transports, Bridge++, every kernel).
 
@@ -1377,13 +1377,13 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   solver; not planned. (`Subspace::rotate` of more than 32 vectors used to make n full copies
   one after the other; since 2026-10-19 it needs one more set only.)
 
-## Several GPUs: what is left (2026-12-23)
+## What is left for multi-GPU runs (2026-12-23)
 
-- **Not run yet**: several real GPUs, several nodes, weak scaling.
+- **Not run yet.** Multiple real GPUs, multiple nodes and weak scaling.
 - **Copies.** CUDA-aware MPI copies each face twice more on the device, into buffers the library
   can register. The path through the host copies it once more on the host.
 - **Kernels of a coarse application.** One GPU needs 1. A cut in one direction makes it 6, and cuts in
-  four directions 18: a gather and a place for each face. One gather and one place for all faces would
+  four directions 18, since each face has a gather and a place. One gather and one place for all faces would
   make it 4.
 - **Waits of the coarse solve.** The HMC of `examples/hmc_domainwall_mg.yaml` on two processes makes
   79359 exchanges and 65478 sums in 427 iterations. NCCL takes the host out of the exchanges, not

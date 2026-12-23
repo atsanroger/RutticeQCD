@@ -13,7 +13,7 @@ One Cargo package, `ruttice`.
 | `apps/` | the programs: `ruttice`, `ruttice-bench`, and with the feature `mpi` `ruttice-mpi`, `ruttice-bench-mpi` and `ruttice-mpi-check` |
 | `tests/` | the checks described above, one file per subject; `tests/data/` holds reference values |
 | `examples/` | the parameter-file examples and `pion.rs` (the library used directly), listed in `examples/README.md`; `bench/` the programs that time kernels and operators, `studies/` the diagnostics behind the notes (declared in `Cargo.toml` by name) |
-| `docs/` | `COMPARISON.md`; `mg_background/`, the notes on the multigrid; `implementation/`, how the program is built: its architecture (`ARCHITECTURE.md`), writing a GPU kernel (`GPU_KERNELS.md`), every CUDA kernel (`KERNELS_NOTE`), several GPUs (`MULTI_GPU_NOTE`, with an evaluation of NVSHMEM) |
+| `docs/` | `COMPARISON.md`; `mg_background/`, the notes on the multigrid; `implementation/`, how the program is built: its architecture (`ARCHITECTURE.md`), writing a GPU kernel (`GPU_KERNELS.md`), every CUDA kernel (`KERNELS_NOTE`), multi-GPU runs (`MULTI_GPU_NOTE`, with an evaluation of NVSHMEM) |
 
 | Directory under `src/` | Contents |
 |---|---|

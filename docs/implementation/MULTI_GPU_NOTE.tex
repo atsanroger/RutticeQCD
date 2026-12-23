@@ -14,7 +14,7 @@
 \newcommand{\code}[1]{\texttt{\small #1}}
 \newcommand{\dg}{^{\dagger}}
 
-\title{Several GPUs for domain-wall fermions in RutticeQCD}
+\title{Multi-GPU domain-wall fermions in RutticeQCD}
 \author{Wei-Lun Chen}
 \date{\today\quad(internal note)}
 
@@ -109,7 +109,7 @@ One GPU sums the neighbor terms $\ell_0,\dots,\ell_7$ of a site in a fixed order
 \begin{equation}
 S_{\text{one}} = \big(\big(\big(\ell_0+\ell_1\big)+\ell_2\big)+\cdots\big)+\ell_7 .
 \end{equation}
-Bridge++ on several GPUs sums the local neighbor terms first (bulk kernel) and adds the remote ones later
+Multi-GPU Bridge++ sums the local neighbor terms first (bulk kernel) and adds the remote ones later
 (boundary kernel). For a site whose neighbor terms 1 and 5 are remote:
 \begin{equation}
 S_{\text{Bridge++}} = \big(\ell_0+\ell_2+\ell_3+\ell_4+\ell_6+\ell_7\big) + \big(\ell_1+\ell_5\big)
@@ -352,8 +352,8 @@ for the coarse neighbor copies); the symmetric heap should then be kept small
 operations of their own, which might give the same without NVSHMEM; that has to be checked against
 their documentation first.
 
-\textbf{When to do it.} Only on a machine with several GPUs, where it can be measured: our machine
-has one, so neither path can be timed here.
+\textbf{When to do it.} Only on a multi-GPU machine, where it can be measured. Our machine
+has one GPU, so neither path can be timed here.
 
 %======================================================================
 \section{The gauge field: an extended lattice}
@@ -519,8 +519,8 @@ checked the NCCL path with one process that is its own neighbor, with $t$ cut an
 directions cut. The tests of the device against the CPU pass that way, except one of a shortcut that
 exists on an uncut lattice only. With the receives in the wrong order they fail.
 
-We have not checked several real GPUs or several nodes, or the speed of the exchanges (on one shared GPU each exchange incurs a
-context switch: HMC with the multigrid 48\,s on two processes against 1.6\,s on one, which says
-nothing about several GPUs).
+We have not checked multiple real GPUs, multiple nodes or the speed of the exchanges. On one shared
+GPU each exchange incurs a context switch. HMC with the multigrid takes 48\,s on two such processes
+against 1.6\,s on one, which says nothing about a multi-GPU run.
 
 \end{document}

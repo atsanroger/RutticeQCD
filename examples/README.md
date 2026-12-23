@@ -27,7 +27,7 @@ explains every one.
    processes. The comment at the head of the file says how to make it the mixed-precision CGNE
    that the multigrid note compares with.
 
-   To check a machine with several GPUs, `multi_gpu_check.py` runs the same lattice on 1, 2, 4, ...
+   To check a multi-GPU machine, `multi_gpu_check.py` runs the same lattice on 1, 2, 4, ...
    GPUs through each transport, then weak scaling. It compares everything with one GPU and writes
    `report.txt`:
 
@@ -67,7 +67,7 @@ On the 4³ × 8 configuration `conf_04040408.txt` (Bridge++'s test configuration
 | `eigen_mdwf_arnoldi.yaml` | eigenvalues of the even-odd Pauli–Villars operator of Möbius fermions |
 | `pseudospectrum_mdwf.yaml` | the pseudospectrum of that operator |
 | `pion.rs` | the pion correlator through the library |
-| `multi_gpu_check.py` | a check of several GPUs, one process per GPU, with a short report |
+| `multi_gpu_check.py` | a multi-GPU check, one process per GPU, with a short report |
 
 On larger configurations, not in the repository:
 

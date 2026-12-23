@@ -4,7 +4,7 @@ How RutticeQCD is put together: the layers, the traits that join them, how the C
 device (`cuda_bridge`) and several processes plug in, and what happens in a run. The layout of
 the directories is in [DEVELOPMENT.md](../DEVELOPMENT.md); the CUDA kernels one by one in
 [KERNELS_NOTE.pdf](KERNELS_NOTE.pdf); writing a new kernel in [GPU_KERNELS.md](GPU_KERNELS.md);
-several GPUs in [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf).
+multi-GPU runs in [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf).
 
 ## The layers
 
@@ -150,7 +150,7 @@ integrator and the actions are written once.
 |---|---|
 | how a kernel works | [KERNELS_NOTE.pdf](KERNELS_NOTE.pdf) |
 | how to write one | [GPU_KERNELS.md](GPU_KERNELS.md) |
-| several GPUs | [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf) |
+| multi-GPU runs | [MULTI_GPU_NOTE.pdf](MULTI_GPU_NOTE.pdf) |
 | the multigrid | `docs/mg_background/` |
 | what the parameter files take | [USAGE.md](../USAGE.md) |
 | what is not done | [TODO.md](../TODO.md) |

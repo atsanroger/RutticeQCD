@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks RutticeQCD on several GPUs, one process per GPU, and writes a short report.
+"""Checks multi-GPU runs of RutticeQCD, one process per GPU, and writes a short report.
 
   python3 multi_gpu_check.py --program target/release/ruttice-mpi --conf examples/conf_04040408.txt \\
       --gpus 1 2 4 8 --local 16 24 --launch "mpirun -np {n}"
@@ -180,7 +180,7 @@ def main():
         reals.byteswap()
     a.small = reals.tobytes()
     gpus = sorted(set(a.gpus) | {1})
-    bad, lines = [], [f"RutticeQCD on several GPUs, {time.strftime('%Y-%m-%d %H:%M')}"]
+    bad, lines = [], [f"RutticeQCD multi-GPU check, {time.strftime('%Y-%m-%d %H:%M')}"]
 
     def say(text):
         print(text, flush=True)
