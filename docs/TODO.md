@@ -59,8 +59,7 @@ What the aim above still lacks, in this order. Items 1, 3 and 4 need compute acc
    between GPUs and between nodes, the results against those of one GPU, and the scaling. The
    domain-wall HMC example takes 79 s on two processes that share a GPU against 2.8 s on one, also
    by the exchange through the host. Whether real GPUs show it is to be measured first.
-2. **The two open entries of "Bugs"**: `bootstrap_minimum_gain` ignored for few rounds, and the check
-   of Through_D for |c| > |b| (`b5_invertible`, exp/b5-check, with the sign for odd L_s).
+2. **The open entries of "Bugs"**: the two of the parameter files were fixed on 2026-12-23.
 3. **A long HMC chain**: ⟨exp(−ΔH)⟩ = 1 within its error, reversibility, and the plaquette against
    Bridge++ or a published value. The checks so far are of a few short trajectories.
 4. **Grid or QUDA**: propagators and HMC against one of them (`docs/COMPARISON.md` has Bridge++ only),
@@ -1418,24 +1417,13 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   we do not, so on 10 anti-correlated measurements we give τ_int 0.32 and an error 0.72 times
   pyerrors'. Whether to floor τ_int at ½ (never an error below that of independent
   measurements) is undecided.
-- (Open, from the review of ac8a6bb, 2026-11-18.) `bootstrap_minimum_gain` is ignored silently
-  with `bootstrap_number_of_rounds : N` for N ≤ 2: every file now carries `min_rounds = 2`
-  (`params/convert.rs:617`), and the probe starts at the third round. Fix decided: the gain only
-  with `auto`. `N` alone does exactly N rounds; `N` with `bootstrap_minimum_gain` is refused when
-  the file is read, with a message naming `auto`. The cap of `auto` stays 8 and is no longer set
-  by a file. Update USAGE ("with both keys N is the most rounds") and `examples/mdwf_pv_eo_mg.yaml`.
-  The same review: the doc of `BootstrapParams::min_rounds` (`mdwf_vectors.rs:254`) and the comment
-  of `tests/mdwf.rs:1752` describe `min_rounds = 0`; the HMC unit tests in `src/hmc/mod.rs` run
-  only Through_D, so Γ5 M Γ5 has no unit test; `b5_of` builds B5 again for every solve.
-- (On exp/b5-check, 86d6501, not merged.) Through_D is refused for |c| > |b|, where B5 = b − cY
-  is badly conditioned (condition number 199 at b/c = 0.5, L_s 16, m 0.01, against 2 at b/c = 3);
-  `b5_invertible` was wrong. With Y of the note (entries −1 and m at the wrap), (−Y)^L_s = −m, so
-  B5 is singular exactly where (−b/c)^L_s = −m: for real b, c at odd L_s, or at m ≤ 0. Open: the
-  branch tests (b/c)^L_s ≠ −m, which is right for even L_s and has the wrong sign for odd L_s (the
-  dense check used Y with entries +1; corrected 2026-11-18 against the substitution of `C⁻¹` and
-  Eq. B5matrix of the note). The fix is `(-b / c).powi(ls) != -mass`; its comments and refusal
-  messages say (b/c)^L_s too. Not run: the long HMC test in `tests/run.rs` and the
-  `cuda-bridge` build.
+- (Fixed 2026-12-23, CHANGELOG.) `bootstrap_minimum_gain` was ignored silently with
+  `bootstrap_number_of_rounds : N` for N ≤ 2. The two together are now refused.
+- (Fixed 2026-12-23, CHANGELOG.) `Through_D` was accepted where B5 = b − cY is singular at m > 0
+  (odd L_s, (b/c)^L_s = m) and for |c| > |b|, where its condition number is 199 at b/c = 0.5,
+  L_s 16, m 0.01, against 2 at b/c = 3.
+- (Open, from the review of ac8a6bb, 2026-11-18.) The HMC unit tests in `src/hmc/mod.rs` run only
+  Through_D, so Γ5 M Γ5 has no unit test there; `b5_of` builds B5 again for every solve.
 
 ## Known, not understood
 

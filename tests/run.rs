@@ -2425,6 +2425,23 @@ fn test_hmc_the_domain_wall_multigrid_takes_the_iterations_it_took() {
         Err(e) => e.to_string(),
     };
     assert!(refused.contains("Through_D needs B5"), "{refused}");
+    // |c| > |b|: the same, and without the key Γ5 M Γ5.
+    let c_above_b = with(
+        &with(
+            &base,
+            "coefficient_b           : 1.5",
+            "coefficient_b           : 0.5",
+        ),
+        "coefficient_c           : 0.5",
+        "coefficient_c           : 1.5",
+    );
+    let refused = match ruttice::app::hmc::HmcConfig::from_yaml(&format!(
+        "{c_above_b}  MultiGrid_HMC:\n    dagger_solve : Through_D\n"
+    )) {
+        Ok(_) => panic!("|c| > |b| with Through_D: accepted"),
+        Err(e) => e.to_string(),
+    };
+    assert!(refused.contains("Through_D needs B5"), "{refused}");
     // Without dagger_solve: through D where B5 is invertible, Γ5 M Γ5 where it is singular; a
     // file that names Gamma5_cycle gets it.
     let through_d = |text: &str| -> bool {
@@ -2448,6 +2465,7 @@ fn test_hmc_the_domain_wall_multigrid_takes_the_iterations_it_took() {
         routes[0]
     };
     assert!(through_d(&base), "the default is not Through_D");
+    assert!(!through_d(&c_above_b));
     assert!(!through_d(singular.trim_end_matches(
         "  MultiGrid_HMC:\n    dagger_solve : Through_D\n"
     )));

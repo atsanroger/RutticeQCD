@@ -9,7 +9,7 @@
 //! pseudofermions are drawn and after every `refresh_every` force solves.
 //!
 //! With `through_d` (`MultiGrid_HMC.dagger_solve : Through_D`, the default where B5 is
-//! invertible) the solves with D† are instead one solve with D each: for Möbius
+//! invertible and |c| ≤ |b|) the solves with D† are instead one solve with D each: for Möbius
 //! fermions with constant b, c, Γ5 D† Γ5 = B5 D B5⁻¹ with B5 = b − cY, which acts within a site,
 //! so D⁻† = Γ5 B5 D⁻¹ B5⁻¹ Γ5 on all sites and on the even sites alike (the note, Sec. IV.A).
 //!

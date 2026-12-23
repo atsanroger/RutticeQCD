@@ -605,10 +605,10 @@ pub struct SetupBlock {
     /// The multigrid bootstrap after it: rounds, FGMRES steps per vector and round. Domain-wall
     /// fermions: without this key the rounds end once one lowers the lowest Ritz value of Ã†Ã
     /// on the test vectors by less than `bootstrap_minimum_gain`, at most 8; with it, exactly
-    /// this many, or at most this many when `bootstrap_minimum_gain` is given too; `auto` is
-    /// the same as no key. Wilson and clover: the setup iterations of Bridge++ (4 by default).
+    /// this many; `auto` is the same as no key. Wilson and clover: the setup iterations of Bridge++ (4 by default).
     pub bootstrap_number_of_rounds: Option<BootstrapRounds>,
     /// Domain-wall fermions: the factor a round must gain for another to follow (4 by default).
+    /// Refused with a number of rounds, which are all done.
     pub bootstrap_minimum_gain: Option<f64>,
     /// Domain-wall propagator solves with GCR: where GCR stalls, one more round of the
     /// bootstrap and the solve goes on from its solution, up to this many rounds in all. Needs
@@ -718,12 +718,15 @@ impl LevelBlock {
 
 impl SetupBlock {
     /// The rounds of the domain-wall bootstrap and the gain that ends them (`BootstrapParams`):
-    /// a number of rounds alone is done exactly; otherwise the rounds end on the gain.
+    /// a number of rounds is done exactly; otherwise the rounds end on the gain.
     pub(crate) fn domain_wall_rounds(&self) -> (usize, Option<f64>) {
         let default = BootstrapParams::automatic();
-        match (self.number_of_rounds(), self.bootstrap_minimum_gain) {
-            (Some(rounds), None) => (rounds, None),
-            (rounds, gain) => (rounds.unwrap_or(default.rounds), gain.or(default.min_gain)),
+        match self.number_of_rounds() {
+            Some(rounds) => (rounds, None),
+            None => (
+                default.rounds,
+                self.bootstrap_minimum_gain.or(default.min_gain),
+            ),
         }
     }
 
@@ -734,7 +737,7 @@ impl SetupBlock {
 
     /// The number `bootstrap_number_of_rounds` gives, also written in quotes; none without the
     /// key or with `auto`.
-    fn number_of_rounds(&self) -> Option<usize> {
+    pub(crate) fn number_of_rounds(&self) -> Option<usize> {
         match &self.bootstrap_number_of_rounds {
             Some(BootstrapRounds::Number(n)) => Some(*n),
             Some(BootstrapRounds::Word(w)) => w.trim().parse().ok(),

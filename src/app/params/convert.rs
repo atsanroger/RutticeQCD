@@ -779,6 +779,14 @@ impl MultigridBlock {
                 "{at}.Setup.bootstrap_minimum_gain must be a finite number above 1: it is the factor by which a round of the bootstrap must lower the lowest Ritz value for another round to follow (4 by default)"
             )));
         }
+        if let (Some(rounds), Some(_)) = (
+            self.setup.number_of_rounds(),
+            self.setup.bootstrap_minimum_gain,
+        ) {
+            return Err(invalid(format!(
+                "{at}.Setup.bootstrap_minimum_gain has no use with bootstrap_number_of_rounds : {rounds}, which does exactly that many rounds; write bootstrap_number_of_rounds : auto to end the rounds on the gain, or remove bootstrap_minimum_gain"
+            )));
+        }
         if let Some(max) = self.setup.bootstrap_maximum_number_of_rounds {
             // Rounds the setup may do: the number given, or with the rule (auto, a minimum gain)
             // at least the rounds it does without a probe.

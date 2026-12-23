@@ -84,8 +84,8 @@ MultiGrid:
     filter_number_in_block     : 4
     ## The rounds of the bootstrap end once the next would lower the lowest Ritz value of
     ## A^dag A on the test vectors by less than bootstrap_minimum_gain (4), after at most 8.
-    ## bootstrap_number_of_rounds = {auto, N}: N alone does exactly N rounds; with
-    ## bootstrap_minimum_gain it is the most rounds.
+    ## bootstrap_number_of_rounds = {auto, N}: N does exactly N rounds, and
+    ## bootstrap_minimum_gain is then refused.
     bootstrap_number_of_rounds : auto
     # bootstrap_minimum_gain     : 4
     ## with GCR as the solver, rounds are added while GCR stalls, up to this many in all

@@ -70,10 +70,21 @@ impl MdwfParams {
         }
     }
 
-    /// Whether B5 = b − cY is invertible: Y has the eigenvalues ±1 and, at m = 0, also 0, so B5
-    /// is singular only for b = 0 with c = 0 or m = 0.
+    /// Whether B5 = b − cY is invertible. On each chirality −Y shifts s by one, with the factor
+    /// −m at the wrap, so (−Y)^L_s = −m. B5 is singular where −b/c is an eigenvalue of −Y, which
+    /// is (−b/c)^L_s = −m, and for c = 0 where b = 0.
     pub fn b5_invertible(&self) -> bool {
-        self.b != 0.0 || (self.c != 0.0 && self.mass != 0.0)
+        if self.c == 0.0 {
+            return self.b != 0.0;
+        }
+        let ls = i32::try_from(self.ls).expect("Ls is at most MAX_LS");
+        (-self.b / self.c).powi(ls) != -self.mass
+    }
+
+    /// Whether the solves with D† may go through D and B5: B5 is invertible and |c| ≤ |b|. For
+    /// |c| > |b| the entries of B5⁻¹ grow like (c/b)^s, which amplifies the error of the solve.
+    pub(crate) fn dagger_through_d(&self) -> bool {
+        self.c.abs() <= self.b.abs() && self.b5_invertible()
     }
 
     /// The parameters of the Pauli-Villars operator: the same operator at unit mass.

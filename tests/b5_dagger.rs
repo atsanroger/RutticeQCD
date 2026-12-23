@@ -91,8 +91,71 @@ fn test_b5_dagger_through_d() {
     }
 }
 
-/// B5 = b − cY is singular only for b = 0 with c = 0 or m = 0 (Y has the eigenvalues ±1, and 0
-/// at m = 0): there the D† solves of HMC default to Γ5 M Γ5.
+/// The determinant of B5 = b − cY on one chirality, by elimination on the matrix written out:
+/// b on the diagonal, c from s to s + 1, and −m c at the wrap.
+fn b5_determinant(p: &MdwfParams) -> f64 {
+    let n = p.ls;
+    let mut a = vec![vec![0.0; n]; n];
+    for s in 0..n {
+        a[s][s] += p.b;
+        a[s][(s + 1) % n] += if s + 1 == n { -p.mass * p.c } else { p.c };
+    }
+    let mut determinant = 1.0;
+    for k in 0..n {
+        let pivot = (k..n)
+            .max_by(|&i, &j| a[i][k].abs().total_cmp(&a[j][k].abs()))
+            .unwrap();
+        if a[pivot][k] == 0.0 {
+            return 0.0;
+        }
+        if pivot != k {
+            a.swap(pivot, k);
+            determinant = -determinant;
+        }
+        determinant *= a[k][k];
+        let row = a[k].clone();
+        for below in &mut a[k + 1..] {
+            let f = below[k] / row[k];
+            for (x, y) in below.iter_mut().zip(&row).skip(k) {
+                *x -= f * y;
+            }
+        }
+    }
+    determinant
+}
+
+/// `b5_invertible` against the determinant, for even and odd L_s, both signs of b/c and masses
+/// at which B5 is singular. The values are powers of 2, so the elimination is exact.
+#[test]
+fn test_b5_invertible_is_a_nonzero_determinant() {
+    let mut singular = [0; 2];
+    for ls in [1, 2, 3, 4, 5, 8] {
+        for b in [-1.0, -0.5, 0.0, 0.5, 1.0, 2.0] {
+            for c in [-1.0, 0.0, 1.0] {
+                let r = 0.5f64.powi(ls as i32);
+                for mass in [-1.0, -r, 0.0, r, 0.0625, 1.0] {
+                    let p = MdwfParams {
+                        ls,
+                        m5: 1.8,
+                        mass,
+                        b,
+                        c,
+                        boundary: [Boundary::Periodic; 4],
+                    };
+                    let zero = b5_determinant(&p) == 0.0;
+                    assert_eq!(p.b5_invertible(), !zero, "{p:?}");
+                    if zero && mass > 0.0 {
+                        singular[ls % 2] += 1;
+                    }
+                }
+            }
+        }
+    }
+    // At m > 0 with c ≠ 0 both kinds must have been met, or the test checks nothing.
+    assert!(singular[1] > singular[0], "{singular:?}");
+}
+
+/// B5 = b − cY at the parameters of the runs, and where it is singular at m = 0.
 #[test]
 fn test_b5_invertible() {
     let p = |b, c, mass| MdwfParams {

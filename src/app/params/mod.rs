@@ -175,13 +175,6 @@ Solver:
             .unwrap(),
             (5, Some(4.0), Some(5))
         );
-        assert_eq!(
-            rounds(&format!(
-                "    bootstrap_number_of_rounds : 3\n    bootstrap_minimum_gain : 10\n{max}"
-            ))
-            .unwrap(),
-            (3, Some(10.0), Some(8))
-        );
         let few = rounds(
             "    bootstrap_number_of_rounds : auto\n    bootstrap_maximum_number_of_rounds : 1\n",
         )
@@ -208,8 +201,8 @@ Solver:
         );
     }
 
-    /// A number of bootstrap rounds alone is done exactly; with a gain it is their limit; a gain
-    /// that would never end the rounds is refused.
+    /// A number of bootstrap rounds is done exactly, and a gain with it is refused; so is a gain
+    /// that would never end the rounds.
     #[test]
     fn bootstrap_rounds_and_gain() {
         let solver =
@@ -230,9 +223,21 @@ Solver:
             (8, Some(10.0))
         );
         assert_eq!(
-            rule("    bootstrap_number_of_rounds : 5\n    bootstrap_minimum_gain : 10\n").unwrap(),
-            (5, Some(10.0))
+            rule("    bootstrap_number_of_rounds : auto\n    bootstrap_minimum_gain : 10\n")
+                .unwrap(),
+            (8, Some(10.0))
         );
+        for rounds in ["0", "1", "2", "5", "\"3\""] {
+            let both = rule(&format!(
+                "    bootstrap_number_of_rounds : {rounds}\n    bootstrap_minimum_gain : 10\n"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(
+                both.contains("write bootstrap_number_of_rounds : auto"),
+                "{rounds}: {both}"
+            );
+        }
         assert_eq!(
             rule("    bootstrap_number_of_rounds : AUTO\n").unwrap(),
             (8, Some(4.0))
