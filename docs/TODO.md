@@ -1182,29 +1182,23 @@ Next:
   for all of them, but 16 FGMRES(4) at once need about 50 GB on 24³×48 (estimated: about 3 GB per
   vector in single precision), beyond the GPU; at most 2 at a time there.
 
-### 29. `su3_recon`: one rule for how the operators keep the links (2026-12-17, designed, not started)
+### 29. `su3_recon`: one rule for how the operators keep the links (device done 2026-12-23, CPU open)
 
-Three paths decide today, each its own way, and no parameter-file key reaches any of them:
+The key `su3_recon : auto | 12 | 18` (QUDA's numbering) is in `Gauge` and in `HMC`. On the device both
+paths read it (`DeviceGauge::set` and `set_on_device`) and give the same bits for the same links. The
+choice holds for the whole run (`cuda_bridge::set_su3_recon`).
 
-| Path | Kept | Decided by |
-|---|---|---|
-| CPU Wilson and MDWF operators | `LinkFormat::Full` (default) or `TwoRows` (`fermion/wilson/sweep.rs`) | the code; only `app/bench.rs` asks for `TwoRows` |
-| Device, links from the host (`DeviceGauge::set`) | 2 rows if every link is in SU(3) (`links_in_su3`, 1e-10), else 3 | automatic |
-| Device, links already there (`DeviceGauge::set_on_device`, the smeared links of HMC) | 3 rows always | the code |
+Open:
+- The CPU. It keeps whole links (`LinkFormat::Full`; only `app/bench.rs` uses `TwoRows`) and
+  refuses `12`. Measured 2026-10-07 on a 12-core Xeon (ms per Wilson application, whole / two
+  rows): 1 thread 16⁴ 26.6 / 32.3; 12 threads 16⁴ 2.60 / 3.09, 32⁴ 38.7 / 44.8; AVX2 12 threads
+  32⁴ 33.8 / 31.6. So `auto` on the CPU would keep whole links, except perhaps the AVX2 build on
+  large lattices: decide what `auto` means there (user, 2026-12-17: "auto的選擇有點微妙") and
+  how to explain it to Kanamori and Matsufuru. The SIMD layout (`Aosoa`) has no two-row sweep.
 
-So the two device paths give different last bits for the same links (the third row read or
-rebuilt), HMC reads 50% more link data in its hops than needed (stout output is in SU(3)), and
-the CPU and the device differ by default.
-
-Design (user, 2026-12-17): a key `su3_recon: auto | 12 | 18` (QUDA's numbering), default `auto`,
-read by every operator on both backends and by both device paths. `12`: two rows, the third
-rebuilt (`load_link` in `hops.cuh`); a field not in SU(3) is refused, naming the key. `18`: all
-three rows. `auto`: 12 where every link is in SU(3). The device path needs a kernel for the
-largest deviation from SU(3), reduced in a fixed order. `8` is left out (more arithmetic per
-link, no gain expected in a bandwidth-bound hop).
-
-External checks: the same links through `set` and `set_on_device` give the same bits; CPU 12
-and device 12 against Bridge++ (plaquette, iterations); the hop time inside HMC before and after.
+Measured on 16⁴ (2026-12-23, short trajectories with stout links, two runs each): clover HMC in double
+precision takes 6% less time with `12` than with `18`. Domain-wall HMC at Ls 8 in mixed precision takes
+the same time within the scatter of the runs (0.6%).
 
 ## Ideas from the literature (to evaluate later)
 

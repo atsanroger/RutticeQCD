@@ -703,6 +703,20 @@ void bridge_cuda_links_mul(
     double* d_out, const double* d_a, const double* d_b, int adjoint_a, int vol, cudaStream_t stream);
 void bridge_cuda_links_norm2(double* d_out, const double* d_m, int vol, cudaStream_t stream);
 
+// Whether the links d_u are in SU(3), i.e. |(U U^dag - 1)_ab| and |det U - 1| are at most `tolerance`.
+// The link in direction mu at site x has the number mu * vol + x. d_link and d_deviation have
+// bridge_cuda_links_su3_check_blocks(vol) entries. An entry of d_link is the number of a failing
+// link, or -1, and the smallest one that is not -1 is the first failing link of the field.
+// d_deviation has the deviation of the same link, NaN if the link has a NaN.
+int bridge_cuda_links_su3_check_blocks(int vol);
+void bridge_cuda_links_su3_check(
+    double* d_deviation, double* d_link, const double* d_u, double tolerance, int vol, cudaStream_t stream);
+
+// The first two rows of the links d_u, as the operators read them with link_rows = 2
+// (48 reals per site, the sites padded to whole blocks of 32).
+void bridge_cuda_links_two_rows_f32(float* d_out, const double* d_u, int vol, cudaStream_t stream);
+void bridge_cuda_links_two_rows_f64(double* d_out, const double* d_u, int vol, cudaStream_t stream);
+
 // On extended gauge field d_u:
 //   gauge_force:  F_mu(x) = -(beta / 3) TA[U_mu(x) Sigma_mu(x)^dag] (plaquette c_plaq, rectangle c_rect)
 //   gauge_traces: d_plaq[x] = sum_{mu<nu} Re tr P_{mu,nu}(x), d_rect[x] = sum Re tr R_{mu,nu}(x) (if with_rect != 0)

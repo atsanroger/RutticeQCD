@@ -155,7 +155,10 @@ mod even_odd;
 mod lexical;
 mod site;
 mod sweep;
+pub(crate) use sweep::first_not_su3;
 pub use sweep::links_in_su3;
+#[cfg(feature = "cuda-bridge")]
+pub(crate) use sweep::SU3_TOLERANCE;
 mod sweep_blocks;
 mod sweep_sites;
 

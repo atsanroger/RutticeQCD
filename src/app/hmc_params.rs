@@ -57,7 +57,7 @@ use super::params::{
     SolverType,
 };
 use super::CliError;
-use crate::fermion::MdwfParams;
+use crate::fermion::{MdwfParams, Su3Recon};
 use crate::gauge::flow::WilsonFlow;
 use crate::{keyword_enum, Boundary, NDim};
 use serde::Deserialize;
@@ -226,6 +226,9 @@ pub(crate) struct RunBlock {
     /// Go on with the random numbers of this state instead of those made from
     /// `trajectory_number`; relative to the parameter file's directory.
     pub rand_filename_input: Option<PathBuf>,
+    /// How the operators of the device keep the links: `auto`, `12` or `18` (`Su3Recon`).
+    #[serde(default)]
+    pub(crate) su3_recon: Su3Recon,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -744,6 +747,7 @@ impl HmcParams {
             lattice: self.main.lattice_size,
             process_grid: (grid != [1; NDim]).then_some(grid),
             cpu_thread: self.main.cpu_thread,
+            su3_recon: run.su3_recon,
             start,
             gauge_smearing: self.gauge_smearing.map(|g| g.to_config()),
             hmc: HmcBlock {

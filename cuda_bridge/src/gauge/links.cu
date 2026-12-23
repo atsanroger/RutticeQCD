@@ -58,4 +58,24 @@ void bridge_cuda_links_norm2(double* d_out, const double* d_m, int vol, cudaStre
     bridge_cuda::gauge::links_norm2_kernel<<<bridge_cuda::grid_size_for(static_cast<size_t>(vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_m, vol);
 }
 
+int bridge_cuda_links_su3_check_blocks(int vol)
+{
+    return bridge_cuda::grid_size_for(4 * static_cast<size_t>(vol), bridge_cuda::gauge::SU3CheckThreads);
+}
+
+void bridge_cuda_links_su3_check(double* d_deviation, double* d_link, const double* d_u, double tolerance, int vol, cudaStream_t stream)
+{
+    bridge_cuda::gauge::links_su3_check_kernel<<<bridge_cuda_links_su3_check_blocks(vol), bridge_cuda::gauge::SU3CheckThreads, 0, stream>>>(d_deviation, d_link, d_u, tolerance, vol);
+}
+
+void bridge_cuda_links_two_rows_f32(float* d_out, const double* d_u, int vol, cudaStream_t stream)
+{
+    bridge_cuda::gauge::links_two_rows_kernel<float><<<bridge_cuda::grid_size_for(static_cast<size_t>(vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_u, vol);
+}
+
+void bridge_cuda_links_two_rows_f64(double* d_out, const double* d_u, int vol, cudaStream_t stream)
+{
+    bridge_cuda::gauge::links_two_rows_kernel<double><<<bridge_cuda::grid_size_for(static_cast<size_t>(vol), BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_out, d_u, vol);
+}
+
 } // extern "C"

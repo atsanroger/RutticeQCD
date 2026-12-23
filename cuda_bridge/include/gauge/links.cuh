@@ -212,6 +212,108 @@ __global__ void links_norm2_kernel(double* __restrict__ d_out, const double* __r
     }
 }
 
+// The larger of two deviations, NaN if either is NaN. fmax would drop the NaN.
+__device__ __forceinline__ double larger_deviation(double worst, double d)
+{
+    return isnan(d) || d > worst ? d : worst;
+}
+
+// How far a link is from SU(3), as su3_deviation of fermion/wilson/sweep.rs: the largest
+// |(U U^dag - 1)_ab| and |det U - 1|.
+__device__ __forceinline__ double su3_deviation(const LinkMatrix& u)
+{
+    const LinkMatrix product = mul(u, adj(u));
+    double worst = 0;
+    #pragma unroll
+    for (int a = 0; a < NColor; ++a) {
+        #pragma unroll
+        for (int b = 0; b < NColor; ++b) {
+            const double re = product.re[a][b] - (a == b ? 1.0 : 0.0);
+            const double im = product.im[a][b];
+            worst = larger_deviation(worst, sqrt(re * re + im * im));
+        }
+    }
+
+    // det U along the first row: U_0k (U_1a U_2b - U_1b U_2a), a = k + 1, b = k + 2 mod 3.
+    double det_re = 0, det_im = 0;
+    #pragma unroll
+    for (int k = 0; k < NColor; ++k) {
+        const int a = (k + 1) % NColor, b = (k + 2) % NColor;
+        const Complex p = cmul({u.re[1][a], u.im[1][a]}, {u.re[2][b], u.im[2][b]});
+        const Complex q = cmul({u.re[1][b], u.im[1][b]}, {u.re[2][a], u.im[2][a]});
+        const Complex term = cmul({u.re[0][k], u.im[0][k]}, {p.re - q.re, p.im - q.im});
+        det_re += term.re;
+        det_im += term.im;
+    }
+    det_re -= 1.0;
+    return larger_deviation(worst, sqrt(det_re * det_re + det_im * det_im));
+}
+
+// The first link of d_u farther than `tolerance` from SU(3), as first_not_su3 of
+// fermion/wilson/sweep.rs finds it. The link in direction mu at site x has the number
+// mu * vol + x. Block b writes the smallest number among its failing links to d_link[b], -1 if
+// it has none, and the deviation of that link to d_deviation[b]. A double holds the number
+// exactly. The smallest over the blocks does not depend on how the links are dealt to them.
+constexpr int SU3CheckThreads = 128;
+
+__global__ void __launch_bounds__(SU3CheckThreads) links_su3_check_kernel(
+    double* __restrict__ d_deviation, double* __restrict__ d_link, const double* __restrict__ d_u, double tolerance, int vol)
+{
+    __shared__ double shared_deviation[SU3CheckThreads];
+    __shared__ long long shared_link[SU3CheckThreads];
+
+    // A thread takes its links in increasing order, so the first that fails is its smallest.
+    double first_deviation = 0;
+    long long first_link = -1;
+    for (const size_t link_index : GridStride(static_cast<size_t>(vol) * NDim)) {
+        const int mu = static_cast<int>(link_index / vol);
+        const size_t x = link_index % vol;
+        const double deviation = su3_deviation(load(d_u, mu, x));
+        if (isnan(deviation) || deviation > tolerance) {
+            first_deviation = deviation;
+            first_link = static_cast<long long>(link_index);
+            break;
+        }
+    }
+    shared_deviation[threadIdx.x] = first_deviation;
+    shared_link[threadIdx.x] = first_link;
+    __syncthreads();
+
+    for (int half = SU3CheckThreads / 2; half > 0; half /= 2) {
+        if (threadIdx.x < half) {
+            const long long mine = shared_link[threadIdx.x];
+            const long long other = shared_link[threadIdx.x + half];
+            if (other >= 0 && (mine < 0 || other < mine)) {
+                shared_link[threadIdx.x] = other;
+                shared_deviation[threadIdx.x] = shared_deviation[threadIdx.x + half];
+            }
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) {
+        d_deviation[blockIdx.x] = shared_deviation[0];
+        d_link[blockIdx.x] = static_cast<double>(shared_link[0]);
+    }
+}
+
+// The first two rows of every link of d_u, in the layout that load_link of fermion/hops.cuh
+// reads with rows = 2: real 12 mu + j of site x at aosoa_idx(12 mu + j, x, 48).
+template <typename Float>
+__global__ void links_two_rows_kernel(Float* __restrict__ d_out, const double* __restrict__ d_u, int vol)
+{
+    constexpr int TwoRowReals = 2 * NColor * NComplex;
+    for (const size_t x : GridStride(static_cast<size_t>(vol))) {
+        #pragma unroll
+        for (int mu = 0; mu < NDim; ++mu) {
+            #pragma unroll
+            for (int j = 0; j < TwoRowReals; ++j) {
+                const int out = aosoa_idx(TwoRowReals * mu + j, static_cast<int>(x), NDim * TwoRowReals);
+                d_out[out] = static_cast<Float>(d_u[link_at(NLinkMatrixReals * mu + j, x)]);
+            }
+        }
+    }
+}
+
 } // namespace gauge
 } // namespace bridge_cuda
 

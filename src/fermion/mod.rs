@@ -20,6 +20,8 @@ pub use even_odd::{
 #[cfg(feature = "cuda-bridge")]
 pub(crate) use even_odd::{adjoint_by_gamma5_finish, adjoint_by_gamma5_rhs};
 pub use wilson::links_in_su3;
+#[cfg(feature = "cuda-bridge")]
+pub(crate) use wilson::{first_not_su3, SU3_TOLERANCE};
 
 pub use mdwf::{
     Mdwf, MdwfAt, MdwfHalfWork, MdwfLayout, MdwfParams, MdwfWork, PvEvenOdd, PvPreconditioned,
@@ -70,6 +72,8 @@ pub enum GaugeError {
         site: usize,
         deviation: f64,
     },
+    /// As `NotSpecialUnitary`, the link on another process.
+    NotSpecialUnitaryElsewhere,
 }
 
 impl fmt::Display for GaugeError {
@@ -87,13 +91,55 @@ impl fmt::Display for GaugeError {
                 deviation,
             } => write!(
                 f,
-                "the link in direction {mu} at site {site} is not in SU(3) (off by {deviation:e}), so two rows of it are not enough; use the full link format"
+                "the link in direction {mu} at site {site} is not in SU(3) (off by {deviation:e}), so two rows of it are not enough; keep whole links (su3_recon 18 or auto)"
+            ),
+            GaugeError::NotSpecialUnitaryElsewhere => write!(
+                f,
+                "a link on another process is not in SU(3), so two rows of the links are not enough; keep whole links (su3_recon 18 or auto)"
             ),
         }
     }
 }
 
 impl std::error::Error for GaugeError {}
+
+/// How the operators of the device keep the links (`su3_recon` in the parameter files, the
+/// number of reals kept per link as in QUDA). A link in SU(3) is fixed by its first two rows:
+/// the third is the conjugate of their cross product.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Su3Recon {
+    /// Two rows where every link of the lattice is in SU(3) (to `1e-10`), else whole links.
+    #[default]
+    Auto,
+    /// Two rows, the third rebuilt where a link is read; links not in SU(3) are refused.
+    Twelve,
+    /// Whole links.
+    Eighteen,
+}
+
+impl<'de> serde::Deserialize<'de> for Su3Recon {
+    /// `auto` (in any case), `12` or `18`, the numbers also in quotes.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Written {
+            Number(u64),
+            Word(String),
+        }
+        let word = match Written::deserialize(d)? {
+            Written::Number(n) => n.to_string(),
+            Written::Word(w) => w.trim().to_ascii_lowercase(),
+        };
+        match word.as_str() {
+            "auto" => Ok(Su3Recon::Auto),
+            "12" => Ok(Su3Recon::Twelve),
+            "18" => Ok(Su3Recon::Eighteen),
+            _ => Err(serde::de::Error::custom(format!(
+                "su3_recon : {word} is not auto, 12 (two rows of each link, the third rebuilt) or 18 (whole links)"
+            ))),
+        }
+    }
+}
 
 /// A fermion operator. The operator itself is read-only while in use; scratch space lives
 /// in `Work`, so several users can apply the same operator at once.

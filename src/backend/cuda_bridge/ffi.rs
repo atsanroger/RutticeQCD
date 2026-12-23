@@ -198,6 +198,8 @@ pub trait DeviceReal:
     fn from_f64(x: f64) -> Self;
     fn to_f64(self) -> f64;
 
+    /// The first two rows of the links `u`, 48 reals per site.
+    unsafe fn links_two_rows(out: *mut Self, u: *const f64, vol: i32);
     unsafe fn clover_term(
         out: *mut Self,
         inp: *const Self,
@@ -368,8 +370,10 @@ macro_rules! device_real {
     ($t:ty: $clover_term:ident, $mdwf:ident, $hop:ident,
      $fifth:ident, $gemm:ident, $hop_gemm:ident, $gamma5:ident, $even_odd_copy:ident, $scal:ident,
      $caxpy:ident, $caypx:ident, $mdwf_walls:ident, $restrict:ident, $prolong:ident, $pass:ident,
-     $coarse_gamma5:ident, $hop_aggregate_faces:ident, $fill:ident, $rotate:ident) => {
+     $coarse_gamma5:ident, $hop_aggregate_faces:ident, $fill:ident, $rotate:ident,
+     $links_two_rows:ident) => {
         extern "C" {
+            fn $links_two_rows(out: *mut $t, u: *const f64, vol: i32, stream: *mut c_void);
             fn $clover_term(
                 out: *mut $t,
                 inp: *const $t,
@@ -577,6 +581,9 @@ macro_rules! device_real {
             }
             fn to_f64(self) -> f64 {
                 f64::from(self)
+            }
+            unsafe fn links_two_rows(out: *mut Self, u: *const f64, vol: i32) {
+                $links_two_rows(out, u, vol, STREAM)
             }
             unsafe fn clover_term(
                 out: *mut Self,
@@ -853,14 +860,16 @@ device_real!(f32: bridge_cuda_clover_term_f32, bridge_cuda_mdwf_dslash_f32, brid
     bridge_cuda_blas_caypx_f32,
     bridge_cuda_mdwf_walls_f32, bridge_cuda_fold_restrict_f32, bridge_cuda_fold_prolong_f32,
     bridge_cuda_coarse_apply_f32, bridge_cuda_coarse_gamma5_f32, bridge_cuda_hop_aggregate_faces_f32,
-    bridge_cuda_fold_fill_f32, bridge_cuda_blas_rotate_f32);
+    bridge_cuda_fold_fill_f32, bridge_cuda_blas_rotate_f32,
+    bridge_cuda_links_two_rows_f32);
 device_real!(f64: bridge_cuda_clover_term_f64, bridge_cuda_mdwf_dslash_f64, bridge_cuda_hop_f64,
     bridge_cuda_mdwf_fifth_f64, bridge_cuda_fifth_gemm_f64, bridge_cuda_hop_gemm_f64, bridge_cuda_gamma5_f64,
     bridge_cuda_even_odd_copy_f64, bridge_cuda_blas_scal_f64, bridge_cuda_blas_caxpy_f64,
     bridge_cuda_blas_caypx_f64,
     bridge_cuda_mdwf_walls_f64, bridge_cuda_fold_restrict_f64, bridge_cuda_fold_prolong_f64,
     bridge_cuda_coarse_apply_f64, bridge_cuda_coarse_gamma5_f64, bridge_cuda_hop_aggregate_faces_f64,
-    bridge_cuda_fold_fill_f64, bridge_cuda_blas_rotate_f64);
+    bridge_cuda_fold_fill_f64, bridge_cuda_blas_rotate_f64,
+    bridge_cuda_links_two_rows_f64);
 
 // Gauge links: products, exponentials, the gauge force and stout smearing (gauge.rs).
 extern "C" {
@@ -914,6 +923,15 @@ extern "C" {
     pub(super) fn bridge_cuda_links_norm2(
         d_out: *mut f64,
         d_m: *const f64,
+        vol: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_links_su3_check_blocks(vol: i32) -> i32;
+    pub(super) fn bridge_cuda_links_su3_check(
+        d_deviation: *mut f64,
+        d_link: *mut f64,
+        d_u: *const f64,
+        tolerance: f64,
         vol: i32,
         stream: *mut c_void,
     );

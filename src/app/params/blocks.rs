@@ -123,6 +123,9 @@ pub struct GaugeBlock {
     pub gauge_config_type_input: GaugeType,
     /// Relative to the parameter file's directory.
     pub config_filename_input: PathBuf,
+    /// How the operators of the device keep the links: `auto`, `12` or `18` (`Su3Recon`).
+    #[serde(default)]
+    pub su3_recon: Su3Recon,
 }
 
 #[derive(Debug, Clone, Deserialize)]

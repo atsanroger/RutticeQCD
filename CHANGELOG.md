@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- GPU: the key `su3_recon` (`auto`, `12`, `18`; in `Gauge`, or in `HMC` for HMC) says how the operators
+  keep the links. `12` keeps two rows and rebuilds the third where a link is read, `18` keeps whole links.
+  `auto`, the default, is `12` when every link is in SU(3) to 1e-10. This is what links from the host did
+  before. The smeared links of HMC were kept whole and now follow the same rule, so the results of such
+  runs change by rounding. `12` refuses links outside SU(3), and all processes make the same choice.
+  The CPU keeps whole links and refuses `12`.
+- A link with a NaN no longer passes as a link in SU(3).
+- `bridge_cuda` has `bridge_cuda_links_su3_check`, which finds the first link outside SU(3), and
+  `bridge_cuda_links_two_rows_f32` and `_f64`, which copy the first two rows of the links.
+
 ## 0.11.1 (2026-12-23)
 
 - **Parameter files:** `Setup.bootstrap_number_of_rounds : N` together with

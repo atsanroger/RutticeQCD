@@ -67,9 +67,28 @@ A link $U\in SU(3)$ has rows $r_0,r_1,r_2$. Unitarity and $\det U=1$ give
 r_2 &= \overline{r_0\times r_1},\\
 (r_2)_c &= \overline{(r_0)_a(r_1)_b - (r_0)_b(r_1)_a},\qquad a=c+1,\ b=c+2\pmod 3 .
 \end{align}
-So the operators keep 12 reals per link instead of 18 when the links are in $SU(3)$, and rebuild
-row 2 in registers (\code{load\_link} in \code{hops.cuh}). A hop reads mostly links, so this
-saves about a third of what it reads.
+So the operators can keep 12 reals per link instead of 18 and rebuild row 2 in registers
+(\code{load\_link} in \code{hops.cuh}). Counting every value read or written once, a hop moves
+per site the four links (72 reals, 48 with two rows) and the spinors, 24 reals in and 24 out for
+each of the $L_s$ slices. Two rows thus move $96$ instead of $120$ reals per site for a
+four-dimensional operator ($-20\%$) and $432$ instead of $456$ for the domain-wall operator at
+$L_s=8$ ($-5\%$).
+
+The parameter \code{su3\_recon} chooses between two rows (\code{12}) and whole links (\code{18}).
+With \code{auto} the operators keep two rows when every link is in $SU(3)$. A link counts as in
+$SU(3)$ when $|(UU^\dagger-1)_{ab}|$ and $|\det U-1|$ are at most $10^{-10}$.
+
+Links from the host are checked there. The smeared links of HMC are already on the device, where
+\code{links\_su3\_check\_kernel} (\code{gauge/links.cuh}) checks them. The link of direction $\mu$
+at site $x$ has the number $\mu V+x$. Each thread takes its links in increasing order and stops at
+the first one that fails. A tree in shared memory finds the smallest number of the block, and the
+host the smallest over the blocks. That number does not depend on how the links are dealt to the
+threads, so the error names the same link as the check on the host. The largest deviation is taken
+with a comparison that keeps a NaN, since \code{fmax} drops it.
+
+\code{links\_two\_rows\_kernel} copies the first two rows of every link into the layout that
+\code{load\_link} reads. A thread takes one site and loops over the 48 reals, so a warp writes
+whole blocks of 32 sites.
 
 %======================================================================
 \section{The domain-wall operator}

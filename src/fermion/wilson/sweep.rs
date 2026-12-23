@@ -378,7 +378,7 @@ pub enum LinkFormat {
 
 /// Largest deviation from unitarity and from unit determinant that `set_gauge` accepts
 /// for `LinkFormat::TwoRows`.
-pub(super) const SU3_TOLERANCE: f64 = 1e-10;
+pub(crate) const SU3_TOLERANCE: f64 = 1e-10;
 
 /// The links of the operator, `[mu * num_sites + site]`, in the format it was asked for. Shared
 /// by the operators made from one gauge field that differ only in their parameters (mass, α,
@@ -488,27 +488,41 @@ impl LinkRepr for TwoRowLinks {
 /// How far a matrix is from SU(3): the largest element of `U U† - 1` and `|det U - 1|`.
 pub(super) fn su3_deviation(u: &ColorMatrix<f64>) -> f64 {
     let product = u.mul(&u.adj());
+    // `f64::max` would drop a NaN, and a link with one would pass as SU(3).
+    let larger = |worst: f64, d: f64| if d.is_nan() || d > worst { d } else { worst };
     let mut worst = 0.0f64;
     for a in 0..NColor {
         for b in 0..NColor {
             let want = if a == b { Cplx::ONE } else { Cplx::ZERO };
-            worst = worst.max((product.0[a][b] - want).norm_sqr().sqrt());
+            worst = larger(worst, (product.0[a][b] - want).norm_sqr().sqrt());
         }
     }
     let m = &u.0;
     let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
         - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-    worst.max((det - Cplx::ONE).norm_sqr().sqrt())
+    larger(worst, (det - Cplx::ONE).norm_sqr().sqrt())
+}
+
+/// The first link of `u` (direction by direction, site by site) that is not in SU(3) as closely
+/// as two rows of a link ask, as the error that names it; none if every link is.
+pub(crate) fn first_not_su3(u: &Field<f64, Gauge>) -> Option<GaugeError> {
+    let stored: &[[f64; NLinkMatrixReals]] = u.as_slice().as_chunks().0;
+    let n = u.num_sites();
+    stored.iter().enumerate().find_map(|(i, link)| {
+        let deviation = su3_deviation(&ColorMatrix::from_reals(link));
+        (deviation.is_nan() || deviation > SU3_TOLERANCE).then_some(GaugeError::NotSpecialUnitary {
+            mu: i / n,
+            site: i % n,
+            deviation,
+        })
+    })
 }
 
 /// Whether every link of `u` is in SU(3) as closely as `LinkFormat::TwoRows` asks: two rows of
 /// each are then enough to keep.
 pub fn links_in_su3(u: &Field<f64, Gauge>) -> bool {
-    let stored: &[[f64; NLinkMatrixReals]] = u.as_slice().as_chunks().0;
-    stored
-        .iter()
-        .all(|link| su3_deviation(&ColorMatrix::from_reals(link)) <= SU3_TOLERANCE)
+    first_not_su3(u).is_none()
 }
 
 /// What is the same for every site of a sweep: the gauge field and, for each neighbor term, the

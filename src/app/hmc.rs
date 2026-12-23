@@ -39,6 +39,8 @@ pub struct HmcConfig {
     pub process_grid: Option<[usize; NDim]>,
     /// Threads of each process; without it `RAYON_NUM_THREADS`, or every core.
     pub(crate) cpu_thread: Option<usize>,
+    /// How the operators of the device keep the links (`HMC.su3_recon`).
+    pub(crate) su3_recon: crate::fermion::Su3Recon,
     pub start: StartConfig,
     /// The smearing of the links of the fermion actions that ask for it (`smeared`).
     pub gauge_smearing: Option<GaugeSmearingConfig>,

@@ -51,7 +51,7 @@ use super::config::{
     QuarkConfig, SmootherKind, SolverConfig, SolverKind, SourceConfig,
 };
 use super::CliError;
-use crate::fermion::{EoForm, MdwfParams};
+use crate::fermion::{EoForm, MdwfParams, Su3Recon};
 use crate::gauge::CoulombParams;
 use crate::keyword_enum;
 use crate::solver::preconditioner::multigrid::{

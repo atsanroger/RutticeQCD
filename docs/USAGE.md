@@ -44,7 +44,7 @@ The sections of a file that solves for propagators:
 | Section | What it holds |
 |---|---|
 | `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (propagator runs: how much of the solves is printed, see [below](#the-residuals-of-every-step)) |
-| `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`) |
+| `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`); `su3_recon` (`auto`, `12` or `18`), how the GPU keeps the links |
 | `GaugeFixing` | optional: `gauge_fixing_type : Coulomb` and its parameters (Bridge++'s keys; `iteration_to_reset` a multiple of `interval_of_measurement`, since a reset uses the violation measured at that sweep) |
 | `GaugeSmearing` | optional: `smear_type` (`Stout`, `APE`), `rho_uniform`, `number_of_smearing`, `spatial_only`; APE also `convergence_criterion` (1e-15) and `maximum_number_of_iteration` (100) of its projection to SU(3), refused with stout |
 | `Fopr` | the fermion: `fermion_type` (`Wilson`, `Clover`, `Mobius`) and its parameters |
@@ -260,6 +260,20 @@ can be kept in the project's or the user's `.cargo/config.toml`:
 RUTTICE_CUDA_ARCH = "80;90"
 ```
 )
+
+**The links on the GPU.** The key `su3_recon` says how the operators keep the links. It stands in
+`Gauge`, and in `HMC` in an HMC file. A link in SU(3) is fixed by its first two rows, since the third
+is the conjugate of their cross product.
+
+| `su3_recon` | Kept |
+|---|---|
+| `12` | two rows, the third rebuilt where a link is read; a link farther than 1e-10 from SU(3) is refused |
+| `18` | whole links |
+| `auto` (default) | as `12` if every link is in SU(3) to 1e-10, else as `18` |
+
+The smeared links of HMC are checked on the GPU each time the operators take them. The CPU keeps whole
+links, because rebuilding the third row made its hops slower, and refuses `12`.
+
 Wilson and clover fermions take the solvers and operator types of the CPU; domain-wall fermions
 everything the CPU has: the outer solvers and operator types, mixed-precision CGNE, no
 preconditioner, `Chebyshev` or the multigrid with its setup, the same keys meaning the same
@@ -433,7 +447,8 @@ the coefficients computed by the program. The links the fermions see can be stou
 The integrator is leapfrog or Omelyan on several time scales; the force solves can start
 from the solutions before them.
 
-The `HMC` section says where the run starts and what it saves. `save_config_interval` and
+The `HMC` section says where the run starts, what it saves, and with `su3_recon` how the GPU keeps
+the links. `save_config_interval` and
 `config_filename_output` save the configuration after every so many trajectories and after the
 last (`{n}` in the name is the trajectory number, six digits). `rand_filename_output` saves the
 state of the random numbers with each of them, in the format of Bridge++'s

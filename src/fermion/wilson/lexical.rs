@@ -34,16 +34,8 @@ impl<T: Storage, G: GammaRepre, D: DiagTerm<T>> FermionOp<Field<T, Spinor>> for 
                     .collect(),
             )),
             LinkFormat::TwoRows => {
-                let n = self.lat.num_sites();
-                for (i, link) in stored.iter().enumerate() {
-                    let deviation = su3_deviation(&ColorMatrix::from_reals(link));
-                    if deviation.is_nan() || deviation > SU3_TOLERANCE {
-                        return Err(GaugeError::NotSpecialUnitary {
-                            mu: i / n,
-                            site: i % n,
-                            deviation,
-                        });
-                    }
+                if let Some(error) = first_not_su3(u) {
+                    return Err(error);
                 }
                 LinkStore::TwoRows(Arc::new(
                     stored

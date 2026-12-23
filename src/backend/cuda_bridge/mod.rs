@@ -57,7 +57,7 @@ pub use wilson::{CudaClover, CudaWilson};
 pub use wilson_multigrid::{device_multigrid, DeviceMultigrid, MultigridOperator, WilsonOnDevice};
 
 use crate::app::OUT_OF_DEVICE_MEMORY;
-use crate::fermion::GaugeError;
+use crate::fermion::{GaugeError, Su3Recon};
 use crate::kernel::{NColorReals, NColorSpinorReals};
 use crate::{Boundary, Field, Gauge, Lattice, NDim, Parity, Stencil};
 use ffi::*;
@@ -612,8 +612,32 @@ fn geometry(lat: &Lattice, boundary: [Boundary; NDim], ls: usize) -> Geometry {
     }
 }
 
-/// The links of an operator on the device: zero until `set`. Links in SU(3) are kept as their
-/// first two rows (the kernels rebuild the third), others whole.
+/// How every operator of this run keeps the links it takes, by the key `su3_recon` of the
+/// parameter file. It is `Su3Recon::Auto` until `set_su3_recon`.
+static SU3_RECON: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Sets how the operators of the device keep the links they take from now on.
+pub fn set_su3_recon(recon: Su3Recon) {
+    let n = match recon {
+        Su3Recon::Auto => 0,
+        Su3Recon::Twelve => 1,
+        Su3Recon::Eighteen => 2,
+    };
+    SU3_RECON.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The choice `set_su3_recon` made.
+pub fn su3_recon() -> Su3Recon {
+    match SU3_RECON.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Su3Recon::Twelve,
+        2 => Su3Recon::Eighteen,
+        _ => Su3Recon::Auto,
+    }
+}
+
+/// The links of an operator on the device, zero until `set`. `su3_recon` says whether they are
+/// kept whole or as their first two rows, from which `load_link` of `fermion/hops.cuh` rebuilds
+/// the third.
 struct DeviceGauge<T> {
     lat: Arc<Lattice>,
     links: DeviceBuffer<T>,
@@ -629,17 +653,38 @@ impl<T: DeviceReal> DeviceGauge<T> {
         })
     }
 
+    /// How many rows of each link to keep, where `outside` is the first link of this process that
+    /// is not in SU(3). The processes agree, so an operator keeps its links on several processes
+    /// as on one, and with `12` all of them refuse.
+    fn rows_for(&self, outside: Option<GaugeError>) -> Result<usize, GaugeError> {
+        let recon = su3_recon();
+        if recon == Su3Recon::Eighteen {
+            return Ok(3);
+        }
+        let mut count = [f64::from(u8::from(outside.is_some()))];
+        if self.lat.comm.size() > 1 {
+            self.lat.comm.sum(&mut count);
+        }
+        match (recon, count[0] == 0.0) {
+            (_, true) => Ok(2),
+            (Su3Recon::Twelve, false) => {
+                Err(outside.unwrap_or(GaugeError::NotSpecialUnitaryElsewhere))
+            }
+            _ => Ok(3),
+        }
+    }
+
     /// The links `u`, and the geometry told how they are kept.
     fn set(&mut self, u: &Field<f64, Gauge>, geometry: &mut Geometry) -> Result<(), GaugeError> {
         if u.lattice().local != self.lat.local {
             return Err(GaugeError::LatticeMismatch);
         }
         let sites = self.lat.num_sites();
-        let rows = if crate::fermion::links_in_su3(u) {
-            2
-        } else {
-            3
+        let outside = match su3_recon() {
+            Su3Recon::Eighteen => None,
+            _ => crate::fermion::first_not_su3(u),
         };
+        let rows = self.rows_for(outside)?;
         // The rows of a link one after the other, the links of a site one after the other.
         let (reals, kept) = (rows * LINK_ROW, 6 * rows);
         let mut host = vec![0.0; padded(sites) * reals];
@@ -656,7 +701,8 @@ impl<T: DeviceReal> DeviceGauge<T> {
         Ok(())
     }
 
-    /// The links `u`, already on the device (kept whole, in the precision `T`).
+    /// As `set` for links already on the device, such as the smeared links of HMC. The device
+    /// checks whether they are in SU(3).
     fn set_on_device(
         &mut self,
         u: &DeviceLinks,
@@ -665,12 +711,21 @@ impl<T: DeviceReal> DeviceGauge<T> {
         if u.lat.local != self.lat.local {
             return Err(GaugeError::LatticeMismatch);
         }
-        let mut links = must(DeviceBuffer::<T>::uninitialized(u.data.len));
+        let outside = match su3_recon() {
+            Su3Recon::Eighteen => None,
+            _ => u.first_not_su3(),
+        };
+        let rows = self.rows_for(outside)?;
         // Storing the links of an operator is not counted (nor on the CPU).
-        cast(&mut links, &u.data);
-        self.links = links;
-        self.rows = 3;
-        geometry.link_rows = 3;
+        self.links = if rows == 2 {
+            u.two_rows()
+        } else {
+            let mut links = must(DeviceBuffer::<T>::uninitialized(u.data.len));
+            cast(&mut links, &u.data);
+            links
+        };
+        self.rows = rows;
+        geometry.link_rows = rows as i32;
         Ok(())
     }
 }

@@ -30,7 +30,8 @@ pub use config::{
 
 use crate::fermion::{
     solve_even_odd, Bound, Clover, CloverParams, CloverSimd, DiagTerm, EvenOdd, FermionOp,
-    GaugeError, OnParity, SplitParity, Variant, Wilson, WilsonOp, WilsonParams, WilsonSimd,
+    GaugeError, OnParity, SplitParity, Su3Recon, Variant, Wilson, WilsonOp, WilsonParams,
+    WilsonSimd,
 };
 use crate::gauge::{fix_coulomb, plaquette, GaugeFixError};
 use crate::io::{Binary, BridgeText, GaugeFile, Ildg, IoError, Nersc, Scidac};
@@ -445,6 +446,7 @@ pub(crate) fn run_file_on(
     if hmc::is_hmc_file(path)? {
         let config = hmc::HmcConfig::load(path)?;
         set_threads(config.cpu_thread)?;
+        set_su3_recon(config.su3_recon, config.device, "HMC.su3_recon")?;
         if banner {
             let backend = match config.device {
                 true => params::Backend::CudaBridge,
@@ -463,6 +465,8 @@ pub(crate) fn run_file_on(
     if params::EigenParams::is_eigen_file(path)? {
         let p = params::EigenParams::load(path)?;
         set_threads(p.main.cpu_thread)?;
+        let device = p.main.backend == params::Backend::CudaBridge;
+        set_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
         if banner {
             log::banner(stdout, comm.as_ref(), p.main.backend).map_err(io_error)?;
         }
@@ -485,6 +489,8 @@ pub(crate) fn run_file_on(
         )?;
     }
     set_threads(p.main.cpu_thread)?;
+    let device = p.main.backend == params::Backend::CudaBridge;
+    set_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
     if banner {
         log::banner(stdout, comm.as_ref(), p.main.backend).map_err(io_error)?;
     }
@@ -508,6 +514,7 @@ fn check_file(path: &Path) -> Result<String, CliError> {
     let (what, lattice, grid, backend, threads, input);
     if hmc::is_hmc_file(path)? {
         let config = hmc::HmcConfig::load(path)?;
+        check_su3_recon(config.su3_recon, config.device, "HMC.su3_recon")?;
         lattice = config.lattice;
         grid = grid_of(lattice, config.process_grid.unwrap_or([1; NDim]))?;
         let local = std::array::from_fn(|mu| lattice[mu] / grid[mu]);
@@ -534,6 +541,8 @@ fn check_file(path: &Path) -> Result<String, CliError> {
         };
     } else if params::EigenParams::is_eigen_file(path)? {
         let p = params::EigenParams::load(path)?;
+        let device = p.main.backend == params::Backend::CudaBridge;
+        check_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
         lattice = p.main.lattice_size;
         grid = grid_of(lattice, p.main.grid_size)?;
         what = format!("eigenvalues, {}", p.fopr.fermion_type);
@@ -541,6 +550,8 @@ fn check_file(path: &Path) -> Result<String, CliError> {
         input = Some(base.join(&p.gauge.config_filename_input));
     } else {
         let p = params::Params::load(path)?;
+        let device = p.main.backend == params::Backend::CudaBridge;
+        check_su3_recon(p.gauge.su3_recon, device, "Gauge.su3_recon")?;
         lattice = p.main.lattice_size;
         grid = grid_of(lattice, p.main.grid_size)?;
         if !p.fopr.fermion_type.is_domain_wall() {
@@ -566,6 +577,26 @@ fn check_file(path: &Path) -> Result<String, CliError> {
         );
     }
     Ok(text)
+}
+
+/// Refuses `su3_recon : 12` on the CPU, whose operators keep whole links. `key` is the name of the
+/// key in the file.
+fn check_su3_recon(recon: Su3Recon, device: bool, key: &str) -> Result<(), CliError> {
+    if !device && recon == Su3Recon::Twelve {
+        return invalid(format!(
+            "{key} 12: the operators of the CPU keep whole links; write auto or 18, or take \
+             Main.backend cuda_bridge"
+        ));
+    }
+    Ok(())
+}
+
+/// Tells the operators of this run how to keep the links.
+fn set_su3_recon(recon: Su3Recon, device: bool, key: &str) -> Result<(), CliError> {
+    check_su3_recon(recon, device, key)?;
+    #[cfg(feature = "cuda-bridge")]
+    crate::backend::cuda_bridge::set_su3_recon(recon);
+    Ok(())
 }
 
 /// Make the thread pool of this process with `threads` threads (`cpu_thread` of a

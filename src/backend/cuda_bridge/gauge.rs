@@ -4,6 +4,7 @@
 
 use super::exchange::{FaceUse, Faces};
 use super::*;
+use crate::fermion::SU3_TOLERANCE;
 use crate::gauge::smearing::{Stout, Weights};
 use crate::gauge::{GaugeSmearing, Smear};
 use crate::kernel::NLinkMatrixReals;
@@ -80,6 +81,48 @@ impl DeviceLinks {
 
     pub fn lattice(&self) -> &Arc<Lattice> {
         &self.lat
+    }
+
+    /// The first link of this process, direction by direction and site by site, that is not in
+    /// SU(3) to `SU3_TOLERANCE`, as `fermion::first_not_su3` finds it on the host.
+    pub(super) fn first_not_su3(&self) -> Option<GaugeError> {
+        let vol = self.vol();
+        // SAFETY: takes no pointers.
+        let blocks = unsafe { bridge_cuda_links_su3_check_blocks(vol) } as usize;
+        let deviation = must(DeviceBuffer::<f64>::uninitialized(blocks));
+        let link = must(DeviceBuffer::<f64>::uninitialized(blocks));
+        // SAFETY: the four links of each of the `vol` sites, and one real per block of the
+        // launch in each output.
+        unsafe {
+            bridge_cuda_links_su3_check(
+                deviation.ptr,
+                link.ptr,
+                self.data.ptr,
+                SU3_TOLERANCE,
+                vol,
+                STREAM,
+            )
+        };
+        launched();
+        let (deviation, link) = (must(deviation.download()), must(link.download()));
+        let (link, deviation) = std::iter::zip(link, deviation)
+            .filter(|(link, _)| *link >= 0.0)
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        Some(GaugeError::NotSpecialUnitary {
+            mu: link as usize / vol as usize,
+            site: link as usize % vol as usize,
+            deviation,
+        })
+    }
+
+    /// The first two rows of every link, as `DeviceGauge` keeps links in SU(3).
+    pub(super) fn two_rows<T: DeviceReal>(&self) -> DeviceBuffer<T> {
+        let reals = padded(self.lat.num_sites()) * 2 * LINK_ROW;
+        let out = must(DeviceBuffer::<T>::uninitialized(reals));
+        // SAFETY: the links of `vol` sites, and room for two rows of each.
+        unsafe { T::links_two_rows(out.ptr, self.data.ptr, self.vol()) };
+        launched();
+        out
     }
 
     /// The local extents and the depth of an extended field: `depth` in the
