@@ -30,6 +30,7 @@ use crate::backend::cuda_bridge::{
 use crate::fermion::{EoForm, FermionOp, PvRatio, SingleEven};
 use crate::field::linear::Watched;
 use crate::field::park::{Park, Parked};
+use crate::solver::gcr::{STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
     memdiag, Cycles, MdwfBackend, MdwfMultigridSettings, Outer,
 };
@@ -590,7 +591,7 @@ impl<'a> DeviceSolver<'a> {
             (Preconditioner::Stalling(rounds), _) => {
                 let mut cycle = rounds.cycles().cycle(0);
                 let mut gcr = Gcr::new(stop, s.number_of_kept_directions)
-                    .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
+                    .stalling(STALL_WINDOW, STALL_FACTOR);
                 let result = gcr.solve(&mut a, Some(cycle.as_mut()), sol, rhs);
                 Attempt {
                     result,

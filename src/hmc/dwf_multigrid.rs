@@ -24,8 +24,10 @@
 //! links, the smoother and GCR working with the operators of the new links; they are made again
 //! when the vectors change (a bootstrap) or when the GCR iterations per solve on the even sites
 //! have grown to `rebuild_growth` times those after the last rebuild, and then after a bootstrap
-//! of y for the links of now. Where the sweeps stall, the solve is done again after a bootstrap,
-//! twice.
+//! of y for the links of now, or when a solve on the even sites did not converge. GCR ends where
+//! it stalls (`solver::gcr::STALL_WINDOW`) instead of at its limit of iterations. Where the sweeps
+//! do not converge, the solve is done again after a bootstrap, twice; then CG finishes it, or with
+//! `MultiGrid_HMC.if_failure : Stop` the run ends.
 //!
 //! The even-odd Ratio action solves K†K on the even sites, K = T_ee⁻¹ Ŝ (the left
 //! `SchurFactor`): K⁻† r = T_ee† Ŝ⁻† r and K⁻¹ w = Ŝ⁻¹ T_ee w, where Ŝ⁻¹ u is the even part of
@@ -43,6 +45,7 @@ use crate::fermion::{
     SplitParity,
 };
 use crate::kernel::GammaRepre;
+use crate::solver::gcr::{STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
     Cycles, MdwfBackend, MdwfMultigridSettings, OnCpu, SetupStage,
 };
@@ -84,6 +87,12 @@ pub struct DwfMultigridSetup {
     /// Neff's α of the solves with D: D^(α) in the left form, the setup that of D; 1 (the
     /// default): D in the right form.
     pub alpha: f64,
+    /// Where the multigrid fails even after its bootstraps, the run ends; false (the default):
+    /// CG finishes the solve.
+    pub(crate) stop_on_failure: bool,
+    /// The trajectory and the action, for the messages, and the solves since it was set (`at`).
+    place: String,
+    solves: usize,
     /// What the backend keeps between the solves (`Kept`).
     state: Option<Box<dyn Any>>,
     since: usize,
@@ -127,6 +136,9 @@ impl DwfMultigridSetup {
             rebuild_growth: 0.0,
             through_d: None,
             alpha: 1.0,
+            stop_on_failure: false,
+            place: String::new(),
+            solves: 0,
             state: None,
             since: 0,
             baseline: None,
@@ -142,6 +154,21 @@ impl DwfMultigridSetup {
         }
     }
 
+    /// The solves from now on belong to `place` ("trajectory 104, Action_F_1") and are counted
+    /// from 1.
+    pub(crate) fn at(&mut self, place: String) {
+        self.place = place;
+        self.solves = 0;
+    }
+
+    /// The solve at work, for a message: "trajectory 104, Action_F_1, multigrid solve 17".
+    pub(crate) fn solve_at_work(&self) -> String {
+        match self.place.as_str() {
+            "" => format!("multigrid solve {}", self.solves),
+            place => format!("{place}, multigrid solve {}", self.solves),
+        }
+    }
+
     /// A bootstrap is due: the first solve since the pseudofermions were drawn, or
     /// `refresh_every` force solves since the last.
     fn due(&self, fresh: bool) -> bool {
@@ -150,7 +177,9 @@ impl DwfMultigridSetup {
 
     /// After a solve with the cache: the iterations per solve on the even sites set the
     /// baseline when the parts were just made, and are compared with it when they were reused.
-    fn after_solve(&mut self, reused: bool, per_solve: f64) {
+    /// A solve that did not `converge` with the parts of before asks for a rebuild too: where GCR
+    /// stalls it ends after few iterations, and their number does not tell.
+    fn after_solve(&mut self, reused: bool, per_solve: f64, converged: bool) {
         match reused {
             false => {
                 self.baseline = Some(per_solve);
@@ -158,7 +187,8 @@ impl DwfMultigridSetup {
             }
             true => {
                 let base = self.baseline.unwrap_or(per_solve);
-                self.rebuild_due = per_solve > self.rebuild_growth * base;
+                self.rebuild_due = !converged || per_solve > self.rebuild_growth * base;
+                self.after_stall = !converged;
             }
         }
     }
@@ -188,6 +218,7 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
         solves_once(backend, ops, setup, kind, lat, &mut run)
             .unwrap_or_else(|e| panic!("the multigrid of HMC failed: {e}"))
     };
+    setup.solves += 1;
     let mut result = attempt(setup, kind);
     let mut stalled = 0;
     // When the sweeps stall: the test vectors improved by a bootstrap for the links of now, and P
@@ -198,7 +229,8 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
             break;
         };
         crate::notice::info(format_args!(
-            "the multigrid of HMC stalled at |r|^2/|b|^2 {:.1e}: again with {what}",
+            "{}: the multigrid did not converge (|r|^2/|b|^2 {:.1e}), again with {what}",
+            setup.solve_at_work(),
             info.residual_sqr.iter().fold(0.0_f64, |m, r| m.max(*r))
         ));
         stalled += info.iterations;
@@ -295,7 +327,7 @@ fn solves_once<B: MdwfBackend + 'static>(
         setup.since += 1;
     }
     let start = std::time::Instant::now();
-    let (inner, count, mut result) = {
+    let (inner, count, unconverged, mut result) = {
         let cycles = backend.cycles((d, pv), &outers, lat, &setup.mg, &parts)?;
         let (even, odd) = backend.halves(d, lat);
         let mut solves = Solves::<B> {
@@ -323,20 +355,23 @@ fn solves_once<B: MdwfBackend + 'static>(
                         - 1,
                     ..setup.inner
                 })),
-                false => Box::new(Gcr::new(setup.inner, setup.directions)),
+                false => Box::new(
+                    Gcr::new(setup.inner, setup.directions).stalling(STALL_WINDOW, STALL_FACTOR),
+                ),
             },
             cycles,
             inner: 0,
             count: 0,
+            unconverged: 0,
         };
         let result = run(&mut solves);
-        (solves.inner, solves.count, result)
+        (solves.inner, solves.count, solves.unconverged, result)
     };
     setup.inner_solves += count;
     setup.seconds.solve += start.elapsed().as_secs_f64();
     if caching {
         // Rebuild for the next solve once the iterations per solve have grown.
-        setup.after_solve(reuse, inner as f64 / count.max(1) as f64);
+        setup.after_solve(reuse, inner as f64 / count.max(1) as f64, unconverged == 0);
         kept.parts = Some(parts);
     }
     setup.state = Some(Box::new(kept));
@@ -359,9 +394,10 @@ struct Solves<'a, B: MdwfBackend> {
     odd: B::Half,
     krylov: Box<dyn Solver<B::Half>>,
     cycles: Box<dyn Cycles<B::Half> + 'a>,
-    /// GCR iterations and solves so far.
+    /// GCR iterations and solves so far, and those of the solves that did not converge.
     inner: usize,
     count: usize,
+    unconverged: usize,
 }
 
 impl<B: MdwfBackend> Solves<'_, B> {
@@ -389,6 +425,7 @@ impl<B: MdwfBackend> Solves<'_, B> {
     }
 
     fn counted(&mut self, info: Result<SolveInfo, SolveError>) -> Result<(), SolveError> {
+        self.unconverged += usize::from(info.is_err());
         self.inner += match info {
             Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
             Err(e) => return Err(e),
@@ -651,4 +688,25 @@ pub(crate) fn two_solves_half<O: super::EvenOddHalves>(
         }
         done.map(|_| 0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::preconditioner::multigrid::PvEoParams;
+
+    /// A solve that stalls takes few iterations: it asks for the rebuild by not converging.
+    #[test]
+    fn a_solve_that_did_not_converge_asks_for_a_rebuild() {
+        let mg = MdwfMultigridSettings::new([2, 2, 2, 2], 8, PvEoParams::default());
+        let mut setup = DwfMultigridSetup::new(mg, Stop::simple(1e-10, 200));
+        setup.rebuild_growth = 1.5;
+        setup.after_solve(false, 20.0, true);
+        setup.after_solve(true, 20.0, true);
+        assert!(!setup.rebuild_due && !setup.after_stall);
+        setup.after_solve(true, 31.0, true);
+        assert!(setup.rebuild_due && !setup.after_stall);
+        setup.after_solve(true, 11.0, false);
+        assert!(setup.rebuild_due && setup.after_stall);
+    }
 }

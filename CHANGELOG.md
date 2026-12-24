@@ -27,6 +27,11 @@
   it, since the Wilson and clover multigrid keeps P in single precision.
 - `bridge_cuda_hop_aggregate_faces*` no longer spills registers when compiled for sm_100 (up to
   616 bytes before). The results are the same bit for bit.
+- HMC with the domain-wall multigrid: GCR ends where it stalls (|r|²/|b|² falls by less than 10 over 10
+  steps) instead of at `maximum_number_of_iteration`, so a multigrid that fails reaches its bootstraps in
+  seconds. The messages name the trajectory, the action and the solve.
+- `MultiGrid_HMC.if_failure` (`CG` or `Stop`) says what happens where the multigrid still fails after
+  its bootstraps. `CG`, the default, finishes the solve as before. `Stop` ends the run.
 - A link with a NaN no longer passes as a link in SU(3).
 - `bridge_cuda` has `bridge_cuda_links_su3_check`, which finds the first link outside SU(3), and
   `bridge_cuda_links_two_rows_f32` and `_f64`, which copy the first two rows of the links.

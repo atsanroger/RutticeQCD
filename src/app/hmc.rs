@@ -295,6 +295,8 @@ pub enum HmcMultigrid {
         rebuild_growth: f64,
         /// The solves with D† by one solve with D (`DaggerSolve::ThroughD`).
         through_d: bool,
+        /// Where the multigrid fails, end the run (`IfFailure::Stop`); false: CG finishes.
+        stop_on_failure: bool,
     },
 }
 
@@ -395,6 +397,7 @@ impl HmcSolver {
                     inner_tolerance_squared,
                     rebuild_growth,
                     through_d,
+                    stop_on_failure,
                 }),
             ) => {
                 // The two solves of each sweep stop after `max_iterations` (FGMRES: in all, over
@@ -407,6 +410,7 @@ impl HmcSolver {
                 setup.refresh_every = refresh_every;
                 setup.rebuild_growth = rebuild_growth;
                 setup.through_d = Some(through_d);
+                setup.stop_on_failure = stop_on_failure;
                 setup.alpha = self.neff_alpha;
                 Preconditioner::DomainWallMultigrid(Box::new(setup))
             }
@@ -1748,6 +1752,15 @@ fn unless_a_solve_fails<U: LinkField, R>(
     })
 }
 
+/// The messages of the multigrids name `part` of the run and their action from now on.
+fn name_solves<U: LinkField>(config: &HmcConfig, hmc: &mut Hmc<'_, U>, part: &str) {
+    for (i, term) in hmc.terms.iter_mut().enumerate() {
+        if let Some(setup) = term.action.domain_wall_multigrid() {
+            setup.at(format!("{part}, {}", config.action_name(i)));
+        }
+    }
+}
+
 /// The trajectories of the run from the links `u`, on the host or on a device; the flow and
 /// the saved configurations from a copy on the host. `out` writes on rank 0 only.
 fn chain<U: LinkField>(
@@ -1808,6 +1821,7 @@ fn chain<U: LinkField>(
         block(out, "Reversibility").map_err(io)?;
     }
     for k in 0..config.hmc.reversibility_checks {
+        name_solves(config, &mut hmc, &format!("reversibility check {}", k + 1));
         let start = Instant::now();
         let r = unless_a_solve_fails(config, &mut hmc, |hmc| {
             hmc.reversibility(&u, &mut check_rng)
@@ -1836,6 +1850,7 @@ fn chain<U: LinkField>(
     hmc_log::trajectory_head(out).map_err(io)?;
     for k in 0..config.hmc.trajectories {
         let n = first + k as u32 + 1;
+        name_solves(config, &mut hmc, &format!("trajectory {n}"));
         let counted = crate::meter::Counts::now();
         let start = Instant::now();
         let t = match unless_a_solve_fails(config, &mut hmc, |hmc| hmc.trajectory(&mut u, &mut rng))

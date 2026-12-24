@@ -308,8 +308,10 @@ improves the vectors of an earlier solve, may end the bootstrap before its first
 the same as no key or an empty value. A file with `Setup.bootstrap_number_of_rounds : N`
 does exactly N rounds; N together with `Setup.bootstrap_minimum_gain` is refused. Two rounds, the
 earlier default, leave the vectors short of the lowest modes on 24⁴ at m = 0.001, and the solves
-with D of HMC then stall. When a solve of HMC stalls, the bootstrap before the retry does at
-least one round whatever the gain. A propagator run can add rounds the same way:
+with D of HMC then stall. GCR in HMC ends where it stalls, the largest |r|²/|b|² falling by less than
+10 over 10 steps, and does not run to `Solver.maximum_number_of_iteration`. The messages name the
+trajectory, the action and the solve. The bootstrap before the retry does at least one round whatever
+the gain. FGMRES has no such check. A propagator run can add rounds the same way:
 `Setup.bootstrap_maximum_number_of_rounds : n` with GCR as the solver, after the rounds of the
 setup: N of `bootstrap_number_of_rounds : N`, or those of the automatic rule, which then ends at
 n rounds at most. Where GCR stalls, the largest |r|²/|b|² falling by less than 10 over 10 steps,
@@ -509,6 +511,7 @@ What only HMC has is in `MultiGrid_HMC`:
 | `convergence_criterion_squared_inner` | domain-wall fermions: where each of the two solves on the even sites stops (1e-10), before they are repeated on the residual of D†D |
 | `rebuild_iteration_growth` | domain-wall fermions: keep P and the coarse operators (and the tops of the smoothers) from solve to solve, the cycles made from them for the links of each solve, and make them again, after improving the test vectors for the links of that solve, when the GCR iterations per solve have grown to this many times those after the last rebuild (above 1; left out: 1.5; 0: made for every solve). The test vectors are improved, and everything made again, as `refresh_interval` says |
 | `dagger_solve` | domain-wall fermions: how the solves with D† are made. `Through_D` (the default): one solve with D, D⁻† = Γ5 B5 D⁻¹ B5⁻¹ Γ5 with B5 = b − cY (exact for b and c independent of s, as they are here; the MG note, Sec. IV.A). `Gamma5_cycle`: GCR on K† with Γ5 M Γ5, the default only where B5 is singular, (−b/c)^L_s = −m, or badly conditioned, \|c\| > \|b\|; `Through_D` is refused there |
+| `if_failure` | domain-wall fermions: what happens where the multigrid does not converge even after two more bootstraps. `CG` (the default) finishes the solve with a warning, which can be slow. `Stop` ends the run with an error; go on from the last saved configuration (`save_config_interval`) |
 
 The multigrid keeps its test vectors along a trajectory and makes the cycle of every solve
 from them for the operator on the links of that solve. The domain-wall multigrid solves

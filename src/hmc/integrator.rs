@@ -18,6 +18,10 @@ pub trait MdAction<U: LinkField = Field<f64, Gauge>> {
     fn take_cost(&mut self) -> Option<SolveCost> {
         None
     }
+    /// The setup of the domain-wall multigrid in the solves of the action, if they use it.
+    fn domain_wall_multigrid(&mut self) -> Option<&mut super::DwfMultigridSetup> {
+        None
+    }
 }
 
 /// What the solves of an action cost (`MdAction::take_cost`).

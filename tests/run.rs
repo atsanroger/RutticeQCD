@@ -2405,6 +2405,60 @@ Output:
     assert_eq!(rows().len(), 4);
 }
 
+/// Where the domain-wall multigrid does not converge, here with one sweep of solves to 1e-2, CG
+/// finishes the solve, or with `if_failure : Stop` the run ends. The messages name the solve.
+#[test]
+fn test_hmc_a_multigrid_that_fails_is_finished_by_cg_or_stops_the_run() {
+    let dir = scratch("dw_hmc_failure");
+    let conf = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/conf_04040408.txt");
+    let mut cg = with(
+        include_str!("../examples/hmc_domainwall_pv.yaml"),
+        "conf_04040408.txt",
+        conf.to_str().unwrap(),
+    );
+    cg = with(&cg, "number_of_steps : [5, 4]", "number_of_steps : [1, 2]");
+    cg = with(
+        &cg,
+        "action_type     : Ratio",
+        "action_type     : Ratio\n  operator_type   : Even_odd",
+    );
+    let solver = "    solver_type                   : CG";
+    let gcr = "    solver_type                   : GCR\n    preconditioner_type           : MG\n    number_of_kept_directions     : 2\n    maximum_number_of_restart     : 1";
+    let multigrid = with(&cg, solver, gcr)
+        + "  MultiGrid:\n    Setup:\n      filter_number_of_vectors : 4\n      filter_number_of_rounds  : 1\n      bootstrap_number_of_rounds : 1\n    MultiGrid_Level1:\n      block_size             : [2, 2, 2, 4]\n      number_of_test_vectors : 8\n  MultiGrid_HMC:\n    convergence_criterion_squared_inner : 1.0e-2\n";
+    let run = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        let mut out = Vec::new();
+        let args = [file.to_str().unwrap().to_string()];
+        let comm = std::sync::Arc::new(ruttice::SingleComm);
+        let code = ruttice::app::command_line(&args, comm, &mut out);
+        (code, String::from_utf8(out).unwrap())
+    };
+    let plaquette = |log: &str| -> f64 {
+        let row = log.lines().find(|l| l.contains("ACCEPTED")).expect(log);
+        row.split_whitespace().nth(1).unwrap().parse().unwrap()
+    };
+    let (code, by_cg) = run("cg.yaml", &cg);
+    assert_eq!(code, 0, "{by_cg}");
+    let (code, finished) = run("finished.yaml", &multigrid);
+    assert_eq!(code, 0, "{finished}");
+    assert!((plaquette(&by_cg) - plaquette(&finished)).abs() < 1e-12);
+    assert!(finished.contains("finished by CG after the multigrid"));
+    let solve = "trajectory 200001, Action_F_1, multigrid solve 1: the multigrid";
+    assert!(
+        finished.contains(&format!("[INFO] {solve} did not converge")),
+        "{finished}"
+    );
+    assert!(finished.contains(&format!("[WARN] {solve} did not converge")));
+    let stop = format!("{multigrid}    if_failure : Stop\n");
+    let (code, stopped) = run("stopped.yaml", &stop);
+    assert_ne!(code, 0, "{stopped}");
+    assert!(stopped.contains("the run ends (MultiGrid_HMC.if_failure : Stop)"));
+    assert!(stopped.contains("FAILED"), "{stopped}");
+    assert!(!stopped.contains("multigrid solve 2"), "{stopped}");
+}
+
 /// HMC with the domain-wall multigrid on the 4^3x8 test configuration, Möbius (1.5, 0.5) at
 /// m = 0.01, trajectories of length 1 in two fermion steps with the cache rebuilt at 1.1 times
 /// the iterations: with `Gamma5_cycle` two trajectories, which the rebuild from stale test

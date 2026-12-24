@@ -5,6 +5,14 @@ use super::{
 };
 use crate::{LinearFn, Vector, C64};
 
+/// GCR with the multigrid has stalled when the largest |r|²/|b|² has fallen by less than
+/// `STALL_FACTOR` over the last `STALL_WINDOW` steps (`Gcr::stalling`), in the propagator runs with
+/// `Setup.bootstrap_maximum_number_of_rounds` and in HMC. At 24⁴ L_s = 16 (8 configurations, the
+/// cycle of 3 rounds) |r|²/|b|² falls by 1800 or more in every 10 steps to 1e-18; the cycles
+/// known to stall (2, 4, 5, 6 rounds) level off between 1e-6 and 1e-10 and fall by less than 2.
+pub(crate) const STALL_WINDOW: usize = 10;
+pub(crate) const STALL_FACTOR: f64 = 10.0;
+
 /// Flexible GCR(k): every step applies the preconditioner once, z = M r, makes q = A z orthogonal
 /// to the q of the last `k` steps (and z alike), and minimizes the residual along q.
 pub struct Gcr<V> {

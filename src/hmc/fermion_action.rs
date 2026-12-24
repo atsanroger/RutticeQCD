@@ -524,8 +524,7 @@ pub(super) fn normal_solve<O: ForceOp>(
                     stop,
                 )
                 .expect("an operator with the domain-wall multigrid");
-            setup.finished_by_cg += usize::from(result.is_err());
-            super::solve::cg_after_multigrid(&mut d, result, z, b, stop)
+            super::solve::cg_after_multigrid(&mut d, setup, result, z, b, stop)
         }
     }
 }
@@ -942,5 +941,8 @@ impl<O: ForceOp> MdAction<O::Links> for TwoFlavorRatio<O> {
     }
     fn take_cost(&mut self) -> Option<super::SolveCost> {
         Some(self.meter.take(&self.preconditioner))
+    }
+    fn domain_wall_multigrid(&mut self) -> Option<&mut super::DwfMultigridSetup> {
+        self.preconditioner.domain_wall_multigrid()
     }
 }

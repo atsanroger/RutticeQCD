@@ -52,9 +52,9 @@ use super::hmc::{
     StartConfig,
 };
 use super::params::{
-    Backend, DaggerSolve, FermionType, FoprBlock, GaugeSmearingBlock, GaugeType, MainBlock,
-    MultigridBlock, OperatorType, Params, PrecisionType, PreconditionerType, SolverPrecision,
-    SolverType,
+    Backend, DaggerSolve, FermionType, FoprBlock, GaugeSmearingBlock, GaugeType, IfFailure,
+    MainBlock, MultigridBlock, OperatorType, Params, PrecisionType, PreconditionerType,
+    SolverPrecision, SolverType,
 };
 use super::CliError;
 use crate::fermion::{MdwfParams, Su3Recon};
@@ -405,6 +405,9 @@ pub(crate) struct MultigridHmcBlock {
     /// Domain-wall fermions: how the solves with D† are made (`Gamma5_cycle`, the default, or
     /// `Through_D`).
     pub dagger_solve: Option<DaggerSolve>,
+    /// Domain-wall fermions: where the multigrid fails even after its bootstraps, `CG` (the
+    /// default) finishes the solve, `Stop` ends the run.
+    pub if_failure: Option<IfFailure>,
 }
 
 impl Default for MultigridHmcBlock {
@@ -416,6 +419,7 @@ impl Default for MultigridHmcBlock {
             convergence_criterion_squared_inner: None,
             rebuild_iteration_growth: None,
             dagger_solve: None,
+            if_failure: None,
         }
     }
 }
@@ -1140,14 +1144,16 @@ impl FermionActionBlock {
                     Some(DaggerSolve::Gamma5Cycle) => false,
                     None => through_d,
                 },
+                stop_on_failure: h.if_failure == Some(IfFailure::Stop),
             })
         } else {
             if h.convergence_criterion_squared_inner.is_some()
                 || h.rebuild_iteration_growth.is_some()
                 || h.dagger_solve.is_some()
+                || h.if_failure.is_some()
             {
                 return invalid(format!(
-                    "{name}.MultiGrid_HMC: convergence_criterion_squared_inner, rebuild_iteration_growth and dagger_solve are for domain-wall fermions"
+                    "{name}.MultiGrid_HMC: convergence_criterion_squared_inner, rebuild_iteration_growth, dagger_solve and if_failure are for domain-wall fermions"
                 ));
             }
             let mut unused = Vec::new();

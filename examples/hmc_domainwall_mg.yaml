@@ -92,3 +92,4 @@ Action_F_1:
   MultiGrid_HMC:
     refresh_interval         : 0          # improve the test vectors when a trajectory starts
     rebuild_iteration_growth : 1.5        # and make the coarse operators again when GCR slows
+    if_failure               : CG         # where the multigrid fails: CG finishes the solve | Stop

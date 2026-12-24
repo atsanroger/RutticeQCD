@@ -275,6 +275,7 @@ fn write_solver(s: &HmcSolver, rational: bool, out: &mut dyn Write) -> Result<()
                 inner_tolerance_squared,
                 rebuild_growth,
                 through_d,
+                stop_on_failure,
             }),
         ) => {
             line(
@@ -301,6 +302,14 @@ fn write_solver(s: &HmcSolver, rational: bool, out: &mut dyn Write) -> Result<()
             line(
                 "MG cache",
                 format!("{growth}, refresh_interval {refresh_every}"),
+            )?;
+            line(
+                "If failure",
+                match stop_on_failure {
+                    true => "the run stops",
+                    false => "CG finishes the solve",
+                }
+                .to_string(),
             )
         }
         _ => line("Precond", "none".to_string()),

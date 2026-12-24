@@ -331,18 +331,25 @@ impl CostMeter {
 
 /// The result of the domain-wall multigrid, or where it stalled even after making its parts again
 /// (`hmc::dwf_multigrid`), CG on the normal equations of `a` from the solution so far, with a
-/// warning: a trajectory is not lost to the multigrid.
+/// warning: a trajectory is not lost to the multigrid. With `stop_on_failure` the failure is
+/// returned instead, and the run ends.
 pub(crate) fn cg_after_multigrid<V: Vector>(
     a: &mut dyn LinearOp<V>,
+    setup: &mut super::DwfMultigridSetup,
     result: Result<SolveInfo, SolveError>,
     z: &mut V,
     b: &V,
     stop: Stop,
 ) -> Result<SolveInfo, SolveError> {
-    let done = match result {
+    let what_next = match setup.stop_on_failure {
+        true => "the run ends (MultiGrid_HMC.if_failure : Stop)",
+        false => "CG finishes the solve",
+    };
+    let solve = setup.solve_at_work();
+    let done = match &result {
         Err(SolveError::NotConverged(info)) => {
             crate::notice::warn(format_args!(
-                "the multigrid of HMC did not converge (|r|^2/|b|^2 {:.1e}); CG finishes the solve",
+                "{solve}: the multigrid did not converge (|r|^2/|b|^2 {:.1e}); {what_next}",
                 info.residual_sqr.iter().fold(0.0_f64, |m, r| m.max(*r))
             ));
             info.iterations
@@ -357,13 +364,21 @@ pub(crate) fn cg_after_multigrid<V: Vector>(
                 *z = z.zeros_like();
             }
             crate::notice::warn(format_args!(
-                "the multigrid of HMC broke down ({what}); CG finishes the solve from {}",
-                if finite { "the solution so far" } else { "0" }
+                "{solve}: the multigrid broke down ({what}); {what_next}{}",
+                match (setup.stop_on_failure, finite) {
+                    (true, _) => "",
+                    (false, true) => " from the solution so far",
+                    (false, false) => " from 0",
+                }
             ));
-            iterations
+            *iterations
         }
         _ => return result,
     };
+    if setup.stop_on_failure {
+        return result;
+    }
+    setup.finished_by_cg += 1;
     // The iterations of the file are those of the multigrid's GCR (a few hundred): CG at a small
     // mass needs thousands (24⁴, m 0.001: about 6400 a solve), so at least 50000 for it.
     let stop = Stop {
@@ -399,6 +414,14 @@ pub enum Preconditioner {
 }
 
 impl Preconditioner {
+    /// The setup of the domain-wall multigrid, if this is one.
+    pub(super) fn domain_wall_multigrid(&mut self) -> Option<&mut super::DwfMultigridSetup> {
+        match self {
+            Preconditioner::DomainWallMultigrid(setup) => Some(&mut **setup),
+            _ => None,
+        }
+    }
+
     pub fn multigrid(setup: MultigridSetup) -> Self {
         Preconditioner::Multigrid(Box::new(setup))
     }

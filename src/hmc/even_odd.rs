@@ -772,8 +772,7 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
                     )
                     .expect("an operator with the domain-wall multigrid");
                 // K only now: during the multigrid solve its fields would be idle.
-                setup.finished_by_cg += usize::from(result.is_err());
-                cg_after_multigrid(&mut schur(), result, z, b, stop)
+                cg_after_multigrid(&mut schur(), setup, result, z, b, stop)
             }
             Preconditioner::Multigrid(_) => unreachable!("refused by with_preconditioner"),
         }
@@ -935,5 +934,8 @@ impl<O: EvenOddHalves> MdAction<O::Links> for TwoFlavorRatioEo<O> {
     }
     fn take_cost(&mut self) -> Option<super::SolveCost> {
         Some(self.meter.take(&self.preconditioner))
+    }
+    fn domain_wall_multigrid(&mut self) -> Option<&mut super::DwfMultigridSetup> {
+        self.preconditioner.domain_wall_multigrid()
     }
 }

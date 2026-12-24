@@ -4,7 +4,7 @@ mod bicgstab;
 mod block_gcr;
 mod cg;
 mod fgmres;
-mod gcr;
+pub(crate) mod gcr;
 mod minres;
 mod mixed;
 mod multishift;
