@@ -41,23 +41,23 @@ pub enum Work {
 pub enum FlopScheme {
     /// Bridge++ 2.1.3, `AFopr_Domainwall_5din_eo::flop_count` in the Dirac representation: C⁻¹ by
     /// its substitution.
-    #[default]
     Bridge,
-    /// QUDA, `Dslash5::flops`: C⁻¹ as a dense Ls × Ls matrix.
+    /// QUDA, `Dslash5::flops`: C⁻¹ as a dense Ls × Ls matrix, which is how the device multiplies.
+    #[default]
     Quda,
 }
 
-static QUDA: AtomicBool = AtomicBool::new(false);
+static BRIDGE: AtomicBool = AtomicBool::new(false);
 
 /// Tells every thread of this process whose formulas to count by.
 pub fn set_flop_scheme(scheme: FlopScheme) {
-    QUDA.store(scheme == FlopScheme::Quda, Ordering::Relaxed);
+    BRIDGE.store(scheme == FlopScheme::Bridge, Ordering::Relaxed);
 }
 
 pub fn flop_scheme() -> FlopScheme {
-    match QUDA.load(Ordering::Relaxed) {
-        true => FlopScheme::Quda,
-        false => FlopScheme::Bridge,
+    match BRIDGE.load(Ordering::Relaxed) {
+        true => FlopScheme::Bridge,
+        false => FlopScheme::Quda,
     }
 }
 

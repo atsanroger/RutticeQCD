@@ -581,7 +581,7 @@ fn same_blocks<C: EvenOdd<HalfPsi>, G: EvenOdd<DeviceSpinor>>(
     let (mut expected, mut out) = (half(even), device(even));
     // The same Flop on both, whichever formulas count them.
     use ruttice::meter::{set_flop_scheme, Counts, FlopScheme};
-    for scheme in [FlopScheme::Quda, FlopScheme::Bridge] {
+    for scheme in [FlopScheme::Bridge, FlopScheme::Quda] {
         set_flop_scheme(scheme);
         let before = Counts::now();
         cpu_schur.mult(&mut expected, &inp);

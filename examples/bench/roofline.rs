@@ -11,7 +11,7 @@
 //! ```
 //!
 //! The lattice is L⁴ (default 24) with Ls (default 8), aggregates of 4⁴ and N test vectors (default
-//! 20) of P in half precision. SCHEME is `bridge` (default) or `quda`, whose formulas count the Flop
+//! 20) of P in half precision. SCHEME is `quda` (default) or `bridge`, whose formulas count the Flop
 //! (`Main.flop_scheme`).
 
 #[cfg(feature = "cuda-bridge")]
@@ -82,8 +82,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arg = |i: usize, d: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     let (l, ls, n) = (arg(0, 24), arg(1, 8), arg(2, 20));
     set_flop_scheme(match args.get(3).map(String::as_str) {
-        None | Some("bridge") => FlopScheme::Bridge,
-        Some("quda") => FlopScheme::Quda,
+        Some("bridge") => FlopScheme::Bridge,
+        None | Some("quda") => FlopScheme::Quda,
         Some(other) => return Err(format!("SCHEME {other} is not bridge or quda").into()),
     });
     let lat = Lattice::single_node([l; NDim]);
