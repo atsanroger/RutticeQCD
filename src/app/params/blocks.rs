@@ -433,7 +433,7 @@ fn preconditioner_ratio() -> f64 {
 pub struct MultigridBlock {
     /// The precision of the coarse solves (`coarse_precision()`), as the file gives it.
     #[serde(rename = "coarse_precision")]
-    pub(crate) coarse_precision_given: Option<PrecisionType>,
+    pub(crate) coarse_precision_given: Option<CoarsePrecision>,
     /// The precision of the multigrid above the coarse lattice, its setup and its cycle (the
     /// outer solver is in double precision either way), as given (`fine_precision()`).
     #[serde(rename = "fine_precision")]
@@ -465,9 +465,10 @@ pub struct MultigridBlock {
 }
 
 impl MultigridBlock {
-    /// Single unless the file says double.
-    pub fn coarse_precision(&self) -> PrecisionType {
-        self.coarse_precision_given.unwrap_or(PrecisionType::Single)
+    /// Single unless the file says half or double.
+    pub fn coarse_precision(&self) -> CoarsePrecision {
+        self.coarse_precision_given
+            .unwrap_or(CoarsePrecision::Single)
     }
 
     pub fn fine_precision(&self) -> PrecisionType {

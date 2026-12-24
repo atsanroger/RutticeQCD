@@ -172,6 +172,16 @@ keyword_enum! {
 }
 
 keyword_enum! {
+    /// The precision of the coarse operators and solves of the multigrid.
+    pub enum CoarsePrecision {
+        /// The matrices in half precision and the solves in single precision.
+        Half => ["half", "f16", "fp16", "float16", "binary16", "hp"],
+        Single => ["single", "float", "f32", "fp32", "float32", "binary32", "sp"],
+        Double => ["double", "f64", "fp64", "float64", "binary64", "dp"],
+    }
+}
+
+keyword_enum! {
     /// How a device keeps the prolongation of the multigrid.
     pub enum BasisPrecision {
         Half => ["half", "f16", "fp16", "float16", "binary16", "hp"],

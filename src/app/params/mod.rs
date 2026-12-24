@@ -278,6 +278,20 @@ Solver:
         }
     }
 
+    /// Coarse matrices in half precision are those of the device: refused on the CPU, with the
+    /// key named.
+    #[test]
+    fn half_coarse_precision_is_for_the_device() {
+        let file = with(
+            "  solver_type : gcr\n  operator_type : pv_left\n  preconditioner_type : multi_grid\n",
+            true,
+        );
+        let half = file.replace("MultiGrid:\n", "MultiGrid:\n  coarse_precision : half\n");
+        assert_ne!(file, half);
+        let e = parse(&half).unwrap_err().to_string();
+        assert!(e.contains("MultiGrid.coarse_precision : half needs"), "{e}");
+    }
+
     /// Keys of the Wilson and clover multigrid are refused for domain-wall fermions, which do
     /// not use them.
     #[test]
@@ -430,7 +444,7 @@ convergence_criterion_squared = 1e-18
             let (cycle, _, _) = p.multigrid().unwrap();
             assert_eq!(cycle.pv_solver, CoarseKrylov::Gcr { k: 2 }, "{name}");
             let mg = p.multigrid.as_ref().unwrap();
-            assert_eq!(mg.coarse_precision(), PrecisionType::Double, "{name}");
+            assert_eq!(mg.coarse_precision(), CoarsePrecision::Double, "{name}");
             assert_eq!(mg.level1.block_size, [2; NDim], "{name}");
         }
         std::fs::remove_dir_all(&dir).unwrap();

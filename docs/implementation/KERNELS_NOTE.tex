@@ -622,6 +622,29 @@ device's limit, the kernel above runs. In that kernel a thread reads its own row
 at a time, 192 bytes from the row of the next thread; on the GPU it reaches 11\% of the memory
 bandwidth, held up by the load units.
 
+\textbf{On the tensor cores} (\code{fold\_restrict\_mma\_kernel}). In single precision with P in half
+precision the sum is one real matrix product. Let $p_e$ and $f_e$ be the complex entries of a row of P
+and of a folded fine vector at one site. Then
+\begin{align}
+\mathrm{Re}\,z &= \sum_e\big(\mathrm{Re}\,p_e\,\mathrm{Re}\,f_e+\mathrm{Im}\,p_e\,\mathrm{Im}\,f_e\big),\\
+\mathrm{Im}\,z &= \sum_e\big(\mathrm{Re}\,p_e\,\mathrm{Im}\,f_e-\mathrm{Im}\,p_e\,\mathrm{Re}\,f_e\big).
+\end{align}
+A row of P is therefore the real row $(\mathrm{Re}\,p_e,\mathrm{Im}\,p_e)$, and a vector is two real columns,
+$(\mathrm{Re}\,f_e,\mathrm{Im}\,f_e)$ and $(\mathrm{Im}\,f_e,-\mathrm{Re}\,f_e)$. One \code{mma} multiplies sixteen rows by the
+columns of four vectors, over four entries $e$.
+
+The numbers go in as TF32, which has ten bits of mantissa. P in half precision has ten as well, so it is
+exact. A number $f$ of the fine vector goes in as two, $h=\mathrm{tf32}(f)$ and $\mathrm{tf32}(f-h)$. The
+difference $f-h$ is exact, and what is left out is about $2^{-22}f$.
+
+The \code{mma} cuts its sums off where an addition rounds. Every step then errs toward zero, and the errors add
+up instead of canceling. On an aggregate of $4^4$ sites at $L_s=8$ the relative error was $1.5\times10^{-4}$.
+The \code{mma} therefore sums one site only, and an ordinary addition adds the sites. The relative error is then
+$10^{-6}$ or less, that of \code{fold\_restrict\_tiled\_kernel}.
+
+The block takes two sites at a time. With four, its shared memory leaves room for fewer blocks on the device's
+cores, and with one the threads wait for each other more often. Both were slower on eight vectors.
+
 \subsection{\code{fold\_prolong\_kernel}: fine $=P$coarse}
 
 \begin{align}
@@ -778,10 +801,20 @@ $S = A_{ee}-B_{eo}A_{oo}^{-1}B_{oe}$, its source and solution, the block inverse
 $D_c\dg=\Gamma_5D_c\Gamma_5$ ($\Gamma_5$: $-1$ on the second half of the components) is the same
 kernel with a flag.
 
-\textbf{Threads.} A block per (coarse site, vector); a warp per row; the lanes take pairs of
+\textbf{Threads.} A block per (coarse site, group of vectors); a warp per row; the lanes take pairs of
 columns $(2\ell,2\ell+1),(2\ell+64,\dots)$, so a warp reads a row of a matrix as one stretch in
 16-byte words. The fields at $X$ and its 8 neighbors are read once into shared memory. The sum of
 a row is the lanes' parts added by a fixed butterfly, so the result does not depend on timing.
+
+\textbf{Several vectors.} Let $n$ be the dimension of a site. For one vector a site reads nine
+$n\times n$ matrices, which are $18n^2$ reals, and nine fields of $2n$ reals. The matrices are $n$
+times the fields, and with a block for each vector they are read again for every vector. With the
+template parameter \code{Vectors} $=8$ a block takes eight vectors. A thread holds the element
+$m_{rc}$ in registers and adds $m_{rc}\,x^{(v)}_c$ to the sum of each vector $v$, so the matrices are
+read once for the eight. Every sum has the order it has for one vector, and the result is the same bit
+for bit. The launcher takes the vectors that are left over one at a time, and all of them where the fields
+of eight need more than 80~kB of shared memory (single precision, $n=64$: 41~kB). The levels below use
+this, since they are made by applying the operator to $n$ vectors at once.
 
 \textbf{A list of sites.} On several processes the pass with hops may take a list of sites; block
 $b$ then computes site $\text{list}[b]$. The sites whose neighbors are all local are computed while
@@ -794,6 +827,51 @@ eight unrolled links (128 against about 80) lowers its occupancy from 35 to 24\%
 18\% longer. With hops, \code{\_\_launch\_bounds\_\_} caps the kernel at 85 registers, three blocks
 per multiprocessor. Without the cap CUDA~13 gives it 128 registers for sm\_80, two blocks and
 24\% of warps active; CUDA~12.5 gives 62 under the cap, without spills.
+
+\subsection{The coarse matrices in half precision}
+
+With \code{coarse\_precision : half} the blocks, the links and the inverses of the blocks are stored
+in half precision. The fields and the sums stay in single precision. One vector then reads
+$18n^2$ reals of 2 bytes in place of 4, which are nearly all the bytes of a pass.
+
+\textbf{The scale.} The largest number of half precision is $65504<2^{16}$, and the smallest normal
+one is $2^{-14}$. Let $\mu$ be the largest $|m_i|$ over the real and imaginary parts of all links (and
+likewise for the blocks and for the inverses). We choose the power of two $s$ with
+\begin{equation}
+2^{14}\le s\mu<2^{15},
+\end{equation}
+store $\tilde m_i=\mathrm{half}(s\,m_i)$ and use $s^{-1}\tilde m_i$ for $m_i$. Multiplying by a power of
+two does not round. Half precision has 11 significant bits, so for $|s\,m_i|\ge2^{-14}$
+\begin{equation}
+|s^{-1}\tilde m_i-m_i|\le2^{-11}|m_i|.
+\end{equation}
+A smaller entry has $|m_i|<2^{-14}/s\le2^{-28}\mu$. The numbers there are $2^{-24}$ apart, so its error is at
+most $2^{-25}/s\le2^{-39}\mu$. The solver corrects these errors, since the coarse operator is only part of
+the preconditioner.
+
+\textbf{Several processes.} The largest entry is taken over all processes. All of them then use the
+scale that one process uses, and the matrices are the same bit for bit.
+
+\textbf{Applying the scale.} The kernel sums $\tilde m_i$ times the field and multiplies each finished
+sum by $s^{-1}$, once for the block, once for the eight links and once for the inverse. The adjoint
+kernel multiplies the field numbers $u_k$ instead, since its sums mix the block and the links.
+
+\textbf{Two rows per warp.} In single precision a lane reads two columns, 16 bytes. Two columns in half
+precision are 8 bytes, and a lane waits as long for them as for 16. The first version did this and was only
+1.35 times as fast. Now a warp takes two rows with 16 lanes each, and a lane reads four columns in one
+16-byte word. So $n$ must be a multiple of 4, which holds for domain-wall fermions, where $n$ is twice
+the even \code{number\_of\_test\_vectors}. For $n=64$ on $6^3\times12$ sites the times are
+\begin{center}
+\begin{tabular}{lrrr}
+ & single & half & ratio\\
+\hline
+$D_c$, 1 vector & 0.98~ms & 0.52~ms & 1.87\\
+$D_c$, 8 vectors & 1.82~ms & 1.51~ms & 1.20\\
+$A_{oo}^{-1}B_{oe}$, 1 vector & 0.51~ms & 0.28~ms & 1.84\\
+$D_c\dg$ without a copy, 1 vector & 0.93~ms & 0.53~ms & 1.75\\
+\end{tabular}
+\end{center}
+Eight vectors gain less because the matrices, read once for all of them, are a smaller part of the time.
 
 \subsection{\code{blocks\_inverse\_kernel}: Gauss–Jordan}
 

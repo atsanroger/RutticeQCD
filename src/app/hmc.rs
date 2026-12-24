@@ -242,6 +242,17 @@ impl Default for HmcChebyshev {
     }
 }
 
+/// Whether the multigrid of `action` keeps its coarse matrices in half precision.
+pub(crate) fn coarse_matrices_half(action: &ActionConfig) -> bool {
+    match action {
+        ActionConfig::TwoFlavor { solver, .. } | ActionConfig::TwoFlavorRatio { solver, .. } => {
+            matches!(&solver.multigrid, Some(HmcMultigrid::DomainWall { settings, .. })
+                if settings.cycle.coarse_matrices_half)
+        }
+        _ => false,
+    }
+}
+
 /// Why the multigrid of one of `actions` cannot run on several processes on the device with the
 /// local lattice `local`, if it cannot (`MdwfMultigridSettings::refused_on_several`).
 pub(crate) fn refused_on_several(actions: &[ActionConfig], local: [usize; NDim]) -> Option<String> {

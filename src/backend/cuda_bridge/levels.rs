@@ -721,9 +721,11 @@ struct Probed {
 /// `LevelOp::probe` of the CPU: sources c_μ apart, c_μ the smallest divisor of the extent from 3
 /// up (or the extent), share no neighbor. Also the applications of the operator above. The
 /// graph colors go by the global coordinates, so a neighbor copy (a site of the neighboring process) has
-/// the graph color of the site it stands for.
+/// the graph color of the site it stands for. The matrices are kept `in_half_precision` where those of
+/// the operator above are.
 fn probe<T: LevelReal>(
     level: &Level<T>,
+    in_half_precision: bool,
     apply: &mut dyn FnMut(&mut DeviceCoarse<T>, &DeviceCoarse<T>),
 ) -> Result<(DeviceCoarseOp<T>, Probed, usize), Box<dyn Error>> {
     let level_dim = level.level_dim;
@@ -803,6 +805,10 @@ fn probe<T: LevelReal>(
     let op =
         DeviceCoarseOp::from_parts(diag, &links, &neighbors, &vec![0; total], level_dim, false)?
             .with_neighbor_copies(copies.map(Rc::new));
+    let op = match in_half_precision {
+        true => op.in_half_precision()?,
+        false => op,
+    };
     Ok((
         op,
         Probed {
@@ -881,7 +887,10 @@ impl<T: LevelReal> DeviceMultilevel<T> {
         assert!(!super_blocks.is_empty() && vectors.vectors > 0);
         assert_eq!(vectors.sites, lat.num_sites());
         let level = Level::build(lat, a.dim(), super_blocks[0], vectors)?;
-        let (op, probed, applications) = probe(&level, &mut |out, inp| a.apply(out, inp, false))?;
+        let (op, probed, applications) =
+            probe(&level, a.is_in_half_precision(), &mut |out, inp| {
+                a.apply(out, inp, false)
+            })?;
         let below = level.restrict(vectors);
         let mut me = Self {
             levels: vec![level],
@@ -945,7 +954,9 @@ impl<T: LevelReal> DeviceMultilevel<T> {
             let parent = self.levels.last().expect("a level above").lat.clone();
             let above = self.ops.last().expect("a level above");
             let level = Level::build(&parent, above.dim(), sb, &tests)?;
-            let (op, probed, _) = probe(&level, &mut |out, inp| above.apply(out, inp, false))?;
+            let (op, probed, _) = probe(&level, above.is_in_half_precision(), &mut |out, inp| {
+                above.apply(out, inp, false)
+            })?;
             tests = level.restrict(&tests);
             self.levels.push(level);
             self.ops.push(op);
@@ -993,7 +1004,7 @@ impl<T: LevelReal> DeviceMultilevel<T> {
         op.apply(&mut az, &z, false);
         az.aypx(&vec![C64::new(-1.0, 0.0); nv], r);
         let mut t = az.zeros_like();
-        op.apply_blocks(&mut t, &az, op.block_inverses());
+        op.apply_block_inverses(&mut t, &az);
         z.axpy(&vec![C64::new(1.0, 0.0); nv], &t);
         z
     }
@@ -1046,13 +1057,15 @@ impl<T: LevelReal> DeviceAbsMultilevel<T> {
         for (l, &sb) in super_blocks.iter().enumerate() {
             let level = Level::build(&parent, parent_dim, sb, &tests)?;
             let (op, probed, applications) = if l == 0 {
-                probe(&level, &mut |out, inp| {
+                probe(&level, a.is_in_half_precision(), &mut |out, inp| {
                     a.apply(out, inp, true);
                     a.gamma5(out);
                 })?
             } else {
                 let above = ops.last().expect("a level above");
-                probe(&level, &mut |out, inp| above.apply(out, inp, false))?
+                probe(&level, above.is_in_half_precision(), &mut |out, inp| {
+                    above.apply(out, inp, false)
+                })?
             };
             if l == 0 {
                 setup_applications = applications;
@@ -1166,7 +1179,9 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         }
         let from_table = DeviceTable::from_host(&from)?;
         let diag = DeviceBuffer::<f64>::uninitialized(self.diag_f64().len)?;
-        let links = DeviceBuffer::<T>::uninitialized(self.links().len)?;
+        let mut widened = None;
+        let own_links = self.links(&mut widened)?;
+        let links = DeviceBuffer::<T>::uninitialized(own_links.len)?;
         crate::solver::preconditioner::multigrid::count::copy(
             diag.len + links.len,
             std::mem::size_of::<T>(),
@@ -1184,14 +1199,18 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
             );
             T::coarse_adjoint_assemble(
                 links.ptr,
-                self.links().ptr,
+                own_links.ptr,
                 from_table.ptr,
                 (2 * NDim) as i32,
                 sites as i32,
                 dim as i32,
             );
         }
-        Self::from_device_links(diag, links, &from, odd, dim, self.has_even_odd())
+        let adjoint = Self::from_device_links(diag, links, &from, odd, dim, self.has_even_odd())?;
+        match self.is_in_half_precision() {
+            true => adjoint.in_half_precision(),
+            false => Ok(adjoint),
+        }
     }
 
     /// The exact adjoint A† applied from the blocks and links of this operator, with no second
@@ -1238,7 +1257,7 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
                 .copy_from_slice(&neighbors[back * sites..(back + 1) * sites]);
         }
         // The links of every site, all directions together, and those of the neighbor copies.
-        let links = self.links().download()?;
+        let links = self.links(&mut None)?.download()?;
         let per_site = 2 * NDim * matrix;
         let mut by_site = vec![0.0; sites * per_site];
         for x in 0..sites {
@@ -1283,10 +1302,13 @@ impl<T: LevelReal> DeviceCoarseOp<T> {
         let links = DeviceBuffer::<f64>::from_host(&adjoint)?;
         let mut converted = DeviceBuffer::<T>::uninitialized(links.len)?;
         convert(&mut converted, &links);
-        Ok(
+        let adjoint =
             Self::from_device_links(diag, converted, &from, odd, dim, self.has_even_odd())?
-                .with_neighbor_copies(Some(copies.clone())),
-        )
+                .with_neighbor_copies(Some(copies.clone()));
+        match self.is_in_half_precision() {
+            true => adjoint.in_half_precision(),
+            false => Ok(adjoint),
+        }
     }
 }
 
@@ -1302,29 +1324,6 @@ pub struct MatrixFreeAdjoint<T: LevelReal> {
 impl<T: LevelReal> MatrixFreeAdjoint<T> {
     /// `out = A† inp`.
     pub fn apply(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
-        let op = &self.op;
-        assert!((out.sites, out.dim) == (op.sites(), op.dim()) && inp.same_shape(out));
-        crate::meter::add(
-            crate::meter::Work::Coarse,
-            std::mem::size_of::<T>(),
-            8.0 * (op.dim() * op.dim() * 9 * op.sites() * out.vectors) as f64,
-            ((2 * op.dim() * op.dim() * 9 + 2 * op.dim() * 10 * out.vectors)
-                * op.sites()
-                * std::mem::size_of::<T>()) as f64,
-        );
-        // SAFETY: fields of this lattice, `out` not `inp` (it is borrowed mutably); the blocks,
-        // links and table of the operator.
-        unsafe {
-            T::coarse_adjoint_apply(
-                out.data.ptr,
-                inp.data.ptr.cast_const(),
-                op.diag_in_precision().ptr.cast_const(),
-                op.links().ptr.cast_const(),
-                self.from.ptr.cast_const(),
-                op.sites() as i32,
-                op.dim() as i32,
-                out.vectors as i32,
-            );
-        }
+        self.op.apply_adjoint(out, inp, &self.from);
     }
 }

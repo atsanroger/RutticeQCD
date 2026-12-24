@@ -135,7 +135,8 @@ Conventions:
   `scale_axpy2_norm_sqr`) are one pass each.
 - The coarse operator (`coarse_apply_kernel`, `multigrid/coarse_op.cuh`) has a warp for each
   row of a site's matrices, its lanes the columns, so that a warp reads a row as one stretch of
-  memory; the lanes' parts of a row are added in a fixed order. Its exact adjoint
+  memory; the lanes' parts of a row are added in a fixed order. Eight vectors share one read of
+  the matrices. Its exact adjoint
   (`coarse_adjoint_apply_kernel`) is applied from the operator's own blocks and links, the
   warps' sums added in the order of the warps.
 - The coarse operator of the domain-wall multigrid is made and kept on the device: P† of each

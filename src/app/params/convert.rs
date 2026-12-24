@@ -235,6 +235,7 @@ impl Params {
             }
             let normal = operator == OperatorType::NormalLeft;
             mg.check_domain_wall("MultiGrid", self.main.lattice_size, normal)?;
+            mg.check_coarse_precision("MultiGrid", self.main.backend)?;
         }
         Ok(())
     }
@@ -610,6 +611,7 @@ impl MultigridBlock {
             pv_max_iterations: coarse_pv.maximum_number_of_iteration,
             d_solver: coarse_d.factor_solve(),
             pv_solver: coarse_pv.factor_solve(),
+            coarse_matrices_half: self.coarse_precision() == CoarsePrecision::Half,
             ..PvEoParams::default()
         };
         let low = LowModeParams {
@@ -648,7 +650,7 @@ impl MultigridBlock {
             low_modes,
             bootstrap,
             cycle,
-            coarse_double: self.coarse_precision() == PrecisionType::Double,
+            coarse_double: self.coarse_precision() == CoarsePrecision::Double,
             fine_single: self.fine_precision_given.unwrap_or(fine_default) == PrecisionType::Single,
             basis_single: self.basis_precision() == BasisPrecision::Single,
             basis: match self.basis() {
@@ -690,8 +692,9 @@ impl MultigridBlock {
             smoother_iterations: sm.number_of_steps.unwrap_or(4),
             smoother_tolerance_squared: sm.convergence_criterion_squared.unwrap_or(1e-3),
             precision: match self.coarse_precision() {
-                PrecisionType::Single => Precision::Single,
-                PrecisionType::Double => Precision::Double,
+                CoarsePrecision::Double => Precision::Double,
+                // `check_wilson` refuses half.
+                CoarsePrecision::Single | CoarsePrecision::Half => Precision::Single,
             },
             seed: self.setup.seed,
             level2_super_block: self.level2.map(|l| l.super_block_size),
@@ -727,6 +730,20 @@ impl MultigridBlock {
                 )));
             }
             ext.iter_mut().for_each(|e| *e /= sb);
+        }
+        Ok(())
+    }
+
+    /// Refuses coarse matrices in half precision on the CPU, which has none.
+    pub(crate) fn check_coarse_precision(
+        &self,
+        at: &str,
+        backend: Backend,
+    ) -> Result<(), CliError> {
+        if self.coarse_precision() == CoarsePrecision::Half && backend != Backend::CudaBridge {
+            return Err(invalid(format!(
+                "{at}.coarse_precision : half needs Main.backend : cuda_bridge; use single or double on the CPU"
+            )));
         }
         Ok(())
     }
@@ -821,6 +838,11 @@ impl MultigridBlock {
         lattice: [usize; NDim],
         notes: &mut Vec<String>,
     ) -> Result<(), CliError> {
+        if self.coarse_precision() == CoarsePrecision::Half {
+            return Err(invalid(format!(
+                "{at}.coarse_precision : half is for domain-wall fermions on the device so far; use single or double for {name}"
+            )));
+        }
         if self.smoother.smoother_type == Some(SmootherType::Chebyshev) {
             return Err(invalid(format!(
                 "{at}.Smoother: Chebyshev is the domain-wall smoother; use SAP or GMRES for {name}"

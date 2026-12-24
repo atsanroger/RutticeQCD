@@ -13,6 +13,18 @@
   for the same speed and must not be compared with them. Use `bridge` to compare with Bridge++.
 - The example `roofline` times the kernels of the domain-wall solvers and compares each with the
   memory bandwidth it measures.
+- `bridge_cuda_coarse_apply_*` reads the matrices once for eight vectors, 4.3 times as fast on eight
+  vectors with 64 components a site in single precision. The setup of the multigrid on 24³×48 with 32
+  test vectors takes 182 s instead of 194 s. The results are the same bit for bit.
+- `MultiGrid.coarse_precision : half` keeps the matrices of the coarse operators of domain-wall fermions
+  in half precision on the device, with the coarse solves in single precision. On 24³×48 at Ls 8 and
+  mass 0.001 the setup takes 165 s instead of 176 s and a solve 7.0 s instead of 8.0 s, with the same 18
+  outer iterations. The default stays `single`.
+- `bridge_cuda_fold_restrict_f32` multiplies by P in half precision on the tensor cores, 1.4 times as
+  fast on eight vectors for P of 32 test vectors at Ls 8. The coarse vector differs from the older one in
+  the last bits, so iteration counts may differ.
+- The restriction of a four-dimensional field by P in half precision gave wrong numbers. Nothing used
+  it, since the Wilson and clover multigrid keeps P in single precision.
 - `bridge_cuda_hop_aggregate_faces*` no longer spills registers when compiled for sm_100 (up to
   616 bytes before). The results are the same bit for bit.
 - A link with a NaN no longer passes as a link in SU(3).

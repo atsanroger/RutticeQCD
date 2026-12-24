@@ -258,6 +258,45 @@ __host__ __device__ __forceinline__ size_t fold_restrict_shared(int groups, int 
            static_cast<size_t>(2) * block_volume * sizeof(int);
 }
 
+
+// The sites of aggregate X that take part, in their order: their numbers on the whole lattice and
+// in the field. Run by the threads of warp 0, 32 sites at a time.
+__device__ __forceinline__ void fold_active_sites(
+    int* active_x, int* active_at, int& n_active, const unsigned* d_sites, int X, int block_volume, const FoldGeometry& g)
+{
+    const int lane = threadIdx.x;
+    const bool half_lattice = (g.even_odd != WholeLattice);
+    int found = 0;
+    for (int base = 0; base < block_volume; base += WarpSize) {
+        const int j = base + lane;
+        bool take = false;
+        int x = 0, at = 0;
+        if (j < block_volume) {
+            x = d_sites[static_cast<size_t>(X) * block_volume + j];
+            at = x;
+            take = true;
+            if (half_lattice || g.neighbor >= 0) {
+                int xc[NDim];
+                const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
+                site_to_coords(x, xc, dims);
+                if (half_lattice) {
+                    take = ((xc[0] + xc[1] + xc[2] + xc[3]) & 1) == g.even_odd;
+                    at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
+                }
+                if (take && g.neighbor >= 0) take = fold_face_site(xc, g, at);
+            }
+        }
+        const unsigned mask = __ballot_sync(0xffffffffu, take);
+        if (take) {
+            const int to = found + __popc(mask & ((1u << lane) - 1u));
+            active_x[to] = x;
+            active_at[to] = at;
+        }
+        found += __popc(mask);
+    }
+    if (lane == 0) n_active = found;
+}
+
 template <typename Float, typename Stored, bool Chunked>
 __global__ void fold_restrict_tiled_kernel(
     Float* __restrict__ d_coarse,
@@ -291,7 +330,6 @@ __global__ void fold_restrict_tiled_kernel(
     const int k = chirality_part * test_vectors + i;
     const int local = row - row0;
     const int X = blockIdx.x;
-    const bool half_lattice = (g.even_odd != WholeLattice);
     const int sites = fold_fine_sites(g);
     const int first = blockIdx.y * FoldVectors;
     const int count = (vectors - first < FoldVectors) ? vectors - first : FoldVectors;
@@ -306,38 +344,7 @@ __global__ void fold_restrict_tiled_kernel(
     int* active_at = active_x + block_volume;
     __shared__ int n_active;
 
-    // The sites of the aggregate that take part, in their order: warp 0, 32 at a time.
-    if (tid < WarpSize) {
-        int found = 0;
-        for (int base = 0; base < block_volume; base += WarpSize) {
-            const int j = base + tid;
-            bool take = false;
-            int x = 0, at = 0;
-            if (j < block_volume) {
-                x = d_sites[static_cast<size_t>(X) * block_volume + j];
-                at = x;
-                take = true;
-                if (half_lattice || g.neighbor >= 0) {
-                    int xc[NDim];
-                    const int dims[NDim] = {g.nx, g.ny, g.nz, g.nt};
-                    site_to_coords(x, xc, dims);
-                    if (half_lattice) {
-                        take = ((xc[0] + xc[1] + xc[2] + xc[3]) & 1) == g.even_odd;
-                        at = xc[0] / 2 + (g.nx / 2) * (x / g.nx);
-                    }
-                    if (take && g.neighbor >= 0) take = fold_face_site(xc, g, at);
-                }
-            }
-            const unsigned mask = __ballot_sync(0xffffffffu, take);
-            if (take) {
-                const int to = found + __popc(mask & ((1u << tid) - 1u));
-                active_x[to] = x;
-                active_at[to] = at;
-            }
-            found += __popc(mask);
-        }
-        if (tid == 0) n_active = found;
-    }
+    if (tid < WarpSize) fold_active_sites(active_x, active_at, n_active, d_sites, X, block_volume, g);
     __syncthreads();
 
     Float zr[FoldVectors], zi[FoldVectors];
@@ -430,6 +437,215 @@ __global__ void fold_restrict_tiled_kernel(
             Float* coarse = d_coarse + (first + v) * complex_field_reals(n_coarse, dim);
             coarse[q] = re;
             coarse[q + WarpSize] = im;
+        }
+    }
+}
+
+// -------------------------------------------------------------------------
+// coarse = P^dag fine in single precision from P in half precision, on the tensor cores.
+//
+// A row of P and a folded fine vector have kept_reals / 2 complex entries p_e and f_e a site, and
+//
+//   Re z = sum_e (Re p_e Re f_e + Im p_e Im f_e),   Im z = sum_e (Re p_e Im f_e - Im p_e Re f_e),
+//
+// which is one real matrix product: a row (Re p_e, Im p_e) of P times two columns for each
+// vector, (Re f_e, Im f_e) for Re z and (Im f_e, -Re f_e) for Im z. The product is
+//
+//   D (16 x 8) += A (16 x 8) B (8 x 8),   mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32,
+//
+// with sixteen rows of P, four vectors and four complex entries; fifth_gemm_tf32_kernel says which
+// thread holds which element. The order of the eight products is free, so elements i and i + 4
+// are the real and the imaginary part of entry i: a thread then reads both in one word.
+//
+// TF32 has ten bits of mantissa, as half precision has, so P is exact. A fine number f is not. It
+// goes in as two, h = tf32(f) and tf32(f - h), where f - h is exact, so that what is left out is
+// about 2^-22 f.
+//
+// The mma cuts its sums off where an addition rounds, so every one errs the same way, and the
+// error grew with the number of terms to 1e-4 on an aggregate of 4^4 sites. The mma therefore sums one
+// site, and an ordinary addition adds the sites.
+//
+// A block for each (coarse site, group of 4 VectorTiles vectors), a warp for each (chirality,
+// sixteen test vectors). The block takes FoldMmaSites fine sites at a time: P goes into shared
+// memory by cp.async, 16 bytes a copy, the rows of a chirality together, and the fine spinors
+// folded by chirality. Rows of P and vectors that are not there are zero, so no thread branches
+// before the mma. Every warp adds the sites in the same order, so the result does not depend on
+// the timing.
+//
+// Banks: the 32 threads of a warp read eight rows of four words of P at once, and four vectors of
+// eight words. The rows are an odd multiple of 4 words apart and the vectors an odd multiple of 8, so
+// that the 32 words are in the 32 banks.
+//
+// Ls is even (a row of P is whole 16-byte words) and there are at most 64 test vectors (8 warps).
+// -------------------------------------------------------------------------
+constexpr int FoldMmaSites = 2;
+constexpr int FoldMmaVectors = 4;
+
+__device__ __forceinline__ unsigned fold_to_tf32(float x) {
+    unsigned rounded;
+    asm volatile("cvt.rna.tf32.f32 %0, %1;" : "=r"(rounded) : "f"(x));
+    return rounded;
+}
+
+// Rows of P of a chirality in shared memory: whole tiles of sixteen.
+__host__ __device__ __forceinline__ int fold_mma_rows(int test_vectors) { return (test_vectors + 15) / 16 * 16; }
+
+// 4-byte words from a row of P (kept_reals / 2 words) to the next, and from a vector to the next.
+__host__ __device__ __forceinline__ int fold_mma_p_stride(int kept_reals) { return (kept_reals / 8 | 1) * 4; }
+__host__ __device__ __forceinline__ int fold_mma_fine_stride(int kept_reals) { return ((kept_reals + 7) / 8 | 1) * 8; }
+
+__host__ __device__ __forceinline__ size_t fold_mma_p_bytes(int test_vectors, int kept_reals) {
+    return static_cast<size_t>(FoldMmaSites) * 2 * fold_mma_rows(test_vectors) * fold_mma_p_stride(kept_reals) * 4;
+}
+__host__ __device__ __forceinline__ size_t fold_mma_shared(int test_vectors, int kept_reals, int vector_tiles, int block_volume) {
+    return fold_mma_p_bytes(test_vectors, kept_reals)
+         + static_cast<size_t>(FoldMmaSites) * 2 * vector_tiles * FoldMmaVectors * fold_mma_fine_stride(kept_reals) * 4
+         + static_cast<size_t>(2) * block_volume * sizeof(int);
+}
+
+template <int VectorTiles>
+__global__ void fold_restrict_mma_kernel(
+    float* __restrict__ d_coarse,
+    const float* __restrict__ d_fine,
+    const __half* __restrict__ d_p,
+    const unsigned* __restrict__ d_sites,
+    int n_coarse, int block_volume, int test_vectors, int vectors,
+    FoldGeometry g)
+{
+    extern __shared__ __align__(16) unsigned char dynamic_shmem[];
+    constexpr int Vectors = VectorTiles * FoldMmaVectors;
+    const int dim = 2 * test_vectors;
+    const int Ls = g.Ls;
+    const int kept_reals = NHalfColorSpinorReals * Ls;
+    const int entries = kept_reals / 2;
+    const int rows = fold_mma_rows(test_vectors);
+    const int p_stride = fold_mma_p_stride(kept_reals), fine_stride = fold_mma_fine_stride(kept_reals);
+    const int tid = threadIdx.x;
+    const int X = blockIdx.x;
+    const int first = blockIdx.y * Vectors;
+    const int count = (vectors - first < Vectors) ? vectors - first : Vectors;
+    const size_t fine_reals = floats_per_vector(fold_fine_sites(g), Ls);
+    const float* fine = d_fine + first * fine_reals;
+
+    // Row i of chirality c at slot s: p_sh + ((2 s + c) rows + i) p_stride. Vector v folded with
+    // chirality c: f_sh + ((2 s + c) Vectors + v) fine_stride.
+    unsigned* p_sh = reinterpret_cast<unsigned*>(dynamic_shmem);
+    float* f_sh = reinterpret_cast<float*>(dynamic_shmem + fold_mma_p_bytes(test_vectors, kept_reals));
+    int* active_x = reinterpret_cast<int*>(f_sh + FoldMmaSites * 2 * Vectors * fine_stride);
+    int* active_at = active_x + block_volume;
+    __shared__ int n_active;
+    if (tid < WarpSize) fold_active_sites(active_x, active_at, n_active, d_sites, X, block_volume, g);
+
+    // Zero, for the rows and the vectors that are not there.
+    for (int w = tid; w < FoldMmaSites * 2 * rows * p_stride; w += blockDim.x) p_sh[w] = 0;
+    for (int w = tid; w < FoldMmaSites * 2 * Vectors * fine_stride; w += blockDim.x) f_sh[w] = 0;
+    __syncthreads();
+
+    // The rows this warp makes, and the elements of the mma this thread holds.
+    const int warp = tid / WarpSize, lane = tid % WarpSize;
+    const int group = lane / 4, in_group = lane % 4;
+    const int chirality_part = warp / (rows / 16);
+    const int first_row = warp % (rows / 16) * 16;
+    float sum[VectorTiles][4];
+    #pragma unroll
+    for (int tile = 0; tile < VectorTiles; ++tile) {
+        #pragma unroll
+        for (int element = 0; element < 4; ++element) sum[tile][element] = 0.0f;
+    }
+
+    const int words_in_row = kept_reals / 8;
+    for (int a0 = 0; a0 < n_active; a0 += FoldMmaSites) {
+        const int here = (n_active - a0 < FoldMmaSites) ? n_active - a0 : FoldMmaSites;
+
+        // P of the sites, 16 bytes a copy.
+        for (int w = tid; w < here * dim * words_in_row; w += blockDim.x) {
+            const int word = w % words_in_row;
+            const int row = w / words_in_row % dim;
+            const int slot = w / words_in_row / dim;
+            const size_t x = active_x[a0 + slot];
+            const __half* from = d_p + (x * dim + row) * kept_reals + word * 8;
+            unsigned* to = p_sh + ((2 * slot + row % 2) * rows + row / 2) * p_stride + word * 4;
+            __pipeline_memcpy_async(to, from, 16);
+        }
+        __pipeline_commit();
+
+        // The fine fields folded by chirality.
+        for (int w = tid; w < here * count * kept_reals; w += blockDim.x) {
+            const int e = w % kept_reals;
+            const int v = w / kept_reals % count;
+            const int slot = w / kept_reals / count;
+            const int at = active_at[a0 + slot];
+            const int s_5th = e / NColorSpinorReals;
+            const int q = (e % NColorSpinorReals) / NComplex;
+            const int ri = e % 2;
+            const int spin = q / NColor;
+            const int color = q % NColor;
+            const float* f = fine + v * fine_reals;
+            const float near = f[aosoa_5d_spinor_idx(color, spin, ri, s_5th, Ls, at)];
+            const float far = fold_pick(g.sign, spin) * f[aosoa_5d_spinor_idx(color, fold_pick(g.col, spin), ri, Ls - 1 - s_5th, Ls, at)];
+            float* to = f_sh + (2 * slot * Vectors + v) * fine_stride + e;
+            to[0] = near + far;
+            to[Vectors * fine_stride] = near - far;
+        }
+        __pipeline_wait_prior(0);
+        __syncthreads();
+
+        for (int slot = 0; slot < here; ++slot) {
+            const unsigned* p_upper = p_sh + ((2 * slot + chirality_part) * rows + first_row + group) * p_stride + in_group;
+            const unsigned* p_lower = p_upper + 8 * p_stride;
+            const float* f = f_sh + ((2 * slot + chirality_part) * Vectors + group / 2) * fine_stride + 2 * in_group;
+            float site_sum[VectorTiles][4];
+            #pragma unroll
+            for (int tile = 0; tile < VectorTiles; ++tile) {
+                #pragma unroll
+                for (int element = 0; element < 4; ++element) site_sum[tile][element] = 0.0f;
+            }
+            for (int e = 0; e < entries; e += 4) {
+                const __half2 upper = *reinterpret_cast<const __half2*>(p_upper + e);
+                const __half2 lower = *reinterpret_cast<const __half2*>(p_lower + e);
+                const float a[4] = {__low2float(upper), __low2float(lower), __high2float(upper), __high2float(lower)};
+                #pragma unroll
+                for (int tile = 0; tile < VectorTiles; ++tile) {
+                    const float2 z = *reinterpret_cast<const float2*>(f + tile * FoldMmaVectors * fine_stride + 2 * e);
+                    float b[2] = {group % 2 ? z.y : z.x, group % 2 ? -z.x : z.y};
+                    const unsigned high[2] = {fold_to_tf32(b[0]), fold_to_tf32(b[1])};
+                    b[0] -= __uint_as_float(high[0]);
+                    b[1] -= __uint_as_float(high[1]);
+                    const unsigned low[2] = {fold_to_tf32(b[0]), fold_to_tf32(b[1])};
+                    float* d = site_sum[tile];
+                    #pragma unroll
+                    for (int part = 0; part < 2; ++part) {
+                        const unsigned* h = part ? high : low;
+                        asm volatile(
+                            "mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 "
+                            "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};"
+                            : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
+                            : "r"(__float_as_uint(a[0])), "r"(__float_as_uint(a[1])),
+                              "r"(__float_as_uint(a[2])), "r"(__float_as_uint(a[3])), "r"(h[0]), "r"(h[1]));
+                    }
+                }
+            }
+            #pragma unroll
+            for (int tile = 0; tile < VectorTiles; ++tile) {
+                #pragma unroll
+                for (int element = 0; element < 4; ++element) sum[tile][element] += site_sum[tile][element];
+            }
+        }
+        __syncthreads();
+    }
+
+    #pragma unroll
+    for (int tile = 0; tile < VectorTiles; ++tile) {
+        const int v = tile * FoldMmaVectors + in_group;
+        if (v >= count) continue;
+        float* coarse = d_coarse + (first + v) * complex_field_reals(n_coarse, dim);
+        #pragma unroll
+        for (int half = 0; half < 2; ++half) {
+            const int i = first_row + group + 8 * half;
+            if (i >= test_vectors) continue;
+            const size_t q = real_part_index(static_cast<size_t>(X) * dim + chirality_part * test_vectors + i);
+            coarse[q] = sum[tile][2 * half];
+            coarse[q + WarpSize] = sum[tile][2 * half + 1];
         }
     }
 }
