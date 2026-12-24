@@ -70,7 +70,7 @@ Action_F_1:
       filter_number_of_vectors   : 8
       filter_number_of_rounds    : 2
       filter_number_in_block     : 4
-      bootstrap_number_of_rounds : 2
+      bootstrap_number_of_rounds : auto     # two rounds are too few on large lattices, GCR stalls
       bootstrap_number_of_steps  : 4
       seed                       : 21
     Smoother:
