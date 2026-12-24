@@ -13,6 +13,9 @@
   so its Flop and GFlop/s are lower now for the same speed, and must not be compared with older logs.
 - The example `roofline` times the kernels of the domain-wall solvers and compares each with the
   memory bandwidth it measures.
+- `bridge_cuda_coarse_apply_*` reads the matrices once for eight vectors, 4.3 times as fast on eight
+  vectors with 64 components a site in single precision. The setup of the multigrid on 24³×48 with 32
+  test vectors takes 182 s instead of 194 s. The results are the same bit for bit.
 - `bridge_cuda_hop_aggregate_faces*` no longer spills registers when compiled for sm_100 (up to
   616 bytes before). The results are the same bit for bit.
 - A link with a NaN no longer passes as a link in SU(3).

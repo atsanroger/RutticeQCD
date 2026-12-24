@@ -5,8 +5,37 @@
 namespace {
     constexpr int BLOCK_SIZE = 256;
 
-    // One pass of the coarse operator (coarse_apply_kernel, with or without the hops), its shared
-    // memory allowed above the default 48 kB where dim asks for it.
+    // The most shared memory of a block that takes a group of vectors: two such blocks fit on a
+    // multiprocessor of 164 kB.
+    constexpr size_t MAX_GROUP_SHARED = 80 * 1024;
+
+    // One pass of the coarse operator (coarse_apply_kernel, with or without the hops) on
+    // `groups` groups of Vectors vectors, its shared memory allowed above the default 48 kB
+    // where dim asks for it.
+    template <typename Float, bool Hops, int Vectors>
+    void coarse_apply_groups(Float* d_out, const Float* d_base, const Float* d_diag_of, const Float* d_hops_of,
+                             const Float* d_diag, const Float* d_links, const Float* d_inverse,
+                             const unsigned* d_neighbor_sites, const unsigned* d_odd,
+                             int n_coarse, int dim, int even_odd, int minus, int gamma5, int groups,
+                             const Float* d_neighbor_copies, int n_neighbor_copies,
+                             const unsigned* d_sites, int n_sites, cudaStream_t stream)
+    {
+        // A list of no sites launches nothing (a grid of no blocks is an error). Only the pass
+        // with the hops reads the list.
+        const int blocks = (Hops && d_sites != nullptr) ? n_sites : n_coarse;
+        if (blocks == 0 || groups == 0) return;
+        const size_t shared = bridge_cuda::coarse_apply_shared<Float>(dim, Hops, Vectors);
+        static bridge_cuda::Allowed allowed;
+        bridge_cuda::allow_shared(bridge_cuda::coarse_apply_kernel<Float, Hops, Vectors>, shared, allowed);
+        dim3 grid(blocks, groups);
+        const int threads = bridge_cuda::WarpSize * bridge_cuda::coarse_apply_warps(dim);
+        bridge_cuda::coarse_apply_kernel<Float, Hops, Vectors><<<grid, threads, shared, stream>>>(
+            d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse, d_neighbor_sites, d_odd,
+            n_coarse, dim, even_odd, minus ? -1 : 1, gamma5, d_neighbor_copies, n_neighbor_copies, d_sites);
+    }
+
+    // The pass on all vectors: as many as fill groups of CoarseApplyVectors, which read the
+    // matrices once a group, and the others one by one.
     template <typename Float, bool Hops>
     void coarse_apply_launch_as(Float* d_out, const Float* d_base, const Float* d_diag_of, const Float* d_hops_of,
                                const Float* d_diag, const Float* d_links, const Float* d_inverse,
@@ -15,18 +44,23 @@ namespace {
                                const Float* d_neighbor_copies, int n_neighbor_copies,
                                const unsigned* d_sites, int n_sites, cudaStream_t stream)
     {
-        // A list of no sites launches nothing (a grid of no blocks is an error). Only the pass
-        // with the hops reads the list.
-        const int blocks = (Hops && d_sites != nullptr) ? n_sites : n_coarse;
-        if (blocks == 0) return;
-        const size_t shared = bridge_cuda::coarse_apply_shared<Float>(dim, Hops);
-        static bridge_cuda::Allowed allowed;
-        bridge_cuda::allow_shared(bridge_cuda::coarse_apply_kernel<Float, Hops>, shared, allowed);
-        dim3 grid(blocks, vectors);
-        const int threads = bridge_cuda::WarpSize * bridge_cuda::coarse_apply_warps(dim);
-        bridge_cuda::coarse_apply_kernel<Float, Hops><<<grid, threads, shared, stream>>>(
+        constexpr int Group = bridge_cuda::CoarseApplyVectors;
+        const bool fits = bridge_cuda::coarse_apply_shared<Float>(dim, Hops, Group) <= MAX_GROUP_SHARED;
+        const int groups = fits ? vectors / Group : 0;
+        coarse_apply_groups<Float, Hops, Group>(
             d_out, d_base, d_diag_of, d_hops_of, d_diag, d_links, d_inverse, d_neighbor_sites, d_odd,
-            n_coarse, dim, even_odd, minus ? -1 : 1, gamma5, d_neighbor_copies, n_neighbor_copies, d_sites);
+            n_coarse, dim, even_odd, minus, gamma5, groups, d_neighbor_copies, n_neighbor_copies, d_sites, n_sites, stream);
+
+        // The fields from the first vector that is left on.
+        const size_t done = static_cast<size_t>(groups) * Group;
+        const size_t skip = done * bridge_cuda::complex_field_reals(n_coarse, dim);
+        const size_t skip_copies = done * bridge_cuda::complex_field_reals(n_neighbor_copies, dim);
+        auto rest = [](const Float* d_field, size_t reals) { return d_field ? d_field + reals : nullptr; };
+        coarse_apply_groups<Float, Hops, 1>(
+            d_out + skip, rest(d_base, skip), rest(d_diag_of, skip), rest(d_hops_of, skip),
+            d_diag, d_links, d_inverse, d_neighbor_sites, d_odd,
+            n_coarse, dim, even_odd, minus, gamma5, vectors - static_cast<int>(done),
+            rest(d_neighbor_copies, skip_copies), n_neighbor_copies, d_sites, n_sites, stream);
     }
 
     // The exact adjoint of a coarse operator applied from its own blocks (coarse_adjoint_apply_kernel),

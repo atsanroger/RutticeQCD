@@ -778,10 +778,20 @@ $S = A_{ee}-B_{eo}A_{oo}^{-1}B_{oe}$, its source and solution, the block inverse
 $D_c\dg=\Gamma_5D_c\Gamma_5$ ($\Gamma_5$: $-1$ on the second half of the components) is the same
 kernel with a flag.
 
-\textbf{Threads.} A block per (coarse site, vector); a warp per row; the lanes take pairs of
+\textbf{Threads.} A block per (coarse site, group of vectors); a warp per row; the lanes take pairs of
 columns $(2\ell,2\ell+1),(2\ell+64,\dots)$, so a warp reads a row of a matrix as one stretch in
 16-byte words. The fields at $X$ and its 8 neighbors are read once into shared memory. The sum of
 a row is the lanes' parts added by a fixed butterfly, so the result does not depend on timing.
+
+\textbf{Several vectors.} Let $n$ be the dimension of a site. For one vector a site reads nine
+$n\times n$ matrices, which are $18n^2$ reals, and nine fields of $2n$ reals. The matrices are $n$
+times the fields, and with a block for each vector they are read again for every vector. With the
+template parameter \code{Vectors} $=8$ a block takes eight vectors. A thread holds the element
+$m_{rc}$ in registers and adds $m_{rc}\,x^{(v)}_c$ to the sum of each vector $v$, so the matrices are
+read once for the eight. Every sum has the order it has for one vector, and the result is the same bit
+for bit. The launcher takes the vectors that are left over one at a time, and all of them where the fields
+of eight need more than 80~kB of shared memory (single precision, $n=64$: 41~kB). The levels below use
+this, since they are made by applying the operator to $n$ vectors at once.
 
 \textbf{A list of sites.} On several processes the pass with hops may take a list of sites; block
 $b$ then computes site $\text{list}[b]$. The sites whose neighbors are all local are computed while

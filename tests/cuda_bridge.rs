@@ -3622,7 +3622,8 @@ fn test_comm_hmc_on_several_processes_is_hmc_on_one() {
 /// The multigrid's coarse lattice on the device for the lattice of `lat`: P from four test
 /// vectors (whole fields, their even parts taken), the coarse operator probed, and fine fields
 /// of what it does to P† of the even part of `psi`: D_c, Γ5 D_c Γ5, its exact adjoint D_c† and
-/// the Schur complement, prolonged back.
+/// the Schur complement, prolonged back. Each acts on nine multiples of it at once, of which two
+/// are kept: the kernel takes one of them in a group of eight and the other alone.
 fn coarse_results(
     lat: &Arc<Lattice>,
     u: &Field<f64, Gauge>,
@@ -3657,8 +3658,13 @@ fn coarse_results(
     let x = DeviceSpinor::from_host(psi).unwrap();
     let mut x_e = DeviceParities.half_like(&x, Parity::Even);
     DeviceParities.extract(&mut x_e, &x, Parity::Even);
-    let mut c = basis.coarse_field::<f64>(1);
-    basis.restrict(&mut c, &x_e);
+    let mut one = basis.coarse_field::<f64>(1);
+    basis.restrict(&mut one, &x_e);
+    let mut c = basis.coarse_field::<f64>(9);
+    for j in 0..9 {
+        c.assign(&[j], &one);
+    }
+    c.scale(&(0..9).map(|j| 1.0 + 0.3 * j as f64).collect::<Vec<_>>());
     let adjoint = coarse.adjoint().unwrap();
     let mut outs = Vec::new();
     for k in 0..4 {
@@ -3676,11 +3682,13 @@ fn coarse_results(
                 coarse.schur(&mut out, &c, &mut odd);
             }
         }
-        let mut fine = x_e.zeros_like();
-        basis.prolong(&mut fine, &out);
-        let mut whole = x.zeros_like();
-        DeviceParities.insert(&mut whole, &fine);
-        outs.push(whole.to_host().unwrap());
+        for j in [3, 8] {
+            let mut fine = x_e.zeros_like();
+            basis.prolong(&mut fine, &out.select(&[j]));
+            let mut whole = x.zeros_like();
+            DeviceParities.insert(&mut whole, &fine);
+            outs.push(whole.to_host().unwrap());
+        }
     }
     outs
 }
@@ -4012,6 +4020,96 @@ fn test_meter_the_work_of_a_multigrid_solve_is_counted_alike_on_both() {
             "nothing counted as {}",
             kinds[w]
         );
+    }
+}
+
+/// The coarse operator on 19 vectors at once, which `coarse_apply_kernel` takes as two groups of
+/// eight and three alone, gives each vector what it gives that vector alone, bit for bit: with
+/// Γ5, on the whole coarse lattice and on one parity, with and without the inverses of the
+/// blocks and a field added, in double and single precision, for P made of 2 to 32 vectors.
+#[test]
+fn test_mg_coarse_operator_on_many_vectors_is_that_on_each() {
+    use ruttice::backend::cuda_bridge::{DeviceBasis, DeviceCoarse, DeviceCoarseOp, LevelReal};
+    use ruttice::fermion::SplitParity;
+    use ruttice::solver::preconditioner::multigrid::Aggregation;
+    use ruttice::ConvertFrom;
+    fn check<T: LevelReal>(
+        d: &CudaMdwf<f64>,
+        basis: &DeviceBasis,
+        x: &DeviceSpinor<f64>,
+        name: &str,
+    ) {
+        let op = d.coarse_operator_on_device::<T>(basis, true).unwrap();
+        let nv = x.num_vectors();
+        let mut c64 = basis.coarse_field::<f64>(nv);
+        basis.restrict(&mut c64, x);
+        let mut c = basis.coarse_field::<T>(nv);
+        c.convert_from(&c64);
+        type Pass<T> = fn(&DeviceCoarseOp<T>, &mut DeviceCoarse<T>, &DeviceCoarse<T>);
+        let passes: [(&str, Pass<T>); 5] = [
+            ("D", |op, out, c| op.apply(out, c, false)),
+            ("Γ5 D Γ5", |op, out, c| op.apply(out, c, true)),
+            ("S", |op, out, c| op.schur(out, c, &mut c.zeros_like())),
+            ("source of S", |op, out, c| {
+                op.schur_source(out, c, &mut c.zeros_like())
+            }),
+            ("solution of S", |op, out, c| {
+                out.copy_from(c);
+                op.schur_solution(out, c, &mut c.zeros_like());
+            }),
+        ];
+        for (what, pass) in passes {
+            let mut together = c.zeros_like();
+            pass(&op, &mut together, &c);
+            for j in 0..nv {
+                let one = c.select(&[j]);
+                let mut alone = one.zeros_like();
+                pass(&op, &mut alone, &one);
+                let (mut size, mut off) = ([0.0], [0.0]);
+                alone.norm_sqr(&mut size);
+                assert!(size[0] > 0.0, "{name}, {what}: vector {j} is zero");
+                alone.axpy(&[C64::new(-1.0, 0.0)], &together.select(&[j]));
+                alone.norm_sqr(&mut off);
+                assert!(
+                    off[0] == 0.0,
+                    "{name}, {what}: vector {j} of {nv} is not that alone, off by {:e}",
+                    (off[0] / size[0]).sqrt()
+                );
+            }
+        }
+    }
+    let lat = Lattice::single_node([4, 4, 4, 8]);
+    let u = random_gauge(&lat, 481);
+    let operator = |mass: f64| {
+        let params = MdwfParams {
+            ls: 4,
+            m5: 1.8,
+            mass,
+            b: 1.5,
+            c: 0.5,
+            boundary: ANTIPERIODIC_T,
+        };
+        let mut d = CudaMdwf::<f64>::new(&lat, params).unwrap();
+        d.set_gauge(&u).unwrap();
+        d
+    };
+    let (d, pv) = (operator(0.05), operator(1.0));
+    let even = |seed: u64, vectors: usize| {
+        let field = |j| DeviceSpinor::from_host(&random_fifth(&lat, 4, seed + j as u64)).unwrap();
+        let mut all = field(0).zeros_with(vectors);
+        for j in 0..vectors {
+            all.assign(&[j], &field(j));
+        }
+        let mut half = DeviceParities.half_like(&all, Parity::Even);
+        DeviceParities.extract(&mut half, &all, Parity::Even);
+        half
+    };
+    let x = even(500, 19);
+    let agg = Aggregation::new(&lat, [2, 2, 2, 2]);
+    for n in [2, 16, 32] {
+        let basis = DeviceBasis::pv_eo(&d, &pv, &agg, &even(520, n), false).unwrap();
+        check::<f64>(&d, &basis, &x, &format!("double, {n} test vectors"));
+        check::<f32>(&d, &basis, &x, &format!("single, {n} test vectors"));
     }
 }
 

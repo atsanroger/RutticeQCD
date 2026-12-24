@@ -28,7 +28,7 @@ namespace bridge_cuda {
 // Gamma_5 (+1 on the first half of the components of a site, -1 on the second) acts on d and
 // h and on the result: Gamma_5 D_c Gamma_5, the adjoint of D_c.
 //
-// A block of threads for each (coarse site, vector), blockIdx.y the vector, of
+// A block of threads for each (coarse site, group of Vectors vectors), blockIdx.y the group, of
 // coarse_apply_warps(dim) warps: a warp for each row (warp w the rows w, w + warps, ...), its
 // lanes the pairs of columns (2 lane, 2 lane + 1), (2 lane + 64, ...), ..., so that a warp reads
 // a row of a matrix as one stretch of memory in 16-byte words (a thread for each row read the
@@ -37,18 +37,20 @@ namespace bridge_cuda {
 // (Gamma_5 applied); the eight links of a row are read before they are used. The sum of a row
 // is the lanes' parts added in a fixed order (the butterfly of coarse_apply_sum), so the result
 // does not depend on timing. out must be none of the fields. dim is even.
+// The matrices are nearly all that is read. With Vectors > 1 a thread multiplies each element it
+// has read into that many vectors, each summed in the same order as with one.
 // With the hops and d_sites the blocks take the sites d_sites[blockIdx.x] in place of blockIdx.x
 // (a pass without the hops reads no neighbor copy and takes every site): a list of
 // some of the sites, so that the sites whose hops read no neighbor copy are computed while the
 // copies travel and the others after (each site by one block, the same sums in the same order).
-// Shared memory: coarse_apply_shared(dim, hops) bytes.
+// Shared memory: coarse_apply_shared(dim, hops, vectors) bytes.
 // -------------------------------------------------------------------------
 
 template <typename Float>
-__host__ __device__ __forceinline__ size_t coarse_apply_shared(int dim, bool hops) {
-    // The sums of the rows (2 dim), then the fields at X and, with the hops, its eight
-    // neighbors (9 x 2 dim).
-    return static_cast<size_t>(hops ? 20 : 4) * dim * sizeof(Float);
+__host__ __device__ __forceinline__ size_t coarse_apply_shared(int dim, bool hops, int vectors) {
+    // For each vector the sums of the rows (2 dim), then for each vector the fields at X and,
+    // with the hops, its eight neighbors (9 x 2 dim).
+    return static_cast<size_t>(hops ? 20 : 4) * dim * vectors * sizeof(Float);
 }
 
 // Columns 2c and 2c + 1 of a row of a matrix (re, im, re, im), 16 bytes at a time.
@@ -77,11 +79,19 @@ __device__ __forceinline__ Float coarse_apply_sum(Float x) {
     return x;
 }
 
+// Vectors of a group: a launch of fewer than this takes them one by one (Vectors = 1).
+constexpr int CoarseApplyVectors = 8;
+
 // Hops: whether d_hops_of is given. A pass without the hops is a kernel of its own, so that it
 // does not carry the registers of the eight links unrolled.
 // With the hops at most 85 registers, so that three blocks fit on a multiprocessor.
-template <typename Float, bool Hops>
-__global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps, Hops ? 3 : 5) coarse_apply_kernel(
+// A group of vectors has at most 80 registers in single precision, and 128 in double, whose sums
+// do not fit in 80.
+template <typename Float, bool Hops, int Vectors>
+constexpr int CoarseApplyBlocks = (Vectors == 1) ? (Hops ? 3 : 5) : (sizeof(Float) == 4 ? 3 : 2);
+
+template <typename Float, bool Hops, int Vectors = 1>
+__global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps, CoarseApplyBlocks<Float, Hops, Vectors>) coarse_apply_kernel(
     Float* __restrict__ d_out,
     const Float* __restrict__ d_base,
     const Float* __restrict__ d_diag_of,
@@ -99,119 +109,139 @@ __global__ void __launch_bounds__(WarpSize * CoarseApplyMaxWarps, Hops ? 3 : 5) 
     extern __shared__ __align__(16) unsigned char dynamic_shmem[];
     Float* sum = reinterpret_cast<Float*>(dynamic_shmem);
 
-    // Site s (0: X, 1 + dir: the neighbor of hop dir): re at fields[2 s dim + col], im dim further.
-    Float* fields = sum + 2 * dim;
+    // Vector v at site s (0: X, 1 + dir: the neighbor of hop dir): re at
+    // fields[v next_field + 2 s dim + col], im dim further.
+    Float* fields = sum + 2 * dim * Vectors;
+    const int next_field = (Hops ? 18 : 2) * dim;
     // Without the hops the list is not read: that kernel runs at its register cap.
     const int X = (Hops && d_sites != nullptr) ? static_cast<int>(d_sites[blockIdx.x]) : blockIdx.x;
     const int lane = threadIdx.x % WarpSize;
     const int warp = threadIdx.x / WarpSize;
     const int warps = blockDim.x / WarpSize;
-    const size_t first = blockIdx.y * complex_field_reals(n_coarse, dim);
+    const size_t field_reals = complex_field_reals(n_coarse, dim);
+    const size_t first = blockIdx.y * Vectors * field_reals;
     const size_t matrix = static_cast<size_t>(dim) * dim;
-    auto at_row = [&](int row) { return first + real_part_index(static_cast<size_t>(X) * dim + row); };
+    auto at_row = [&](int row, int v) {
+        return first + v * field_reals + real_part_index(static_cast<size_t>(X) * dim + row);
+    };
 
     // The whole block of threads leaves, or none of it.
     if (even_odd != WholeLattice && static_cast<int>(d_odd[X]) != even_odd) {
-        for (int row = threadIdx.x; row < dim; row += blockDim.x) {
-            d_out[at_row(row)] = 0;
-            d_out[at_row(row) + WarpSize] = 0;
+        for (int v = 0; v < Vectors; ++v) {
+            for (int row = threadIdx.x; row < dim; row += blockDim.x) {
+                d_out[at_row(row, v)] = 0;
+                d_out[at_row(row, v) + WarpSize] = 0;
+            }
         }
         return;
     }
 
     for (int e = threadIdx.x; e < (Hops ? 9 : 1) * dim; e += blockDim.x) {
         const int s = e / dim, col = e % dim;
-        const Float* v = (s == 0) ? d_diag_of : d_hops_of;
-        if (v == nullptr) continue;
+        const Float* f = (s == 0) ? d_diag_of : d_hops_of;
+        if (f == nullptr) continue;
         size_t Y = (s == 0) ? X : d_neighbor_sites[static_cast<size_t>(s - 1) * n_coarse + X];
         // On several processes a neighbor Y >= n_coarse is a neighbor copy: site Y - n_coarse of
         // d_neighbor_copies, a field of n_neighbor_copies sites (the faces of the neighboring processes).
-        size_t q;
+        size_t q, reals = field_reals;
         if (Y >= static_cast<size_t>(n_coarse)) {
             Y -= n_coarse;
-            v = d_neighbor_copies;
-            q = blockIdx.y * complex_field_reals(n_neighbor_copies, dim) + real_part_index(Y * dim + col);
-        } else {
-            q = first + real_part_index(Y * dim + col);
+            f = d_neighbor_copies;
+            reals = complex_field_reals(n_neighbor_copies, dim);
         }
+        q = blockIdx.y * Vectors * reals + real_part_index(Y * dim + col);
         const Float flip = (gamma5 && col >= dim / 2) ? static_cast<Float>(-1.0) : static_cast<Float>(1.0);
-        fields[2 * s * dim + col] = flip * v[q];
-        fields[(2 * s + 1) * dim + col] = flip * v[q + WarpSize];
+        #pragma unroll
+        for (int v = 0; v < Vectors; ++v) {
+            Float* to = fields + v * next_field + 2 * s * dim + col;
+            to[0] = flip * f[q + v * reals];
+            to[dim] = flip * f[q + v * reals + WarpSize];
+        }
     }
     __syncthreads();
 
-    // This lane's part of (m v)_row for the matrix m and the field of site s: its pairs of columns.
-    auto times = [&](const Float* m, int s, int row, Float& re, Float& im) {
+    // This lane's part of (m x)_row for the matrix m and each vector x, whose real parts are at
+    // x0 + v next and imaginary parts dim further: its pairs of columns, read once.
+    auto times = [&](const Float* m, const Float* x0, int next, int row, Float (&re)[Vectors], Float (&im)[Vectors]) {
         const Float* m_row = m + 2 * static_cast<size_t>(dim) * row;
-        const Float* xr = fields + 2 * s * dim;
-        const Float* xi = xr + dim;
         for (int col = 2 * lane; col < dim; col += 2 * WarpSize) {
             Float a0, b0;
             Float a1, b1;
             coarse_apply_pair(m_row + 2 * col, a0, b0, a1, b1);
-            re += a0 * xr[col] - b0 * xi[col];
-            im += a0 * xi[col] + b0 * xr[col];
-            re += a1 * xr[col + 1] - b1 * xi[col + 1];
-            im += a1 * xi[col + 1] + b1 * xr[col + 1];
+            #pragma unroll
+            for (int v = 0; v < Vectors; ++v) {
+                const Float* xr = x0 + v * next;
+                const Float* xi = xr + dim;
+                re[v] += a0 * xr[col] - b0 * xi[col];
+                im[v] += a0 * xi[col] + b0 * xr[col];
+                re[v] += a1 * xr[col + 1] - b1 * xi[col + 1];
+                im[v] += a1 * xi[col + 1] + b1 * xr[col + 1];
+            }
         }
     };
     // The row as it leaves the kernel: Gamma_5 on it with `gamma5`.
-    auto store = [&](int row, Float re, Float im) {
+    auto store = [&](int row, int v, Float re, Float im) {
         const Float flip = (gamma5 && row >= dim / 2) ? static_cast<Float>(-1.0) : static_cast<Float>(1.0);
-        d_out[at_row(row)] = flip * re;
-        d_out[at_row(row) + WarpSize] = flip * im;
+        d_out[at_row(row, v)] = flip * re;
+        d_out[at_row(row, v) + WarpSize] = flip * im;
     };
 
     for (int row = warp; row < dim; row += warps) {
-        Float re = 0, im = 0;
+        Float re[Vectors], im[Vectors];
+        #pragma unroll
+        for (int v = 0; v < Vectors; ++v) re[v] = im[v] = 0;
         if (d_diag_of != nullptr) {
-            times(d_diag + 2 * matrix * X, 0, row, re, im);
+            times(d_diag + 2 * matrix * X, fields, next_field, row, re, im);
         }
 
         if constexpr (Hops) {
-            Float hr = 0, hi = 0;
+            Float hr[Vectors], hi[Vectors];
+            #pragma unroll
+            for (int v = 0; v < Vectors; ++v) hr[v] = hi[v] = 0;
             #pragma unroll
             for (int dir = 0; dir < 8; ++dir) {
                 const size_t link = static_cast<size_t>(dir) * n_coarse + X;
-                times(d_links + 2 * matrix * link, 1 + dir, row, hr, hi);
+                times(d_links + 2 * matrix * link, fields + 2 * (1 + dir) * dim, next_field, row, hr, hi);
             }
-            re += sign * hr;
-            im += sign * hi;
+            #pragma unroll
+            for (int v = 0; v < Vectors; ++v) {
+                re[v] += sign * hr[v];
+                im[v] += sign * hi[v];
+            }
         }
 
-        re = coarse_apply_sum(re);
-        im = coarse_apply_sum(im);
-        if (d_base != nullptr) {
-            re += d_base[at_row(row)];
-            im += d_base[at_row(row) + WarpSize];
-        }
-        if (d_inverse != nullptr) {
-            if (lane == 0) {
-                sum[row] = re;
-                sum[dim + row] = im;
+        #pragma unroll
+        for (int v = 0; v < Vectors; ++v) {
+            re[v] = coarse_apply_sum(re[v]);
+            im[v] = coarse_apply_sum(im[v]);
+            if (d_base != nullptr) {
+                re[v] += d_base[at_row(row, v)];
+                im[v] += d_base[at_row(row, v) + WarpSize];
             }
-        } else if (lane == 0) {
-            store(row, re, im);
+            if (d_inverse != nullptr) {
+                if (lane == 0) {
+                    sum[2 * dim * v + row] = re[v];
+                    sum[2 * dim * v + dim + row] = im[v];
+                }
+            } else if (lane == 0) {
+                store(row, v, re[v], im[v]);
+            }
         }
     }
 
     if (d_inverse == nullptr) return;
     __syncthreads();
     for (int row = warp; row < dim; row += warps) {
-        Float re = 0, im = 0;
-        const Float* m_row = d_inverse + 2 * (matrix * X + static_cast<size_t>(dim) * row);
-        for (int col = 2 * lane; col < dim; col += 2 * WarpSize) {
-            Float a0, b0;
-            Float a1, b1;
-            coarse_apply_pair(m_row + 2 * col, a0, b0, a1, b1);
-            re += a0 * sum[col] - b0 * sum[dim + col];
-            im += a0 * sum[dim + col] + b0 * sum[col];
-            re += a1 * sum[col + 1] - b1 * sum[dim + col + 1];
-            im += a1 * sum[dim + col + 1] + b1 * sum[col + 1];
+        Float re[Vectors], im[Vectors];
+        #pragma unroll
+        for (int v = 0; v < Vectors; ++v) re[v] = im[v] = 0;
+        times(d_inverse + 2 * matrix * X, sum, 2 * dim, row, re, im);
+        #pragma unroll
+        for (int v = 0; v < Vectors; ++v) {
+            re[v] = coarse_apply_sum(re[v]);
+            im[v] = coarse_apply_sum(im[v]);
+            if (lane == 0) store(row, v, re[v], im[v]);
         }
-        re = coarse_apply_sum(re);
-        im = coarse_apply_sum(im);
-        if (lane == 0) store(row, re, im);
     }
 }
 
