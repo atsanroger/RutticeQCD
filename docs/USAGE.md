@@ -281,7 +281,8 @@ thing (above the coarse lattice in single precision unless `MultiGrid.fine_preci
 the outer solver in double precision either way; the prolongation in half precision unless
 `basis_precision : single`, which is most of its memory). `MultiGrid.coarse_precision : half` keeps the
 matrices of the coarse operators in half precision, with the coarse solves in single precision. It is
-for domain-wall fermions on the device, in propagator runs and in HMC. The default is `single`. The
+for domain-wall fermions on the device, in propagator runs and in HMC. With `basis : Split` it needs a
+`number_of_test_vectors` that is a multiple of 4. The default is `single`. The
 domain-wall multigrid makes one
 prolongation for both factors unless `MultiGrid.basis : Split`, which makes P_q of the B s lifts
 for the quark factor (coarsened as P_q† D B⁻¹ P_q, B = b − cY) and P_v of the t̂ lifts for the

@@ -859,8 +859,9 @@ kernel multiplies the field numbers $u_k$ instead, since its sums mix the block 
 \textbf{Two rows per warp.} In single precision a lane reads two columns, 16 bytes. Two columns in half
 precision are 8 bytes, and a lane waits as long for them as for 16. The first version did this and was only
 1.35 times as fast. Now a warp takes two rows with 16 lanes each, and a lane reads four columns in one
-16-byte word. So $n$ must be a multiple of 4, which holds for domain-wall fermions, where $n$ is twice
-the even \code{number\_of\_test\_vectors}. For $n=64$ on $6^3\times12$ sites the times are
+16-byte word. So $n$ must be a multiple of 4. With a shared basis $n$ is twice the even
+\code{number\_of\_test\_vectors}, and this holds. With a split basis $n$ is \code{number\_of\_test\_vectors}
+itself, and the check of the parameter file refuses other values. For $n=64$ on $6^3\times12$ sites the times are
 \begin{center}
 \begin{tabular}{lrrr}
  & single & half & ratio\\

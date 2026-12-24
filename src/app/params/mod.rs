@@ -292,6 +292,31 @@ Solver:
         assert!(e.contains("MultiGrid.coarse_precision : half needs"), "{e}");
     }
 
+    /// With a split basis a coarse site has `number_of_test_vectors` components, and matrices in half
+    /// precision need a multiple of 4. A shared basis has twice as many.
+    #[test]
+    fn half_coarse_precision_needs_a_multiple_of_four_components() {
+        let check = |precision, basis, vectors: usize| {
+            let block: MultigridBlock = serde_yaml_ng::from_str(&format!(
+                "coarse_precision : {precision}\nbasis : {basis}\nMultiGrid_Level1:\n  block_size : [2, 2, 2, 2]\n  number_of_test_vectors : {vectors}\n"
+            ))
+            .unwrap();
+            block.check_domain_wall("MultiGrid", [8; NDim], false)
+        };
+        let e = check("half", "Split", 14).unwrap_err().to_string();
+        assert!(
+            e.contains("number_of_test_vectors : 14 must be a multiple of 4"),
+            "{e}"
+        );
+        for (precision, basis, vectors) in [
+            ("half", "Split", 16),
+            ("half", "Shared", 14),
+            ("single", "Split", 14),
+        ] {
+            check(precision, basis, vectors).unwrap();
+        }
+    }
+
     /// Keys of the Wilson and clover multigrid are refused for domain-wall fermions, which do
     /// not use them.
     #[test]

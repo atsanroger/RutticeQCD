@@ -154,17 +154,20 @@ void bridge_cuda_coarse_adjoint_apply_half_f32(
 void bridge_cuda_coarse_largest_f32(unsigned* d_largest, const float* d_x, size_t n, cudaStream_t stream)
 {
     cudaMemsetAsync(d_largest, 0, sizeof(unsigned), stream);
+    if (n == 0) return;
     bridge_cuda::coarse_largest_kernel<<<bridge_cuda::grid_size_for(n, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(d_largest, d_x, n);
 }
 
 void bridge_cuda_coarse_to_half_f32(void* d_out, const float* d_x, float scale, size_t n, cudaStream_t stream)
 {
+    if (n == 0) return;
     bridge_cuda::coarse_to_half_kernel<<<bridge_cuda::grid_size_for(n, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
         static_cast<__half*>(d_out), d_x, scale, n);
 }
 
 void bridge_cuda_coarse_from_half_f32(float* d_out, const void* d_x, float scale, size_t n, cudaStream_t stream)
 {
+    if (n == 0) return;
     bridge_cuda::coarse_from_half_kernel<<<bridge_cuda::grid_size_for(n, BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
         d_out, static_cast<const __half*>(d_x), scale, n);
 }

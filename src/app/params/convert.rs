@@ -826,6 +826,16 @@ impl MultigridBlock {
                 "{at}.MultiGrid_Level1: number_of_test_vectors must be even and at most twice Setup.filter_number_of_vectors"
             )));
         }
+        // A coarse site has n components with a split basis and 2 n with a shared one, on every level.
+        // The kernels read matrices in half precision four columns at a time.
+        if self.coarse_precision() == CoarsePrecision::Half
+            && self.basis() == BasisChoice::Split
+            && !n.is_multiple_of(4)
+        {
+            return Err(invalid(format!(
+                "{at}.MultiGrid_Level1.number_of_test_vectors : {n} must be a multiple of 4 with coarse_precision : half and basis : Split; change it or use coarse_precision : single"
+            )));
+        }
         self.check_levels(at, lattice)
     }
 
