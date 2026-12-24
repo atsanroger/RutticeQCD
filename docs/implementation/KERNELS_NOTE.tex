@@ -828,6 +828,51 @@ eight unrolled links (128 against about 80) lowers its occupancy from 35 to 24\%
 per multiprocessor. Without the cap CUDA~13 gives it 128 registers for sm\_80, two blocks and
 24\% of warps active; CUDA~12.5 gives 62 under the cap, without spills.
 
+\subsection{The coarse matrices in half precision}
+
+With \code{coarse\_precision : half} the blocks, the links and the inverses of the blocks are stored
+in half precision. The fields and the sums stay in single precision. One vector then reads
+$18n^2$ reals of 2 bytes in place of 4, which are nearly all the bytes of a pass.
+
+\textbf{The scale.} The largest number of half precision is $65504<2^{16}$, and the smallest normal
+one is $2^{-14}$. Let $\mu$ be the largest $|m_i|$ over the real and imaginary parts of all links (and
+likewise for the blocks and for the inverses). We choose the power of two $s$ with
+\begin{equation}
+2^{14}\le s\mu<2^{15},
+\end{equation}
+store $\tilde m_i=\mathrm{half}(s\,m_i)$ and use $s^{-1}\tilde m_i$ for $m_i$. Multiplying by a power of
+two does not round. Half precision has 11 significant bits, so for $|s\,m_i|\ge2^{-14}$
+\begin{equation}
+|s^{-1}\tilde m_i-m_i|\le2^{-11}|m_i|.
+\end{equation}
+A smaller entry has $|m_i|<2^{-14}/s\le2^{-28}\mu$. The numbers there are $2^{-24}$ apart, so its error is at
+most $2^{-25}/s\le2^{-39}\mu$. The solver corrects these errors, since the coarse operator is only part of
+the preconditioner.
+
+\textbf{Several processes.} The largest entry is taken over all processes. All of them then use the
+scale that one process uses, and the matrices are the same bit for bit.
+
+\textbf{Applying the scale.} The kernel sums $\tilde m_i$ times the field and multiplies each finished
+sum by $s^{-1}$, once for the block, once for the eight links and once for the inverse. The adjoint
+kernel multiplies the field numbers $u_k$ instead, since its sums mix the block and the links.
+
+\textbf{Two rows per warp.} In single precision a lane reads two columns, 16 bytes. Two columns in half
+precision are 8 bytes, and a lane waits as long for them as for 16. The first version did this and was only
+1.35 times as fast. Now a warp takes two rows with 16 lanes each, and a lane reads four columns in one
+16-byte word. So $n$ must be a multiple of 4, which holds for domain-wall fermions, where $n$ is twice
+the even \code{number\_of\_test\_vectors}. For $n=64$ on $6^3\times12$ sites the times are
+\begin{center}
+\begin{tabular}{lrrr}
+ & single & half & ratio\\
+\hline
+$D_c$, 1 vector & 0.98~ms & 0.52~ms & 1.87\\
+$D_c$, 8 vectors & 1.82~ms & 1.51~ms & 1.20\\
+$A_{oo}^{-1}B_{oe}$, 1 vector & 0.51~ms & 0.28~ms & 1.84\\
+$D_c\dg$ without a copy, 1 vector & 0.93~ms & 0.53~ms & 1.75\\
+\end{tabular}
+\end{center}
+Eight vectors gain less because the matrices, read once for all of them, are a smaller part of the time.
+
 \subsection{\code{blocks\_inverse\_kernel}: Gauss–Jordan}
 
 For each site, $[A\,|\,1]\to[1\,|\,A^{-1}]$. A block has $T=\min(\text{dim},256)$ threads, and

@@ -279,7 +279,10 @@ everything the CPU has: the outer solvers and operator types, mixed-precision CG
 preconditioner, `Chebyshev` or the multigrid with its setup, the same keys meaning the same
 thing (above the coarse lattice in single precision unless `MultiGrid.fine_precision : double`,
 the outer solver in double precision either way; the prolongation in half precision unless
-`basis_precision : single`, which is most of its memory). The domain-wall multigrid makes one
+`basis_precision : single`, which is most of its memory). `MultiGrid.coarse_precision : half` keeps the
+matrices of the coarse operators in half precision, with the coarse solves in single precision. It is
+for domain-wall fermions on the device, in propagator runs and in HMC. The default is `single`. The
+domain-wall multigrid makes one
 prolongation for both factors unless `MultiGrid.basis : Split`, which makes P_q of the B s lifts
 for the quark factor (coarsened as P_q† D B⁻¹ P_q, B = b − cY) and P_v of the t̂ lifts for the
 Pauli–Villars factor. Which basis each setup of the multigrid note needs (its Sec. V.E, Tables
@@ -488,7 +491,7 @@ With `preconditioner_type : MG` the action has a `MultiGrid` section beside its 
 `MultiGrid` section of the propagator files, the same keys and defaults (`MultiGrid_Level1`
 with `block_size`, `number_of_test_vectors` and the coarse solvers, `Setup`, `Smoother`), so a
 multigrid tuned on propagators is copied over as it is. The domain-wall coarse solves are in
-single precision unless `coarse_precision : double`, as in the propagator files; the rest of
+single precision unless `coarse_precision : double` (`half` as in the propagator files); the rest of
 the cycle is in single precision unless `fine_precision : double`, as in the propagator files (the
 outer GCR in double either way, so the solves reach the same tolerance); P in half precision unless `basis_precision :
 single`, `basis` as in the propagator files. The levels below the coarse lattice (`MultiGrid_Level2` and on,

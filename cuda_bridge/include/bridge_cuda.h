@@ -346,6 +346,30 @@ void bridge_cuda_coarse_apply_comm_f64(
     const double* d_neighbor_copies, int n_neighbor_copies, const unsigned* d_sites, int n_sites,
     cudaStream_t stream);
 
+// The coarse operator with its matrices in half precision (IEEE binary16) and fields in single precision.
+// The matrices are the stored numbers times scales[0] (d_diag), scales[1] (d_links) and scales[2] (d_inverse).
+// dim must be a multiple of 4. The arguments from d_neighbor_copies on are those of
+// bridge_cuda_coarse_apply_comm, NULL and 0 on one process.
+void bridge_cuda_coarse_apply_half_f32(
+    float* d_out, const float* d_base, const float* d_diag_of, const float* d_hops_of,
+    const void* d_diag, const void* d_links, const void* d_inverse, const float* scales,
+    const unsigned* d_neighbor_sites, const unsigned* d_odd,
+    int n_coarse, int dim, int even_odd, int minus, int gamma5, int vectors,
+    const float* d_neighbor_copies, int n_neighbor_copies, const unsigned* d_sites, int n_sites,
+    cudaStream_t stream);
+
+// bridge_cuda_coarse_adjoint_apply with the matrices of bridge_cuda_coarse_apply_half.
+void bridge_cuda_coarse_adjoint_apply_half_f32(
+    float* d_out, const float* d_v, const void* d_diag, const void* d_links, const float* scales,
+    const unsigned* d_from, int n_coarse, int dim, int vectors, cudaStream_t stream);
+
+// *d_largest = the bits of the largest |d_x[i]|.
+void bridge_cuda_coarse_largest_f32(unsigned* d_largest, const float* d_x, size_t n, cudaStream_t stream);
+
+// d_out = scale d_x, into half precision (to_half) or from it (from_half).
+void bridge_cuda_coarse_to_half_f32(void* d_out, const float* d_x, float scale, size_t n, cudaStream_t stream);
+void bridge_cuda_coarse_from_half_f32(float* d_out, const void* d_x, float scale, size_t n, cudaStream_t stream);
+
 // Copies `n` sites listed in d_sites from d_field to d_buf (gather),
 // or copies `n` received sites from d_buf into d_neighbor_copies starting at `first` (place).
 void bridge_cuda_coarse_gather_f32(

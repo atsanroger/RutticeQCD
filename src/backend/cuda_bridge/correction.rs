@@ -127,7 +127,11 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         let even_odd = params.coarse_even_odd;
         // Made on the device and kept there.
         let build = |op: &CudaMdwf<F>| -> Result<_, Box<dyn Error>> {
-            op.coarse_operator_on_device::<CT>(&device, even_odd)
+            let coarse = op.coarse_operator_on_device::<CT>(&device, even_odd)?;
+            match params.coarse_matrices_half {
+                true => coarse.in_half_precision(),
+                false => Ok(coarse),
+            }
         };
         let minres = params.pv_solver == CoarseKrylov::Minres;
         let coarse_d = Rc::new(build(plain.0)?);
@@ -195,7 +199,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         // second factor |H_xx|⁻¹ for MINRES, else the inverses of the blocks of the adjoint.
         let (d, pv) = (coarse_d.clone(), coarse_pv.clone());
         let blocks_d = FnMap(move |out: &mut DeviceCoarse<CT>, inp: &DeviceCoarse<CT>| {
-            d.apply_blocks(out, inp, d.block_inverses());
+            d.apply_block_inverses(out, inp);
         });
         let blocks_pv: Box<dyn LinearFn<DeviceCoarse<CT>> + 'a> = match parts.abs.clone() {
             Some(abs) => Box::new(FnMap(
@@ -205,7 +209,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             )),
             None => Box::new(FnMap(
                 move |out: &mut DeviceCoarse<CT>, inp: &DeviceCoarse<CT>| {
-                    pv.apply_blocks(out, inp, pv.block_inverses());
+                    pv.apply_block_inverses(out, inp);
                 },
             )),
         };

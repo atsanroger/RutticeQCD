@@ -12,6 +12,15 @@ fn bits(precision: PrecisionType) -> &'static str {
     }
 }
 
+/// The precision of the coarse operators and solves.
+fn coarse_bits(precision: CoarsePrecision) -> &'static str {
+    match precision {
+        CoarsePrecision::Half => "f32 (matrices f16)",
+        CoarsePrecision::Single => "f32",
+        CoarsePrecision::Double => "f64",
+    }
+}
+
 /// A coarse solver and what ends it.
 fn coarse_solver(s: &SolverBlock) -> String {
     let shift = match s.tikhonov_epsilon {
@@ -222,7 +231,7 @@ impl Params {
                 "Setup",
                 format_args!("{} iterations", mg.setup.rounds()),
             )?;
-            item(out, "Precision", bits(mg.coarse_precision()))?;
+            item(out, "Precision", coarse_bits(mg.coarse_precision()))?;
             let smoother = match sm.smoother_type {
                 Some(SmootherType::Gmres) => format!("GMRES({})", sm.number_of_steps.unwrap_or(4)),
                 _ => format!(
@@ -281,7 +290,7 @@ impl Params {
             format_args!(
                 "fine {}, P {p}, coarse {}",
                 bits(mg.fine_precision()),
-                bits(mg.coarse_precision())
+                coarse_bits(mg.coarse_precision())
             ),
         )?;
         let setup = &mg.setup;

@@ -41,6 +41,11 @@ pub(super) struct CoarseNeighborCopies {
 }
 
 impl CoarseNeighborCopies {
+    /// The largest `x` of the processes, the same on every one of them.
+    pub(super) fn largest_of_processes(&self, x: f32) -> f32 {
+        -self.lat.comm.smallest(-f64::from(x)) as f32
+    }
+
     /// The site every hop of every local site comes from (`[direction][site]`, directions as
     /// `comm::FACES`: forward 0..3, backward 0..3), neighbor copies from `sites` on, and the neighbor copies; no
     /// neighbor copies on one process.

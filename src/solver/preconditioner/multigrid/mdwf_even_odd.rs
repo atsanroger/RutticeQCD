@@ -577,6 +577,9 @@ pub struct PvEoParams {
     /// `CoarseOp`) where the coarse lattice allows it: the quark factor, with or without
     /// levels below it, and the second factor when it is solved by MINRES.
     pub coarse_even_odd: bool,
+    /// On a device, the matrices of the coarse operators in half precision, with the coarse solves
+    /// in single precision. The CPU keeps them in the precision of the solves.
+    pub coarse_matrices_half: bool,
     /// The solve of the quark factor P†DP (not by `Minres`; regularized in the adjoint
     /// cycle, whose first factor is the Pauli-Villars one) ...
     pub d_solver: FactorSolve,
@@ -606,6 +609,7 @@ impl Default for PvEoParams {
             pv_tolerance_sqr: 1e-2,
             pv_max_iterations: 2000,
             coarse_even_odd: true,
+            coarse_matrices_half: false,
             d_solver: FactorSolve::Krylov(CoarseKrylov::BiCgStab),
             pv_solver: FactorSolve::Regularized { eps: 1e-3 },
             power_steps: 50,

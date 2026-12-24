@@ -689,6 +689,14 @@ impl HmcParams {
                 ));
             }
         }
+        for (i, a) in actions.iter().enumerate() {
+            if !device && super::hmc::coarse_matrices_half(a) {
+                return invalid(format!(
+                    "{}.MultiGrid.coarse_precision : half needs Main.backend : cuda_bridge; use single or double on the CPU",
+                    names[i]
+                ));
+            }
+        }
         let grid = self.main.grid_size;
         if device {
             if grid != [1; NDim] {

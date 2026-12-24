@@ -134,6 +134,61 @@ extern "C" {
         total_elements: usize,
         stream: *mut c_void,
     );
+    pub(super) fn bridge_cuda_coarse_apply_half_f32(
+        d_out: *mut f32,
+        d_base: *const f32,
+        d_diag_of: *const f32,
+        d_hops_of: *const f32,
+        d_diag: *const c_void,
+        d_links: *const c_void,
+        d_inverse: *const c_void,
+        scales: *const f32,
+        d_neighbor_sites: *const u32,
+        d_odd: *const u32,
+        n_coarse: i32,
+        dim: i32,
+        even_odd: i32,
+        minus: i32,
+        gamma5: i32,
+        vectors: i32,
+        d_neighbor_copies: *const f32,
+        n_neighbor_copies: i32,
+        d_sites: *const u32,
+        n_sites: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_coarse_adjoint_apply_half_f32(
+        d_out: *mut f32,
+        d_v: *const f32,
+        d_diag: *const c_void,
+        d_links: *const c_void,
+        scales: *const f32,
+        d_from: *const u32,
+        n_coarse: i32,
+        dim: i32,
+        vectors: i32,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_coarse_largest_f32(
+        d_largest: *mut u32,
+        d_x: *const f32,
+        n: usize,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_coarse_to_half_f32(
+        d_out: *mut c_void,
+        d_x: *const f32,
+        scale: f32,
+        n: usize,
+        stream: *mut c_void,
+    );
+    pub(super) fn bridge_cuda_coarse_from_half_f32(
+        d_out: *mut f32,
+        d_x: *const c_void,
+        scale: f32,
+        n: usize,
+        stream: *mut c_void,
+    );
     pub(super) fn bridge_cuda_blocks_inverse(
         d_out: *mut f64,
         d_a: *const f64,

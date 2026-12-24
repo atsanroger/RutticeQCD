@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use super::coarse::{backend, DeviceCoarse, DeviceTable};
 use super::coarse_neighbor_copies::CoarseNeighborCopies;
-use super::interpolation::DeviceBasis;
+use super::interpolation::{DeviceBasis, Stored};
 
 /// The faces of the aggregates (`fermion/hops.cuh`, `index_in_aggregate_face`) of the 8 neighbor terms of the
 /// hops of `vectors` fields, one neighbor term after the other (`bridge_cuda_hop_aggregate_faces`): the face of
@@ -190,13 +190,117 @@ pub(super) fn coarse_blocks<T: DeviceReal, L: DeviceReal>(
     Ok((diag, links))
 }
 
+/// The matrices of a coarse operator, in the precision `T` of the fields or in half precision.
+enum Matrices<T> {
+    AsFields {
+        diag: DeviceBuffer<T>,
+        links: DeviceBuffer<T>,
+        inverse: DeviceBuffer<T>,
+    },
+    /// The fields are in single precision.
+    Half {
+        diag: HalfMatrices,
+        links: HalfMatrices,
+        inverse: HalfMatrices,
+    },
+}
+
+/// Matrices in half precision: the numbers of `stored` times `scale`, a power of two.
+struct HalfMatrices {
+    stored: Stored,
+    scale: f32,
+    reals: usize,
+}
+
+/// `T` is single precision, so a pointer to `T` is one to `f32`.
+fn assert_single<T: DeviceReal>() {
+    assert!(
+        std::any::TypeId::of::<T>() == std::any::TypeId::of::<f32>(),
+        "coarse matrices in half precision go with fields in single precision"
+    );
+}
+
+impl HalfMatrices {
+    /// `matrices` rounded to half precision, after a power of two has brought the largest entry
+    /// (of all the processes of `copies`) to between 2^14 and 2^15. The largest number of half
+    /// precision is 65504.
+    fn of<T: DeviceReal>(
+        matrices: &DeviceBuffer<T>,
+        copies: Option<&CoarseNeighborCopies>,
+    ) -> Result<Self, CudaError> {
+        assert_single::<T>();
+        let reals = matrices.len;
+        let stored = Stored::zeros(reals, true)?;
+        let largest = DeviceTable::from_host(&[0])?;
+        // SAFETY: `T` is f32 (asserted); a buffer of `reals` numbers and a place for the result.
+        unsafe {
+            bridge_cuda_coarse_largest_f32(
+                largest.ptr,
+                matrices.ptr.cast_const().cast(),
+                reals,
+                STREAM,
+            );
+        }
+        launched();
+        let largest = f32::from_bits(largest.download(1)?[0]);
+        let largest = copies.map_or(largest, |c| c.largest_of_processes(largest));
+        // Zero matrices need no scale. One with infinities or NaN keeps them.
+        let up = match largest.is_normal() {
+            true => 2f32.powi((14 - largest.log2().floor() as i32).clamp(-126, 126)),
+            false => 1.0,
+        };
+        // SAFETY: `T` is f32 (asserted); two buffers of `reals` numbers.
+        unsafe {
+            bridge_cuda_coarse_to_half_f32(
+                stored.ptr,
+                matrices.ptr.cast_const().cast(),
+                up,
+                reals,
+                STREAM,
+            );
+        }
+        launched();
+        Ok(Self {
+            stored,
+            scale: 1.0 / up,
+            reals,
+        })
+    }
+
+    /// The matrices in single precision.
+    fn widened<T: DeviceReal>(&self) -> Result<DeviceBuffer<T>, CudaError> {
+        assert_single::<T>();
+        let out = DeviceBuffer::<T>::uninitialized(self.reals)?;
+        // SAFETY: `T` is f32 (asserted); two buffers of `reals` numbers.
+        unsafe {
+            bridge_cuda_coarse_from_half_f32(
+                out.ptr.cast(),
+                self.stored.ptr.cast_const(),
+                self.scale,
+                self.reals,
+                STREAM,
+            );
+        }
+        launched();
+        Ok(out)
+    }
+}
+
+/// The matrices M a pass multiplies the sum on every site by.
+#[derive(Clone, Copy)]
+enum SiteMatrices<'a, T> {
+    None,
+    /// The inverses of the blocks of the operator.
+    BlockInverses,
+    /// Matrices of `DeviceCoarseOp::blocks`.
+    Given(&'a DeviceBuffer<T>),
+}
+
 /// A coarse operator `P† D P` on the device, from its blocks and links (`CoarseOp`): with the
 /// inverses of the blocks, which are made on the device, and so the even-odd form where the
 /// coarse lattice has it.
 pub struct DeviceCoarseOp<T = f64> {
-    diag: DeviceBuffer<T>,
-    links: DeviceBuffer<T>,
-    inverse: DeviceBuffer<T>,
+    matrices: Matrices<T>,
     /// The blocks in double precision, for what is made of them.
     diag_f64: DeviceBuffer<f64>,
     even_odd: bool,
@@ -351,9 +455,11 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             }));
         }
         Ok(Self {
-            diag: in_precision(&diag_f64)?,
-            links,
-            inverse: in_precision(&inverse)?,
+            matrices: Matrices::AsFields {
+                diag: in_precision(&diag_f64)?,
+                links,
+                inverse: in_precision(&inverse)?,
+            },
             diag_f64,
             even_odd,
             neighbor_sites: DeviceTable::from_host(neighbor_sites)?,
@@ -365,13 +471,48 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         })
     }
 
-    pub(super) fn links(&self) -> &DeviceBuffer<T> {
-        &self.links
+    /// The operator with its matrices in half precision, which halves what the kernels read. The
+    /// fields stay in single precision, which `T` must be. Every process calls it.
+    pub fn in_half_precision(self) -> Result<Self, Box<dyn std::error::Error>> {
+        if !self.dim.is_multiple_of(4) {
+            return Err(format!(
+                "coarse_precision : half reads the matrices four columns at a time, and {} components per coarse site are no multiple of 4; use coarse_precision : single",
+                self.dim
+            )
+            .into());
+        }
+        let copies = self.neighbor_copies.clone();
+        let half = |m: DeviceBuffer<T>| HalfMatrices::of(&m, copies.as_deref());
+        let matrices = match self.matrices {
+            // One after the other, each freed before the next is made.
+            Matrices::AsFields {
+                diag,
+                links,
+                inverse,
+            } => Matrices::Half {
+                links: half(links)?,
+                diag: half(diag)?,
+                inverse: half(inverse)?,
+            },
+            half @ Matrices::Half { .. } => half,
+        };
+        Ok(Self { matrices, ..self })
     }
 
-    /// The blocks in the precision `T`, as `coarse_apply_kernel` reads them.
-    pub(super) fn diag_in_precision(&self) -> &DeviceBuffer<T> {
-        &self.diag
+    /// Whether the matrices are in half precision.
+    pub(super) fn is_in_half_precision(&self) -> bool {
+        matches!(self.matrices, Matrices::Half { .. })
+    }
+
+    /// The links in the precision `T`. Those in half precision are widened into `widened`.
+    pub(super) fn links<'a>(
+        &'a self,
+        widened: &'a mut Option<DeviceBuffer<T>>,
+    ) -> Result<&'a DeviceBuffer<T>, CudaError> {
+        match &self.matrices {
+            Matrices::AsFields { links, .. } => Ok(links),
+            Matrices::Half { links, .. } => Ok(widened.insert(links.widened()?)),
+        }
     }
 
     /// The site every hop of every site comes from (`[direction][site]`), and whether each site
@@ -412,15 +553,25 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         self.even_odd
     }
 
-    /// The inverses of the blocks, for `apply_blocks`.
-    pub(crate) fn block_inverses(&self) -> &DeviceBuffer<T> {
-        &self.inverse
-    }
-
     /// Checksums of the blocks with the links, and of the inverses of the blocks.
     pub fn checksums(&self) -> Result<(u64, u64), CudaError> {
-        let parts = [self.diag.checksum()?, self.links.checksum()?];
-        Ok((checksum_of(&parts), self.inverse.checksum()?))
+        let [diag, links, inverse] = match &self.matrices {
+            Matrices::AsFields {
+                diag,
+                links,
+                inverse,
+            } => [diag.checksum()?, links.checksum()?, inverse.checksum()?],
+            Matrices::Half {
+                diag,
+                links,
+                inverse,
+            } => [
+                diag.stored.checksum()?,
+                links.stored.checksum()?,
+                inverse.stored.checksum()?,
+            ],
+        };
+        Ok((checksum_of(&[diag, links]), inverse))
     }
 
     /// |H_xx|⁻¹ = V |Λ|⁻¹ V† of H = A Γ5, the form of the operator MINRES works on, for
@@ -470,7 +621,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         base: Option<&DeviceCoarse<T>>,
         diag_of: Option<&DeviceCoarse<T>>,
         hops_of: Option<(&DeviceCoarse<T>, bool)>,
-        matrices: Option<&DeviceBuffer<T>>,
+        site_matrices: SiteMatrices<T>,
         gamma5: bool,
     ) {
         assert!((out.sites, out.dim) == (self.sites, self.dim));
@@ -493,7 +644,8 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         } else {
             self.sites / 2
         } as f64;
-        let n_matrices = [diag_of.is_some(), matrices.is_some()]
+        let multiplies = !matches!(site_matrices, SiteMatrices::None);
+        let n_matrices = [diag_of.is_some(), multiplies]
             .iter()
             .filter(|m| **m)
             .count() as f64
@@ -509,44 +661,147 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             std::mem::size_of::<T>(),
         );
         let flops = 8.0 * d * d * n_matrices * sites * v;
-        let bytes = (2.0 * d * d * n_matrices + 2.0 * d * (read + 1.0) * v) * sites * size as f64;
+        // Matrices that are given are in the precision of the fields.
+        let half = match (&self.matrices, site_matrices) {
+            (_, SiteMatrices::Given(_)) | (Matrices::AsFields { .. }, _) => None,
+            (
+                Matrices::Half {
+                    diag,
+                    links,
+                    inverse,
+                },
+                _,
+            ) => Some([diag, links, inverse]),
+        };
+        let matrix_size = if half.is_some() { 2 } else { size } as f64;
+        let bytes = (2.0 * d * d * n_matrices * matrix_size
+            + 2.0 * d * (read + 1.0) * v * size as f64)
+            * sites;
         crate::meter::add(crate::meter::Work::Coarse, size, flops, bytes);
-        // On several processes the hops read the neighbor copies of the field they act on: the
-        // sites whose hops read none are computed while the copies travel, the others after.
-        if let (Some(copies), Some((h, minus))) = (&self.neighbor_copies, hops_of) {
-            let sizes = [
-                self.sites as i32,
-                self.dim as i32,
-                parity,
-                i32::from(minus),
-                i32::from(gamma5),
-                out.vectors as i32,
-            ];
-            let out_ptr = out.data.ptr;
-            let launch = |(table, n): &super::coarse_neighbor_copies::SiteList,
-                          received: *const T,
-                          received_sites: usize| {
-                let Some(table) = table else { return };
-                // SAFETY: as below; `table` holds `n` sites below `sites`. The neighbor copies
-                // are a coarse field of `received_sites` sites with the vectors of `h`, which
-                // the tables index from `sites` on; null for the inside, whose hops read none.
+        let sizes = [
+            self.sites as i32,
+            self.dim as i32,
+            parity,
+            i32::from(hops_of.is_some_and(|(_, minus)| minus)),
+            i32::from(gamma5),
+            out.vectors as i32,
+        ];
+        let out_ptr = out.data.ptr;
+        // The pass on the `n_sites` sites of the list `sites`, or on all with none, whose hops read
+        // the neighbor copies `received`.
+        let launch_on = |received: *const T, received_sites: usize, sites: *const u32, n_sites| {
+            let (base, diag_of) = (field(base), field(diag_of));
+            let hops_of = field(hops_of.map(|(h, _)| h));
+            if let Some([diag, links, inverse]) = half {
+                assert_single::<T>();
+                let scales = [diag.scale, links.scale, inverse.scale];
+                let [n_coarse, dim, parity, minus, gamma5, vectors] = sizes;
+                // SAFETY: `T` is f32 (asserted). Fields of the shape of `out`, which is none of
+                // them (it is borrowed mutably), the matrices and tables of this lattice; null
+                // pointers are not read. `sites` holds `n_sites` sites of the lattice. The neighbor
+                // copies are a field of `received_sites` sites with the vectors of the one the hops
+                // act on, which the tables index from `sites` on. `scales` is copied.
                 unsafe {
+                    bridge_cuda_coarse_apply_half_f32(
+                        out_ptr.cast(),
+                        base.cast(),
+                        diag_of.cast(),
+                        hops_of.cast(),
+                        diag.stored.ptr.cast_const(),
+                        links.stored.ptr.cast_const(),
+                        match multiplies {
+                            true => inverse.stored.ptr.cast_const(),
+                            false => std::ptr::null(),
+                        },
+                        scales.as_ptr(),
+                        self.neighbor_sites.ptr,
+                        self.odd.ptr,
+                        n_coarse,
+                        dim,
+                        parity,
+                        minus,
+                        gamma5,
+                        vectors,
+                        received.cast(),
+                        received_sites as i32,
+                        sites,
+                        n_sites as i32,
+                        STREAM,
+                    );
+                }
+                launched();
+                return;
+            }
+            let (diag, links, inverse) = match &self.matrices {
+                Matrices::AsFields {
+                    diag,
+                    links,
+                    inverse,
+                } => (
+                    diag.ptr.cast_const(),
+                    links.ptr.cast_const(),
+                    inverse.ptr.cast_const(),
+                ),
+                // Given matrices alone, which `apply_blocks` asks for.
+                Matrices::Half { .. } => {
+                    assert!(diag_of.is_null() && hops_of.is_null());
+                    (std::ptr::null(), std::ptr::null(), std::ptr::null())
+                }
+            };
+            let site_matrices = match site_matrices {
+                SiteMatrices::None => std::ptr::null(),
+                SiteMatrices::BlockInverses => inverse,
+                SiteMatrices::Given(m) => m.ptr.cast_const(),
+            };
+            let [n_coarse, dim, parity, minus, gamma5, vectors] = sizes;
+            // SAFETY: as above, with the matrices in the precision of the fields.
+            unsafe {
+                if sites.is_null() {
+                    T::coarse_apply(
+                        out_ptr,
+                        base,
+                        diag_of,
+                        hops_of,
+                        diag,
+                        links,
+                        site_matrices,
+                        self.neighbor_sites.ptr,
+                        self.odd.ptr,
+                        n_coarse,
+                        dim,
+                        parity,
+                        minus,
+                        gamma5,
+                        vectors,
+                    );
+                } else {
                     T::coarse_apply_comm(
                         out_ptr,
-                        field(base),
-                        field(diag_of),
-                        h.data.ptr.cast_const(),
-                        self.diag.ptr,
-                        self.links.ptr,
-                        matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
+                        base,
+                        diag_of,
+                        hops_of,
+                        diag,
+                        links,
+                        site_matrices,
                         self.neighbor_sites.ptr,
                         self.odd.ptr,
                         sizes,
                         received,
                         received_sites as i32,
-                        table.ptr.cast_const(),
-                        *n as i32,
+                        sites,
+                        n_sites as i32,
                     );
+                }
+            }
+        };
+        // On several processes the hops read the neighbor copies of the field they act on: the
+        // sites whose hops read none are computed while the copies travel, the others after.
+        if let (Some(copies), Some((h, _))) = (&self.neighbor_copies, hops_of) {
+            let launch = |(table, n): &super::coarse_neighbor_copies::SiteList,
+                          received: *const T,
+                          received_sites: usize| {
+                if let Some(table) = table {
+                    launch_on(received, received_sites, table.ptr.cast_const(), *n);
                 }
             };
             let sites = copies.sites_of(parity);
@@ -558,32 +813,20 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             );
             return;
         }
-        // SAFETY: fields of the shape of `out`, which is none of them (it is borrowed
-        // mutably), the matrices and tables of this lattice; null pointers are not read.
-        unsafe {
-            T::coarse_apply(
-                out.data.ptr,
-                field(base),
-                field(diag_of),
-                field(hops_of.map(|(h, _)| h)),
-                self.diag.ptr,
-                self.links.ptr,
-                matrices.map_or(std::ptr::null(), |m| m.ptr.cast_const()),
-                self.neighbor_sites.ptr,
-                self.odd.ptr,
-                self.sites as i32,
-                self.dim as i32,
-                parity,
-                i32::from(hops_of.is_some_and(|(_, minus)| minus)),
-                i32::from(gamma5),
-                out.vectors as i32,
-            );
-        }
+        launch_on(std::ptr::null(), 0, std::ptr::null(), 0);
     }
 
     /// `out = D_c inp`, or `Γ5 D_c Γ5 inp`, its adjoint.
     pub fn apply(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>, gamma5: bool) {
-        self.pass(out, ALL, None, Some(inp), Some((inp, false)), None, gamma5);
+        self.pass(
+            out,
+            ALL,
+            None,
+            Some(inp),
+            Some((inp, false)),
+            SiteMatrices::None,
+            gamma5,
+        );
     }
 
     /// `out = M inp` site by site, for matrices of `blocks`.
@@ -593,7 +836,87 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         inp: &DeviceCoarse<T>,
         blocks: &DeviceBuffer<T>,
     ) {
-        self.pass(out, ALL, Some(inp), None, None, Some(blocks), false);
+        self.pass(
+            out,
+            ALL,
+            Some(inp),
+            None,
+            None,
+            SiteMatrices::Given(blocks),
+            false,
+        );
+    }
+
+    /// `out = A_xx⁻¹ inp` site by site, with the inverses of the blocks of this operator.
+    pub(crate) fn apply_block_inverses(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
+        self.pass(
+            out,
+            ALL,
+            Some(inp),
+            None,
+            None,
+            SiteMatrices::BlockInverses,
+            false,
+        );
+    }
+
+    /// `out = A† inp` from the blocks and links of this operator (`coarse_adjoint_apply_kernel`).
+    /// `from` is the site every hop of every site comes from in A†.
+    pub(super) fn apply_adjoint(
+        &self,
+        out: &mut DeviceCoarse<T>,
+        inp: &DeviceCoarse<T>,
+        from: &DeviceTable,
+    ) where
+        T: super::levels::LevelReal,
+    {
+        assert!((out.sites, out.dim) == (self.sites, self.dim) && inp.same_shape(out));
+        let size = std::mem::size_of::<T>();
+        let matrix_size = if self.is_in_half_precision() { 2 } else { size };
+        crate::meter::add(
+            crate::meter::Work::Coarse,
+            size,
+            8.0 * (self.dim * self.dim * 9 * self.sites * out.vectors) as f64,
+            ((2 * self.dim * self.dim * 9 * matrix_size + 2 * self.dim * 10 * out.vectors * size)
+                * self.sites) as f64,
+        );
+        let (sites, dim, vectors) = (self.sites as i32, self.dim as i32, out.vectors as i32);
+        match &self.matrices {
+            // SAFETY: fields of this lattice, `out` not `inp` (it is borrowed mutably); the
+            // blocks, links and table of the operator.
+            Matrices::AsFields { diag, links, .. } => unsafe {
+                T::coarse_adjoint_apply(
+                    out.data.ptr,
+                    inp.data.ptr.cast_const(),
+                    diag.ptr.cast_const(),
+                    links.ptr.cast_const(),
+                    from.ptr.cast_const(),
+                    sites,
+                    dim,
+                    vectors,
+                );
+            },
+            Matrices::Half { diag, links, .. } => {
+                assert_single::<T>();
+                let scales = [diag.scale, links.scale, 1.0];
+                // SAFETY: as above; `T` is f32 (asserted), and `scales` is copied.
+                unsafe {
+                    bridge_cuda_coarse_adjoint_apply_half_f32(
+                        out.data.ptr.cast(),
+                        inp.data.ptr.cast_const().cast(),
+                        diag.stored.ptr.cast_const(),
+                        links.stored.ptr.cast_const(),
+                        scales.as_ptr(),
+                        from.ptr.cast_const(),
+                        sites,
+                        dim,
+                        vectors,
+                        STREAM,
+                    );
+                }
+                launched();
+            }
+        }
     }
 
     /// `v = Γ5 v`: −1 on the second half of the components of a site.
@@ -629,10 +952,18 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             None,
             None,
             Some((inp, false)),
-            Some(&self.inverse),
+            SiteMatrices::BlockInverses,
             false,
         );
-        self.pass(out, EVEN, None, Some(inp), Some((odd, true)), None, false);
+        self.pass(
+            out,
+            EVEN,
+            None,
+            Some(inp),
+            Some((odd, true)),
+            SiteMatrices::None,
+            false,
+        );
     }
 
     /// `out = g_e − B_eo A_oo⁻¹ g_o`, the right-hand side of the Schur system for `D_c c = g`.
@@ -643,8 +974,24 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         odd: &mut DeviceCoarse<T>,
     ) {
         crate::fit(odd, g);
-        self.pass(odd, ODD, Some(g), None, None, Some(&self.inverse), false);
-        self.pass(out, EVEN, Some(g), None, Some((odd, true)), None, false);
+        self.pass(
+            odd,
+            ODD,
+            Some(g),
+            None,
+            None,
+            SiteMatrices::BlockInverses,
+            false,
+        );
+        self.pass(
+            out,
+            EVEN,
+            Some(g),
+            None,
+            Some((odd, true)),
+            SiteMatrices::None,
+            false,
+        );
     }
 
     /// `c` holds c_e and gets `c_o = A_oo⁻¹ (g_o − B_oe c_e)` added.
@@ -661,7 +1008,7 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
             Some(g),
             None,
             Some((c, true)),
-            Some(&self.inverse),
+            SiteMatrices::BlockInverses,
             false,
         );
         c.axpy(&vec![C64::new(1.0, 0.0); c.vectors], odd);
@@ -669,7 +1016,15 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
 
     /// `out = A_ee⁻¹ inp` on the even sites, zero on the odd ones.
     pub fn even_block_inverse(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
-        self.pass(out, EVEN, Some(inp), None, None, Some(&self.inverse), false);
+        self.pass(
+            out,
+            EVEN,
+            Some(inp),
+            None,
+            None,
+            SiteMatrices::BlockInverses,
+            false,
+        );
     }
 }
 
@@ -707,7 +1062,7 @@ impl<T: DeviceReal> CoarseOperator<DeviceCoarse<T>> for DeviceCoarseOp<T> {
         DeviceCoarseOp::schur_solution(self, c, g, odd);
     }
     fn even_part(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
-        self.pass(out, EVEN, Some(inp), None, None, None, false);
+        self.pass(out, EVEN, Some(inp), None, None, SiteMatrices::None, false);
     }
     fn even_block_inverse(&self, out: &mut DeviceCoarse<T>, inp: &DeviceCoarse<T>) {
         DeviceCoarseOp::even_block_inverse(self, out, inp);

@@ -12,16 +12,17 @@ use crate::{Storage, Vector, F16};
 use super::coarse::{DeviceCoarse, DeviceTable};
 use super::coarse_op::AggregateFaces;
 
-/// P as it is stored on the device: reals in single or in half precision.
-struct Stored {
-    ptr: *mut c_void,
+/// Reals on the device in single or in half precision: P, and the matrices of a coarse operator in
+/// half precision.
+pub(super) struct Stored {
+    pub(super) ptr: *mut c_void,
     bytes: usize,
     half: bool,
 }
 
 impl Stored {
     /// `reals` zeros.
-    fn zeros(reals: usize, half: bool) -> Result<Self, CudaError> {
+    pub(super) fn zeros(reals: usize, half: bool) -> Result<Self, CudaError> {
         let bytes = reals * if half { 2 } else { 4 };
         let ptr = device_alloc(bytes)?;
         // SAFETY: the range it was given. All bits zero is the real 0 in either precision.
@@ -57,6 +58,21 @@ impl Stored {
             )
         })?;
         Ok(stored)
+    }
+
+    /// The checksum of the bytes.
+    pub(super) fn checksum(&self) -> Result<u64, CudaError> {
+        let mut host = vec![0u8; self.bytes];
+        // SAFETY: two ranges of as many bytes.
+        check(unsafe {
+            cudaMemcpy(
+                host.as_mut_ptr().cast(),
+                self.ptr.cast_const(),
+                self.bytes,
+                DEVICE_TO_HOST,
+            )
+        })?;
+        Ok(checksum_of(&host))
     }
 
     /// The reals, if they are in single precision.
