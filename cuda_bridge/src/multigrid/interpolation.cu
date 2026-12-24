@@ -1,6 +1,7 @@
 #include "multigrid/interpolation.cuh"
 #include "bridge_cuda.h"
 #include "base/alloc.cuh"
+#include <type_traits>
 
 namespace {
     constexpr int BLOCK_SIZE = 256;
@@ -33,7 +34,23 @@ namespace {
         return g;
     }
 
-    // coarse = P^dag fine: fold_restrict_tiled_kernel, a block for each coarse site with about
+    // fold_restrict_mma_kernel, which takes 4 VectorTiles vectors at a time.
+    template <int VectorTiles>
+    void restrict_mma_launch(float* d_coarse, const float* d_fine, const __half* d_p, const unsigned* d_sites,
+                             int n_coarse, int block_volume, int test_vectors, int vectors,
+                             const bridge_cuda::FoldGeometry& g, size_t shared, cudaStream_t stream)
+    {
+        constexpr int Vectors = VectorTiles * bridge_cuda::FoldMmaVectors;
+        const int threads = bridge_cuda::WarpSize * 2 * (bridge_cuda::fold_mma_rows(test_vectors) / 16);
+        dim3 grid(n_coarse, (vectors + Vectors - 1) / Vectors);
+        static bridge_cuda::Allowed allowed;
+        bridge_cuda::allow_shared(bridge_cuda::fold_restrict_mma_kernel<VectorTiles>, shared, allowed);
+        bridge_cuda::fold_restrict_mma_kernel<VectorTiles><<<grid, threads, shared, stream>>>(
+            d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, test_vectors, vectors, g);
+    }
+
+    // coarse = P^dag fine: in single precision with P in half precision fold_restrict_mma_kernel,
+    // where it can be used. Else fold_restrict_tiled_kernel, a block for each coarse site with about
     // 128 threads (dim of them for each of its sites at a time); where dim is above MaxThreads
     // (more than 128 test vectors) the rows of P split into chunks of at most MaxThreads, a
     // block for each (coarse site, chunk), one site at a time. A chunk is even, so that it starts
@@ -51,9 +68,21 @@ namespace {
         const int threads = sites_at_once * chunk;
         const int per_site = vectors < bridge_cuda::FoldVectors ? vectors : bridge_cuda::FoldVectors;
 
+        if constexpr (std::is_same_v<Float, float> && std::is_same_v<Stored, __half>) {
+            const int tiles = vectors <= bridge_cuda::FoldMmaVectors ? 1 : 2;
+            const size_t mma_shared = bridge_cuda::fold_mma_shared(test_vectors, kept_reals, tiles, block_volume);
+            if (g.Ls % 2 == 0 && test_vectors <= 64 && mma_shared <= bridge_cuda::shared_optin()) {
+                auto launch = (tiles == 1) ? restrict_mma_launch<1> : restrict_mma_launch<2>;
+                launch(d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, test_vectors, vectors, g, mma_shared, stream);
+                return;
+            }
+        }
+
         const size_t shared =
             bridge_cuda::fold_restrict_shared<Float, Stored>(sites_at_once, chunk, kept_reals, per_site, block_volume);
-        if (shared > bridge_cuda::shared_optin()) {
+        // The tiled kernel copies 16 bytes of a row of P at once, which a row of 24 bytes does not hold.
+        const bool whole_words = kept_reals * sizeof(Stored) % 16 == 0;
+        if (!whole_words || shared > bridge_cuda::shared_optin()) {
             dim3 grid(bridge_cuda::grid_size_for(static_cast<size_t>(n_coarse) * dim, BLOCK_SIZE), groups(vectors));
             bridge_cuda::fold_restrict_kernel<Float, Stored><<<grid, BLOCK_SIZE, 0, stream>>>(
                 d_coarse, d_fine, d_p, d_sites, n_coarse, block_volume, test_vectors, vectors, g);

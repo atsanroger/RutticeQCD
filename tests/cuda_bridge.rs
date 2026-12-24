@@ -4113,6 +4113,85 @@ fn test_mg_coarse_operator_on_many_vectors_is_that_on_each() {
     }
 }
 
+/// The restriction in single precision from P in half precision, on the tensor cores
+/// (`fold_restrict_mma_kernel`), is that in double precision to 2e-6, for one vector to eleven and
+/// P made of 3 to 32 vectors, and repeats bit for bit.
+#[test]
+fn test_mg_restriction_on_the_tensor_cores_is_that_in_double_precision() {
+    use ruttice::backend::cuda_bridge::DeviceBasis;
+    use ruttice::fermion::SplitParity;
+    use ruttice::solver::preconditioner::multigrid::Aggregation;
+    use ruttice::ConvertFrom;
+    let lat = Lattice::single_node([4, 4, 4, 8]);
+    let u = random_gauge(&lat, 482);
+    let ls = 4;
+    let operator = |mass: f64| {
+        let params = MdwfParams {
+            ls,
+            m5: 1.8,
+            mass,
+            b: 1.5,
+            c: 0.5,
+            boundary: ANTIPERIODIC_T,
+        };
+        let mut d = CudaMdwf::<f64>::new(&lat, params).unwrap();
+        d.set_gauge(&u).unwrap();
+        d
+    };
+    let (d, pv) = (operator(0.05), operator(1.0));
+    let whole = |seed: u64, vectors: usize| {
+        let field = |j| DeviceSpinor::from_host(&random_fifth(&lat, ls, seed + j as u64)).unwrap();
+        let mut all = field(0).zeros_with(vectors);
+        for j in 0..vectors {
+            all.assign(&[j], &field(j));
+        }
+        all
+    };
+    let even = |all: &DeviceSpinor<f64>| {
+        let mut half = DeviceParities.half_like(all, Parity::Even);
+        DeviceParities.extract(&mut half, all, Parity::Even);
+        half
+    };
+    let agg = Aggregation::new(&lat, [2, 2, 2, 4]);
+    for n in [3, 16, 24, 32] {
+        let basis = DeviceBasis::pv_eo(&d, &pv, &agg, &even(&whole(540, n)), true).unwrap();
+        for vectors in [1, 3, 4, 5, 8, 11] {
+            let all = whole(600, vectors);
+            for (on_even_sites, fine) in [(true, even(&all)), (false, all)] {
+                let mut exact = basis.coarse_field::<f64>(vectors);
+                basis.restrict(&mut exact, &fine);
+                let mut like = DeviceSpinor::<f32>::zeros_fifth(&lat, ls).unwrap();
+                if on_even_sites {
+                    like = DeviceParities.half_like(&like, Parity::Even);
+                }
+                let mut fine_single = like.zeros_with(vectors);
+                fine_single.convert_from(&fine);
+                let mut single = basis.coarse_field::<f32>(vectors);
+                basis.restrict(&mut single, &fine_single);
+                let mut again = basis.coarse_field::<f32>(vectors);
+                basis.restrict(&mut again, &fine_single);
+                let mut off = exact.zeros_like();
+                off.convert_from(&single);
+                off.axpy(&vec![C64::new(-1.0, 0.0); vectors], &exact);
+                again.axpy(&vec![C64::new(-1.0, 0.0); vectors], &single);
+                let (mut size, mut error, mut repeat) =
+                    (vec![0.0; vectors], vec![0.0; vectors], vec![0.0; vectors]);
+                exact.norm_sqr(&mut size);
+                off.norm_sqr(&mut error);
+                again.norm_sqr(&mut repeat);
+                for j in 0..vectors {
+                    let relative = (error[j] / size[j]).sqrt();
+                    assert!(
+                        size[j] > 0.0 && relative < 2e-6,
+                        "{n} test vectors, vector {j} of {vectors}: off by {relative:e}"
+                    );
+                    assert!(repeat[j] == 0.0, "another result on the second run");
+                }
+            }
+        }
+    }
+}
+
 /// The exact adjoint of a coarse operator applied from its own blocks and links
 /// (`MatrixFreeAdjoint`, `coarse_adjoint_apply_kernel`) gives what the explicit adjoint
 /// (`DeviceCoarseOp::adjoint`) gives up to the order of the sums, in double and single precision,

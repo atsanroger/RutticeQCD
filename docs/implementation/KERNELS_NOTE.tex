@@ -622,6 +622,29 @@ device's limit, the kernel above runs. In that kernel a thread reads its own row
 at a time, 192 bytes from the row of the next thread; on the GPU it reaches 11\% of the memory
 bandwidth, held up by the load units.
 
+\textbf{On the tensor cores} (\code{fold\_restrict\_mma\_kernel}). In single precision with P in half
+precision the sum is one real matrix product. Let $p_e$ and $f_e$ be the complex entries of a row of P
+and of a folded fine vector at one site. Then
+\begin{align}
+\mathrm{Re}\,z &= \sum_e\big(\mathrm{Re}\,p_e\,\mathrm{Re}\,f_e+\mathrm{Im}\,p_e\,\mathrm{Im}\,f_e\big),\\
+\mathrm{Im}\,z &= \sum_e\big(\mathrm{Re}\,p_e\,\mathrm{Im}\,f_e-\mathrm{Im}\,p_e\,\mathrm{Re}\,f_e\big).
+\end{align}
+A row of P is therefore the real row $(\mathrm{Re}\,p_e,\mathrm{Im}\,p_e)$, and a vector is two real columns,
+$(\mathrm{Re}\,f_e,\mathrm{Im}\,f_e)$ and $(\mathrm{Im}\,f_e,-\mathrm{Re}\,f_e)$. One \code{mma} multiplies sixteen rows by the
+columns of four vectors, over four entries $e$.
+
+The numbers go in as TF32, which has ten bits of mantissa. P in half precision has ten as well, so it is
+exact. A number $f$ of the fine vector goes in as two, $h=\mathrm{tf32}(f)$ and $\mathrm{tf32}(f-h)$. The
+difference $f-h$ is exact, and what is left out is about $2^{-22}f$.
+
+The \code{mma} cuts its sums off where an addition rounds. Every step then errs toward zero, and the errors add
+up instead of canceling. On an aggregate of $4^4$ sites at $L_s=8$ the relative error was $1.5\times10^{-4}$.
+The \code{mma} therefore sums one site only, and an ordinary addition adds the sites. The relative error is then
+$10^{-6}$ or less, that of \code{fold\_restrict\_tiled\_kernel}.
+
+The block takes two sites at a time. With four, its shared memory leaves room for fewer blocks on the device's
+cores, and with one the threads wait for each other more often. Both were slower on eight vectors.
+
 \subsection{\code{fold\_prolong\_kernel}: fine $=P$coarse}
 
 \begin{align}
