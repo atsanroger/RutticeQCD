@@ -10,6 +10,7 @@ use super::config::{BoundaryConfig, GaugeFormat, GaugeSmearingConfig};
 use super::hmc_log;
 use super::hmc_params::{is_hmc_text, HmcParams};
 use super::log::{block, item};
+use super::params::VerboseLevel;
 use super::CliError;
 use crate::fermion::{Clover, CloverParams, Mdwf, MdwfParams, Wilson, WilsonParams};
 use crate::fermion::{SingleAll, SingleEven};
@@ -35,6 +36,8 @@ use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub struct HmcConfig {
+    /// How much of the forces and solves is printed.
+    pub(crate) verbose_level: VerboseLevel,
     pub lattice: [usize; NDim],
     pub process_grid: Option<[usize; NDim]>,
     /// Threads of each process; without it `RAYON_NUM_THREADS`, or every core.
@@ -290,7 +293,7 @@ pub enum HmcMultigrid {
     DomainWall {
         settings: MdwfMultigridSettings,
         refresh_every: usize,
-        inner_tolerance_squared: f64,
+        inner_tolerance_squared: Option<f64>,
         /// Keep P and the coarse parts until the iterations grow this much; 0: never kept.
         rebuild_growth: f64,
         /// The solves with D† by one solve with D (`DaggerSolve::ThroughD`).
@@ -403,8 +406,10 @@ impl HmcSolver {
                 // The two solves of each sweep stop after `max_iterations` (FGMRES: in all, over
                 // its restarts): a stall should end there and reach the retries; `max_restarts`
                 // bounds the sweeps.
-                let inner = Stop::simple(inner_tolerance_squared, self.max_iterations);
+                let tolerance = inner_tolerance_squared.unwrap_or(1e-20);
+                let inner = Stop::simple(tolerance, self.max_iterations);
                 let mut setup = DwfMultigridSetup::new(settings, inner);
+                setup.inner_by_need = inner_tolerance_squared.is_none();
                 setup.directions = self.restart;
                 setup.fgmres = self.kind == Some(HmcSolverKind::Fgmres);
                 setup.refresh_every = refresh_every;
@@ -1815,6 +1820,13 @@ fn chain<U: LinkField>(
             _ => Ok(()),
         })?;
     }
+    let detail = config.verbose_level.steps();
+    hmc.detail = detail;
+    for term in hmc.terms.iter_mut() {
+        if let Some(setup) = term.action.domain_wall_multigrid() {
+            setup.detail = detail;
+        }
+    }
     // The reversibility checks, from the first configuration, with random numbers of their own.
     let mut check_rng = Mseries::new(first.wrapping_add(0x5eed_0000));
     if config.hmc.reversibility_checks > 0 {
@@ -1853,8 +1865,13 @@ fn chain<U: LinkField>(
         name_solves(config, &mut hmc, &format!("trajectory {n}"));
         let counted = crate::meter::Counts::now();
         let start = Instant::now();
-        let t = match unless_a_solve_fails(config, &mut hmc, |hmc| hmc.trajectory(&mut u, &mut rng))
-        {
+        let t = match unless_a_solve_fails(config, &mut hmc, |hmc| {
+            // A log that cannot be written is seen by the row of the trajectory.
+            hmc.trajectory_watched(&mut u, &mut rng, &mut |worked| {
+                let name = config.action_name(worked.term);
+                let _ = hmc_log::worked(out, config.verbose_level, name, &worked);
+            })
+        }) {
             Ok(t) => t,
             Err(e) => {
                 let seconds = start.elapsed().as_secs_f64();

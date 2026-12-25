@@ -907,7 +907,7 @@ fn test_hmc_refuses_keys_of_another_action() {
 
 /// Keys that are given but not used are accepted with a note naming them, printed after the
 /// header: a start format with a cold start, an Omelyan λ with Leapfrog, smearing no action
-/// uses, kept directions with CG, a verbose level HMC does not have.
+/// uses, kept directions with CG.
 #[test]
 fn test_hmc_notes_keys_it_does_not_use() {
     use ruttice::app::hmc::HmcConfig;
@@ -931,13 +931,6 @@ fn test_hmc_notes_keys_it_does_not_use() {
         );
     let cases = [
         (cold, "gauge_config_type_input"),
-        (
-            dw.replace(
-                "  lattice_size : [4, 4, 4, 8]\n",
-                "  lattice_size : [4, 4, 4, 8]\n  verbose_level : Detailed\n",
-            ),
-            "verbose_level",
-        ),
         (
             dw.replace(
                 "  integrator      : Omelyan",
@@ -2451,6 +2444,33 @@ fn test_hmc_a_multigrid_that_fails_is_finished_by_cg_or_stops_the_run() {
         "{finished}"
     );
     assert!(finished.contains(&format!("[WARN] {solve} did not converge")));
+    // `Main.verbose_level`: the solves and the forces, and the steps, change no number.
+    assert!(!finished.contains("|F|^2/2"), "{finished}");
+    for level in ["Detailed", "Paranoiac"] {
+        let lattice = "  lattice_size : [4, 4, 4, 8]\n";
+        let text = with(
+            &multigrid,
+            lattice,
+            &format!("{lattice}  verbose_level : {level}\n"),
+        );
+        let (code, log) = run("detailed.yaml", &text);
+        assert_eq!(code, 0, "{log}");
+        assert_eq!(plaquette(&log), plaquette(&finished));
+        let made = "Action_F_1 multigrid made in";
+        assert!(
+            log.contains("(new pseudofermions)") && log.contains(made),
+            "{log}"
+        );
+        assert!(log.contains("(after a stall)"), "{log}");
+        assert!(log.contains("Action_F_1 solve 1: "), "{log}");
+        assert!(log.contains("Action_F_1 force: |F|^2/2 = "), "{log}");
+        assert!(log.contains("Action_G force: |F|^2/2 = "), "{log}");
+        assert_eq!(
+            log.contains("      |r|^2/|b|^2 1.0e0 "),
+            level == "Paranoiac",
+            "{log}"
+        );
+    }
     let stop = format!("{multigrid}    if_failure : Stop\n");
     let (code, stopped) = run("stopped.yaml", &stop);
     assert_ne!(code, 0, "{stopped}");

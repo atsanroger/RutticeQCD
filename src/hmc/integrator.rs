@@ -1,6 +1,7 @@
 //! HMC with any actions on several time scales: Bridge++'s `HMC_General` with the integrators
 //! of its `Builder_Integrator`.
 
+use super::dwf_multigrid::SolveRecord;
 use super::{LinkField, Links, Mseries, SmearingCache};
 use crate::{Field, Gauge};
 
@@ -73,6 +74,8 @@ pub struct Hmc<'a, U: LinkField = Field<f64, Gauge>> {
     pub metropolis: bool,
     /// The action at work, as an index of `terms`: for the message of a solve that fails.
     pub(crate) active: usize,
+    /// `Worked::force` is computed, for the log.
+    pub(crate) detail: bool,
     /// The force of each level at the current links.
     cache: Vec<Option<U>>,
     /// The smearings of the current links, shared by the actions.
@@ -88,6 +91,22 @@ fn working<'t, 'a, U: LinkField>(
         *active = i;
         &mut *t.action
     })
+}
+
+/// An action has made a force or its energy at the end of the trajectory, for the log.
+pub(crate) struct Worked {
+    /// The action, as an index of `Hmc::terms`.
+    pub(crate) term: usize,
+    /// ½|F|² of a force over all links, with `Hmc::detail`.
+    pub(crate) force: Option<f64>,
+    /// The solves of its domain-wall multigrid, where that keeps a record.
+    pub(crate) solves: Vec<SolveRecord>,
+}
+
+pub(crate) type Watch<'w> = dyn FnMut(Worked) + 'w;
+
+fn solves_of<U: LinkField>(action: &mut (dyn MdAction<U> + '_)) -> Vec<SolveRecord> {
+    (action.domain_wall_multigrid()).map_or(Vec::new(), |m| m.take_records())
 }
 
 /// What one trajectory did.
@@ -139,6 +158,7 @@ impl<'a, U: LinkField> Hmc<'a, U> {
             trajectory_length,
             metropolis: true,
             active: 0,
+            detail: false,
             cache: (0..levels).map(|_| None).collect(),
             smeared: SmearingCache::new(),
         }
@@ -150,7 +170,7 @@ impl<'a, U: LinkField> Hmc<'a, U> {
     }
 
     /// P ← P + ε F_ℓ(U).
-    fn update_p(&mut self, level: usize, eps: f64, p: &mut U, u: &U) {
+    fn update_p(&mut self, level: usize, eps: f64, p: &mut U, u: &U, watch: &mut Watch<'_>) {
         if self.cache[level].is_none() {
             // The sum made after the first force, not during its solves.
             let mut sum: Option<U> = None;
@@ -161,6 +181,11 @@ impl<'a, U: LinkField> Hmc<'a, U> {
                 }
                 self.active = i;
                 let f = t.action.force(&links);
+                watch(Worked {
+                    term: i,
+                    force: self.detail.then(|| f.kinetic_energy()),
+                    solves: solves_of(&mut *t.action),
+                });
                 sum.get_or_insert_with(|| u.zeros_like())
                     .add_scaled(1.0, &f);
             }
@@ -171,7 +196,7 @@ impl<'a, U: LinkField> Hmc<'a, U> {
     }
 
     /// Level `level` over the time `tau`.
-    fn evolve(&mut self, level: usize, tau: f64, p: &mut U, u: &mut U) {
+    fn evolve(&mut self, level: usize, tau: f64, p: &mut U, u: &mut U, watch: &mut Watch<'_>) {
         if level == self.steps.len() {
             u.exp_update(tau, p, self.exp_order);
             self.invalidate();
@@ -184,26 +209,26 @@ impl<'a, U: LinkField> Hmc<'a, U> {
         let eps = tau / n as f64;
         match self.scheme {
             Scheme::Leapfrog => {
-                self.update_p(level, 0.5 * eps, p, u);
+                self.update_p(level, 0.5 * eps, p, u, watch);
                 for i in 1..=n {
-                    self.evolve(level + 1, eps, p, u);
+                    self.evolve(level + 1, eps, p, u, watch);
                     if i < n {
-                        self.update_p(level, eps, p, u);
+                        self.update_p(level, eps, p, u, watch);
                     }
                 }
-                self.update_p(level, 0.5 * eps, p, u);
+                self.update_p(level, 0.5 * eps, p, u, watch);
             }
             Scheme::Omelyan { lambda } => {
-                self.update_p(level, eps * lambda, p, u);
+                self.update_p(level, eps * lambda, p, u, watch);
                 for i in 1..=n {
-                    self.evolve(level + 1, eps * 0.5, p, u);
-                    self.update_p(level, eps * (1.0 - 2.0 * lambda), p, u);
-                    self.evolve(level + 1, eps * 0.5, p, u);
+                    self.evolve(level + 1, eps * 0.5, p, u, watch);
+                    self.update_p(level, eps * (1.0 - 2.0 * lambda), p, u, watch);
+                    self.evolve(level + 1, eps * 0.5, p, u, watch);
                     if i < n {
-                        self.update_p(level, eps * lambda * 2.0, p, u);
+                        self.update_p(level, eps * lambda * 2.0, p, u, watch);
                     }
                 }
-                self.update_p(level, eps * lambda, p, u);
+                self.update_p(level, eps * lambda, p, u, watch);
             }
         }
     }
@@ -233,14 +258,14 @@ impl<'a, U: LinkField> Hmc<'a, U> {
                     .map(|a| a.langevin(&links, rng))
                     .sum::<f64>()
         };
-        self.evolve(0, self.trajectory_length, &mut p, &mut trial);
+        self.evolve(0, self.trajectory_length, &mut p, &mut trial, &mut |_| {});
         let h1 = energy(self, &trial, &p);
         let flip = |p: &mut U| {
             let q = p.duplicate();
             p.add_scaled(-2.0, &q);
         };
         flip(&mut p);
-        self.evolve(0, self.trajectory_length, &mut p, &mut trial);
+        self.evolve(0, self.trajectory_length, &mut p, &mut trial, &mut |_| {});
         flip(&mut p);
         let h2 = energy(self, &trial, &p);
         let worst = |a: &U, b: &U| {
@@ -261,6 +286,16 @@ impl<'a, U: LinkField> Hmc<'a, U> {
 
     /// One trajectory from `u`, which becomes the new configuration if it is accepted.
     pub fn trajectory(&mut self, u: &mut U, rng: &mut Mseries) -> HmcTrajectory {
+        self.trajectory_watched(u, rng, &mut |_| {})
+    }
+
+    /// `trajectory`, `watch` told of every force and energy as soon as it is there.
+    pub(crate) fn trajectory_watched(
+        &mut self,
+        u: &mut U,
+        rng: &mut Mseries,
+        watch: &mut Watch<'_>,
+    ) -> HmcTrajectory {
         let lat = u.lattice().clone();
         // The links of the start on the host (on the CPU, a copy) for a rejected trajectory:
         // the trajectory evolves `u` itself, so that the device holds one field of links.
@@ -275,12 +310,21 @@ impl<'a, U: LinkField> Hmc<'a, U> {
                 .map(|a| a.langevin(&links, rng))
                 .collect()
         };
-        self.evolve(0, self.trajectory_length, &mut p, trial);
+        self.evolve(0, self.trajectory_length, &mut p, trial, watch);
         let k1 = p.kinetic_energy();
         let a1: Vec<f64> = {
             let links = Links::new(trial, &self.smeared);
             working(&mut self.terms, &mut self.active)
-                .map(|a| a.hamiltonian(&links))
+                .enumerate()
+                .map(|(term, a)| {
+                    let energy = a.hamiltonian(&links);
+                    watch(Worked {
+                        term,
+                        force: None,
+                        solves: solves_of(a),
+                    });
+                    energy
+                })
                 .collect()
         };
         let h0 = k0 + a0.iter().sum::<f64>();

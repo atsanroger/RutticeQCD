@@ -26,6 +26,13 @@ impl Outcome {
     }
 }
 
+impl VerboseLevel {
+    /// The solves are printed step by step, or one by one.
+    pub(super) fn steps(self) -> bool {
+        matches!(self, Self::Detailed | Self::Paranoiac)
+    }
+}
+
 /// A log on its way out: what `notice` has to say comes before the next line.
 pub(super) struct Log<'o> {
     out: &'o mut dyn Write,
@@ -54,7 +61,13 @@ impl Write for Log<'_> {
         Ok(n)
     }
 
+    /// What `notice` has to say comes out too, without waiting for the next line.
     fn flush(&mut self) -> std::io::Result<()> {
+        if self.line_over {
+            for line in crate::notice::take() {
+                writeln!(self.out, "{line}")?;
+            }
+        }
         self.out.flush()
     }
 }
@@ -178,7 +191,7 @@ impl<'o> StepLog<'o> {
     }
 
     fn on(&self) -> bool {
-        matches!(self.level, VerboseLevel::Detailed | VerboseLevel::Paranoiac)
+        self.level.steps()
     }
 
     /// A step of the outer solver, after the coarse solves that led to it.

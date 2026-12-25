@@ -395,8 +395,9 @@ pub(crate) struct MultigridHmcBlock {
     #[serde(default)]
     pub(crate) number_of_reuse_iterations: usize,
     /// Domain-wall fermions: where each of the two solves on the even sites (D† with Γ5 M Γ5,
-    /// D through Ã) stops, |r|²/|b|² (1e-10); then they are repeated on the residual of D†D until
-    /// `Solver.convergence_criterion_squared`.
+    /// D through Ã) stops, |r|²/|b|²; then they are repeated on the residual of D†D until
+    /// `Solver.convergence_criterion_squared`. Left out: what each round needs
+    /// (`hmc::DwfMultigridSetup::inner_by_need`).
     pub convergence_criterion_squared_inner: Option<f64>,
     /// Domain-wall fermions: keep P and the coarse operators from solve to solve, and make them
     /// again when the GCR iterations per solve have grown to this many times those after the
@@ -645,9 +646,6 @@ impl HmcParams {
                 names[i]
             ));
         }
-        if self.main.verbose_level != super::params::VerboseLevel::General {
-            notes.push("Main.verbose_level: HMC prints the cost of the solves of each action, not their steps".into());
-        }
         if self.main.simd_lanes != 4 {
             notes
                 .push("Main.simd_lanes is for backend simd; HMC runs on cpu or cuda_bridge".into());
@@ -756,6 +754,7 @@ impl HmcParams {
             }
         }
         Ok(HmcConfig {
+            verbose_level: self.main.verbose_level,
             lattice: self.main.lattice_size,
             process_grid: (grid != [1; NDim]).then_some(grid),
             cpu_thread: self.main.cpu_thread,
@@ -1129,7 +1128,7 @@ impl FermionActionBlock {
             Ok(HmcMultigrid::DomainWall {
                 settings: mg.mdwf_settings(PrecisionType::Single),
                 refresh_every: h.refresh_interval,
-                inner_tolerance_squared: h.convergence_criterion_squared_inner.unwrap_or(1e-10),
+                inner_tolerance_squared: h.convergence_criterion_squared_inner,
                 rebuild_growth: match h.rebuild_iteration_growth {
                     Some(0.0) => 0.0,
                     Some(g) if g.is_nan() || g <= 1.0 => {

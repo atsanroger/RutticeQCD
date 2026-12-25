@@ -26,6 +26,10 @@ pub struct Gcr<V> {
     stall: Option<(usize, f64)>,
     /// The last solve stopped for that.
     pub(crate) stalled: bool,
+    /// |A M b|²/|b|² of the first vector in the first step of the last solve from x = 0. Far above
+    /// 1, the source is near the lowest modes: the cycle solves them but leaves much of the others,
+    /// and the step that minimizes the residual hardly moves.
+    pub(crate) first_cycle: f64,
 }
 
 impl<V: Vector> Gcr<V> {
@@ -37,6 +41,7 @@ impl<V: Vector> Gcr<V> {
             r: None,
             stall: None,
             stalled: false,
+            first_cycle: 0.0,
         }
     }
 
@@ -142,6 +147,9 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                 }
                 let (zv, qv) = &mut self.pairs[z];
                 qv.norm_sqr(&mut nq);
+                if iterations == 0 {
+                    self.first_cycle = nq[0] / rr[0].max(f64::MIN_POSITIVE);
+                }
                 if (0..nv).any(|j| active[j] && !(nq[j] > 0.0 && nq[j].is_finite())) {
                     return Err(SolveError::Breakdown {
                         iterations,

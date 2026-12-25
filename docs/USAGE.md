@@ -43,7 +43,7 @@ The sections of a file that solves for propagators:
 
 | Section | What it holds |
 |---|---|
-| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (propagator runs: how much of the solves is printed, see [below](#the-residuals-of-every-step)); `flop_scheme` (`quda`, the default, or `bridge`), whose formulas count the Flop of the report |
+| `Main` | `lattice_size`; `grid_size` (processes per direction); `backend` (`cpu`, `simd` or `cuda_bridge`) and `simd_lanes`; `verbose_level` (how much of the solves is printed, see [below](#the-residuals-of-every-step)); `flop_scheme` (`quda`, the default, or `bridge`), whose formulas count the Flop of the report |
 | `Gauge` | `config_filename_input` and `gauge_config_type_input` (`Text`, `Binary`, `NERSC`, `ILDG`, `SciDAC`, `HDF5`); `su3_recon` (`auto`, `12` or `18`), how the GPU keeps the links |
 | `GaugeFixing` | optional: `gauge_fixing_type : Coulomb` and its parameters (Bridge++'s keys; `iteration_to_reset` a multiple of `interval_of_measurement`, since a reset uses the violation measured at that sweep) |
 | `GaugeSmearing` | optional: `smear_type` (`Stout`, `APE`), `rho_uniform`, `number_of_smearing`, `spatial_only`; APE also `convergence_criterion` (1e-15) and `maximum_number_of_iteration` (100) of its projection to SU(3), refused with stout |
@@ -90,8 +90,22 @@ system it works on. With `tikhonov_epsilon` the Pauli-Villars factor is solved b
 (A†A + ε) x = A†b, and the residual is that of this equation. With several right-hand sides a line
 has one number for each vector the solver still works on, so a converged vector may drop out;
 with more than four vectors the line has the largest. The coarse solves of the multigrid setup and
-of the Wilson and clover multigrid are not printed. HMC prints the solves, iterations and seconds
-of each action after every trajectory, not the steps.
+of the Wilson and clover multigrid are not printed.
+
+HMC prints the solves, iterations and seconds of each action after every trajectory. With `Detailed`
+it also prints a line for every force and every solve of the domain-wall multigrid, as soon as the
+force is there. `Paranoiac` adds |r|²/|b|² before every step of GCR.
+
+```text
+    Action_F_1 multigrid made in 152.3 s (new pseudofermions)
+    Action_F_1 solve 1: 43 + 56 iterations | coarse D 20 + 21 | coarse PV 12 + 12 | 35.4 s
+    Action_F_1 force: |F|^2/2 = 5.3084e6
+```
+
+The two numbers of a solve are those of its solves on the even sites, first the one with D† and then
+the one with D. The coarse numbers are mean iterations. A force that grows from step to step means
+that the integrator is unstable, whatever the solver. Messages about a multigrid that does not
+converge appear after the force at work, at every `verbose_level`.
 
 ### The data of an HMC run
 
@@ -508,7 +522,7 @@ What only HMC has is in `MultiGrid_HMC`:
 |---|---|
 | `refresh_interval` | improve the test vectors again after this many force solves (0: when a trajectory starts) |
 | `reuse_vectors`, `number_of_reuse_iterations` | Wilson and clover: start each setup but the first from the vectors before, improved this many times (`false`: from random vectors) |
-| `convergence_criterion_squared_inner` | domain-wall fermions: where each of the two solves on the even sites stops (1e-10), before they are repeated on the residual of D†D |
+| `convergence_criterion_squared_inner` | domain-wall fermions: where each of the two solves on the even sites stops, before they are repeated on the residual of D†D. Without it they stop a hundred times below what is still needed (not below 1e-20), so that one round usually suffices. With a larger value they are repeated, and GCR may stall on the repeated solve with D, whose source is then nearly the lowest mode |
 | `rebuild_iteration_growth` | domain-wall fermions: keep P and the coarse operators (and the tops of the smoothers) from solve to solve, the cycles made from them for the links of each solve, and make them again, after improving the test vectors for the links of that solve, when the GCR iterations per solve have grown to this many times those after the last rebuild (above 1; left out: 1.5; 0: made for every solve). The test vectors are improved, and everything made again, as `refresh_interval` says |
 | `dagger_solve` | domain-wall fermions: how the solves with D† are made. `Through_D` (the default): one solve with D, D⁻† = Γ5 B5 D⁻¹ B5⁻¹ Γ5 with B5 = b − cY (exact for b and c independent of s, as they are here; the MG note, Sec. IV.A). `Gamma5_cycle`: GCR on K† with Γ5 M Γ5, the default only where B5 is singular, (−b/c)^L_s = −m, or badly conditioned, \|c\| > \|b\|; `Through_D` is refused there |
 | `if_failure` | domain-wall fermions: what happens where the multigrid does not converge even after two more bootstraps. `CG` (the default) finishes the solve with a warning, which can be slow. `Stop` ends the run with an error; go on from the last saved configuration (`save_config_interval`) |
