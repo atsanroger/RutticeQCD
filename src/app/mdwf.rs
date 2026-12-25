@@ -15,6 +15,7 @@ use crate::measure::{
     channel, meson_correlator, pion_correlator, point_source, CHANNELS, NUM_SOURCES,
 };
 use crate::meter::Counts;
+use crate::solver::gcr::{STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
     random_even, AnyParts, CoarseSteps, CpuParts, CycleLayout, MdwfBackend, MdwfMultigridSettings,
     OnCpu, PartsIn, PvEoCycle, PvEoParams, SetupStage, SharedOperator,
@@ -1374,7 +1375,7 @@ where
         let attempt = match (map, &mut self.single) {
             (MapOfSolve::Made(mut cycle), _) => {
                 let mut gcr = Gcr::new(stop, s.number_of_kept_directions)
-                    .stalling(super::STALL_WINDOW, super::STALL_FACTOR);
+                    .stalling(STALL_WINDOW, STALL_FACTOR);
                 let result = cycle.counted(steps, applications, record, |m| {
                     gcr.solve(&mut a, m, sol, rhs)
                 });

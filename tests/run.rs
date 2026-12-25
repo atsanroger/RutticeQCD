@@ -907,7 +907,7 @@ fn test_hmc_refuses_keys_of_another_action() {
 
 /// Keys that are given but not used are accepted with a note naming them, printed after the
 /// header: a start format with a cold start, an Omelyan λ with Leapfrog, smearing no action
-/// uses, kept directions with CG, a verbose level HMC does not have.
+/// uses, kept directions with CG.
 #[test]
 fn test_hmc_notes_keys_it_does_not_use() {
     use ruttice::app::hmc::HmcConfig;
@@ -931,13 +931,6 @@ fn test_hmc_notes_keys_it_does_not_use() {
         );
     let cases = [
         (cold, "gauge_config_type_input"),
-        (
-            dw.replace(
-                "  lattice_size : [4, 4, 4, 8]\n",
-                "  lattice_size : [4, 4, 4, 8]\n  verbose_level : Detailed\n",
-            ),
-            "verbose_level",
-        ),
         (
             dw.replace(
                 "  integrator      : Omelyan",
@@ -2403,6 +2396,87 @@ Output:
     assert!(error.contains("Action_F_1"), "{error}");
     assert!(log.contains("FAILED"), "{log}");
     assert_eq!(rows().len(), 4);
+}
+
+/// Where the domain-wall multigrid does not converge, here with one sweep of solves to 1e-2, CG
+/// finishes the solve, or with `if_failure : Stop` the run ends. The messages name the solve.
+#[test]
+fn test_hmc_a_multigrid_that_fails_is_finished_by_cg_or_stops_the_run() {
+    let dir = scratch("dw_hmc_failure");
+    let conf = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/conf_04040408.txt");
+    let mut cg = with(
+        include_str!("../examples/hmc_domainwall_pv.yaml"),
+        "conf_04040408.txt",
+        conf.to_str().unwrap(),
+    );
+    cg = with(&cg, "number_of_steps : [5, 4]", "number_of_steps : [1, 2]");
+    cg = with(
+        &cg,
+        "action_type     : Ratio",
+        "action_type     : Ratio\n  operator_type   : Even_odd",
+    );
+    let solver = "    solver_type                   : CG";
+    let gcr = "    solver_type                   : GCR\n    preconditioner_type           : MG\n    number_of_kept_directions     : 2\n    maximum_number_of_restart     : 1";
+    let multigrid = with(&cg, solver, gcr)
+        + "  MultiGrid:\n    Setup:\n      filter_number_of_vectors : 4\n      filter_number_of_rounds  : 1\n      bootstrap_number_of_rounds : 1\n    MultiGrid_Level1:\n      block_size             : [2, 2, 2, 4]\n      number_of_test_vectors : 8\n  MultiGrid_HMC:\n    convergence_criterion_squared_inner : 1.0e-2\n";
+    let run = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        let mut out = Vec::new();
+        let args = [file.to_str().unwrap().to_string()];
+        let comm = std::sync::Arc::new(ruttice::SingleComm);
+        let code = ruttice::app::command_line(&args, comm, &mut out);
+        (code, String::from_utf8(out).unwrap())
+    };
+    let plaquette = |log: &str| -> f64 {
+        let row = log.lines().find(|l| l.contains("ACCEPTED")).expect(log);
+        row.split_whitespace().nth(1).unwrap().parse().unwrap()
+    };
+    let (code, by_cg) = run("cg.yaml", &cg);
+    assert_eq!(code, 0, "{by_cg}");
+    let (code, finished) = run("finished.yaml", &multigrid);
+    assert_eq!(code, 0, "{finished}");
+    assert!((plaquette(&by_cg) - plaquette(&finished)).abs() < 1e-12);
+    assert!(finished.contains("finished by CG after the multigrid"));
+    let solve = "trajectory 200001, Action_F_1, multigrid solve 1: the multigrid";
+    assert!(
+        finished.contains(&format!("[INFO] {solve} did not converge")),
+        "{finished}"
+    );
+    assert!(finished.contains(&format!("[WARN] {solve} did not converge")));
+    // `Main.verbose_level`: the solves and the forces, and the steps, change no number.
+    assert!(!finished.contains("|F|^2/2"), "{finished}");
+    for level in ["Detailed", "Paranoiac"] {
+        let lattice = "  lattice_size : [4, 4, 4, 8]\n";
+        let text = with(
+            &multigrid,
+            lattice,
+            &format!("{lattice}  verbose_level : {level}\n"),
+        );
+        let (code, log) = run("detailed.yaml", &text);
+        assert_eq!(code, 0, "{log}");
+        assert_eq!(plaquette(&log), plaquette(&finished));
+        let made = "Action_F_1 multigrid made in";
+        assert!(
+            log.contains("(new pseudofermions)") && log.contains(made),
+            "{log}"
+        );
+        assert!(log.contains("(after a stall)"), "{log}");
+        assert!(log.contains("Action_F_1 solve 1: "), "{log}");
+        assert!(log.contains("Action_F_1 force: |F|^2/2 = "), "{log}");
+        assert!(log.contains("Action_G force: |F|^2/2 = "), "{log}");
+        assert_eq!(
+            log.contains("      |r|^2/|b|^2 1.0e0 "),
+            level == "Paranoiac",
+            "{log}"
+        );
+    }
+    let stop = format!("{multigrid}    if_failure : Stop\n");
+    let (code, stopped) = run("stopped.yaml", &stop);
+    assert_ne!(code, 0, "{stopped}");
+    assert!(stopped.contains("the run ends (MultiGrid_HMC.if_failure : Stop)"));
+    assert!(stopped.contains("FAILED"), "{stopped}");
+    assert!(!stopped.contains("multigrid solve 2"), "{stopped}");
 }
 
 /// HMC with the domain-wall multigrid on the 4^3x8 test configuration, Möbius (1.5, 0.5) at

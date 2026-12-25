@@ -27,6 +27,19 @@
   it, since the Wilson and clover multigrid keeps P in single precision.
 - `bridge_cuda_hop_aggregate_faces*` no longer spills registers when compiled for sm_100 (up to
   616 bytes before). The results are the same bit for bit.
+- HMC with the domain-wall multigrid: GCR ends where it stalls (|r|²/|b|² falls by less than 10 over 10
+  steps) instead of at `maximum_number_of_iteration`, so a multigrid that fails reaches its bootstraps in
+  seconds. The messages name the trajectory, the action and the solve.
+- `MultiGrid_HMC.if_failure` (`CG` or `Stop`) says what happens where the multigrid still fails after
+  its bootstraps. `CG`, the default, finishes the solve as before. `Stop` ends the run.
+- HMC with the domain-wall multigrid: without `MultiGrid_HMC.convergence_criterion_squared_inner` the
+  solves with D† and D stop a hundred times below what `Solver.convergence_criterion_squared` still
+  needs, instead of at 1e-10. One round then usually suffices. The repeated solves that 1e-10 needed
+  could stall at small masses (24³×48, mass 0.001).
+- `Main.verbose_level` works in HMC. `Detailed` prints every force and every solve of the domain-wall
+  multigrid, `Paranoiac` also the steps of GCR. Messages about a multigrid that does not converge
+  appear after the force at work instead of after the trajectory, and say when the source of a stalled
+  solve is near the lowest modes.
 - A link with a NaN no longer passes as a link in SU(3).
 - `bridge_cuda` has `bridge_cuda_links_su3_check`, which finds the first link outside SU(3), and
   `bridge_cuda_links_two_rows_f32` and `_f64`, which copy the first two rows of the links.

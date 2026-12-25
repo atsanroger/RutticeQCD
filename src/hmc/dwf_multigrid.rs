@@ -24,8 +24,10 @@
 //! links, the smoother and GCR working with the operators of the new links; they are made again
 //! when the vectors change (a bootstrap) or when the GCR iterations per solve on the even sites
 //! have grown to `rebuild_growth` times those after the last rebuild, and then after a bootstrap
-//! of y for the links of now. Where the sweeps stall, the solve is done again after a bootstrap,
-//! twice.
+//! of y for the links of now, or when a solve on the even sites did not converge. GCR ends where
+//! it stalls (`solver::gcr::STALL_WINDOW`) instead of at its limit of iterations. Where the sweeps
+//! do not converge, the solve is done again after a bootstrap, twice; then CG finishes it, or with
+//! `MultiGrid_HMC.if_failure : Stop` the run ends.
 //!
 //! The even-odd Ratio action solves K†K on the even sites, K = T_ee⁻¹ Ŝ (the left
 //! `SchurFactor`): K⁻† r = T_ee† Ŝ⁻† r and K⁻¹ w = Ŝ⁻¹ T_ee w, where Ŝ⁻¹ u is the even part of
@@ -42,7 +44,9 @@ use crate::fermion::{
     adjoint_by_gamma5, adjoint_by_gamma5_even, Dagger, EoForm, EvenOdd, Mdwf, PvRatio, SchurFactor,
     SplitParity,
 };
+use crate::field::linear::Watched;
 use crate::kernel::GammaRepre;
+use crate::solver::gcr::{STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
     Cycles, MdwfBackend, MdwfMultigridSettings, OnCpu, SetupStage,
 };
@@ -71,6 +75,10 @@ pub struct DwfMultigridSetup {
     pub directions: usize,
     pub inner: Stop,
     pub(crate) fgmres: bool,
+    /// `inner`'s tolerance follows what each sweep needs instead (`tolerance_for`), so that one
+    /// sweep suffices where it can. What a first sweep leaves of D† would come back in the next as
+    /// a source of the solve with D that D⁻† has enlarged at the lowest modes, where GCR stalls.
+    pub(crate) inner_by_need: bool,
     /// The bootstrap is run again after this many force solves since the last one, whatever made
     /// that (the pseudofermions drawn, a rebuild, a stall); 0: only when they are needed.
     pub(crate) refresh_every: usize,
@@ -84,6 +92,17 @@ pub struct DwfMultigridSetup {
     /// Neff's α of the solves with D: D^(α) in the left form, the setup that of D; 1 (the
     /// default): D in the right form.
     pub alpha: f64,
+    /// Where the multigrid fails even after its bootstraps, the run ends; false (the default):
+    /// CG finishes the solve.
+    pub(crate) stop_on_failure: bool,
+    /// The trajectory and the action, for the messages, and the solves since it was set (`at`).
+    place: String,
+    solves: usize,
+    /// Keep a record of every solve for the log (`take_records`).
+    pub(crate) detail: bool,
+    records: Vec<SolveRecord>,
+    /// |A M b|²/|b|² of the last GCR that stalled (`Gcr::first_cycle`).
+    first_cycle: Option<f64>,
     /// What the backend keeps between the solves (`Kept`).
     state: Option<Box<dyn Any>>,
     since: usize,
@@ -123,10 +142,17 @@ impl DwfMultigridSetup {
             directions: 8,
             inner,
             fgmres: false,
+            inner_by_need: false,
             refresh_every: 0,
             rebuild_growth: 0.0,
             through_d: None,
             alpha: 1.0,
+            stop_on_failure: false,
+            place: String::new(),
+            solves: 0,
+            detail: false,
+            records: Vec::new(),
+            first_cycle: None,
             state: None,
             since: 0,
             baseline: None,
@@ -142,6 +168,38 @@ impl DwfMultigridSetup {
         }
     }
 
+    /// The solves from now on belong to `place` ("trajectory 104, Action_F_1") and are counted
+    /// from 1.
+    pub(crate) fn at(&mut self, place: String) {
+        self.place = place;
+        self.solves = 0;
+        self.records.clear();
+    }
+
+    /// The solves since the last call, with `detail`.
+    pub(crate) fn take_records(&mut self) -> Vec<SolveRecord> {
+        std::mem::take(&mut self.records)
+    }
+
+    /// Why the next solve makes P and the coarse parts, for the log.
+    fn reason(&self, fresh: bool) -> &'static str {
+        match (self.after_stall, fresh, self.rebuild_due) {
+            (true, _, _) => "after a stall",
+            (_, true, _) => "new pseudofermions",
+            (_, _, true) => "GCR slowed down",
+            _ if self.due(false) => "refresh_interval",
+            _ => "made for every solve",
+        }
+    }
+
+    /// The solve at work, for a message: "trajectory 104, Action_F_1, multigrid solve 17".
+    pub(crate) fn solve_at_work(&self) -> String {
+        match self.place.as_str() {
+            "" => format!("multigrid solve {}", self.solves),
+            place => format!("{place}, multigrid solve {}", self.solves),
+        }
+    }
+
     /// A bootstrap is due: the first solve since the pseudofermions were drawn, or
     /// `refresh_every` force solves since the last.
     fn due(&self, fresh: bool) -> bool {
@@ -150,7 +208,9 @@ impl DwfMultigridSetup {
 
     /// After a solve with the cache: the iterations per solve on the even sites set the
     /// baseline when the parts were just made, and are compared with it when they were reused.
-    fn after_solve(&mut self, reused: bool, per_solve: f64) {
+    /// A solve that did not `converge` with the parts of before asks for a rebuild too: where GCR
+    /// stalls it ends after few iterations, and their number does not tell.
+    fn after_solve(&mut self, reused: bool, per_solve: f64, converged: bool) {
         match reused {
             false => {
                 self.baseline = Some(per_solve);
@@ -158,8 +218,74 @@ impl DwfMultigridSetup {
             }
             true => {
                 let base = self.baseline.unwrap_or(per_solve);
-                self.rebuild_due = per_solve > self.rebuild_growth * base;
+                self.rebuild_due = !converged || per_solve > self.rebuild_growth * base;
+                self.after_stall = !converged;
             }
+        }
+    }
+}
+
+/// One solve of D†D by the multigrid, for the log.
+#[derive(Clone, Debug)]
+pub(crate) struct SolveRecord {
+    /// Counted from 1 in the trajectory; an attempt after a stall has the number of the solve.
+    pub(crate) number: usize,
+    /// Why P and the coarse parts were made, and the seconds of that; `None`: reused.
+    pub(crate) made: Option<(&'static str, f64)>,
+    /// Seconds of the solves on the even sites.
+    pub(crate) seconds: f64,
+    pub(crate) krylov: Vec<KrylovRecord>,
+}
+
+/// One solve on the even sites, for the log.
+#[derive(Clone, Debug)]
+pub(crate) struct KrylovRecord {
+    pub(crate) converged: bool,
+    pub(crate) iterations: usize,
+    /// The largest |r|²/|b|² before every step.
+    pub(crate) residuals: Vec<f64>,
+    /// The mean iterations of the coarse solves with D and with Pauli-Villars.
+    pub(crate) coarse: [f64; 2],
+}
+
+/// Where the solves of a sweep stop when |r|² of D†D has to fall by `needed`: a hundred times
+/// below, but not below 1e-20, near what double precision can reach.
+fn tolerance_for(needed: f64) -> f64 {
+    (0.01 * needed).clamp(1e-20, 1e-2)
+}
+
+/// The solver on the even sites.
+enum Krylov<H> {
+    Gcr(Gcr<H>),
+    Fgmres(Fgmres<H>),
+}
+
+/// `Krylov`, its steps kept for the log with `keep`.
+struct Recorded<H> {
+    solver: Krylov<H>,
+    keep: bool,
+    residuals: Vec<f64>,
+}
+
+impl<H: Vector> Solver<H> for Recorded<H> {
+    fn solve(
+        &mut self,
+        a: &mut dyn LinearFn<H>,
+        m: Option<&mut dyn LinearFn<H>>,
+        x: &mut H,
+        b: &H,
+    ) -> Result<SolveInfo, SolveError> {
+        self.residuals.clear();
+        let (keep, residuals) = (self.keep, &mut self.residuals);
+        let step = |_: usize, relative: &[f64]| {
+            if keep {
+                residuals.push(relative.iter().fold(0.0_f64, |m, r| m.max(*r)));
+            }
+        };
+        let mut a = Watched { a, step };
+        match &mut self.solver {
+            Krylov::Gcr(s) => s.solve(&mut a, m, x, b),
+            Krylov::Fgmres(s) => s.solve(&mut a, m, x, b),
         }
     }
 }
@@ -188,6 +314,7 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
         solves_once(backend, ops, setup, kind, lat, &mut run)
             .unwrap_or_else(|e| panic!("the multigrid of HMC failed: {e}"))
     };
+    setup.solves += 1;
     let mut result = attempt(setup, kind);
     let mut stalled = 0;
     // When the sweeps stall: the test vectors improved by a bootstrap for the links of now, and P
@@ -198,8 +325,10 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
             break;
         };
         crate::notice::info(format_args!(
-            "the multigrid of HMC stalled at |r|^2/|b|^2 {:.1e}: again with {what}",
-            info.residual_sqr.iter().fold(0.0_f64, |m, r| m.max(*r))
+            "{}: the multigrid did not converge (|r|^2/|b|^2 {:.1e}), again with {what}{}",
+            setup.solve_at_work(),
+            info.residual_sqr.iter().fold(0.0_f64, |m, r| m.max(*r)),
+            near_the_low_modes(setup.first_cycle)
         ));
         stalled += info.iterations;
         setup.rebuild_due = true;
@@ -212,6 +341,17 @@ pub(crate) fn with_solves<B: MdwfBackend + 'static>(
         info.iterations += stalled;
     }
     result
+}
+
+/// What the first cycle of a stalled GCR says of its source (`Gcr::first_cycle`), for a message.
+fn near_the_low_modes(first_cycle: Option<f64>) -> String {
+    match first_cycle.filter(|n| *n > 10.0) {
+        Some(n) => format!(
+            "; GCR stalled on a source near the lowest modes (|A M b|^2/|b|^2 = {n:.0}), which a \
+             smaller MultiGrid_HMC.convergence_criterion_squared_inner can avoid"
+        ),
+        None => String::new(),
+    }
 }
 
 /// One attempt of `with_solves`.
@@ -240,6 +380,7 @@ fn solves_once<B: MdwfBackend + 'static>(
             |k| *k,
         );
     let reuse = caching && kept.parts.is_some() && !setup.rebuild_due && !due;
+    let reason = setup.reason(fresh);
     let d_alpha = match setup.alpha != 1.0 {
         true => Some(B::with_alpha(d, setup.alpha)?),
         false => None,
@@ -294,9 +435,13 @@ fn solves_once<B: MdwfBackend + 'static>(
     if force {
         setup.since += 1;
     }
+    let made = (!reuse).then(|| (reason, start.elapsed().as_secs_f64()));
     let start = std::time::Instant::now();
-    let (inner, count, mut result) = {
+    let (inner, count, unconverged, records, first_cycle, mut result) = {
         let cycles = backend.cycles((d, pv), &outers, lat, &setup.mg, &parts)?;
+        if let (true, Some(steps)) = (setup.detail, cycles.coarse_steps()) {
+            steps.record();
+        }
         let (even, odd) = backend.halves(d, lat);
         let mut solves = Solves::<B> {
             backend,
@@ -310,33 +455,60 @@ fn solves_once<B: MdwfBackend + 'static>(
             },
             even,
             odd,
-            krylov: match setup.fgmres {
-                // As many steps in all as GCR, rounded up to whole cycles of `directions`: the
-                // first cycle and `max_restarts` more.
-                true => Box::new(Fgmres::new(Stop {
-                    max_iterations: setup.directions,
-                    max_restarts: setup
-                        .inner
-                        .max_iterations
-                        .div_ceil(setup.directions.max(1))
-                        .max(1)
-                        - 1,
-                    ..setup.inner
-                })),
-                false => Box::new(Gcr::new(setup.inner, setup.directions)),
+            krylov: Recorded {
+                keep: setup.detail,
+                residuals: Vec::new(),
+                solver: match setup.fgmres {
+                    // As many steps in all as GCR, rounded up to whole cycles of `directions`: the
+                    // first cycle and `max_restarts` more.
+                    true => Krylov::Fgmres(Fgmres::new(Stop {
+                        max_iterations: setup.directions,
+                        max_restarts: setup
+                            .inner
+                            .max_iterations
+                            .div_ceil(setup.directions.max(1))
+                            .max(1)
+                            - 1,
+                        ..setup.inner
+                    })),
+                    false => Krylov::Gcr(
+                        Gcr::new(setup.inner, setup.directions)
+                            .stalling(STALL_WINDOW, STALL_FACTOR),
+                    ),
+                },
             },
             cycles,
             inner: 0,
             count: 0,
+            unconverged: 0,
+            records: Vec::new(),
+            first_cycle: None,
+            by_need: setup.inner_by_need,
         };
         let result = run(&mut solves);
-        (solves.inner, solves.count, result)
+        (
+            solves.inner,
+            solves.count,
+            solves.unconverged,
+            solves.records,
+            solves.first_cycle,
+            result,
+        )
     };
+    setup.first_cycle = first_cycle;
+    if setup.detail {
+        setup.records.push(SolveRecord {
+            number: setup.solves,
+            made,
+            seconds: start.elapsed().as_secs_f64(),
+            krylov: records,
+        });
+    }
     setup.inner_solves += count;
     setup.seconds.solve += start.elapsed().as_secs_f64();
     if caching {
         // Rebuild for the next solve once the iterations per solve have grown.
-        setup.after_solve(reuse, inner as f64 / count.max(1) as f64);
+        setup.after_solve(reuse, inner as f64 / count.max(1) as f64, unconverged == 0);
         kept.parts = Some(parts);
     }
     setup.state = Some(Box::new(kept));
@@ -357,11 +529,17 @@ struct Solves<'a, B: MdwfBackend> {
     b5: Option<B::Op>,
     even: B::Half,
     odd: B::Half,
-    krylov: Box<dyn Solver<B::Half>>,
+    krylov: Recorded<B::Half>,
     cycles: Box<dyn Cycles<B::Half> + 'a>,
-    /// GCR iterations and solves so far.
+    /// GCR iterations and solves so far, and those of the solves that did not converge.
     inner: usize,
     count: usize,
+    unconverged: usize,
+    /// The solves so far, for the log, and `Gcr::first_cycle` of the last that stalled.
+    records: Vec<KrylovRecord>,
+    first_cycle: Option<f64>,
+    /// `DwfMultigridSetup::inner_by_need`.
+    by_need: bool,
 }
 
 impl<B: MdwfBackend> Solves<'_, B> {
@@ -389,6 +567,30 @@ impl<B: MdwfBackend> Solves<'_, B> {
     }
 
     fn counted(&mut self, info: Result<SolveInfo, SolveError>) -> Result<(), SolveError> {
+        self.unconverged += usize::from(info.is_err());
+        if let Krylov::Gcr(gcr) = &self.krylov.solver {
+            if gcr.stalled {
+                self.first_cycle = Some(gcr.first_cycle);
+            }
+        }
+        if self.krylov.keep {
+            let coarse = self.cycles.coarse_steps().map_or(Vec::new(), |c| c.take());
+            let mean = |factor: &str| {
+                let n: Vec<usize> = (coarse.iter().filter(|c| c.factor == factor))
+                    .map(|c| c.steps.last().map_or(0, |s| s.0))
+                    .collect();
+                n.iter().sum::<usize>() as f64 / n.len().max(1) as f64
+            };
+            self.records.push(KrylovRecord {
+                converged: info.is_ok(),
+                iterations: match &info {
+                    Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
+                    Err(_) => 0,
+                },
+                residuals: std::mem::take(&mut self.krylov.residuals),
+                coarse: [mean("D"), mean("PV")],
+            });
+        }
         self.inner += match info {
             Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
             Err(e) => return Err(e),
@@ -399,6 +601,16 @@ impl<B: MdwfBackend> Solves<'_, B> {
 }
 
 impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
+    fn aim(&mut self, needed: f64) {
+        if self.by_need {
+            let stop = match &mut self.krylov.solver {
+                Krylov::Gcr(s) => &mut s.stop,
+                Krylov::Fgmres(s) => &mut s.stop,
+            };
+            stop.tolerance_sqr = tolerance_for(needed);
+        }
+    }
+
     /// D e = r through Ã and M, or with Neff's α through Ã_L^(α) and its M: e = Q e^(α).
     fn forward(&mut self, e: &mut B::Field, r: &B::Field) -> Result<(), SolveError> {
         let (d, form) = match self.d_alpha {
@@ -446,7 +658,7 @@ impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
             self.backend.split(),
             &gamma5,
             m.as_mut(),
-            self.krylov.as_mut(),
+            &mut self.krylov,
             (&self.even, &self.odd),
             e,
             r,
@@ -516,7 +728,7 @@ impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
             (self.d, self.pv),
             &gamma5,
             m.as_mut(),
-            self.krylov.as_mut(),
+            &mut self.krylov,
             (&self.even, &self.odd),
             r,
             (e, spare),
@@ -530,6 +742,9 @@ impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
 /// lattice: D e = r through Ã and its cycle M, D† e = r with Γ5 M Γ5; and the same for sources
 /// with nothing on the odd sites, on fields `H` of the even sites alone.
 pub(crate) trait EvenSolves<V, H> {
+    /// The solves from now on are of a residual of D†D that must fall by the factor `needed` in
+    /// |r|² (`DwfMultigridSetup::inner_by_need`).
+    fn aim(&mut self, needed: f64);
     fn forward(&mut self, e: &mut V, r: &V) -> Result<(), SolveError>;
     fn adjoint(&mut self, e: &mut V, r: &V) -> Result<(), SolveError>;
     /// `r` is overwritten.
@@ -575,6 +790,11 @@ pub(crate) fn normal_solve_half<G: GammaRepre>(
     })
 }
 
+/// The factor by which |r|² still has to fall, for the residuals `left` relative to |b|².
+fn needed(stop: Stop, left: &[f64]) -> f64 {
+    stop.tolerance_sqr / left.iter().fold(f64::MIN_POSITIVE, |m, r| m.max(*r))
+}
+
 /// D†D x = b by solving D† w = r and D e = w on the residual r until |r|²/|b|² is below the
 /// tolerance (at most `stop.max_restarts` + 1 times).
 pub(crate) fn two_solves<O: super::ForceOp, H>(
@@ -586,7 +806,8 @@ pub(crate) fn two_solves<O: super::ForceOp, H>(
 ) -> Result<SolveInfo, SolveError> {
     use crate::fermion::{Bound, Variant};
     let mut d = Bound::new(op, Variant::D);
-    refine_normal(&mut d, 0.0, x, b, stop, &mut |_, _, e, r, w, _| {
+    refine_normal(&mut d, 0.0, x, b, stop, &mut |_, _, e, r, w, left| {
+        solves.aim(needed(stop, left));
         solves.adjoint(w, r)?;
         solves.forward(e, w)?;
         Ok(0)
@@ -634,7 +855,8 @@ pub(crate) fn two_solves_half<O: super::EvenOddHalves>(
     let mut work = op.even_odd_work();
     // The sources have nothing on the odd sites: the solves on the even sites alone, no field of
     // the whole lattice.
-    refine_normal(&mut k, 0.0, z, b, stop, &mut |_, x, e, r, t, _| {
+    refine_normal(&mut k, 0.0, z, b, stop, &mut |_, x, e, r, t, left| {
+        solves.aim(needed(stop, left));
         // x is not needed by the two solves: set aside meanwhile (on the device, to the host).
         let back = op.set_aside(x);
         // t = Ŝ⁻† r (e as the solver's field), then T_ee T_ee† t (e as the field between), then
@@ -651,4 +873,33 @@ pub(crate) fn two_solves_half<O: super::EvenOddHalves>(
         }
         done.map(|_| 0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::preconditioner::multigrid::PvEoParams;
+
+    #[test]
+    fn a_sweep_stops_a_hundred_times_below_what_is_needed() {
+        assert!((tolerance_for(1e-16) / 1e-18 - 1.0).abs() < 1e-12);
+        assert_eq!(tolerance_for(1e-24), 1e-20);
+        assert!((tolerance_for(0.9) / 0.9e-2 - 1.0).abs() < 1e-12);
+        assert_eq!(tolerance_for(100.0), 1e-2);
+    }
+
+    /// A solve that stalls takes few iterations: it asks for the rebuild by not converging.
+    #[test]
+    fn a_solve_that_did_not_converge_asks_for_a_rebuild() {
+        let mg = MdwfMultigridSettings::new([2, 2, 2, 2], 8, PvEoParams::default());
+        let mut setup = DwfMultigridSetup::new(mg, Stop::simple(1e-10, 200));
+        setup.rebuild_growth = 1.5;
+        setup.after_solve(false, 20.0, true);
+        setup.after_solve(true, 20.0, true);
+        assert!(!setup.rebuild_due && !setup.after_stall);
+        setup.after_solve(true, 31.0, true);
+        assert!(setup.rebuild_due && !setup.after_stall);
+        setup.after_solve(true, 11.0, false);
+        assert!(setup.rebuild_due && setup.after_stall);
+    }
 }

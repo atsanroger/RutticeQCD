@@ -136,6 +136,16 @@ keyword_enum! {
 }
 
 keyword_enum! {
+    /// What HMC does where the domain-wall multigrid fails even after its bootstraps.
+    pub enum IfFailure {
+        /// CG finishes the solve, with a warning (the default).
+        Cg => ["CG"],
+        /// The run ends with an error.
+        Stop => ["Stop"],
+    }
+}
+
+keyword_enum! {
     pub enum PreconditionerType {
         None => ["None", "No"],
         /// A Chebyshev polynomial of the operator (block `Chebyshev`).

@@ -7,7 +7,7 @@ mod even_odd;
 mod fermion_action;
 mod gauge_action;
 mod guess;
-mod integrator;
+pub(crate) mod integrator;
 mod link_field;
 mod links;
 mod mixed;

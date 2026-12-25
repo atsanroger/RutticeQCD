@@ -6,6 +6,9 @@ use super::hmc::{
     SchemeConfig, StartConfig,
 };
 use super::log::{block, item, signed};
+use super::params::VerboseLevel;
+use crate::hmc::dwf_multigrid::KrylovRecord;
+use crate::hmc::integrator::Worked;
 use crate::hmc::{HmcTrajectory, SolveCost};
 use crate::meter::Counts;
 use crate::NDim;
@@ -275,12 +278,17 @@ fn write_solver(s: &HmcSolver, rational: bool, out: &mut dyn Write) -> Result<()
                 inner_tolerance_squared,
                 rebuild_growth,
                 through_d,
+                stop_on_failure,
             }),
         ) => {
+            let inner = match inner_tolerance_squared {
+                Some(t) => format!("< {t:e}"),
+                None => "as each round needs".to_string(),
+            };
             line(
                 "Precond",
                 format!(
-                    "MultiGrid, block {:?}, {} test vectors, inner |r|^2/|b|^2 < {inner_tolerance_squared:e}",
+                    "MultiGrid, block {:?}, {} test vectors, inner |r|^2/|b|^2 {inner}",
                     settings.block,
                     2 * settings.test_vectors
                 ),
@@ -301,6 +309,14 @@ fn write_solver(s: &HmcSolver, rational: bool, out: &mut dyn Write) -> Result<()
             line(
                 "MG cache",
                 format!("{growth}, refresh_interval {refresh_every}"),
+            )?;
+            line(
+                "If failure",
+                match stop_on_failure {
+                    true => "the run stops",
+                    false => "CG finishes the solve",
+                }
+                .to_string(),
             )
         }
         _ => line("Precond", "none".to_string()),
@@ -314,6 +330,50 @@ pub(super) fn trajectory_head(out: &mut dyn Write) -> Result<()> {
         "  {:>8}  {:<17}  {:>13}  {:>8}  {:>9}   Status",
         "Number", "Plaquette", "dH", "exp(-dH)", "Time (s)"
     )
+}
+
+/// A force or an energy of the action `name` is there: the messages about it, and by `level` its
+/// solves and its size.
+pub(super) fn worked(
+    out: &mut dyn Write,
+    level: VerboseLevel,
+    name: &str,
+    worked: &Worked,
+) -> Result<()> {
+    if level.steps() {
+        for solve in &worked.solves {
+            if let Some((why, seconds)) = solve.made {
+                writeln!(out, "    {name} multigrid made in {seconds:.1} s ({why})")?;
+            }
+            let of = |f: &dyn Fn(&KrylovRecord) -> String| -> String {
+                let each: Vec<String> = solve.krylov.iter().map(f).collect();
+                each.join(" + ")
+            };
+            let iterations = of(&|k| {
+                let stalled = if k.converged { "" } else { " (not converged)" };
+                format!("{}{stalled}", k.iterations)
+            });
+            writeln!(
+                out,
+                "    {name} solve {}: {iterations} iterations | coarse D {} | coarse PV {} | {:.1} s",
+                solve.number,
+                of(&|k| format!("{:.0}", k.coarse[0])),
+                of(&|k| format!("{:.0}", k.coarse[1])),
+                solve.seconds
+            )?;
+            if level == VerboseLevel::Paranoiac {
+                for k in &solve.krylov {
+                    let steps: Vec<String> =
+                        k.residuals.iter().map(|r| format!("{r:.1e}")).collect();
+                    writeln!(out, "      |r|^2/|b|^2 {}", steps.join(" "))?;
+                }
+            }
+        }
+        if let Some(force) = worked.force {
+            writeln!(out, "    {name} force: |F|^2/2 = {force:.4e}")?;
+        }
+    }
+    out.flush()
 }
 
 /// The row of trajectory `n`, its work, and a line for each action with solves.

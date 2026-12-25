@@ -5,6 +5,14 @@ use super::{
 };
 use crate::{LinearFn, Vector, C64};
 
+/// GCR with the multigrid has stalled when the largest |r|²/|b|² has fallen by less than
+/// `STALL_FACTOR` over the last `STALL_WINDOW` steps (`Gcr::stalling`), in the propagator runs with
+/// `Setup.bootstrap_maximum_number_of_rounds` and in HMC. At 24⁴ L_s = 16 (8 configurations, the
+/// cycle of 3 rounds) |r|²/|b|² falls by 1800 or more in every 10 steps to 1e-18; the cycles
+/// known to stall (2, 4, 5, 6 rounds) level off between 1e-6 and 1e-10 and fall by less than 2.
+pub(crate) const STALL_WINDOW: usize = 10;
+pub(crate) const STALL_FACTOR: f64 = 10.0;
+
 /// Flexible GCR(k): every step applies the preconditioner once, z = M r, makes q = A z orthogonal
 /// to the q of the last `k` steps (and z alike), and minimizes the residual along q.
 pub struct Gcr<V> {
@@ -18,6 +26,10 @@ pub struct Gcr<V> {
     stall: Option<(usize, f64)>,
     /// The last solve stopped for that.
     pub(crate) stalled: bool,
+    /// |A M b|²/|b|² of the first vector in the first step of the last solve from x = 0. Far above
+    /// 1, the source is near the lowest modes: the cycle solves them but leaves much of the others,
+    /// and the step that minimizes the residual hardly moves.
+    pub(crate) first_cycle: f64,
 }
 
 impl<V: Vector> Gcr<V> {
@@ -29,6 +41,7 @@ impl<V: Vector> Gcr<V> {
             r: None,
             stall: None,
             stalled: false,
+            first_cycle: 0.0,
         }
     }
 
@@ -134,6 +147,9 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                 }
                 let (zv, qv) = &mut self.pairs[z];
                 qv.norm_sqr(&mut nq);
+                if iterations == 0 {
+                    self.first_cycle = nq[0] / rr[0].max(f64::MIN_POSITIVE);
+                }
                 if (0..nv).any(|j| active[j] && !(nq[j] > 0.0 && nq[j].is_finite())) {
                     return Err(SolveError::Breakdown {
                         iterations,

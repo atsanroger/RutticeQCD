@@ -1001,8 +1001,8 @@ says nothing about one kernel or one step. Plan, on an `exp/*` branch (not main)
 ### 24. Residual histories in HMC (propagator runs done 2026-12-22)
 
 Every solver tells its operator of each step (`LinearFn::solver_step`), and the propagator runs
-print the steps by `Main.verbose_level`. The solves of HMC are inside the actions, which have no
-log to write to. The coarse solves of the Wilson and clover multigrid and the multishift solver do
+print the steps by `Main.verbose_level`. HMC prints the solves of the domain-wall multigrid and the
+forces (2026-12-25), not the steps of CG. The coarse solves of the Wilson and clover multigrid and the multishift solver do
 not report steps.
 
 ### 25. GCR(2): a safeguard against the fixed point (found 2026-10-27, not started)
