@@ -9,6 +9,7 @@
 use super::config::{BoundaryConfig, GaugeFormat, GaugeSmearingConfig};
 use super::hmc_log;
 use super::hmc_params::{is_hmc_text, HmcParams};
+use super::hmc_residual_mass::{measure, propagator};
 use super::log::{block, item};
 use super::params::VerboseLevel;
 use super::CliError;
@@ -63,6 +64,8 @@ pub struct HmcConfig {
     pub(crate) input: Option<PathBuf>,
     /// The Wilson flow measured along the run.
     pub flow: Option<FlowMonitor>,
+    /// The residual mass measured along the run.
+    pub(crate) residual_mass: Option<ResidualMassMonitor>,
     /// The domain-wall operators of the fermion actions on the device, with their solves and
     /// the derivative of the actions (`Main.backend : cuda_bridge`; the Ratio action only).
     pub device: bool,
@@ -79,6 +82,18 @@ pub struct FlowMonitor {
     /// The first this many trajectories of the run (thermalization) are measured and printed
     /// but left out of the Γ-method at the end.
     pub skip: usize,
+}
+
+/// The residual mass of the lightest domain-wall fermions, after every `interval` trajectories.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ResidualMassMonitor {
+    pub(crate) interval: usize,
+    /// Noise sources of a measurement, one solve each.
+    pub(crate) sources: usize,
+    /// The mean is over this time to the extent in time less it.
+    pub(crate) minimum_time: usize,
+    pub(crate) tolerance_squared: f64,
+    pub(crate) max_iterations: usize,
 }
 
 /// The configuration the run starts from.
@@ -580,6 +595,20 @@ impl HmcConfig {
     }
 
     fn check(&self) -> Result<(), CliError> {
+        if let Some(m) = &self.residual_mass {
+            match self.lightest_domain_wall() {
+                None => return invalid("ResidualMass: no action has domain-wall fermions".into()),
+                Some(((f, _), _)) if !f.ls.is_multiple_of(2) => {
+                    return invalid(format!(
+                        "ResidualMass: extent_of_5th_dimension {} must be even, for the field at the middle of the fifth dimension",
+                        f.ls
+                    ))
+                }
+                Some((fermion, _)) => {
+                    propagator(m, fermion, self.lattice, self.device)?;
+                }
+            }
+        }
         let levels = self.hmc.integrator.steps.len();
         if levels == 0 {
             return invalid("Builder_Integrator.number_of_steps: at least one level".into());
@@ -1607,7 +1636,43 @@ fn approximation(
     .map_err(|e| CliError::Invalid(format!("rational approximation: {e}")))
 }
 
-impl HmcConfig {}
+impl HmcConfig {
+    /// The domain-wall fermions of the smallest mass among the actions: the parameters with Neff's
+    /// α of the solves, and whether they see the smeared links.
+    pub(super) fn lightest_domain_wall(&self) -> Option<((MdwfParams, f64), bool)> {
+        let mut lightest: Option<((MdwfParams, f64), bool)> = None;
+        for action in &self.actions {
+            let (fermion, smeared, solver) = match action {
+                ActionConfig::TwoFlavor {
+                    fermion,
+                    smeared,
+                    solver,
+                    ..
+                }
+                | ActionConfig::TwoFlavorRatio {
+                    fermion,
+                    smeared,
+                    solver,
+                    ..
+                }
+                | ActionConfig::Rational {
+                    fermion,
+                    smeared,
+                    solver,
+                    ..
+                } => (fermion, *smeared, solver),
+                ActionConfig::Plaquette { .. } | ActionConfig::Rectangle { .. } => continue,
+            };
+            let HmcFermion::DomainWall { mass, .. } = *fermion else {
+                continue;
+            };
+            if lightest.is_none_or(|((other, _), _)| mass < other.mass) {
+                lightest = Some(((mdwf_params(fermion), solver.neff_alpha), smeared));
+            }
+        }
+        lightest
+    }
+}
 
 fn mdwf_params(f: &HmcFermion) -> MdwfParams {
     match *f {
@@ -1635,6 +1700,8 @@ fn mdwf_params(f: &HmcFermion) -> MdwfParams {
 pub struct HmcReport {
     /// (trajectory number, ΔH, accepted, plaquette after it).
     pub trajectories: Vec<(u32, f64, bool, f64)>,
+    /// (trajectory number, m_res) where `ResidualMass` measured it.
+    pub residual_masses: Vec<(u32, f64)>,
     /// The solves of the trajectories.
     pub(crate) solves: usize,
 }
@@ -1816,7 +1883,10 @@ fn chain<U: LinkField>(
     let mut data = None;
     if let Some(path) = &data_path {
         on_file(match lat.comm.rank() {
-            0 => hmc_log::DataFile::open(path, config.flow.is_some()).map(|f| data = Some(f)),
+            0 => {
+                let columns = (config.flow.is_some(), config.residual_mass.is_some());
+                hmc_log::DataFile::open(path, columns).map(|f| data = Some(f))
+            }
             _ => Ok(()),
         })?;
     }
@@ -1854,6 +1924,7 @@ fn chain<U: LinkField>(
     }
     let mut report = HmcReport {
         trajectories: Vec::new(),
+        residual_masses: Vec::new(),
         solves: 0,
     };
     let mut averages = hmc_log::Averages::default();
@@ -1916,9 +1987,32 @@ fn chain<U: LinkField>(
                 flowed.extend(at);
             }
         }
+        let mut residual_column = config.residual_mass.map(|_| f64::NAN);
+        if let Some(m) = config.residual_mass.filter(|m| (k + 1) % m.interval == 0) {
+            let (fermion, smeared) = config
+                .lightest_domain_wall()
+                .expect("checked when the file is read");
+            let smearing = config.gauge_smearing.filter(|_| smeared);
+            let links = smearing.and_then(|s| u.smear_levels(&s.smearing()).pop());
+            let links = links.map_or_else(|| u.to_host(), |v| v.to_host());
+            let start = Instant::now();
+            // Only the measurement is lost where a solve fails: the chain goes on.
+            let params = propagator(&m, fermion, config.lattice, config.device)?;
+            let r = measure(&m, &params, &links, u64::from(n))?;
+            let text = match r.converged {
+                true => {
+                    residual_column = Some(r.mean);
+                    report.residual_masses.push((n, r.mean));
+                    format!("m_res {:.4e}", r.mean)
+                }
+                false => "m_res not measured, the solve did not converge".to_string(),
+            };
+            let seconds = start.elapsed().as_secs_f64();
+            writeln!(out, "    {:<11}: {text} | {seconds:.1} s", "Residual").map_err(io)?;
+        }
         if data_path.is_some() {
             on_file(match &mut data {
-                Some(file) => file.row(n, &t, seconds, &costs, flow_columns),
+                Some(file) => file.row(n, &t, seconds, &costs, (flow_columns, residual_column)),
                 None => Ok(()),
             })?;
         }

@@ -11,9 +11,7 @@ use crate::fermion::{
 };
 use crate::field::linear::Watched;
 use crate::kernel::{Dirac, GammaRepre, NColor, NColorSpinorReals};
-use crate::measure::{
-    channel, meson_correlator, pion_correlator, point_source, CHANNELS, NUM_SOURCES,
-};
+use crate::measure::{channel, meson_correlator, pion_correlator, point_source, CHANNELS};
 use crate::meter::Counts;
 use crate::solver::gcr::{STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
@@ -243,15 +241,55 @@ pub fn run_on(
         _ => super::load_links(&lat, &params.gauge, smearing, file, out)?,
     };
     params.write_domain_wall(out)?;
+    let eta = params
+        .source
+        .as_ref()
+        .map(|s| point_source::<f64>(&lat, s.source_position));
+    let rhs = match (&eta, &params.source) {
+        (Some(eta), Some(s)) => RightHandSides::Sources(eta, s.number_of_rhs_per_solve),
+        _ => RightHandSides::Random(seeds),
+    };
+    let Some(solved) = solve(params, file, &lat, &u, rhs, out)? else {
+        return Ok(Outcome::default());
+    };
+    write_results(params, &lat, &solved, start, out)
+}
+
+/// What a propagator run solves D ψ = b for.
+#[derive(Clone, Copy)]
+pub(super) enum RightHandSides<'a> {
+    /// Random fields of the seeds from the first to the second (inclusive).
+    Random((u64, u64)),
+    /// Those of the four-dimensional sources (any number of columns), so many columns at a time.
+    Sources(&'a F, usize),
+}
+
+/// The solves of a run.
+pub(super) struct Solved {
+    pub(super) table: SolveTable,
+    /// Of `RightHandSides::Sources`: the four-dimensional quark field and the field at the middle
+    /// of the fifth dimension, a column for each source.
+    pub(super) quark: Option<(F, F)>,
+}
+
+/// The solves of `params` for `rhs` on the links `u` (smeared already), on the backend it asks for:
+/// the operators, the preconditioner, and the log from the setup to the last solve. `None` after a
+/// diagnostic in place of the solves. HMC measures with it too (`hmc_residual_mass`).
+pub(super) fn solve(
+    params: &Params,
+    file: &Path,
+    lat: &Arc<Lattice>,
+    u: &Field<f64, Gauge>,
+    rhs: RightHandSides,
+    out: &mut dyn Write,
+) -> Result<Option<Solved>, Box<dyn Error>> {
     match (params.main.backend, params.main.simd_lanes) {
-        (Backend::Simd, 2) => run_in::<Aosoa<2>>(params, file, &lat, &u, seeds, start, out),
-        (Backend::Simd, 4) => run_in::<Aosoa<4>>(params, file, &lat, &u, seeds, start, out),
-        (Backend::Simd, 8) => run_in::<Aosoa<8>>(params, file, &lat, &u, seeds, start, out),
-        (Backend::Cpu, _) => run_in::<Aos>(params, file, &lat, &u, seeds, start, out),
+        (Backend::Simd, 2) => solve_in::<Aosoa<2>>(params, file, lat, u, rhs, out),
+        (Backend::Simd, 4) => solve_in::<Aosoa<4>>(params, file, lat, u, rhs, out),
+        (Backend::Simd, 8) => solve_in::<Aosoa<8>>(params, file, lat, u, rhs, out),
+        (Backend::Cpu, _) => solve_in::<Aos>(params, file, lat, u, rhs, out),
         #[cfg(feature = "cuda-bridge")]
-        (Backend::CudaBridge, _) => {
-            super::mdwf_cuda::run(params, file, &lat, &u, seeds, start, out)
-        }
+        (Backend::CudaBridge, _) => super::mdwf_cuda::solve(params, file, lat, u, rhs, out),
         _ => unreachable!("refused when the file is read"),
     }
 }
@@ -519,17 +557,16 @@ where
     }
 }
 
-/// A propagator run on the CPU, with the fine fields in the layout `L`: the setup, then the
-/// solves of the sources. `mdwf_cuda::run` is the same on the device, step by step.
-fn run_in<L: CycleLayout<f64> + CycleLayout<f32>>(
+/// `solve` on the CPU, with the fine fields in the layout `L`: the setup, then the solves of the
+/// right-hand sides. `mdwf_cuda::solve` is the same on the device, step by step.
+fn solve_in<L: CycleLayout<f64> + CycleLayout<f32>>(
     params: &Params,
     file: &Path,
     lat: &Arc<Lattice>,
     u: &Field<f64, Gauge>,
-    seeds: (u64, u64),
-    start: Instant,
+    rhs: RightHandSides,
     out: &mut dyn Write,
-) -> Result<Outcome, Box<dyn Error>>
+) -> Result<Option<Solved>, Box<dyn Error>>
 where
     F<L>: ConvertFrom<F>,
     F: ConvertFrom<F<L>>,
@@ -582,14 +619,13 @@ where
         ls: params.fopr.ls(),
     };
     let quark = solve_sources(
-        params,
-        lat,
-        seeds,
+        rhs,
         &mut fields,
         |b, label, out| solver.solve(b, label, out),
         out,
     )?;
-    write_results(params, lat, &solver.table, quark, start, None, out)
+    let table = solver.table;
+    Ok(Some(Solved { table, quark }))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1463,29 +1499,27 @@ pub(super) trait SourceFields {
 }
 
 /// What a propagator run does once its operators and preconditioner are made, on any backend:
-/// without a `Source` block, `solve` (which solves D ψ = b and reports it in one line under its
-/// label) on the random right-hand sides of the seeds `seeds` (inclusive); with one, on the
-/// point source, `number_of_rhs_per_solve` columns at a time, and the meson correlators and
-/// the residual mass of the propagator.
+/// `solve` (which solves D ψ = b and reports it in one line under its label) on the right-hand
+/// sides `rhs`, and the four-dimensional fields of the solutions for sources.
 pub(super) fn solve_sources<S: SourceFields>(
-    params: &Params,
-    lat: &Arc<Lattice>,
-    (seed_lo, seed_hi): (u64, u64),
+    rhs: RightHandSides,
     fields: &mut S,
     mut solve: impl FnMut(S::Fifth, &str, &mut dyn Write) -> Result<S::Fifth, Box<dyn Error>>,
     out: &mut dyn Write,
 ) -> Result<Option<(F, F)>, Box<dyn Error>> {
-    let Some(src) = &params.source else {
-        for seed in seed_lo..=seed_hi {
-            let b = fields.random(seed)?;
-            solve(b, &format!("seed {seed}"), out)?;
+    let (eta, per_solve) = match rhs {
+        RightHandSides::Random((first, last)) => {
+            for seed in first..=last {
+                let b = fields.random(seed)?;
+                solve(b, &format!("seed {seed}"), out)?;
+            }
+            return Ok(None);
         }
-        return Ok(None);
+        RightHandSides::Sources(eta, per_solve) => (eta, per_solve),
     };
-    let eta = point_source::<f64>(lat, src.source_position);
     let (mut prop, mut mid) = (eta.zeros_like(), eta.zeros_like());
-    let columns: Vec<usize> = (0..NUM_SOURCES).collect();
-    for chunk in columns.chunks(src.number_of_rhs_per_solve) {
+    let columns: Vec<usize> = (0..eta.num_vectors()).collect();
+    for chunk in columns.chunks(per_solve) {
         let eta_c = eta.select(chunk);
         let b = fields.source(&eta_c)?;
         let psi = solve(b, &source_label(chunk), out)?;
@@ -1506,22 +1540,27 @@ fn source_label(chunk: &[usize]) -> String {
 }
 
 /// The end of the log of a run that began at `start`: the average of the solves, what is measured
-/// on the quark fields `quark` (whole and at the midpoint), and the performance. `device`: the
-/// most bytes held on the device, and those it has.
-pub(super) fn write_results(
+/// on the quark fields (whole and at the midpoint), and the performance.
+fn write_results(
     params: &Params,
     lat: &Arc<Lattice>,
-    table: &SolveTable,
-    quark: Option<(F, F)>,
+    Solved { table, quark }: &Solved,
     start: Instant,
-    device: Option<(usize, Option<usize>)>,
     out: &mut dyn Write,
 ) -> Result<Outcome, Box<dyn Error>> {
     table.average(out)?;
-    if let (Some(src), Some((prop, mid))) = (&params.source, &quark) {
+    if let (Some(src), Some((prop, mid))) = (&params.source, quark) {
         let nt = params.main.lattice_size[3];
         write_measurements(src.source_position, nt, prop, mid, out)?;
     }
+    // The most bytes held on the device, and those it has.
+    #[cfg(feature = "cuda-bridge")]
+    let device = (params.main.backend == Backend::CudaBridge).then(|| {
+        use crate::backend::cuda_bridge::{device_info, device_memory};
+        (device_memory().1, device_info().map(|d| d.memory))
+    });
+    #[cfg(not(feature = "cuda-bridge"))]
+    let device = None;
     table.performance(out, lat.comm.as_ref(), start, device)?;
     Ok(table.outcome)
 }

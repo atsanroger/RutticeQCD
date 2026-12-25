@@ -8,6 +8,7 @@ pub mod flow;
 pub mod hmc;
 mod hmc_log;
 pub mod hmc_params;
+mod hmc_residual_mass;
 pub mod keyword;
 mod log;
 pub mod mdwf;

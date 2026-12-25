@@ -735,34 +735,25 @@ fn test_hmc_bridge_test_domain_wall_nf2_pv_alt_nosmr_8888() {
 
 /// `test_HMC_Domainwall_Nf2_PV_alt_eo` (8⁴, links smeared twice).
 ///
-/// Not passing (2026-10-16): the plaquette is 0.624960260701932, 7e-6 below `expected_result`,
-/// and 0.624865517099993 against 0.624876160774692 without smearing; ΔH is 3e-4 and 6e-4. What
-/// these tests share with the ones that agree to 1e-11 is checked: the lexical ratio of the same
-/// operator on the same 8⁴ lattice (`bridge_test_domain_wall_nf2_pv_alt*`), the even-odd ratio
-/// of Wilson fermions (`test_hmc_bridge_test_wilson_nf2_alt_eo_ratio_8888`), and of domain-wall fermions
-/// on their own K = T_ee⁻¹ Ŝ and K† against the blocks, Γ5 on the even sites against that of the
-/// whole lattice (`test_eo_even_odd_pv_operator_is_made_of_the_blocks`), the force against the action and
-/// S = |ξ_e|² after the heat bath (`even_odd_ratio_force_is_the_derivative`). On Bridge++'s side,
-/// its D_ee⁻¹ and D_ee⁻† by L_inv, U_inv, Ldag_inv, Udag_inv were transcribed and are exact (to
-/// 4e-16), and Index_eo::convertField maps the noise site by site, every s alike. Seven other
-/// conventions tried in a self-consistent action (the noise of the odd sites, reflected in s or
-/// conjugated; K in the right form; Γ5 without R; H ξ for H† ξ; and their pairs) all land 2e-7
-/// to 1e-4 away, none to 1e-11: the plaquette after one trajectory moves by 1e-5 for any other
-/// pseudofermion field. Not found: Bridge++'s numbers inside the trajectory. Its even-odd
-/// domain-wall HMC runs only on QXS fields, and neither the 2.0.0-mod.34 tree here (no
-/// `vsimd_common_float-inc.h`) nor mod.93 (QXS behind its `lib_alt`) builds that test. Bridge++
-/// 2.1.3 (16 Apr 2026) no longer has `Action_F_Ratio_eo` or `test_alt_hmc`: its even-odd actions
-/// are the lexical ones with even-odd solves, so it has no even-odd pseudofermion to compare with.
+/// Ignored, because Bridge++ reorders the noise of its pseudofermion and one trajectory then ends at
+/// another plaquette (0.624960260701932 here, and 0.624865517099993 without smearing). Both programs
+/// have the same action and draw the same noise. `AFopr_Domainwall_eo::convert` of Bridge++ then
+/// copies the noise of the even sites through fields of the whole lattice (`m_w4lex`, `m_v4lex`),
+/// whose SIMD order differs from that of half a lattice. On 8⁴ this exchanges the sites of y = 1 and
+/// 2, and of y = 5 and 6. The check of the sizes is an `assert`, which its release build leaves out.
+/// Gaussian noise in another order is still Gaussian noise, so both programs sample the same
+/// distribution. With that exchange applied to our noise, both plaquettes agree with Bridge++ to
+/// 1e-15 (2026-12-26).
 #[test]
-#[ignore = "7e-6 from Bridge++'s expected_result, not understood (see the comment)"]
+#[ignore = "Bridge++ reorders the noise of the pseudofermion (see the comment)"]
 fn test_hmc_bridge_test_domain_wall_nf2_pv_alt_eo_8888() {
     bridge_alt_domain_wall_pv(0.624964691911979, 2, true);
 }
 
-/// `test_HMC_Domainwall_Nf2_PV_alt_eo_nosmr` (8⁴, no smearing). Not passing: see
+/// `test_HMC_Domainwall_Nf2_PV_alt_eo_nosmr` (8⁴, no smearing). Ignored: see
 /// `test_hmc_bridge_test_domain_wall_nf2_pv_alt_eo_8888`.
 #[test]
-#[ignore = "1e-5 from Bridge++'s expected_result, not understood"]
+#[ignore = "Bridge++ reorders the noise of the pseudofermion"]
 fn test_hmc_bridge_test_domain_wall_nf2_pv_alt_eo_nosmr_8888() {
     bridge_alt_domain_wall_pv(0.624876160774692, 0, true);
 }

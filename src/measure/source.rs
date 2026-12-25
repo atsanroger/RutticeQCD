@@ -2,7 +2,7 @@
 
 use super::NUM_SOURCES;
 use crate::kernel::{NColorSpinorReals, Number};
-use crate::{Field, Lattice, NDim, Spinor, Storage};
+use crate::{random_spinor, Field, Lattice, NDim, Spinor, Storage};
 use std::sync::Arc;
 
 /// Twelve unit sources at one site: vector `k` has a real 1 in component `k`. `position`
@@ -19,6 +19,30 @@ pub fn point_source<T: Storage>(lat: &Arc<Lattice>, position: [usize; NDim]) -> 
         let site = b.site_mut(0, site);
         for k in 0..NUM_SOURCES {
             site[k * NColorSpinorReals + 2 * k] = T::store(Number::from_f64(1.0));
+        }
+    }
+    b
+}
+
+/// `num_vectors` vectors of Z2 noise on the time slice `t`, zero elsewhere: every component is
+/// (±1 ± i)/√2, with the signs of the numbers of `random_spinor` for `seed`. The mean of η η† over
+/// the noise is the identity on the slice, so the mean of |S η|² is the trace of S†S over its
+/// sites, colors and spins.
+pub fn noise_source(
+    lat: &Arc<Lattice>,
+    t: usize,
+    num_vectors: usize,
+    seed: u64,
+) -> Field<f64, Spinor> {
+    assert!(t < lat.global[3], "source time outside the lattice");
+    let mut b = random_spinor(lat, num_vectors, seed);
+    for site in 0..lat.num_sites() {
+        let on_the_slice = lat.global_coords(site)[3] == t;
+        for x in b.site_mut(0, site) {
+            *x = match on_the_slice {
+                true => std::f64::consts::FRAC_1_SQRT_2.copysign(*x),
+                false => 0.0,
+            };
         }
     }
     b

@@ -15,10 +15,11 @@ pub use three_point::{
     conserved_charge, current_insertion, sequential_source, Flavor, Sink, SiteMatrix,
 };
 
+pub(crate) use meson::time_slice_norms;
 pub use meson::{
     channel, meson_correlator, meson_correlator_with_momentum, pion_correlator, MesonSink, CHANNELS,
 };
-pub use source::{exponential_source, point_source};
+pub use source::{exponential_source, noise_source, point_source};
 
 use crate::kernel::{Cplx, GammaRepre, NColor, NColorSpinorReals, NSpin, Real};
 use crate::{reduce_sites_dyn, Field, Lattice, NDim, Spinor, Storage, C64};

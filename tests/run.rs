@@ -2620,3 +2620,88 @@ fn test_hmc_the_domain_wall_multigrid_takes_the_iterations_it_took() {
         within_reference(route, count, reference);
     }
 }
+
+/// `ResidualMass` along an HMC run: a line and a column for each measurement, and the
+/// trajectories of the run without it bit for bit. Files it cannot serve are refused.
+#[test]
+fn test_hmc_measures_the_residual_mass() {
+    use ruttice::app::hmc::{run_on, HmcConfig};
+    let dir = scratch("hmc_residual_mass");
+    let file = |fermion: &str, section: &str| {
+        format!(
+            "Main:
+  lattice_size : [4, 4, 4, 8]
+HMC:
+  gauge_config_status    : Hot_start
+  seed_for_random_number : 11
+  number_of_trajectories : 2
+HMC_General:
+  trajectory_length : 0.1
+Builder_Integrator:
+  integrator      : Omelyan
+  number_of_steps : [2]
+GaugeSmearing:
+  smear_type         : Stout
+  rho_uniform        : 0.1
+  number_of_smearing : 1
+Action_G:
+  action_type     : Action_G_Plaq
+  beta            : 6.0
+  level_of_action : 0
+Action_F_1:
+  action_type     : Ratio
+  operator_type   : Even_odd
+  level_of_action : 0
+  smeared         : true
+  Fopr:
+{fermion}
+  Solver:
+    solver_type                   : CG
+    convergence_criterion_squared : 1.0e-16
+{section}"
+        )
+    };
+    let domain_wall = |ls: usize| {
+        format!(
+            "    fermion_type            : Domainwall
+    extent_of_5th_dimension : {ls}
+    domain_wall_height      : 1.0
+    quark_mass              : 0.1
+    coefficient_b           : 1.5
+    coefficient_c           : 0.5
+    neff_alpha              : 0.6
+    boundary_condition      : [1, 1, 1, -1]"
+        )
+    };
+    let run = |text: &str| {
+        let config = HmcConfig::from_yaml(text).unwrap();
+        let mut log = Vec::new();
+        let comm = std::sync::Arc::new(ruttice::SingleComm);
+        let report = run_on(&config, &dir, &mut log, comm).unwrap();
+        (report, String::from_utf8(log).unwrap())
+    };
+    let section = "ResidualMass:\n  measurement_interval : 2\n  minimum_time : 2\n";
+    let output = "Output:\n  file : hmc.dat\n";
+    let (plain, _) = run(&file(&domain_wall(4), ""));
+    let (measured, log) = run(&file(&domain_wall(4), &format!("{section}{output}")));
+    assert_eq!(plain.trajectories, measured.trajectories);
+    let [(2 | 3, mass)] = measured.residual_masses[..] else {
+        panic!("one measurement: {:?}", measured.residual_masses);
+    };
+    assert!(mass > 0.0 && mass < 1.0, "{mass}");
+    assert_eq!(log.matches("Residual   : m_res ").count(), 1, "{log}");
+    let data = std::fs::read_to_string(dir.join("hmc.dat")).unwrap();
+    assert!(data.lines().next().unwrap().ends_with("m_res"), "{data}");
+    let rows: Vec<&str> = data.lines().skip(1).collect();
+    assert!(rows[0].ends_with("NaN") && rows[1].contains("e"), "{data}");
+
+    let refused = |fermion: &str, section: &str| {
+        HmcConfig::from_yaml(&file(fermion, section))
+            .expect_err("refused")
+            .to_string()
+    };
+    let odd = refused(&domain_wall(5), section);
+    assert!(odd.contains("must be even"), "{odd}");
+    let late = refused(&domain_wall(4), &section.replace(": 2\n", ": 5\n"));
+    assert!(late.contains("minimum_time"), "{late}");
+}

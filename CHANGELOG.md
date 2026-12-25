@@ -36,6 +36,10 @@
   solves with D† and D stop a hundred times below what `Solver.convergence_criterion_squared` still
   needs, instead of at 1e-10. One round then usually suffices. The repeated solves that 1e-10 needed
   could stall at small masses (24³×48, mass 0.001).
+- HMC: the section `ResidualMass` measures the residual mass of the domain-wall fermions after every
+  `measurement_interval` trajectories, with one solve on Z2 noise, and adds it to the data file.
+- The difference of the even-odd domain-wall HMC from Bridge++ is explained. Bridge++ reorders the
+  noise of the pseudofermion, which leaves the distribution as it is.
 - `Main.verbose_level` works in HMC. `Detailed` prints every force and every solve of the domain-wall
   multigrid, `Paranoiac` also the steps of GCR. Messages about a multigrid that does not converge
   appear after the force at work instead of after the trajectory, and say when the source of a stalled

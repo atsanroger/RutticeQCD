@@ -4686,3 +4686,96 @@ fn test_comm_the_buffers_of_the_faces_are_shared() {
         assert!(apply(&op, most) == first);
     });
 }
+
+/// The tree-level Symanzik action (c_plaq 5/3, c_rect −1/12) and its force on the device are
+/// those of the CPU, on extents that all differ.
+#[test]
+fn test_symanzik_action_and_force_on_the_device() {
+    use ruttice::backend::cuda_bridge::DeviceLinks;
+    use ruttice::hmc::LinkField;
+    let lat = Lattice::single_node([4, 6, 2, 8]);
+    let u = random_gauge(&lat, 17);
+    let device = <DeviceLinks as LinkField>::from_host(&u);
+    let (beta, c_plaq, c_rect) = (4.17, 5.0 / 3.0, -1.0 / 12.0);
+    let (on_cpu, on_device) = (
+        u.gauge_action(beta, c_plaq, c_rect),
+        device.gauge_action(beta, c_plaq, c_rect),
+    );
+    assert!(
+        (on_device / on_cpu - 1.0).abs() < 1e-12,
+        "{on_device} {on_cpu}"
+    );
+    let force = LinkField::gauge_force(&u, beta, c_plaq, c_rect);
+    let device_force = LinkField::to_host(&device.gauge_force(beta, c_plaq, c_rect));
+    let worst = force
+        .as_slice()
+        .iter()
+        .zip(device_force.as_slice())
+        .fold(0.0_f64, |m, (a, b)| m.max((a - b).abs()));
+    assert!(worst < 1e-12, "the forces differ by {worst:e}");
+}
+
+/// `ResidualMass` of an HMC run on the device is that of the CPU: the same chain, noise and solve.
+#[test]
+fn test_hmc_measures_the_residual_mass_on_the_device() {
+    use ruttice::app::hmc::{run_on, HmcConfig};
+    let run = |backend: &str| {
+        let text = format!(
+            "Main:
+  lattice_size : [4, 4, 4, 8]
+  backend      : {backend}
+HMC:
+  gauge_config_status    : Hot_start
+  seed_for_random_number : 11
+  number_of_trajectories : 1
+HMC_General:
+  trajectory_length : 0.1
+Builder_Integrator:
+  integrator      : Omelyan
+  number_of_steps : [2]
+GaugeSmearing:
+  smear_type         : Stout
+  rho_uniform        : 0.1
+  number_of_smearing : 3
+Action_G:
+  action_type     : Action_G_Rectangle
+  beta            : 4.17
+  c_plaq          : 1.6666666666666667
+  c_rect          : -0.08333333333333333
+  level_of_action : 0
+Action_F_1:
+  action_type     : Ratio
+  operator_type   : Even_odd
+  level_of_action : 0
+  smeared         : true
+  Fopr:
+    fermion_type            : Domainwall
+    extent_of_5th_dimension : 8
+    domain_wall_height      : 1.0
+    quark_mass              : 0.05
+    coefficient_b           : 1.5
+    coefficient_c           : 0.5
+    neff_alpha              : 0.6
+    boundary_condition      : [1, 1, 1, -1]
+  Solver:
+    solver_type                   : CG
+    convergence_criterion_squared : 1.0e-20
+    precision                     : mixed
+ResidualMass:
+  measurement_interval          : 1
+  number_of_noise_sources       : 2
+  minimum_time                  : 2
+  convergence_criterion_squared : 1.0e-20
+"
+        );
+        let config = HmcConfig::from_yaml(&text).unwrap();
+        let comm = Arc::new(ruttice::SingleComm);
+        let directory = std::env::temp_dir();
+        run_on(&config, &directory, &mut std::io::sink(), comm).unwrap()
+    };
+    let (on_cpu, on_device) = (run("cpu"), run("cuda_bridge"));
+    let ([(_, a)], [(_, b)]) = (&on_cpu.residual_masses[..], &on_device.residual_masses[..]) else {
+        panic!("one measurement on each");
+    };
+    assert!((a / b - 1.0).abs() < 1e-7, "CPU {a:e}, device {b:e}");
+}
