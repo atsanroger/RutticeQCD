@@ -38,6 +38,8 @@
   could stall at small masses (24³×48, mass 0.001).
 - HMC: the section `ResidualMass` measures the residual mass of the domain-wall fermions after every
   `measurement_interval` trajectories, with one solve on Z2 noise, and adds it to the data file.
+- HMC: the domain-wall multigrid serves a Ratio action with a `Fopr_denominator` of another mass
+  (Hasenbusch), on all sites and even-odd.
 - The difference of the even-odd domain-wall HMC from Bridge++ is explained. Bridge++ reorders the
   noise of the pseudofermion, which leaves the distribution as it is.
 - `Main.verbose_level` works in HMC. `Detailed` prints every force and every solve of the domain-wall

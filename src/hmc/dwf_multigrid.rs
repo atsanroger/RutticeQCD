@@ -754,7 +754,7 @@ pub(crate) trait EvenSolves<V, H> {
 }
 
 /// x = (D†D)⁻¹ b for `op` with the multigrid of `setup` (module documentation), on the CPU;
-/// `pv` is D_PV (mass 1) on the same links. `x` holds the initial guess.
+/// `pv` is D_PV (mass 1) on the same links, whatever the denominator of the action. `x` holds the initial guess.
 pub fn normal_solve<G: GammaRepre>(
     op: &Mdwf<f64, G>,
     pv: &Mdwf<f64, G>,

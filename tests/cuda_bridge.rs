@@ -2644,8 +2644,36 @@ fn test_hmc_with_the_domain_wall_multigrid_on_the_device() {
             "action_type     : Ratio\n  operator_type   : Even_odd",
         )
     };
+    // A denominator of another mass (Hasenbusch), Möbius fermions with Neff's α.
+    let two_masses = |text: &str| {
+        let moebius = text
+            .replace(
+                "coefficient_b           : 1.0",
+                "coefficient_b           : 1.5",
+            )
+            .replace(
+                "coefficient_c           : 0.0",
+                "coefficient_c           : 0.5",
+            );
+        let (head, rest) = moebius.split_once("  Fopr:\n").unwrap();
+        let (fermion, solver) = rest.split_once("  Solver:\n").unwrap();
+        let denominator = fermion.replace(
+            "quark_mass              : 0.1",
+            "quark_mass              : 0.3",
+        );
+        assert_ne!(denominator, fermion);
+        format!(
+            "{head}  Fopr:\n{fermion}    neff_alpha : 0.6\n  Fopr_denominator:\n{denominator}  Solver:\n{solver}"
+        )
+    };
     for (name, cg, mg) in [
         ("hmc_mg_lex", cg.clone(), mg.clone()),
+        ("hmc_mg_two_masses_lex", two_masses(&cg), two_masses(&mg)),
+        (
+            "hmc_mg_two_masses_eo",
+            even_odd(&two_masses(&cg)),
+            even_odd(&two_masses(&mg)),
+        ),
         ("hmc_mg_eo", even_odd(&cg), even_odd(&mg)),
         // P and the coarse parts made for every solve (kept from solve to solve by default).
         (

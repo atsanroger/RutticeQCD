@@ -682,8 +682,8 @@ impl HmcConfig {
                     if solver.neff_alpha.is_nan() || solver.neff_alpha <= 0.0 {
                         return invalid(format!("{at}.Fopr.neff_alpha: positive"));
                     }
-                    // The multigrid of domain-wall fermions: the Ratio action over Pauli-Villars
-                    // fields, with GCR on the even sites; Neff's α goes to its setup.
+                    // The multigrid of domain-wall fermions: the Ratio action, with GCR on
+                    // the even sites; Neff's α goes to its setup.
                     let dwf_multigrid = solver.asks_for(HmcPreconditioner::Multigrid)
                         && matches!(
                             a,
@@ -692,23 +692,15 @@ impl HmcConfig {
                                 ..
                             }
                         );
-                    if dwf_multigrid {
-                        let ActionConfig::TwoFlavorRatio { denominator, .. } = a else {
-                            unreachable!()
-                        };
-                        if denominator.is_some() {
-                            return invalid(format!(
-                                "{at}.Solver.preconditioner_type: the multigrid of domain-wall fermions is for the Ratio action over Pauli-Villars fields"
-                            ));
-                        }
-                        if !matches!(
+                    if dwf_multigrid
+                        && !matches!(
                             solver.kind,
                             Some(HmcSolverKind::Gcr | HmcSolverKind::Fgmres)
-                        ) {
-                            return invalid(format!(
-                                "{at}.Solver.solver_type: GCR or FGMRES with the multigrid of domain-wall fermions"
-                            ));
-                        }
+                        )
+                    {
+                        return invalid(format!(
+                            "{at}.Solver.solver_type: GCR or FGMRES with the multigrid of domain-wall fermions"
+                        ));
                     }
                     let wilson_like = match a {
                         ActionConfig::TwoFlavor { fermion, .. } => {
@@ -1021,6 +1013,8 @@ impl HmcConfig {
                             (HmcFermion::DomainWall { .. }, d) if *even_odd => {
                                 let p = mdwf_params(fermion);
                                 let pd = d.map_or(p.pauli_villars(), |d| mdwf_params(&d));
+                                let pv = multigrid_pauli_villars(p, d, solver)
+                                    .map(|pv| Mdwf::<f64>::new(lat, pv));
                                 let ops = (Mdwf::<f64>::new(lat, p), Mdwf::<f64>::new(lat, pd));
                                 // CG with Neff's α on K Q_e (`TwoFlavorRatioEo::with_neff`);
                                 // the multigrid takes α itself.
@@ -1035,21 +1029,23 @@ impl HmcConfig {
                                             as crate::hmc::NeffHalfQ<HalfPsi>
                                     });
                                 let single = mixed_even(lat, p, solver, q.is_some());
-                                ratio_eo(ops, single, q, c)
+                                ratio_eo(ops, pv, single, q, c)
                             }
                             (HmcFermion::DomainWall { .. }, d) => {
                                 let p = mdwf_params(fermion);
                                 let pd = d.map_or(p.pauli_villars(), |d| mdwf_params(&d));
+                                let pv = multigrid_pauli_villars(p, d, solver)
+                                    .map(|pv| Mdwf::<f64>::new(lat, pv));
                                 let ops = (Mdwf::<f64>::new(lat, p), Mdwf::<f64>::new(lat, pd));
                                 match (
                                     solver.asks_for(HmcPreconditioner::Multigrid),
                                     solver.multigrid,
                                 ) {
-                                    (true, Some(_)) => ratio(ops, None, None, None, c),
+                                    (true, Some(_)) => ratio(ops, pv, None, None, None, c),
                                     _ => {
                                         let alpha = with_alpha(lat, p, solver.neff_alpha);
                                         let single = mixed_all(lat, p, solver);
-                                        ratio(ops, None, alpha, single, c)
+                                        ratio(ops, None, None, alpha, single, c)
                                     }
                                 }
                             }
@@ -1173,9 +1169,10 @@ impl HmcConfig {
                         };
                         let p = mdwf_params(fermion);
                         let pd = denominator.map_or(p.pauli_villars(), |d| mdwf_params(&d));
+                        let pv = multigrid_pauli_villars(p, *denominator, solver);
                         let action = match even_odd {
-                            true => device_ratio_eo(lat, (p, pd), solver.neff_alpha, c)?,
-                            false => device_ratio(lat, (p, pd), solver.neff_alpha, c)?,
+                            true => device_ratio_eo(lat, (p, pd), pv, solver.neff_alpha, c)?,
+                            false => device_ratio(lat, (p, pd), pv, solver.neff_alpha, c)?,
                         };
                         (*level, action)
                     }
@@ -1262,15 +1259,27 @@ fn two_flavor<O: EvenOddForceOp + 'static>(
     }
 }
 
+/// The Pauli-Villars operator the multigrid of `p` needs beside the action, where the action has a
+/// denominator of its own (`Fopr_denominator`).
+fn multigrid_pauli_villars(
+    p: MdwfParams,
+    denominator: Option<HmcFermion>,
+    s: &HmcSolver,
+) -> Option<MdwfParams> {
+    (denominator.is_some() && s.asks_for(HmcPreconditioner::Multigrid)).then(|| p.pauli_villars())
+}
+
 /// Two flavors of the first operator over two of the second.
 fn ratio<O: ForceOp + 'static>(
     (op, denominator): (O, O),
+    multigrid_pv: Option<O>,
     clover: Option<(f64, f64)>,
     conditioned: Option<O>,
     single: Option<Box<dyn SingleNormal<O::Field, O::Links>>>,
     c: Common,
 ) -> Box<dyn MdAction<O::Links>> {
     let mut a = TwoFlavorRatio::new(op, denominator, c.smearing, c.md, c.h)
+        .with_multigrid_pauli_villars(multigrid_pv)
         .with_solver(c.solver.normal())
         .with_preconditioner(c.solver.preconditioner());
     if let Some((kc, kc_denominator)) = clover {
@@ -1288,12 +1297,14 @@ fn ratio<O: ForceOp + 'static>(
 /// Two flavors of the first operator over two of the second, even-odd.
 fn ratio_eo<O: EvenOddHalves + 'static>(
     (op, denominator): (O, O),
+    multigrid_pv: Option<O>,
     single: Option<Box<dyn SingleNormal<O::Half, O::Links>>>,
     neff: Option<crate::hmc::NeffHalfQ<O::Half>>,
     c: Common,
 ) -> Box<dyn MdAction<O::Links>> {
     let s = c.solver;
     let mut a = TwoFlavorRatioEo::new(op, denominator, c.smearing, c.md, c.h)
+        .with_multigrid_pauli_villars(multigrid_pv)
         .with_guess(s.initial_guess)
         .with_solver(s.normal())
         .with_preconditioner(s.preconditioner());
@@ -1342,6 +1353,7 @@ fn mixed_even(
 fn device_ratio(
     lat: &Arc<Lattice>,
     (p, pd): (MdwfParams, MdwfParams),
+    multigrid_pv: Option<MdwfParams>,
     alpha: f64,
     c: Common,
 ) -> Result<Box<dyn MdAction<crate::backend::cuda_bridge::DeviceLinks>>, CliError> {
@@ -1360,7 +1372,15 @@ fn device_ratio(
         false => None,
     };
     let single = device_single(lat, p, alpha, c.solver, false)?;
-    Ok(ratio((make(p)?, make(pd)?), None, conditioned, single, c))
+    let pv = multigrid_pv.map(make).transpose()?;
+    Ok(ratio(
+        (make(p)?, make(pd)?),
+        pv,
+        None,
+        conditioned,
+        single,
+        c,
+    ))
 }
 
 /// The domain-wall operator `p` in single precision on the device, when the solver asks for
@@ -1394,6 +1414,7 @@ fn device_single(
 fn device_ratio_eo(
     lat: &Arc<Lattice>,
     (p, pd): (MdwfParams, MdwfParams),
+    multigrid_pv: Option<MdwfParams>,
     alpha: f64,
     c: Common,
 ) -> Result<Box<dyn MdAction<crate::backend::cuda_bridge::DeviceLinks>>, CliError> {
@@ -1424,7 +1445,8 @@ fn device_ratio_eo(
         }
         false => None,
     };
-    Ok(ratio_eo((make(p)?, make(pd)?), single, q, c))
+    let pv = multigrid_pv.map(make).transpose()?;
+    Ok(ratio_eo((make(p)?, make(pd)?), pv, single, q, c))
 }
 
 /// Two flavors of the domain-wall operator of `p` on the device, solved with Neff's `alpha`
@@ -1518,8 +1540,8 @@ fn wilson_type<O: EvenOddForceOp + 'static>(
         } => {
             let ops = (make(fermion)?, make(d)?);
             match (clover_coefficient(fermion), clover_coefficient(d)) {
-                (None, None) if *even_odd => ratio_eo(ops, None, None, c),
-                (k, kd) => ratio(ops, k.zip(kd), None, None, c),
+                (None, None) if *even_odd => ratio_eo(ops, None, None, None, c),
+                (k, kd) => ratio(ops, None, k.zip(kd), None, None, c),
             }
         }
         ActionConfig::Rational {

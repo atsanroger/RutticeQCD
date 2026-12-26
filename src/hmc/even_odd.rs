@@ -635,6 +635,8 @@ pub struct TwoFlavorRatioEo<O: EvenOddHalves> {
     single: Option<Box<dyn super::SingleNormal<O::Half, O::Links>>>,
     /// Neff's Q on the even sites (`with_neff`).
     neff: Option<NeffHalfQ<O::Half>>,
+    /// The Pauli-Villars operator the multigrid is built on, where the denominator has another mass.
+    multigrid_pv: Option<O>,
     meter: super::solve::CostMeter,
 }
 
@@ -658,6 +660,7 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             guess: Chrono::new(0),
             single: None,
             neff: None,
+            multigrid_pv: None,
             meter: Default::default(),
         }
     }
@@ -674,6 +677,13 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
     #[allow(non_snake_case)]
     pub(crate) fn with_neff(mut self, Q: NeffHalfQ<O::Half>) -> Self {
         self.neff = Some(Q);
+        self
+    }
+
+    /// The multigrid of `op` is built on the Pauli-Villars operator `pv` (mass 1) where the
+    /// denominator of the action has another mass (Hasenbusch).
+    pub(crate) fn with_multigrid_pauli_villars(mut self, pv: Option<O>) -> Self {
+        self.multigrid_pv = pv;
         self
     }
 
@@ -710,6 +720,9 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
         let v = levels.last().unwrap_or(links.thin);
         self.op.set_links(v).expect("the links suit the operator");
         self.pv.set_links(v).expect("the links suit the operator");
+        if let Some(pv) = self.multigrid_pv.as_mut() {
+            pv.set_links(v).expect("the links suit the operator");
+        }
         if let Some(s) = self.single.as_mut() {
             s.set_links(v);
         }
@@ -791,7 +804,10 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             force: md,
         };
         let pre_and_kind = (&mut self.preconditioner, kind);
-        let ops = (&self.op, Some(&self.pv));
+        let ops = (
+            &self.op,
+            Some(self.multigrid_pv.as_ref().unwrap_or(&self.pv)),
+        );
         let start = std::time::Instant::now();
         let solved = match (self.neff.as_ref(), self.single.as_mut()) {
             #[allow(non_snake_case)]
