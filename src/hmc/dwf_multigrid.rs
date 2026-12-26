@@ -25,9 +25,10 @@
 //! when the vectors change (a bootstrap) or when the GCR iterations per solve on the even sites
 //! have grown to `rebuild_growth` times those after the last rebuild, and then after a bootstrap
 //! of y for the links of now, or when a solve on the even sites did not converge. GCR ends where
-//! it stalls (`solver::gcr::STALL_WINDOW`) instead of at its limit of iterations. Where the sweeps
-//! do not converge, the solve is done again after a bootstrap, twice; then CG finishes it, or with
-//! `MultiGrid_HMC.if_failure : Stop` the run ends.
+//! it stalls (`solver::gcr::STALL_WINDOW`) instead of at its limit of iterations, and takes its
+//! first step in full where the source is near the lowest modes (`FULL_STEP_ABOVE`). Where the sweeps
+//! do not converge, or one of them does not lower the residual, the solve is done again after a
+//! bootstrap, twice; then CG finishes it, or with `MultiGrid_HMC.if_failure : Stop` the run ends.
 //!
 //! The even-odd Ratio action solves K†K on the even sites, K = T_ee⁻¹ Ŝ (the left
 //! `SchurFactor`): K⁻† r = T_ee† Ŝ⁻† r and K⁻¹ w = Ŝ⁻¹ T_ee w, where Ŝ⁻¹ u is the even part of
@@ -46,12 +47,12 @@ use crate::fermion::{
 };
 use crate::field::linear::Watched;
 use crate::kernel::GammaRepre;
-use crate::solver::gcr::{STALL_FACTOR, STALL_WINDOW};
+use crate::solver::gcr::{FULL_STEP_ABOVE, STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
     Cycles, MdwfBackend, MdwfMultigridSettings, OnCpu, SetupStage,
 };
 use crate::solver::{refine_normal, Fgmres, Gcr, SolveError, SolveInfo, Solver, Stop};
-use crate::{Lattice, LinearFn, LinearOp, Parity, Vector};
+use crate::{Lattice, LinearFn, LinearOp, Parity, Vector, C64};
 use std::any::Any;
 use std::error::Error;
 use std::sync::Arc;
@@ -473,7 +474,8 @@ fn solves_once<B: MdwfBackend + 'static>(
                     })),
                     false => Krylov::Gcr(
                         Gcr::new(setup.inner, setup.directions)
-                            .stalling(STALL_WINDOW, STALL_FACTOR),
+                            .stalling(STALL_WINDOW, STALL_FACTOR)
+                            .full_first_step(FULL_STEP_ABOVE),
                     ),
                 },
             },
@@ -795,6 +797,29 @@ fn needed(stop: Stop, left: &[f64]) -> f64 {
     stop.tolerance_sqr / left.iter().fold(f64::MIN_POSITIVE, |m, r| m.max(*r))
 }
 
+/// Ends the sweeps where the last one did not lower |r|²: its correction, still in `e`, is taken off
+/// `x` again. The multigrid is then too poor to go on with, and the caller improves it.
+/// `before` is |r|²/|b|² before that sweep.
+fn undo_a_useless_sweep<V: Vector>(
+    before: &mut Option<f64>,
+    x: &mut V,
+    e: &V,
+    left: &[f64],
+) -> Result<(), SolveError> {
+    let now = left.iter().fold(0.0_f64, |m, r| m.max(*r));
+    match before.replace(now) {
+        Some(before) if now >= before => {
+            x.axpy(&vec![C64::new(-1.0, 0.0); left.len()], e);
+            Err(SolveError::NotConverged(SolveInfo {
+                iterations: 0,
+                restarts: 0,
+                residual_sqr: vec![before; left.len()],
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// D†D x = b by solving D† w = r and D e = w on the residual r until |r|²/|b|² is below the
 /// tolerance (at most `stop.max_restarts` + 1 times).
 pub(crate) fn two_solves<O: super::ForceOp, H>(
@@ -806,7 +831,9 @@ pub(crate) fn two_solves<O: super::ForceOp, H>(
 ) -> Result<SolveInfo, SolveError> {
     use crate::fermion::{Bound, Variant};
     let mut d = Bound::new(op, Variant::D);
-    refine_normal(&mut d, 0.0, x, b, stop, &mut |_, _, e, r, w, left| {
+    let mut before = None;
+    refine_normal(&mut d, 0.0, x, b, stop, &mut |_, x, e, r, w, left| {
+        undo_a_useless_sweep(&mut before, x, e, left)?;
         solves.aim(needed(stop, left));
         solves.adjoint(w, r)?;
         solves.forward(e, w)?;
@@ -855,7 +882,9 @@ pub(crate) fn two_solves_half<O: super::EvenOddHalves>(
     let mut work = op.even_odd_work();
     // The sources have nothing on the odd sites: the solves on the even sites alone, no field of
     // the whole lattice.
+    let mut before = None;
     refine_normal(&mut k, 0.0, z, b, stop, &mut |_, x, e, r, t, left| {
+        undo_a_useless_sweep(&mut before, x, e, left)?;
         solves.aim(needed(stop, left));
         // x is not needed by the two solves: set aside meanwhile (on the device, to the host).
         let back = op.set_aside(x);
@@ -886,6 +915,24 @@ mod tests {
         assert_eq!(tolerance_for(1e-24), 1e-20);
         assert!((tolerance_for(0.9) / 0.9e-2 - 1.0).abs() < 1e-12);
         assert_eq!(tolerance_for(100.0), 1e-2);
+    }
+
+    /// A sweep that raised the residual is taken back and ends the sweeps; one that lowered it stays.
+    #[test]
+    fn a_sweep_that_does_not_lower_the_residual_is_taken_back() {
+        let lat = Lattice::single_node([4, 4, 4, 4]);
+        let e: crate::Field<f64, crate::Spinor> = crate::random_spinor(&lat, 1, 13);
+        let mut x = e.zeros_like();
+        let mut before = None;
+        assert!(undo_a_useless_sweep(&mut before, &mut x, &e, &[1.0]).is_ok());
+        x.copy_from(&e);
+        assert!(undo_a_useless_sweep(&mut before, &mut x, &e, &[1e-6]).is_ok());
+        assert_eq!(x.as_slice(), e.as_slice());
+        match undo_a_useless_sweep(&mut before, &mut x, &e, &[1e-5]) {
+            Err(SolveError::NotConverged(info)) => assert_eq!(info.residual_sqr, [1e-6]),
+            other => panic!("{other:?}"),
+        }
+        assert!(x.as_slice().iter().all(|v| *v == 0.0));
     }
 
     /// A solve that stalls takes few iterations: it asks for the rebuild by not converging.

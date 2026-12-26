@@ -165,8 +165,14 @@ impl<'a, U: LinkField> Hmc<'a, U> {
     }
 
     fn invalidate(&mut self) {
-        self.cache.iter_mut().for_each(|c| *c = None);
+        self.forget_forces();
         self.smeared.clear();
+    }
+
+    /// The forces kept for the next step, not needed for an energy: the solves of the energies to
+    /// their small tolerance have the memory of these fields.
+    fn forget_forces(&mut self) {
+        self.cache.iter_mut().for_each(|c| *c = None);
     }
 
     /// P ← P + ε F_ℓ(U).
@@ -311,7 +317,9 @@ impl<'a, U: LinkField> Hmc<'a, U> {
                 .collect()
         };
         self.evolve(0, self.trajectory_length, &mut p, trial, watch);
+        self.forget_forces();
         let k1 = p.kinetic_energy();
+        drop(p);
         let a1: Vec<f64> = {
             let links = Links::new(trial, &self.smeared);
             working(&mut self.terms, &mut self.active)

@@ -325,8 +325,11 @@ does exactly N rounds; N together with `Setup.bootstrap_minimum_gain` is refused
 earlier default, leave the vectors short of the lowest modes on 24⁴ at m = 0.001, and the solves
 with D of HMC then stall. GCR in HMC ends where it stalls, the largest |r|²/|b|² falling by less than
 10 over 10 steps, and does not run to `Solver.maximum_number_of_iteration`. The messages name the
-trajectory, the action and the solve. The bootstrap before the retry does at least one round whatever
-the gain. FGMRES has no such check. A propagator run can add rounds the same way:
+trajectory, the action and the solve. Where one cycle M gives |A M b|² > 2 |b|², the source b is near the
+lowest modes, and GCR in HMC takes its first step in full, x = M b. The step that minimizes the residual
+is then very short, and with it the energy solves to 1e-24 stalled. A round of the two solves that does
+not lower the residual is taken back, and the bootstrap follows at once. That bootstrap does at least one
+round whatever the gain. FGMRES has no such check. A propagator run can add rounds the same way:
 `Setup.bootstrap_maximum_number_of_rounds : n` with GCR as the solver, after the rounds of the
 setup: N of `bootstrap_number_of_rounds : N`, or those of the automatic rule, which then ends at
 n rounds at most. Where GCR stalls, the largest |r|²/|b|² falling by less than 10 over 10 steps,
