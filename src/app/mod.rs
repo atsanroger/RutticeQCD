@@ -137,7 +137,7 @@ impl CliError {
 pub(crate) const MAX_CORRECTIONS: usize = 5;
 
 /// The settings `m` as the setup left them, for the rounds the solves add: with the automatic
-/// rule (`min_gain`) the rounds it did, `ended` where its probe ended them (`SetupStage::Ended`)
+/// rule (`probe_tolerance_sqr`) the rounds it did, `ended` where its probe ended them (`SetupStage::Ended`)
 /// or all of them, and no probe in the rounds added (a round added after a stall is done, as in
 /// a run with that many rounds).
 pub(crate) fn rounds_done(
@@ -145,9 +145,9 @@ pub(crate) fn rounds_done(
     ended: Option<usize>,
 ) -> crate::solver::preconditioner::multigrid::MdwfMultigridSettings {
     let mut m = *m;
-    if m.bootstrap.min_gain.is_some() {
+    if m.bootstrap.probe_tolerance_sqr.is_some() {
         m.bootstrap.rounds = ended.unwrap_or(m.bootstrap.rounds);
-        m.bootstrap.min_gain = None;
+        m.bootstrap.probe_tolerance_sqr = None;
     }
     m
 }

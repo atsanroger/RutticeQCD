@@ -4,6 +4,7 @@
 //! coarse parts with their levels, the cycles made of them), and the CPU as one (`OnCpu`). The
 //! device is another (`backend::cuda_bridge::multigrid::OnDevice`).
 
+use super::mdwf_vectors::Probe;
 use super::{
     pv_eo_basis_stored, pv_eo_bootstrap_rounds, pv_eo_coarse_vectors, pv_eo_low_modes, random_even,
     Aggregation, BasisKind, BasisStorage, BootstrapParams, CoarseParts, CoarseSteps,
@@ -146,13 +147,8 @@ pub enum SetupStage<'s> {
     /// A round of the bootstrap, and the lowest Ritz value of Ã†Ã on the test vectors after it
     /// (on the CPU only with the automatic rule, which computes it).
     Round { round: usize, lowest: f64 },
-    /// The bootstrap ended before round `round`: its cycle lowers the lowest Ritz value `lowest`
-    /// only to `probed`.
-    Ended {
-        round: usize,
-        lowest: f64,
-        probed: f64,
-    },
+    /// The bootstrap ended before round `round`, on what its probe found.
+    Ended { round: usize, probe: Probe },
     /// The levels below the coarse lattice made, for the quark factor or the Pauli-Villars one:
     /// the applications of the coarse operator that took, and the seconds.
     Levels {

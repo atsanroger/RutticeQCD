@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The bootstrap of the domain-wall multigrid ends when its cycle solves the lowest Ritz vector to
+  `Setup.bootstrap_convergence_criterion_squared` (0.03), or when two rounds in a row gain less than 1.5.
+  The key `Setup.bootstrap_minimum_gain` is gone and refused. A small gain also came from a cycle still
+  too weak, and the setup ended too early. In HMC on 24³×48 at mass 0.001 the first solve then stalled.
+  Setups may do more or fewer rounds than before, so iteration counts change.
 - GPU: the key `su3_recon` (`auto`, `12`, `18`; in `Gauge`, or in `HMC` for HMC) says how the operators
   keep the links. `12` keeps two rows and rebuilds the third where a link is read, `18` keeps whole links.
   `auto`, the default, is `12` when every link is in SU(3) to 1e-10. This is what links from the host did

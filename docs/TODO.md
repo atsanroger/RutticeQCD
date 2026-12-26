@@ -1022,26 +1022,42 @@ parity of the coarse lattice (3⁴ blocks give 4⁴ and stagnate). Open: why 12�
   in the production runs (expected 0). A `fix/` or `feat/` branch.
 - **Tests.** The 12⁴ S exact cycle converges with it; production iteration counts unchanged.
 
-### 26. The bootstrap ended by a floor from the quark mass (2026-11-11, not started)
+### 26. When the bootstrap ends (rule by the residual of the probe since 2026-12-27)
 
-The bootstrap ends when the cycle of the next round gains less than `bootstrap_minimum_gain` on
-the lowest Ritz vector (`bootstrap_rounds`). The probe needs that cycle made: on 24⁴ at m 0.001
-about 13 s of the 141-146 s of the setup, after the three rounds that are needed. A floor known
-beforehand would end the rounds without it.
+The bootstrap ends when four steps on Ã x = y, with y the lowest Ritz vector, leave |y − Ã x|²/|y|² at 0.03
+or below (`Setup.bootstrap_convergence_criterion_squared`), or when two probes in a row gain less than 1.5.
+Before, it ended when the Ritz value fell by less than 4. A small fall also comes from a cycle that is still
+weak. On 24⁴ S 000602 the third probe gains 1.5 and leaves 0.77, and GCR(2) then does not converge in 200.
 
-- Measured (T1 of 2026-11-10, Lanczos on Ã†Ã, m 0.001 and 0.0012): on configurations with
-  topological charge the lowest singular value of Ã at m 0.001 is 2.1-2.4 × 10⁻⁴ on 12⁴ and 16⁴,
-  with d ln σ / d ln m = 0.94-0.99, so σ ≈ 0.23 m there; on 24⁴ it is 2.3-3.0 × 10⁻⁴ with
-  d ln σ / d ln m = 0.69-0.89 (an intercept of the size of the mass term). After the third round
-  the lowest Ritz value is 1.3-2.6 times (0.23 m)² on the three 24⁴ configurations.
-- To do: derive the factor (0.23 is measured for b 1.5, c 0.5, L_s 8, M5 1, α 1 in the
-  even-odd right form; for the overlap operator the eigenvalue on a zero mode is m itself, and
-  the site-diagonal factors of the even-odd form rescale it). Then end the rounds once the
-  lowest Ritz value is within a factor of the floor, without a probe.
-- A configuration without such modes (16⁴ v2, Q = 0: lowest σ 3.2 × 10⁻³) never reaches the
-  floor; there the probe stays.
-- The probe makes P of the same vectors as the setup after it; handing that P over would save a
-  few seconds more.
+HMC at m 0.001, seconds per trajectory, setup and updates included (one trajectory on 24³×48, mean of two
+on 24⁴; mixed CG 1984 and 802 s):
+
+| rule | 24³×48 | 24⁴ |
+|---|---|---|
+| gain below 4 (before) | 1490 | 503 |
+| gain below 2 | 1446 | 516 |
+| two gains below 4 in a row | 1375 | 551 |
+| residual 0.1 | 1446 | 498 |
+| residual 0.1, update when the extra solve time equals its cost | 1365 | 509 |
+| **residual 0.03** | **1356** | **512** |
+
+Propagators of 12 columns to 1e-18, setup S, v2, solve and setup: 24³×48 393 s against 842 s of mixed CGNE
+(2.1×), 24⁴ 132 against 257 s (1.9×).
+
+- **Open: rounds that do not help a propagator.** On 24³×48 v2 the rule does 6 rounds (setup 202 s), and the
+  solves take 46-47 iterations after 3, 4 and 6 rounds. Four rounds, where the old rule ended, would take
+  about 342 s for the 12 columns, and three about 320 s (estimated from one solve each). The probe sees
+  only the lowest Ritz vector, and there something else limits the solve.
+- With the residual at most 0.1 the solves took 12-32 iterations in nine runs with fixed rounds. Above 0.5
+  they took 44-154 or did not converge. This was the basis of the rule; the 6 rounds above do not fit it.
+- Rejected: leaving out the vectors that are already good (at most 2 of 48-60 improvements in a setup gain
+  less than 2); updates in HMC without a bootstrap round on 24⁴ (516 s with it): P made again of the old
+  vectors 645 s, only the coarse matrices made again 663 s, the last 8 solutions as test vectors 674 s, each
+  with two stalls. Sixteen solutions are nearly dependent.
+- Not tried: the update when the extra iterations since the last one cost as much as it does, counted in
+  iterations so that runs repeat; a scan of the interval of the smoother.
+- An idea of 2026-11-11, a floor of the lowest Ritz value from the quark mass (σ ≈ 0.23 m on 12⁴ and 16⁴
+  with topological charge), would save the probe. It does not hold without such modes (16⁴ v2).
 
 ### 27. Findings of the reviews of 2026-11-12
 
@@ -1173,11 +1189,8 @@ Next:
   the host peak 19.7 → 12.1 GB.
 - The face exchange of several processes without NCCL (`Transport::Host`) copies the faces
   through pageable host buffers every hop; they are reused, but not pinned.
-- The stop of the bootstrap on S 000802 with 1 filter round: a gain of 3.9 against the
-  threshold 4 left the solve at 86 iterations. With 2 filter rounds no stop of rerunA was that
-  bad, but the threshold has no margin for it.
 - The PV block inverses made and unused under the regularized solve (item 27).
-- `bootstrap_number_of_steps` (4) and the gain of the probe (4): scans once the profile is in.
+- `bootstrap_number_of_steps` (4): a scan once the profile is in.
 - The 16 vectors of a round through the cycle together: the coarse operators would be read once
   for all of them, but 16 FGMRES(4) at once need about 50 GB on 24³×48 (estimated: about 3 GB per
   vector in single precision), beyond the GPU; at most 2 at a time there.
@@ -1250,8 +1263,7 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   a weak round comes before a strong one (12⁴ S blocks 6⁴: 3.5, then 280), which r_min 2 covers
   for the first round only. Open: 12⁴ B with 6 smoother steps, configuration 1, stops after two
   rounds at θ 4.4e-4 and GCR(2) stalls (1000 iterations; configuration 2 goes on to 1.9e-6, 21).
-  A stop that also asks θ to be near the floor (an estimate of the lowest eigenvalue of Ã†Ã) would
-  separate the two; not tried.
+  Since 2026-12-27 the residual of the probe decides (item 26); this 12⁴ case was not run again.
 - **`examples/coarse_hermiticity` on the device**: done 2026-11-15 (`--device`, a1d84fe on
   exp/coarseherm-device): the setup on the device, P†DP and P†D_PV P in double precision on the
   host. Table pvsv rerun with it and the automatic bootstrap (`autoR/pvsvD/`). Check on 12⁴ v2,

@@ -53,13 +53,10 @@ mod device {
                     round + 1
                 )
             }
-            Stage::Ended {
-                round,
-                lowest,
-                probed,
-            } => println!(
-                "# bootstrap round {} not needed: its cycle lowers {lowest:.3e} to {probed:.3e}",
-                round + 1
+            Stage::Ended { round, probe } => println!(
+                "# bootstrap round {} not needed: |r|²/|b|² {:.1e} on the lowest Ritz vector",
+                round + 1,
+                probe.left
             ),
             _ => {}
         }
