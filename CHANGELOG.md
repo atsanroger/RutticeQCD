@@ -27,6 +27,11 @@
   it, since the Wilson and clover multigrid keeps P in single precision.
 - `bridge_cuda_hop_aggregate_faces*` no longer spills registers when compiled for sm_100 (up to
   616 bytes before). The results are the same bit for bit.
+- HMC with the domain-wall multigrid: GCR takes its first step in full, x = M b, where one cycle M gives
+  |A M b|² > 2 |b|², a source near the lowest modes. The energy solves to 1e-24 stalled there in three of
+  five trajectories on 24⁴ at mass 0.001. A test trajectory that stalled no longer does. A round of the two
+  solves that does not lower the residual is taken back and the test vectors are improved at once, where
+  up to ten rounds were done before.
 - HMC with the domain-wall multigrid: GCR ends where it stalls (|r|²/|b|² falls by less than 10 over 10
   steps) instead of at `maximum_number_of_iteration`, so a multigrid that fails reaches its bootstraps in
   seconds. The messages name the trajectory, the action and the solve.

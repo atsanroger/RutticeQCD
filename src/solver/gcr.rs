@@ -13,6 +13,11 @@ use crate::{LinearFn, Vector, C64};
 pub(crate) const STALL_WINDOW: usize = 10;
 pub(crate) const STALL_FACTOR: f64 = 10.0;
 
+/// |A M b|²/|b|² above which HMC takes the first step of GCR in full (`Gcr::full_first_step`). At
+/// 24⁴, m = 0.001 the solves that stalled had less than 10; 1.5, 2 and 4 gave the same iterations
+/// within 0.2% and no stall.
+pub(crate) const FULL_STEP_ABOVE: f64 = 2.0;
+
 /// Flexible GCR(k): every step applies the preconditioner once, z = M r, makes q = A z orthogonal
 /// to the q of the last `k` steps (and z alike), and minimizes the residual along q.
 pub struct Gcr<V> {
@@ -24,6 +29,8 @@ pub struct Gcr<V> {
     /// With `stalling(w, f)`: the solve stops as not converged once the largest |r|²/|b|² of
     /// the vectors has fallen by less than the factor f over the last w steps.
     stall: Option<(usize, f64)>,
+    /// With `full_first_step(f)`: x = M b after the first step where |A M b|² > f |b|².
+    full_above: Option<f64>,
     /// The last solve stopped for that.
     pub(crate) stalled: bool,
     /// |A M b|²/|b|² of the first vector in the first step of the last solve from x = 0. Far above
@@ -40,6 +47,7 @@ impl<V: Vector> Gcr<V> {
             pairs: Vec::new(),
             r: None,
             stall: None,
+            full_above: None,
             stalled: false,
             first_cycle: 0.0,
         }
@@ -49,6 +57,15 @@ impl<V: Vector> Gcr<V> {
     /// the last `window` steps (`stalled` then says so).
     pub(crate) fn stalling(mut self, window: usize, factor: f64) -> Self {
         self.stall = Some((window, factor));
+        self
+    }
+
+    /// Take the first step in full, x = M b, where |A M b|² > `above` |b|². The source is then near
+    /// the lowest modes. M solves those and adds an error in the higher modes, which the next steps
+    /// remove, while the step that minimizes |r| is about |b|²/|A M b|² of M b and leaves the source
+    /// as it was.
+    pub(crate) fn full_first_step(mut self, above: f64) -> Self {
+        self.full_above = Some(above);
         self
     }
 }
@@ -162,11 +179,24 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                 qv.scale(&scale);
                 zv.scale(&scale);
                 qv.dot(r, &mut dots);
+                let mut full = false;
+                if let (0, Some(above)) = (iterations, self.full_above) {
+                    for j in (0..nv).filter(|&j| active[j] && nq[j] > above * rr[j]) {
+                        // q is A z divided by its norm.
+                        dots[j] = C64::new(nq[j].sqrt(), 0.0);
+                        full = true;
+                    }
+                }
                 x.axpy(&dots, zv);
                 let minus: Vec<C64> = dots.iter().map(|d| -*d).collect();
                 r.axpy(&minus, qv);
-                next = (next + 1) % slots;
-                kept = (kept + 1).min(self.k);
+                if full {
+                    // r is not orthogonal to this q: the pair is not kept, and r may have grown.
+                    largest.clear();
+                } else {
+                    next = (next + 1) % slots;
+                    kept = (kept + 1).min(self.k);
+                }
                 iterations += 1;
                 in_cycle += 1;
             }
@@ -272,6 +302,68 @@ mod tests {
             x.norm_sqr(&mut difference);
             assert_eq!(difference, [0.0], "{name}: the report changed the solution");
         }
+    }
+
+    /// The identity, for a preconditioner that is the whole operator A M.
+    struct Identity;
+
+    impl LinearFn<Field<f64, Spinor>> for Identity {
+        fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+            out.copy_from(inp);
+        }
+    }
+
+    /// The model of a cycle: it solves the first number of a site (the low mode) and adds as much
+    /// to each of the others, of which it solves between 0.5 and 1.
+    struct SolvesLowAddsHigh;
+
+    impl LinearFn<Field<f64, Spinor>> for SolvesLowAddsHigh {
+        fn mult(&mut self, out: &mut Field<f64, Spinor>, inp: &Field<f64, Spinor>) {
+            let sites = out.as_mut_slice().chunks_mut(24);
+            for (o, i) in sites.zip(inp.as_slice().chunks(24)) {
+                o[0] = i[0];
+                for k in 1..24 {
+                    o[k] = i[0] + (0.5 + 0.5 * k as f64 / 23.0) * i[k];
+                }
+            }
+        }
+    }
+
+    /// On a source in the low mode |A M b|² = 24 |b|². Above the threshold the first step is x = M b
+    /// and the solve needs fewer steps; below it nothing changes.
+    #[test]
+    fn a_source_near_the_low_modes_takes_the_first_step_in_full() {
+        type F = Field<f64, Spinor>;
+        let lat = Lattice::single_node([4, 4, 4, 4]);
+        let mut b: F = random_spinor(&lat, 1, 13);
+        for (n, v) in b.as_mut_slice().iter_mut().enumerate() {
+            *v = if n % 24 == 0 { 1.0 } else { 0.0 };
+        }
+        let solve = |above: Option<f64>, steps: usize| {
+            let mut g = Gcr::new(Stop::simple(1e-16, steps), 2);
+            if let Some(above) = above {
+                g = g.full_first_step(above);
+            }
+            let mut x = b.zeros_like();
+            let done = g.solve(&mut Identity, Some(&mut SolvesLowAddsHigh), &mut x, &b);
+            (x, done)
+        };
+        let mut cycle = b.zeros_like();
+        SolvesLowAddsHigh.mult(&mut cycle, &b);
+        let (x, _) = solve(Some(2.0), 1);
+        for (x, m) in x.as_slice().iter().zip(cycle.as_slice()) {
+            assert!((x - m).abs() < 1e-14, "{x} {m}");
+        }
+        let (plain, full) = (solve(None, 100), solve(Some(2.0), 100));
+        let steps = |r: &Result<SolveInfo, SolveError>| r.as_ref().expect("converged").iterations;
+        assert!(
+            steps(&full.1) < steps(&plain.1),
+            "{full:?} {plain:?}",
+            full = full.1,
+            plain = plain.1
+        );
+        let unchanged = solve(Some(25.0), 100);
+        assert_eq!(unchanged.0.as_slice(), plain.0.as_slice());
     }
 
     /// Near the critical κ (0.26 on this random gauge field), GCR(2) without a preconditioner falls by less than 10 in 10 steps:
