@@ -89,6 +89,11 @@ Action_F_1:
         tikhonov_epsilon              : 1.0e-3
         maximum_number_of_iteration   : 2000
         convergence_criterion_squared : 1.0e-2
+    ## Levels below the coarse lattice, for its solves with D. At small quark masses on large
+    ## lattices keep them: without them the coarse solves took hundreds of steps (24^4, m = 0.001).
+    ## 24^4 in blocks of 4^4 has 6^4 coarse sites: Level2 with super_block_size 2, Level3 with 3.
+    MultiGrid_Level2:
+      super_block_size : 2
   MultiGrid_HMC:
     refresh_interval         : 0          # improve the test vectors when a trajectory starts
     rebuild_iteration_growth : 1.5        # and make the coarse operators again when GCR slows

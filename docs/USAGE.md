@@ -112,7 +112,8 @@ converge appear after the force at work, at every `verbose_level`.
 `Output.file` of an HMC file names a data file for plots and analysis. Its lines are the numbers
 of the trajectory, the plaquette, ΔH, exp(−ΔH), 1 or 0 for accepted, the seconds, the solves and
 the iterations. With `GradientFlow` t0/a², t, Q_clover and Q_imp follow (`nan` where the flow was
-not measured). Each line is on the disk when its trajectory is over. A run never removes lines: it
+not measured), and with `ResidualMass` m_res (likewise).
+Each line is on the disk when its trajectory is over. A run never removes lines: it
 adds a line of names that begins with `#` and then its own. After a restart from an earlier
 configuration the later line of a trajectory is the valid one.
 
@@ -492,7 +493,7 @@ The `Solver` section of a fermion action says how its forces and energies are so
 |---|---|
 | `solver_type` | `CG` (the default): CG on D†D. `BiCGStab`, `FGMRES`, `GCR`: D† y = φ and then D x = y; Wilson and clover fermions only. A `Rational` action without it uses multi-shift CG; with `CG` one solve per pole; with the others the poles through γ5 D: D†D + σ = γ5 (D + i√σ γ5) γ5 (D − i√σ γ5) |
 | `operator_type` | what the solver works on, as in the propagator files; only what the action solves is accepted: `Lexical` (on all sites), `Even_odd` (Wilson and clover, `operator_type : Even_odd` of the action), `Normal_left` (the even-odd domain-wall Ratio), `PV_right` (the domain-wall multigrid) |
-| `preconditioner_type` | `Chebyshev`, with `CG`, for any fermions (`Chebyshev: {number_of_steps: 8, interval_ratio: 30}`, a polynomial of D†D; the same defaults with the block or without it). `MG`, with `BiCGStab`, `FGMRES` or `GCR` for Wilson and clover fermions, with `GCR` or `FGMRES` for the domain-wall Ratio action over Pauli-Villars fields (Lexical or Even_odd; FGMRES restarts after `number_of_kept_directions` steps and needs as many vectors as GCR keeping as many directions) |
+| `preconditioner_type` | `Chebyshev`, with `CG`, for any fermions (`Chebyshev: {number_of_steps: 8, interval_ratio: 30}`, a polynomial of D†D; the same defaults with the block or without it). `MG`, with `BiCGStab`, `FGMRES` or `GCR` for Wilson and clover fermions, with `GCR` or `FGMRES` for the domain-wall Ratio action (Lexical or Even_odd, over Pauli-Villars fields or a `Fopr_denominator` of another mass; FGMRES restarts after `number_of_kept_directions` steps and needs as many vectors as GCR keeping as many directions) |
 | `precision` | `double` (the default) or `mixed`: CG in single precision on the same operator, corrected in double on the residual of D†D (K†K even-odd) until the tolerance; domain-wall fermions, the Standard (Lexical) and Ratio (Lexical or Even_odd) actions, CG without a preconditioner |
 | `convergence_criterion_squared_inner` | `mixed`: where each CG in single precision stops (1e-10) |
 | `number_of_initial_guess` | `Standard`: start the force solves from the last n solutions |
@@ -571,6 +572,27 @@ error with the autocorrelations, and τ_int with its error, in trajectories (in 
 thermalized from where t0 and Q no longer drift: leave out the trajectories before that and
 several τ_int more, by `skip_trajectories` (for `ruttice-flow`, `--skip N` files). A drift left
 in biases the mean and shows up as a long τ_int.
+
+### The residual mass along an HMC run
+
+A `ResidualMass` section measures the residual mass of the lightest domain-wall fermions of the
+actions, on the links they see. The trajectories stay the same bit for bit.
+
+```yaml
+ResidualMass:
+  measurement_interval          : 10        # after every 10 trajectories
+  number_of_noise_sources       : 1         # the default: one solve
+  minimum_time                  : 4         # the default: m_res(t) is averaged over t = 4 ... T - 4
+  convergence_criterion_squared : 1.0e-16   # the default
+  maximum_number_of_iteration   : 50000     # the default
+```
+
+m_res(t) = C_J5q(t) / C_PS(t) is that of the propagator runs. Those use a point source and twelve
+solves. Here the source is Z2 noise on the time slice 0, so one solve averages over all points of the
+slice. The two have the same mean and differ by noise on one configuration. The solve is that of a
+propagator run with CG on the even sites in mixed precision, whatever the solver of the actions.
+Each measurement is a line `Residual   : m_res ... | seconds` below its trajectory. If the solve
+fails, the line says so and the run goes on.
 
 ### The gauge configuration file
 

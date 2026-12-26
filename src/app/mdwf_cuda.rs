@@ -15,17 +15,15 @@
 
 use super::log::{item, StepLog};
 use super::mdwf::{
-    solve_sources, stall_rounds, write_results, Attempt, Built, SetupLog, SolveRecord, SolveTable,
-    SourceFields,
+    solve_sources, stall_rounds, Attempt, Built, RightHandSides, SetupLog, SolveRecord, SolveTable,
+    Solved, SourceFields,
 };
 use super::memory_line;
 use super::params::{Params, PrecisionType, PreconditionerType, SolverType};
-use super::Outcome;
 use crate::backend::cuda_bridge::mdwf_backend::OnDevice;
 use crate::backend::cuda_bridge::multigrid::top_of;
 use crate::backend::cuda_bridge::{
-    device_info, device_memory, CudaError, CudaMdwf, DeviceCorrection, DeviceParities, DeviceReal,
-    DeviceSpinor,
+    CudaError, CudaMdwf, DeviceCorrection, DeviceParities, DeviceReal, DeviceSpinor,
 };
 use crate::fermion::{EoForm, FermionOp, PvRatio, SingleEven};
 use crate::field::linear::Watched;
@@ -175,16 +173,15 @@ impl Operators<f64> {
     }
 }
 
-/// A propagator run on the device: the setup, then the solves of the sources.
-pub(super) fn run(
+/// `mdwf::solve` on the device: the setup, then the solves of the right-hand sides.
+pub(super) fn solve(
     params: &Params,
     file: &Path,
     lat: &Arc<Lattice>,
     u: &Field<f64, Gauge>,
-    seeds: (u64, u64),
-    start: Instant,
+    rhs: RightHandSides,
     out: &mut dyn Write,
-) -> Result<Outcome, Box<dyn Error>> {
+) -> Result<Option<Solved>, Box<dyn Error>> {
     let settings = multigrid_settings(params, lat)?;
     let ops = Operators::<f64>::new(params, lat, u, settings.is_some())?;
     let mut log = match &settings {
@@ -239,7 +236,7 @@ pub(super) fn run(
             &coarse_applications,
             out,
         )?;
-        return Ok(Outcome::default());
+        return Ok(None);
     }
 
     let mut solver = DeviceSolver::new(params, lat, &ops, preconditioner)?;
@@ -252,15 +249,13 @@ pub(super) fn run(
         ls: params.fopr.ls(),
     };
     let quark = solve_sources(
-        params,
-        lat,
-        seeds,
+        rhs,
         &mut fields,
         |b, label, out| solver.solve(b, label, out),
         out,
     )?;
-    let device = (device_memory().1, device_info().map(|d| d.memory));
-    write_results(params, lat, &solver.table, quark, start, Some(device), out)
+    let table = solver.table;
+    Ok(Some(Solved { table, quark }))
 }
 
 // ---------------------------------------------------------------------------------------------

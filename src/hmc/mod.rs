@@ -1208,6 +1208,88 @@ mod tests {
         assert!((h_cg - h_double).abs() < 1e-9 * h_cg.abs(), "{h_double}");
     }
 
+    /// The multigrid serves a Ratio action whose denominator has another mass (Hasenbusch), on all
+    /// sites and even-odd: the energy and the force are those of CG.
+    #[test]
+    fn domain_wall_multigrid_of_a_ratio_of_two_masses_gives_those_of_cg() {
+        use crate::fermion::{Mdwf, MdwfParams};
+        use crate::solver::preconditioner::multigrid::{MdwfMultigridSettings, PvEoParams};
+        use crate::solver::Stop;
+        let lat = Lattice::single_node([4, 4, 4, 8]);
+        let u = random_gauge(&lat, 47);
+        let light = MdwfParams {
+            ls: 4,
+            m5: 1.6,
+            mass: 0.02,
+            b: 1.5,
+            c: 0.5,
+            boundary: [
+                Boundary::Periodic,
+                Boundary::Periodic,
+                Boundary::Periodic,
+                Boundary::Antiperiodic,
+            ],
+        };
+        let heavy = MdwfParams { mass: 0.2, ..light };
+        let stop = Stop {
+            tolerance_sqr: 1e-24,
+            max_iterations: 4000,
+            max_restarts: 10,
+        };
+        let mdwf = |p| Mdwf::<f64>::new(&lat, p);
+        let setup = || {
+            Preconditioner::DomainWallMultigrid(Box::new(DwfMultigridSetup::new(
+                MdwfMultigridSettings::new([2, 2, 2, 2], 8, PvEoParams::default()),
+                Stop::simple(1e-10, 200),
+            )))
+        };
+        let cache = SmearingCache::new();
+        let links = Links::new(&u, &cache);
+        type Action = Box<dyn MdAction<Field<f64, Gauge>>>;
+        let whole = |multigrid: bool| -> Action {
+            let a = TwoFlavorRatio::new(mdwf(light), mdwf(heavy), None, stop, stop);
+            Box::new(match multigrid {
+                true => a
+                    .with_solver(NormalSolver::Gcr(8))
+                    .with_preconditioner(setup())
+                    .with_multigrid_pauli_villars(Some(mdwf(light.pauli_villars()))),
+                false => a,
+            })
+        };
+        let even_odd = |multigrid: bool| -> Action {
+            let a = TwoFlavorRatioEo::new(mdwf(light), mdwf(heavy), None, stop, stop);
+            Box::new(match multigrid {
+                true => a
+                    .with_solver(NormalSolver::Gcr(8))
+                    .with_preconditioner(setup())
+                    .with_multigrid_pauli_villars(Some(mdwf(light.pauli_villars()))),
+                false => a,
+            })
+        };
+        let results = |mut a: Action| {
+            a.langevin(&links, &mut Mseries::new(17));
+            let result = (a.hamiltonian(&links), a.force(&links));
+            let failed = a.domain_wall_multigrid().map_or(0, |m| m.finished_by_cg);
+            assert_eq!(failed, 0, "the multigrid solved it without CG");
+            result
+        };
+        for (name, cg, mg) in [
+            ("all sites", whole(false), whole(true)),
+            ("even-odd", even_odd(false), even_odd(true)),
+        ] {
+            let ((h_cg, f_cg), (h_mg, f_mg)) = (results(cg), results(mg));
+            let size = f_cg.as_slice().iter().fold(0.0f64, |m, x| m.max(x.abs()));
+            let worst = f_cg
+                .as_slice()
+                .iter()
+                .zip(f_mg.as_slice())
+                .fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
+            eprintln!("{name}: H {h_cg} and {h_mg}, forces differ by {worst:e} of {size:e}");
+            assert!((h_cg - h_mg).abs() < 1e-9 * h_cg.abs(), "{name}");
+            assert!(worst < 1e-8 * size, "{name}");
+        }
+    }
+
     /// The multigrid as a cache (P and the coarse parts kept from solve to solve, rebuilt when
     /// the iterations grow) gives the energy and the force of CG on links that moved.
     #[test]

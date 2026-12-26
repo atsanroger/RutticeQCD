@@ -100,11 +100,16 @@ pub fn meson_correlator_with_momentum<T: Storage>(
 /// The pseudoscalar (pion) correlator: the sum of |S|^2 over each time slice. Equal to
 /// `meson_correlator` with γ5 at source and sink, without the spin algebra.
 pub fn pion_correlator<T: Storage>(prop: &Field<T, Spinor>) -> Vec<f64> {
-    let s = Propagator::new(prop);
-    let lat = s.lattice();
-    let mut sums = reduce_sites_dyn(s.num_sites(), lat.global[3], |site, acc| {
+    Propagator::new(prop);
+    time_slice_norms(prop)
+}
+
+/// The sum of |ψ|² over each time slice, over all vectors of `psi`.
+pub(crate) fn time_slice_norms<T: Storage>(psi: &Field<T, Spinor>) -> Vec<f64> {
+    let lat = psi.lattice();
+    let mut sums = reduce_sites_dyn(psi.num_sites(), lat.global[3], |site, acc| {
         let t = lat.global_coords(site)[3];
-        for x in s.site(site) {
+        for x in psi.site(0, site) {
             let x = x.load().to_f64();
             acc[t] += x * x;
         }

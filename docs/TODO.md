@@ -1523,8 +1523,9 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
 
 - With the multigrid, BiCGStab on the exact adjoint for the Pauli-Villars coarse factor is far
   worse than MINRES on `H_c`, also for `c = 0` (373 against 14 outer iterations, stout 12⁴).
-- The Bridge++ `alt_eo` reference for the domain-wall even-odd Pauli-Villars ratio differs from
-  Ruttice by 1e-5; external checks agree with Ruttice.
+- The Bridge++ `alt_eo` references for the domain-wall even-odd Pauli-Villars ratio differ from
+  Ruttice by 7e-6 and 1e-5, because Bridge++ reorders the noise of the pseudofermion. The
+  distribution is the same (`tests/hmc.rs`).
 
 ## HMC multigrid after the rebuild fix (2026-11-07)
 

@@ -48,8 +48,8 @@
 use super::config::{GaugeFormat, OutputConfig};
 use super::hmc::{
     ActionConfig, FlowMonitor, HmcBlock, HmcChebyshev, HmcConfig, HmcFermion, HmcMultigrid,
-    HmcOutput, HmcPreconditioner, HmcSolver, HmcSolverKind, IntegratorConfig, SchemeConfig,
-    StartConfig,
+    HmcOutput, HmcPreconditioner, HmcSolver, HmcSolverKind, IntegratorConfig, ResidualMassMonitor,
+    SchemeConfig, StartConfig,
 };
 use super::params::{
     Backend, DaggerSolve, FermionType, FoprBlock, GaugeSmearingBlock, GaugeType, IfFailure,
@@ -134,6 +134,75 @@ pub(crate) struct HmcParams {
     /// The Wilson flow measured every `measurement_interval` trajectories.
     #[serde(rename = "GradientFlow")]
     pub(crate) gradient_flow: Option<FlowBlock>,
+    /// The residual mass measured every `measurement_interval` trajectories.
+    #[serde(rename = "ResidualMass")]
+    pub(crate) residual_mass: Option<ResidualMassBlock>,
+}
+
+/// The residual mass of the lightest domain-wall fermions along the run.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResidualMassBlock {
+    pub(crate) measurement_interval: usize,
+    /// One solve each.
+    #[serde(default = "one_source")]
+    pub(crate) number_of_noise_sources: usize,
+    /// m_res(t) is averaged from this time to the extent in time less it.
+    #[serde(default = "residual_mass_time")]
+    pub(crate) minimum_time: usize,
+    #[serde(default = "residual_mass_tolerance")]
+    pub(crate) convergence_criterion_squared: f64,
+    #[serde(default = "residual_mass_iterations")]
+    pub(crate) maximum_number_of_iteration: usize,
+}
+
+fn one_source() -> usize {
+    1
+}
+
+fn residual_mass_time() -> usize {
+    4
+}
+
+fn residual_mass_tolerance() -> f64 {
+    1e-16
+}
+
+fn residual_mass_iterations() -> usize {
+    50000
+}
+
+impl ResidualMassBlock {
+    /// The monitor for a run on `nt` time slices.
+    fn to_config(self, nt: usize) -> Result<ResidualMassMonitor, CliError> {
+        if self.measurement_interval == 0
+            || self.number_of_noise_sources == 0
+            || self.maximum_number_of_iteration == 0
+        {
+            return invalid(
+                "ResidualMass: measurement_interval, number_of_noise_sources and maximum_number_of_iteration must be positive"
+                    .into(),
+            );
+        }
+        if self.minimum_time == 0 || 2 * self.minimum_time > nt {
+            return invalid(format!(
+                "ResidualMass.minimum_time {}: between 1 and {}, half the extent in time",
+                self.minimum_time,
+                nt / 2
+            ));
+        }
+        positive(
+            self.convergence_criterion_squared,
+            "ResidualMass.convergence_criterion_squared",
+        )?;
+        Ok(ResidualMassMonitor {
+            interval: self.measurement_interval,
+            sources: self.number_of_noise_sources,
+            minimum_time: self.minimum_time,
+            tolerance_squared: self.convergence_criterion_squared,
+            max_iterations: self.maximum_number_of_iteration,
+        })
+    }
 }
 
 /// The Wilson flow along the run: t0 and the topological charge after every
@@ -791,6 +860,10 @@ impl HmcParams {
             data_file: self.output.file.clone(),
             input: None,
             flow: self.gradient_flow.map(FlowBlock::to_config).transpose()?,
+            residual_mass: self
+                .residual_mass
+                .map(|r| r.to_config(self.main.lattice_size[3]))
+                .transpose()?,
             device,
         })
     }

@@ -104,6 +104,23 @@ pub(super) fn write_head(
             format_args!("after every {} trajectories", m.interval),
         )?;
     }
+    if let (Some(m), Some(((f, _), _))) = (&config.residual_mass, config.lightest_domain_wall()) {
+        let sources = match m.sources {
+            1 => "1 noise source".to_string(),
+            n => format!("{n} noise sources"),
+        };
+        item(
+            out,
+            "m_res",
+            format_args!(
+                "after every {} trajectories, m = {}, {sources}, mean over t = {} to {}",
+                m.interval,
+                f.mass,
+                m.minimum_time,
+                config.lattice[3] - m.minimum_time
+            ),
+        )?;
+    }
     if let (Some(every), Some(file)) = (config.output.save_every, &config.output.file) {
         item(
             out,
@@ -471,7 +488,8 @@ impl Averages {
 pub(super) struct DataFile(std::fs::File);
 
 impl DataFile {
-    pub(super) fn open(path: &Path, flow: bool) -> Result<Self> {
+    /// `flow`, `residual_mass`: whether the run measures them.
+    pub(super) fn open(path: &Path, (flow, residual_mass): (bool, bool)) -> Result<Self> {
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -481,27 +499,30 @@ impl DataFile {
         } else {
             ""
         };
-        writeln!(file, "# {COLUMNS}{flow}")?;
+        let residual_mass = if residual_mass { "  m_res" } else { "" };
+        writeln!(file, "# {COLUMNS}{flow}{residual_mass}")?;
         Ok(Self(file))
     }
 
-    /// `flow`: the columns of the flow (t0/a², t, Q_clover, Q_imp) where the run measures it.
+    /// `flow`: the columns of the flow (t0/a², t, Q_clover, Q_imp) where the run measures it, and
+    /// `residual_mass` the one after them.
     pub(super) fn row(
         &mut self,
         n: u32,
         t: &HmcTrajectory,
         seconds: f64,
         costs: &[(&str, SolveCost)],
-        flow: Option<[f64; 4]>,
+        (flow, residual_mass): (Option<[f64; 4]>, Option<f64>),
     ) -> Result<()> {
         let solves: usize = costs.iter().map(|c| c.1.solves).sum();
         let iterations: usize = costs.iter().map(|c| c.1.iterations).sum();
         let flow: String = flow.map_or(String::new(), |f| {
             f.iter().map(|x| format!("  {x:.6}")).collect()
         });
+        let residual_mass = residual_mass.map_or(String::new(), |m| format!("  {m:.6e}"));
         // One write for the row: a run that is stopped leaves whole rows.
         let row = format!(
-            "{n:8}  {:.15}  {}  {:.6}  {}  {seconds:.1}  {solves}  {iterations}{flow}\n",
+            "{n:8}  {:.15}  {}  {:.6}  {}  {seconds:.1}  {solves}  {iterations}{flow}{residual_mass}\n",
             t.plaquette,
             signed(t.delta_h, 6),
             (-t.delta_h).exp(),

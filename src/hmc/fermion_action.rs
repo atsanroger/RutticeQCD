@@ -724,6 +724,8 @@ pub struct TwoFlavorRatio<O: ForceOp> {
     clover: Option<(f64, f64)>,
     /// Mixed precision: the operator in single precision (`with_single`).
     single: Option<Single<O>>,
+    /// The Pauli-Villars operator the multigrid is built on, where the denominator has another mass.
+    multigrid_pv: Option<O>,
     meter: super::solve::CostMeter,
 }
 
@@ -742,8 +744,16 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
             phi: None,
             clover: None,
             single: None,
+            multigrid_pv: None,
             meter: Default::default(),
         }
+    }
+
+    /// The multigrid of `op` is built on the Pauli-Villars operator `pv` (mass 1) where the
+    /// denominator of the action has another mass (Hasenbusch).
+    pub(crate) fn with_multigrid_pauli_villars(mut self, pv: Option<O>) -> Self {
+        self.multigrid_pv = pv;
+        self
     }
 
     /// Mixed precision in the solves with the operator: CG in single precision with `single`
@@ -784,6 +794,9 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
         let v = levels.last().unwrap_or(links.thin);
         self.op.set_links(v).expect("the links suit the operator");
         self.pv.set_links(v).expect("the links suit the operator");
+        if let Some(pv) = self.multigrid_pv.as_mut() {
+            pv.set_links(v).expect("the links suit the operator");
+        }
         if let Some(a) = self.conditioned.as_mut() {
             a.set_links(v).expect("the links suit the operator");
         }
@@ -826,7 +839,7 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
         let start = std::time::Instant::now();
         let (x, iterations) = Self::solve(
             self.solver,
-            (op, Some(&self.pv)),
+            (op, Some(self.multigrid_pv.as_ref().unwrap_or(&self.pv))),
             pre,
             single,
             kind,
