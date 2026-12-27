@@ -1,8 +1,9 @@
 //! With the feature `cuda-bridge`: builds the CUDA library of `cuda_bridge/` with cmake and
 //! links it and the CUDA runtime. Without it: nothing.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -145,8 +146,10 @@ fn describe_build() {
     set("RUTTICE_FEATURES", &features.join(", "));
 }
 
-/// The commit of the source, watched so that a new commit is seen; none outside a git checkout.
-/// Changes not committed are not seen here, so the log does not speak of them.
+/// What the program is compiled from, so that a log can be traced to its source: a commit and,
+/// where the source has changes not committed, a hash of them (`git diff HEAD -- <BUILT_FROM> | git
+/// hash-object --stdin`). Watched, so that a new commit or change is seen; none outside a git
+/// checkout.
 fn commit() -> Option<String> {
     let git = |args: &[&str]| first_line(Command::new("git").args(args));
     // The checkout must be of this package, not of a directory around an unpacked copy.
@@ -163,7 +166,45 @@ fn commit() -> Option<String> {
             println!("cargo:rerun-if-changed={path}");
         }
     }
-    git(&["rev-parse", "--short", "HEAD"])
+    for path in BUILT_FROM.iter().filter(|path| Path::new(path).exists()) {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    let head = git(&["rev-parse", "--short", "HEAD"])?;
+    let in_source = |args: &[&str]| {
+        let mut command = Command::new("git");
+        command.args(args).arg("--").args(BUILT_FROM);
+        command
+    };
+    if first_line(&mut in_source(&["status", "--porcelain"])).is_none() {
+        return Some(head);
+    }
+    let diff = in_source(&["diff", "HEAD"]).output().ok()?.stdout;
+    let hash = hash_of(&diff)?;
+    Some(format!("{head} with changes {}", hash.get(..7)?))
+}
+
+/// The files a program is compiled from.
+const BUILT_FROM: [&str; 6] = [
+    "src",
+    "apps",
+    "cuda_bridge",
+    "build.rs",
+    "Cargo.toml",
+    "Cargo.lock",
+];
+
+/// The hash git gives to a file with these contents.
+fn hash_of(contents: &[u8]) -> Option<String> {
+    let mut git = Command::new("git")
+        .args(["hash-object", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    git.stdin.take()?.write_all(contents).ok()?;
+    let out = git.wait_with_output().ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    Some(text.trim().to_string())
 }
 
 /// The first line a command prints, if it succeeds.

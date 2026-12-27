@@ -124,6 +124,8 @@ pub(crate) fn refine_normal<V: Vector>(
         if sweep == stop.max_restarts {
             break;
         }
+        // The correction is a whole solve: the fields of `a` would wait beside its own.
+        a.idle();
         info.iterations += correct(a, x, &mut e, &r, &mut t, &info.residual_sqr)?;
         x.axpy(&vec![C64::new(1.0, 0.0); n], &e);
     }
@@ -319,8 +321,8 @@ where
         self.inner.mult(&mut self.out, &self.inp);
         out.convert_from(&self.out);
         if self.release {
-            self.inp = self.inp.zeros_with(0);
-            self.out = self.out.zeros_with(0);
+            self.inp.release();
+            self.out.release();
         }
     }
 }

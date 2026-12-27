@@ -4,6 +4,7 @@
 \usepackage{lmodern}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
+\usepackage{array}
 \usepackage{geometry}
 \usepackage{xr-hyper}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
@@ -329,8 +330,9 @@ $\delta(M^{-1})=-M^{-1}(\delta M)M^{-1}$:
 &=2\,\Re\,\chi\dg\,\delta \mathcal K_{\rm PV}\,v_2-2\,\Re\,(\mathcal Kv_2)\dg\,\delta \mathcal K\,v_2 .
 \label{eq:force}
 \end{align}
-The fourth line uses that $(\mathcal K\dg\mathcal K)^{-1}$ is Hermitian, so
-$v_1\dg(\mathcal K\dg\mathcal K)^{-1}=v_2\dg$, and that $a\dg b+b\dg a=2\Re\,a\dg b$. So one force
+The third line uses that $(\mathcal K\dg\mathcal K)^{-1}$ is Hermitian, so
+$v_1\dg(\mathcal K\dg\mathcal K)^{-1}=v_2\dg$. The fourth line uses the same in its last term, and
+$a\dg b+b\dg a=2\Re\,a\dg b$ in the first two. So one force
 evaluation needs exactly one solve, $v_2=(\mathcal K\dg \mathcal K)^{-1}v_1$; the rest are
 multiplications. $\delta \mathcal K$ comes from the hops in $S$ alone, since $\Ce$ does not depend on the links.
 For a variation of one link, only the hops through that link contribute, and the two terms above
@@ -436,8 +438,8 @@ z^{(k+1)}&=z^{(k)}+e^{(k)},\qquad e^{(k)}\approx\mathcal K^{-1}\mathcal K^{-\dag
 where $e^{(k)}$ is the result of the two inexact solves. One repetition is called a \emph{sweep}. The
 code allows ten (\code{maximum\_number\_of\_restart}).
 
-\paragraph{What a sweep leaves.} Let the first solve leave the residual $\delta_1$ and the second
-$\delta_2$. With $t$ the solution of the first,
+\paragraph{What a sweep leaves.} Let $\delta_1$ and $\delta_2$ be the residuals that the two solves leave
+in the systems of $S\dg$ and $S$ on the even sites. With $t$ the solution of the first,
 \begin{align}
 S\dg t&=r-\delta_1,\nonumber\\
 Se&=\Ce\Ce\dg t-\delta_2 .
@@ -449,34 +451,111 @@ r-\mathcal K\dg\mathcal Ke&=r-S\dg(\Ce\Ce\dg)^{-1}\big(\Ce\Ce\dg t-\delta_2\big)
 &=\delta_1+S\dg(\Ce\Ce\dg)^{-1}\delta_2 .
 \label{eq:sweep}
 \end{align}
-The size of $\delta_2$ is relative to the right-hand side of the second solve, $\Ce\Ce\dg S^{-\dagger}r$.
-That vector is much larger than $r$ when $r$ has a part where $S$ is small (Sec.~\ref{sec:stall}). A
-sweep can therefore gain less than the tolerance of its two solves.
 
-\paragraph{Where the two solves stop.} Suppose $|r^{(k)}|^2$ still has to fall by the factor $f<1$ to
-reach the tolerance. The two solves of the sweep stop at
+\paragraph{The residual that GCR sees.}\label{sec:innerres} GCR does not solve with $S$ itself. It solves the
+preconditioned system, which we write
 \begin{equation}
-\frac{|r|^2}{|b|^2}\le\min\!\big(10^{-2},\,\max(10^{-20},\,10^{-2}f)\big),
+\tilde A\,y=\tilde b,\qquad \tilde r=\tilde b-\tilde Ay ,
 \end{equation}
-a hundred times below what is needed. The factor $10^{-2}$ leaves room for the enlarged $\delta_2$ of
+all on the even sites, and it stops on $|\tilde r|^2/|\tilde b|^2$. We need $\tilde r$ in terms of the residual
+$\delta=g-Sx_e$ of the system $Sx_e=g$. Here $g$ is any source on the even sites.
+\begin{itemize}
+\item \emph{Right form}. With $X_R=\Spv\Cpve^{-1}$ the system has $\tilde A=\AR=X_R\dg S\Ce^{-1}$,
+$\tilde b=X_R\dg g$ and $x_e=\Ce^{-1}y$, so
+\begin{align}
+\tilde r&=X_R\dg g-X_R\dg S\Ce^{-1}y\nonumber\\
+&=X_R\dg\,(g-Sx_e)=X_R\dg\,\delta .
+\label{eq:rtright}
+\end{align}
+\item \emph{Left form with $\alpha$}. With $X_L=\Cpve^{-1}\Spv$ the system has
+$\tilde A=\AL^{(\alpha)}=X_L\dg\mathcal K^{(\alpha)}$, $\tilde b=X_L\dg Q_e^{-1}\Ce^{-1}g$ and $x_e=Q_ey$. By
+Eq.~(\ref{W-eq:Ksim}) of the MG walkthrough $\mathcal K^{(\alpha)}=Q_e^{-1}\mathcal KQ_e=Q_e^{-1}\Ce^{-1}SQ_e$, so
+\begin{align}
+\tilde r&=X_L\dg Q_e^{-1}\Ce^{-1}g-X_L\dg Q_e^{-1}\Ce^{-1}SQ_ey\nonumber\\
+&=X_L\dg Q_e^{-1}\Ce^{-1}\,(g-Sx_e)=X_L\dg Q_e^{-1}\Ce^{-1}\,\delta .
+\label{eq:rtleft}
+\end{align}
+For $\alpha=1$, $Q_e=1$.
+\end{itemize}
+The second solve has $g=\Ce\Ce\dg t$ and $x_e=e$, so its $\delta$ is $\delta_2$. The first solve depends on the
+route (Sec.~\ref{sec:dagger}).
+\begin{itemize}
+\item \emph{Through $D$}. The code solves $Sx_e=B_5^{-1}\Gfive r$ and sets $t=\Gfive B_5x_e$, with $B_5$
+restricted to the even sites. The relation $D\dg=\Gfive B_5DB_5^{-1}\Gfive$ holds for the Schur complement
+too, because $\Gfive$ and $B_5$ act within a site, so $S\dg=\Gfive B_5SB_5^{-1}\Gfive$. With
+$\delta=B_5^{-1}\Gfive r-Sx_e$,
+\begin{align}
+\delta_1&=r-S\dg t\nonumber\\
+&=r-\Gfive B_5S\,B_5^{-1}\Gfive\,\Gfive B_5x_e\nonumber\\
+&=\Gfive B_5\,\big(B_5^{-1}\Gfive r-Sx_e\big)=\Gfive B_5\,\delta .
+\end{align}
+GCR sees $\tilde r$ of this $\delta$, by Eq.~\eqref{eq:rtright} or \eqref{eq:rtleft}.
+\item \emph{By $\Gfive\mathcal M\Gfive$}. GCR works on $\mathcal K\dg z=r$ and the code sets
+$t=(\Ce\dg)^{-1}z$. Since $\mathcal K\dg=S\dg(\Ce\dg)^{-1}$,
+\begin{equation}
+\tilde r=r-\mathcal K\dg z=r-S\dg t=\delta_1 .
+\end{equation}
+This is the only case in which GCR stops on $\delta_1$ itself.
+\end{itemize}
+The stop bounds $\tilde r_2$, the $\tilde r$ of the second solve, relative to its $\tilde b$, which is
+made from $g=\Ce\Ce\dg S^{-\dagger}r$. That vector is much larger than $r$ when $r$ has a part where $S$ is small
+(Sec.~\ref{sec:stall}). A sweep can therefore gain less than the tolerance of its two solves.
+
+\paragraph{Where the two solves stop.} Let $\epsilon_{\rm out}$ be the tolerance of the normal equation. The
+sweep has to lower $|r^{(k)}|^2$ by the factor $f=\epsilon_{\rm out}|b|^2/|r^{(k)}|^2<1$. Its two GCR solves stop at
+\begin{equation}
+\frac{|\tilde r|^2}{|\tilde b|^2}\le\epsilon_{\rm in}=\min\!\big(10^{-2},\,\max(10^{-20},\,10^{-2}f)\big),
+\label{eq:innertol}
+\end{equation}
+a hundred times below what is needed. The factor $10^{-2}$ leaves room for the matrices between $\tilde r$ and
+$\delta$ and for the enlarged $\delta_2$ of
 Eq.~\eqref{eq:sweep}, so that one sweep can suffice. The bound $10^{-20}$ is near what double precision can
 reach. A solve to $10^{-24}$ therefore needs a further sweep, whose two solves are shorter because $f$ is then
-larger. A fixed tolerance can be set instead
-(\code{MultiGrid\_HMC.convergence\_criterion\_squared\_inner}). A loose one makes more sweeps, and
+larger. The key \code{convergence\_criterion\_squared\_inner} of \code{MultiGrid\_HMC} sets a fixed
+$\epsilon_{\rm in}$ instead. A loose one makes more sweeps, and
 from the second sweep on the solve with $D$ has the right-hand side on which GCR stalls most easily (Sec.~\ref{sec:stall}).
 
 \paragraph{Neff's $\alpha$.} The solve with $D$ uses $D^{-1}=QD^{(\alpha)-1}$ in the left form
 $\AL^{(\alpha)}$. The solve with $D\dg$ made through $D$ (Sec.~\ref{sec:dagger}) is a solve with $D$, so it
 uses the same form. The solve with $D\dg$ by $\Gfive\mathcal M\Gfive$ is unchanged by $\alpha$, since
-$D^{(\alpha)\dagger}=QD\dg$ only rescales its right-hand side.
+$D^{(\alpha)\dagger}=QD\dg$ only rescales its right-hand side. It takes $\mathcal M$ of $\AR$, without
+$\alpha$. With this route and $\alpha\ne1$ a sweep thus uses two cycles (Sec.~\ref{sec:keeps}).
 
-\paragraph{When a solve fails.}\label{sec:retry} GCR ends early where it stalls. The test compares the largest
-$|r|^2/|b|^2$ with its value ten steps before, and a fall by less than a factor $10$ counts as a stall.
-The correction of a stalled solve is still tried, because the residual of the normal equation decides. If a
-sweep does not lower $|r^{(k)}|^2$, its correction is taken off $z$ again and the sweeps end. The solve
-is then repeated from the current $z$ after a bootstrap of the test vectors for the current links. This is
-done at most twice. After that the key \code{MultiGrid\_HMC.if\_failure} decides. With \code{CG}, the
-default, CG finishes the solve from the current $z$ with a warning. With \code{Stop} the run ends.
+\paragraph{When a GCR solve ends.}\label{sec:gcrend} Every GCR solve starts from $y=0$. Before each step it makes these
+tests in this order.
+\begin{enumerate}
+\item If $|\tilde r|^2$ is not finite, the solve ends as a \emph{breakdown}. It also does where
+$|\tilde A\mathcal M\tilde r|^2$, after the orthogonalization, is zero or not finite.
+\item If $|\tilde r|^2/|\tilde b|^2\le\epsilon_{\rm in}$, the steps end.
+\item If $|\tilde r|^2/|\tilde b|^2$ has fallen by less than a factor $10$ over the last ten steps, the solve has
+\emph{stalled} and the steps end. For several right-hand sides the test takes the largest of their ratios. HMC has
+one.
+\end{enumerate}
+The first stall test is made after ten steps. A full first step (Sec.~\ref{sec:fullstep}) starts the count
+anew, and the first test is then made after eleven steps. The steps also end after 1000, the default of
+\code{maximum\_number\_of\_iteration}. GCR does not restart in HMC. After the last step it computes
+$\tilde b-\tilde Ay$ once more from $y$, and the solve has \emph{converged} only if this residual meets
+$\epsilon_{\rm in}$. In all other cases it counts as not converged, also where only the residual updated from step to step
+had met $\epsilon_{\rm in}$.
+
+\paragraph{When a solve fails.}\label{sec:retry} The correction of a GCR solve that did not converge is still
+tried, because the residual of the normal equation decides. Before a further sweep the code compares
+$|r^{(k)}|^2$ with its value before the last sweep. If that sweep did not lower it, its correction is taken off $z$ again and the sweeps
+end. The sweeps also end after the tenth, whose correction stays in $z$ whatever it did, because no other
+sweep would start.
+
+The normal equation is then solved again from the current $z$, after a bootstrap of the test vectors for the current
+links. This is done at most twice. Each retry may do ten sweeps, and the comparison starts anew in it, so its first sweep has
+nothing to be compared with. After that the key \code{MultiGrid\_HMC.if\_failure} decides. With \code{CG}, the
+default, CG finishes the solve with a warning. With \code{Stop} the run ends.
+
+A breakdown is not retried. It goes to \code{if\_failure} at once, and CG then starts from $z$ if that is finite
+and from $0$ if not.
+
+\paragraph{The CG that finishes a solve.} It is plain CG on $\mathcal K\dg\mathcal Kz=b$ in double precision,
+without a preconditioner and without $\alpha$. It has the tolerance $\epsilon_{\rm out}$ of the normal equation and may
+take $50000$ iterations, or \code{maximum\_number\_of\_iteration} if that is larger. If it does not converge either, the
+run ends with an error.
 
 \section{What the multigrid keeps along a trajectory}\label{sec:keeps}
 The links change a little at every step of the integrator, and the setup is expensive, so the
@@ -490,6 +569,11 @@ serve well.
 \item The cycle $\mathcal M$ is put together for each solve from the coarse parts and the operators of the
 current links, and dropped after it.
 \end{itemize}
+For $\alpha=1$ there is one cycle, that of $\AR$. For $\alpha\ne1$ the code makes two from the same $\Pro$ and
+coarse operators, one for $\AR$ and one for $\AL^{(\alpha)}$. Their smoothers act on different operators, so each
+has its own top of the interval among the coarse parts. The solve with $D$ uses the cycle of
+$\AL^{(\alpha)}$, and so does the one with $D\dg$ through $D$. The solve with $D\dg$ by
+$\Gfive\mathcal M\Gfive$ uses the one of $\AR$. The bootstrap always works with $\AR$ and a cycle of its own.
 
 \paragraph{Three things a solve can do first.}
 \begin{itemize}
@@ -502,8 +586,8 @@ made from the result.
 \end{itemize}
 
 \paragraph{When each is done.} Let $\bar n$ be the number of GCR iterations of a solve with $\mathcal
-K\dg\mathcal K$, divided by the number of its solves on the even sites. The first solve after the coarse
-parts were made sets the reference $\bar n_0$. With the defaults of the parameter file,
+K\dg\mathcal K$, divided by the number of its solves on the even sites. The solve for which the coarse
+parts were made sets the reference $\bar n_0$, provided that all its GCR solves converged. With the defaults of the parameter file,
 \begin{center}
 \begin{tabular}{@{}p{0.50\linewidth}p{0.40\linewidth}@{}}
 \toprule
@@ -511,17 +595,19 @@ situation & what the solve does first\\
 \midrule
 first solve of the run & full setup, at least 2 rounds\\
 first force solve after new pseudofermions & update, 0 rounds or more\\
-the solve before had $\bar n>1.5\,\bar n_0$ & update, 0 rounds or more\\
-the solve before reused the coarse parts, and one of its GCR solves did not converge & update, at least 1 round\\
+the solve before reused the coarse parts and had $\bar n>1.5\,\bar n_0$ & update, 0 rounds or more\\
+in the solve before one of the GCR solves did not converge & update, at least 1 round\\
 the sweeps of this solve failed (Sec.~\ref{sec:twosolves}) & update, at least 1 round, then the same
 solve again\\
 otherwise & reuse\\
 \bottomrule
 \end{tabular}
 \end{center}
-The minimum numbers of rounds are explained in Sec.~\ref{sec:bootstop}. The keys are in \code{MultiGrid\_HMC}. The factor $1.5$ is
-the key \code{rebuild\_iteration\_growth}. With the value $0$ nothing is reused, and the coarse
-parts are made from the kept $y$ for every solve. The key \code{refresh\_interval}~$=N$ adds an update after
+Where several rows with an update apply, there is one update, and the largest of their minimum numbers holds. If the last solve of
+a trajectory did not converge, the first force solve of the next one thus does at least one round.
+The minimum numbers are explained in Sec.~\ref{sec:bootstop}. The keys are in \code{MultiGrid\_HMC}. The factor $1.5$ is
+the key \code{rebuild\_iteration\_growth}. With the value $0$ nothing is reused. The coarse
+parts are then made from the kept $y$ for every solve, and the third and fourth rows do not apply. The key \code{refresh\_interval}~$=N$ adds an update after
 every $N$ force solves since the last one; its default $0$ adds none. The first force solve
 of every trajectory thus has an update, or in the first trajectory the full setup.
 
@@ -540,6 +626,7 @@ $16^4$, $m=0.001$). So the vectors are first improved for the current links.
 (Algorithm~\ref{W-alg:boot} of the MG walkthrough). A round makes the cycle $\mathcal M$ from the current
 vectors. It then replaces every $y_j$ by the result of four FGMRES steps on $\AR x=y_j$ from $x=0$ with
 that cycle, and orthonormalizes the results. This is approximate inverse iteration, which enlarges the lowest modes in the span of the vectors.
+The MG walkthrough also gives a rule for the number of rounds. The rule of this section replaces it.
 
 \paragraph{What we need to know.} More rounds cost time in the setup, and too few give a cycle with
 which the solves stall. We need a test, cheaper than a round, of whether the present vectors give a
@@ -621,34 +708,6 @@ where $(-b/c)^{L_s}=-m$, and for $|c|>|b|$ the entries of $B_5^{-1}$ grow like $
 enlarges the error of the solve. The key is refused in these two cases.
 \item \code{Gamma5\_cycle} is the default in these two cases and can be chosen in the others.
 \end{itemize}
-The table compares the two at $m=0.001$, $\alpha=0.6$, with GCR and reused coarse parts.
-\begin{center}
-\begin{tabular}{@{}llrrrr@{}}
-\toprule
- & & \multicolumn{2}{c}{$\Gfive\mathcal M\Gfive$} & \multicolumn{2}{c}{through $D$}\\
-lattice & inner tolerance & iterations & s & iterations & s\\
-\midrule
-dynamical $16^4$, 5 trajectories, GCR(2) & $10^{-10}$ & 15208 & 754 & 12328 & 646\\
-quenched $24^4$ conf.\ v2, GCR(8) & $10^{-10}$ & 274 & 141 & -- & --\\
- & $10^{-8}$ & 332 & 155 & 299 & 147\\
-\phantom{quenched $24^4$} conf.\ 502 & $10^{-10}$ & 240 & 130 & 304 & 145\\
- & $10^{-8}$ & 296 & 144 & 262 & 136\\
-\phantom{quenched $24^4$} conf.\ 602 & $10^{-10}$, $10^{-8}$ & -- & -- & -- & --\\
-\phantom{quenched $24^4$} conf.\ 702 & $10^{-10}$ & -- & -- & 633 & 312\\
- & $10^{-8}$ & -- & -- & 532 & 286\\
-\bottomrule
-\end{tabular}
-\end{center}
-``--'': not finished in 20 minutes. On the dynamical $16^4$ lattice the solve through $D$ takes
-19\% fewer iterations and 14\% less time, with $\Delta\mathcal H$ the same to three digits and all
-five trajectories accepted. The quenched $24^4$ runs are single steps of length $0.01$ from
-quenched configurations ($\Delta\mathcal H$ of $10^3$--$10^4$, all rejected), so they test the
-solvers, not HMC. There $\Gfive\mathcal M\Gfive$ does not finish four of the eight runs and the
-solve through $D$ three; configuration 602 stalls with both, configuration 702 only with
-$\Gfive\mathcal M\Gfive$, and configuration v2 at $10^{-10}$ only through $D$, where the second
-sweep's solve with $D$ levels off at $|r|^2/|b|^2\approx7\times10^{-9}$, just above the inner
-tolerance. Neither route is the better one on these configurations.
-
 \section{\textcolor{red}{New!!!} Why the solve with $D$ stalls}\label{sec:stall}
 In this section the solve with $D$ is the second solve of a sweep, also where the first is made through $D$.
 The solves that stall are these, and their right-hand side comes out of a
@@ -781,7 +840,7 @@ in the higher modes, where the cycle works. The next step has $\tilde A\mathcal 
 C=\frac{|h|^2}{|h|^2+|h'|^2}=\frac1{1+\zeta'^2} ,
 \end{equation}
 without the factor $1+\eta^2$. The pair of the full step is not kept, because $r_1$ is not orthogonal to
-its $q$ and the later steps rely on that. The stall test starts to count after this step, since $|r|$ may have
+its $q$ and the later steps rely on that. The stall test starts its count anew after this step (Sec.~\ref{sec:gcrend}), since $|r|$ may have
 grown in it.
 
 \paragraph{Where the gain comes from.} GCR with all pairs kept and a fixed $\mathcal M$ minimizes $|r|$ over the whole Krylov space
@@ -792,6 +851,173 @@ memory for $k+1$ pairs only. FGMRES keeps all vectors of a cycle and has neither
 \paragraph{The condition.} In the model Eq.~\eqref{eq:fullstep} reads $1+\eta^2>2$, so the usual step would
 lower $|r|^2$ by less than a factor of two. A source of ordinary weights has $|\tilde A\mathcal Mb|$ close to $|b|$ when the
 cycle is good, and GCR then takes its usual step.
+
+\section{Settings, precisions and the whole solve}\label{sec:glance}
+This section collects what is needed to write the solve with $\mathcal K\dg\mathcal K$ again.
+
+\subsection{The parameters}\label{sec:params}
+The two tables list the keys of the action in \code{examples/hmc\_domainwall\_mg.yaml}, a run on $4^3\times8$ with
+$L_s=8$. A dash in the second column means that the file does not have the key. The third column gives the default of the code
+where it differs from the file.
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.33\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.105\linewidth}>{\raggedright\arraybackslash}p{0.375\linewidth}@{}}
+\toprule
+key & example & default & what it sets\\
+\midrule
+\multicolumn{4}{@{}l}{\code{Solver}}\\
+\code{number\_of\_kept\_directions} & 8 & 32 & $k$ of GCR($k$), which holds $k+1$ pairs of fields; our runs limited by memory use 2\\
+\code{convergence\_criterion\_squared} & $10^{-24}$ & & $\epsilon_{\rm out}$ of the forces (Sec.~\ref{sec:precision})\\
+\code{convergence\_criterion\_} \code{squared\_H} & -- & that of the forces & $\epsilon_{\rm out}$ of the energy\\
+\code{maximum\_number\_of\_iteration} & -- & 1000 & steps of one GCR solve\\
+\code{maximum\_number\_of\_restart} & -- & 10 & sweeps of one attempt\\
+\midrule
+\multicolumn{4}{@{}l}{\code{Fopr}}\\
+\code{neff\_alpha} & -- & 1 & Neff's $\alpha$; it changes the solver and leaves the action as it is\\
+\midrule
+\multicolumn{4}{@{}l}{\code{MultiGrid.Setup}}\\
+\code{filter\_number\_of\_vectors} & 8 & 16 & random vectors in the filter, at least as many as the $y_j$ kept\\
+\code{filter\_number\_of\_rounds} & 2 & & rounds of the filter; the bootstrap goes on from them\\
+\code{filter\_number\_in\_block} & 4 & & vectors filtered at a time; more need more memory\\
+\code{bootstrap\_number\_of\_rounds} & \code{auto} & & the rule of Sec.~\ref{sec:bootstop}\\
+\code{bootstrap\_convergence\_} \code{criterion\_squared} & -- & 0.03 & limit of $\rho$ in that rule\\
+\code{bootstrap\_number\_of\_steps} & 4 & & FGMRES steps per vector and round, also in the probe\\
+\midrule
+\multicolumn{4}{@{}l}{\code{MultiGrid.Smoother}}\\
+\code{number\_of\_steps} & 8 & & Chebyshev steps\\
+\code{interval\_ratio} & 10 & & interval $[\lambda_{\rm hi}/10,\lambda_{\rm hi}]$, which leaves the lower modes to the coarse lattice\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.33\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.105\linewidth}>{\raggedright\arraybackslash}p{0.375\linewidth}@{}}
+\toprule
+key & example & default & what it sets\\
+\midrule
+\multicolumn{4}{@{}l}{\code{MultiGrid.MultiGrid\_Level1}}\\
+\code{block\_size} & $2^4$ & none & the aggregates; the key must be given, and it must divide the lattice\\
+\code{number\_of\_test\_vectors} & 16 & 32 & twice the number of the $y_j$, since each gives a column per chirality\\
+\code{Coarse\_Solver\_D}, tolerance & $10^{-2}$ & & loose, since the outer GCR corrects it; BiCGStab, at most 2000 iterations\\
+\code{Coarse\_Solver\_PV}, tolerance & $10^{-2}$ & & the same for the Pauli--Villars factor; CG, at most 2000 iterations\\
+\code{tikhonov\_epsilon} & $10^{-3}$ & & shift of the regularized Pauli--Villars solve (Sec.~\ref{W-sec:coarsesolve} of the MG walkthrough)\\
+\midrule
+\multicolumn{4}{@{}l}{\code{MultiGrid.MultiGrid\_Level2} (then \code{\_Level3}, \code{\_Level4})}\\
+\code{super\_block\_size} & 2 & no level & coarse sites per direction in a block of the next level\\
+\midrule
+\multicolumn{4}{@{}l}{\code{MultiGrid\_HMC}}\\
+\code{convergence\_criterion\_} \code{squared\_inner} & -- & Eq.~\eqref{eq:innertol} & fixed $\epsilon_{\rm in}$ of the GCR solves\\
+\code{rebuild\_iteration\_growth} & 1.5 & & growth of $\bar n$ that asks for an update\\
+\code{refresh\_interval} & 0 & & force solves between further updates\\
+\code{dagger\_solve} & -- & \code{Through\_D} & the solve with $D\dg$ (Sec.~\ref{sec:dagger})\\
+\code{if\_failure} & \code{CG} & & what follows a failed multigrid\\
+\bottomrule
+\end{tabular}
+\end{center}
+The levels below the coarse lattice exist only if the file has \code{MultiGrid\_Level2}. Without this block the
+coarse solves with $D$ run on the coarse lattice alone, and nothing warns of it. They then slow down at small quark
+masses on large lattices (Sec.~\ref{W-sec:coarsesolve} of the MG walkthrough). A $24^4$ lattice in blocks of $4^4$ has $6^4$ coarse sites, which
+\code{MultiGrid\_Level2} with \code{super\_block\_size} 2 and \code{MultiGrid\_Level3} with 3 reduce to $3^4$ and to $1$.
+
+\subsection{The precisions}\label{sec:precisions}
+The table holds for HMC on the device. Half precision keeps a number in 16 bits.
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.47\linewidth}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.35\linewidth}@{}}
+\toprule
+part & precision & key of \code{MultiGrid} that changes it\\
+\midrule
+residual of the normal equation, $z$, the forces & double & \\
+outer GCR, its $\tilde A$ and all its fields & double & \\
+test vectors, filter, bootstrap, probe & single & \code{fine\_precision :\ double}\\
+the cycle above the coarse lattice, smoother and factors of $\tilde A^{-1}$ & single & \code{fine\_precision :\ double}\\
+$\Pro$ & half & \code{basis\_precision :\ single}\\
+coarse operators and the solves with them & single & \code{coarse\_precision :\ double}, or \code{half} for the operators alone\\
+CG that finishes a solve, CG of the heat bath & double & \\
+\bottomrule
+\end{tabular}
+\end{center}
+GCR passes $\tilde r$ to the cycle in single precision and takes the result back in double. The cycle is only a
+preconditioner, so its precision does not limit that of the solution.
+
+\subsection{One solve step by step}\label{sec:pseudo}
+The listing puts Secs.~\ref{sec:twosolves}--\ref{sec:bootstop} together. The variables \code{y}, \code{parts}, \code{nbar0},
+\code{since}, \code{update\_due} and \code{after\_stall} are kept between the solves, the last two starting as false. The settings
+are \code{growth} (\code{rebuild\_iteration\_growth}) and \code{N} (\code{refresh\_interval}).
+{\small
+\begin{verbatim}
+solve(z, b, tol, fresh, force):     // K^dag K z = b, from the z given
+                                    // fresh = first solve after new pseudofermions
+                                    // force = this is a force solve
+  for attempt = 0, 1, 2:
+    if attempt > 0:  update_due = after_stall = true
+    result = sweeps(z, b, tol, fresh, force)
+    if result != NOT_CONVERGED:  break           // converged, or a breakdown
+  if result == CONVERGED:  return
+  if if_failure == Stop:   end the run
+  if z is not finite:      z = 0
+  CG on K^dag K z = b from z, in double precision, to tol
+
+sweeps(z, b, tol, fresh, force):
+  due  = fresh or update_due or (N > 0 and since >= N)
+  made = true
+  if there are no y:         y = filter(random vectors); bootstrap(y, least = 2)
+                             parts = coarse_parts(y);  since = 0
+  else if due:               bootstrap(y, least = after_stall ? 1 : 0)
+                             parts = coarse_parts(y);  since = 0
+  else if growth == 0:       parts = coarse_parts(y)
+  else:                      made = false        // reuse the parts
+  if made:                   update_due = after_stall = false
+  if force:                  since += 1
+  M = cycle(s) of parts and the operators of the current links
+
+  steps = solves = 0;  all_converged = true;  before = none
+  for sweep = 0, 1, ...:
+    r   = b - K^dag K z
+    now = |r|^2 / |b|^2
+    if now < tol:                          result = CONVERGED;      break
+    if now is not finite:                  result = BREAKDOWN;      break
+    if sweep == 10:                        result = NOT_CONVERGED;  break
+    if before != none and now >= before:   z -= e          // undo the last sweep
+                                           result = NOT_CONVERGED;  break
+    before = now
+    tol_in = min(1e-2, max(1e-20, 1e-2 * tol / now))
+    t = solve S^dag t = r  with gcr(..., tol_in)   // through D or by Gamma5 M Gamma5
+    g = D_ee D_ee^dag t
+    e = solve S e = g      with gcr(..., tol_in)
+    if one of the two broke down:          result = BREAKDOWN;      break
+    z += e                                 // also where a gcr has not converged
+    // steps, solves, all_converged are updated by every gcr
+
+  if growth > 0:
+    if made:  nbar0 = steps / solves       // used only if all_converged
+              update_due = after_stall = not all_converged
+    else:     update_due  = not all_converged or steps / solves > growth * nbar0
+              after_stall = not all_converged
+  return result
+
+gcr(A, M, bt, tol_in):                     // A y = bt from y = 0
+  y = 0;  rt = bt;  pairs = {};  history = {}
+  for n = 0, ..., 999:
+    now = |rt|^2 / |bt|^2
+    if now is not finite:                  return BREAKDOWN
+    if now <= tol_in:                      break
+    append now to history
+    if history has more than 10 entries and 10 * now > the entry ten before:  break
+    p = M rt;  q = A p
+    for each kept pair (pj, qj):           c = <qj|q>;  q -= c qj;  p -= c pj
+    if |q|^2 is 0 or not finite:           return BREAKDOWN
+    if n == 0 and |q|^2 > 2 |rt|^2:        // full first step
+      y += p;  rt -= q;  history = {}      // the pair is not kept
+    else:
+      (p, q) = (p, q) / |q|;  c = <q|rt>
+      y += c p;  rt -= c q
+      keep (p, q), and drop the oldest pair if there are more than k
+  rt = bt - A y
+  return |rt|^2 / |bt|^2 <= tol_in ? CONVERGED : NOT_CONVERGED
+\end{verbatim}
+}
+The bootstrap with its probe is in Sec.~\ref{sec:bootstop}. The two solves with $S\dg$ and $S$ make $\tilde b$ from
+their source and $x_e$ from $y$ as in Sec.~\ref{sec:innerres}.
 
 \section{The residual mass along the run}\label{sec:mres}
 \paragraph{Definition.} At finite $L_s$ the two walls of the fifth dimension are not fully separated,
@@ -873,6 +1099,39 @@ two solves, sweeps, setup, update, reuse, retries & \code{src/hmc/dwf\_multigrid
 bootstrap, probe, its rule & \code{src/solver/preconditioner/multigrid/}\newline\code{mdwf\_vectors.rs} (\code{bootstrap\_rounds}, \code{Probe})\\
 GCR, stall test, full first step & \code{src/solver/gcr.rs}\\
 residual mass & \code{src/app/hmc\_residual\_mass.rs}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{The kernels.} The table gives the C functions of \code{cuda\_bridge/include/bridge\_cuda.h} that do each step on
+the device. Every name starts with \code{bridge\_cuda\_}, which is left out here. Most have the endings \code{\_f32} and \code{\_f64}
+for the two precisions. Those for the links and the forces are in double precision only.
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.36\linewidth}>{\raggedright\arraybackslash}p{0.6\linewidth}@{}}
+\toprule
+step & C functions\\
+\midrule
+$S$, $\mathcal K$ and their adjoints & \code{hop\_gemm} (hop and matrix in $s$ in one pass); \code{hop} and \code{fifth\_gemm} where $L_s$ is too large for it\\
+$\Ce$, $\Ce^{-1}$, $Q_e$, $B_5$, $B_5^{-1}$ & \code{fifth\_gemm}, with the matrix packed by \code{fifth\_matrix}\\
+$\Gfive$ & \code{gamma5}\\
+filter & the kernels of $S$; \code{blas\_gram}, \code{blas\_rotate}\\
+$\Pro$ from the $y_j$ & \code{fold\_fill}; \code{fold\_orthonormalize\_cholesky}, or \code{fold\_orthonormalize} if that fails\\
+$\Pro\dg$ and $\Pro$ in the cycle & \code{fold\_restrict}, \code{fold\_prolong}\\
+coarse operators by probing & \code{coarse\_unit\_vectors}, \code{fold\_prolong}, \code{hop\_aggregate\_faces}, \code{fold\_restrict}, \code{coarse\_store\_columns}\\
+inverses of the coarse diagonal blocks & \code{blocks\_inverse}\\
+coarse operators in half precision & \code{coarse\_to\_half\_f32}\\
+coarse solves & \code{coarse\_apply}, \code{coarse\_adjoint\_apply}, \code{coarse\_apply\_half\_f32}, \code{coarse\_adjoint\_apply\_half\_f32}\\
+levels below, made & \code{level\_basis}, \code{level\_sources}, \code{level\_probe}, \code{dense\_assemble}, \code{dense\_inverse\_rows}\\
+levels below, used & \code{level\_restrict}, \code{level\_prolong}, \code{dense\_apply\_rows}\\
+Chebyshev smoother & the kernels of $S$; \code{blas\_chebyshev\_step}\\
+GCR, FGMRES, BiCGStab, CG & \code{blas\_norm2}, \code{blas\_dotc}, \code{blas\_caxpy}, \code{blas\_caypx}, \code{blas\_scal}, and passes that join several, such as \code{blas\_axpy\_norm2}\\
+double to single and back around the cycle & \code{cast\_f64\_to\_f32}, \code{cast\_f32\_to\_f64}\\
+fermion force & \code{hop\_force}\\
+force through the smearing & \code{stout\_chain\_local}, \code{stout\_chain\_staples}; \code{stout\_step} makes the smeared links\\
+gauge force and action & \code{gauge\_force}, \code{gauge\_traces}\\
+update of $U$ and $\Pi$, kinetic energy & \code{links\_exp\_update}, \code{links\_axpy}, \code{links\_norm2}\\
+multi-GPU runs & \code{hop\_pack}, \code{hop\_gemm\_comm}, \code{hop\_comm}, \code{hop\_aggregate\_faces\_comm}, \code{coarse\_gather}, \code{coarse\_place}, \code{coarse\_apply\_comm}, \code{links\_comm\_layers}\\
 \bottomrule
 \end{tabular}
 \end{center}

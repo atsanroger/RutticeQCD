@@ -472,8 +472,8 @@ pub(crate) struct MultigridHmcBlock {
     /// again when the GCR iterations per solve have grown to this many times those after the
     /// last rebuild (`hmc::DwfMultigridSetup::rebuild_growth`); left out: 1.5; 0: for every solve.
     pub rebuild_iteration_growth: Option<f64>,
-    /// Domain-wall fermions: how the solves with D† are made (`Gamma5_cycle`, the default, or
-    /// `Through_D`).
+    /// Domain-wall fermions: how the solves with D† are made (`Through_D`, the default where B5 is
+    /// invertible and |c| ≤ |b|, or `Gamma5_cycle`).
     pub dagger_solve: Option<DaggerSolve>,
     /// Domain-wall fermions: where the multigrid fails even after its bootstraps, `CG` (the
     /// default) finishes the solve, `Stop` ends the run.

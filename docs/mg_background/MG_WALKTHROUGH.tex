@@ -1352,7 +1352,8 @@ $|q\rangle$, and $|r\rangle=|\rho\rangle-\tilde A|y\rangle$ holds exactly after 
 (GCR(2)) the code keeps $k+1=3$ pairs $(z,q)$ and the residual, seven fields on the even sites, at
 the price of no optimality over the whole Krylov space. As described in the note's Appendix~\ref{N-sec:cgform}, the code
 also recomputes the true residual $|\rho\rangle-\tilde A|y\rangle$ after a fixed number of steps
-and restarts from it; Algorithm~\ref{alg:gcr} leaves this out.
+and restarts from it; Algorithm~\ref{alg:gcr} leaves this out. The solves of HMC do not restart. They recompute the
+true residual once, after the last step, and count as converged only if it meets the tolerance.
 
 % ======================================================================
 % ======================================================================
@@ -1674,8 +1675,7 @@ c\,\big|\langle w_k|[Y,W]|u_l\rangle\big|\ll|\lambda_k|\qquad\text{for the low m
 \end{equation}
 and then $(1-N)^{-1}=1+N+N^2+\dots\approx1+N$: GCR needs only a few more steps than for the
 identity. This is an argument, not a bound: the matrix elements have not been computed, and the
-iteration counts are the test. On $16^4$ at $m=0.01$ it needs \textcolor{red}{New!!!} three to four iterations more than the solve with $D$ in the median (note
-Table~\ref{N-tab:b5}); on $12^4$ at $m=0.001$ in setup~S (stout links with $\rho=0.1$ and three steps, $M_5=1$; note Table~\ref{N-tab:setups}), GCR(2) stalls on the residual right-hand side of HMC (note, Sec.~V.B.2).
+iteration counts are the test. \textcolor{red}{New!!!} Table~\ref{N-tab:b5} of the note compares them with those of the solve with $D$. On $12^4$ at $m=0.001$ in setup~S (stout links with $\rho=0.1$ and three steps, $M_5=1$; note Table~\ref{N-tab:setups}), GCR(2) stalls on the residual right-hand side of HMC (note, Sec.~V.B.2).
 
 \subsection{On the even sites (note Sec.~IV.C)}
 The solves of HMC are on the even sites. Since $\Gfive$ acts within a site it commutes with $J\dg$
@@ -2077,7 +2077,8 @@ parameter that selects them, and the section of the note that compares them wher
   \end{itemize}
 \item The solve with $D\dg$
   \begin{itemize}
-  \item GCR on $\mathcal K\dg$ preconditioned by $\Gfive D^{-1}\Gfive$, the setup of $D$: default (Algorithm~\ref{alg:dag})
+  \item one solve with $D$ through $D^{-\dagger}=\Gfive B_5D^{-1}B_5^{-1}\Gfive$ (\code{dagger\_solve :\ Through\_D}), the default where $B_5$ is invertible and $|c|\le|b|$ (Sec.~\ref{sec:b5})
+  \item GCR on $\mathcal K\dg$ preconditioned by $\Gfive D^{-1}\Gfive$, the setup of $D$ (\code{Gamma5\_cycle}), the default otherwise (Algorithm~\ref{alg:dag})
   \item a second setup for $D\dg$: avoided, since it would double the cost of the setup (Sec.~\ref{sec:dagger})
   \end{itemize}
 \end{itemize}

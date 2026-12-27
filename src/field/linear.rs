@@ -23,6 +23,9 @@ pub trait LinearFn<V: Vector> {
         out.aypx(a, b);
     }
 
+    /// No application follows for a while: the operator may give its work fields back.
+    fn idle(&mut self) {}
+
     /// Whether `true_residual` gives the residual of the system the solve is for.
     fn has_true_residual(&self) -> bool {
         false

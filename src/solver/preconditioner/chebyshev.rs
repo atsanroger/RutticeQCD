@@ -128,9 +128,9 @@ impl<A: LinearFn<V>, V: Vector> Chebyshev<A, V> {
         }
     }
 
-    /// The work vectors made for each application and given back after it (on the device,
-    /// from the memory pool): between applications they would wait beside the fields of the
-    /// coarse correction and the outer solver. The results are the same.
+    /// The work vectors, and those of A (`LinearFn::idle`), made for each application and given
+    /// back after it (on the device, from the memory pool): between applications they would wait
+    /// beside the fields of the coarse correction and the outer solver. The results are the same.
     pub fn release_scratch(mut self) -> Self {
         self.release = true;
         self
@@ -173,8 +173,9 @@ impl<A: LinearFn<V>, V: Vector> LinearFn<V> for Chebyshev<A, V> {
         out.axpy(&vec![C64::new(1.0, 0.0); nv], &self.d);
         if self.release {
             for w in [&mut self.r, &mut self.d, &mut self.ad] {
-                *w = w.zeros_with(0);
+                w.release();
             }
+            self.a.idle();
         }
     }
 }

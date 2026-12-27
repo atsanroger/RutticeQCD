@@ -1031,7 +1031,8 @@ weak. On 24⁴ S 000602 the third probe gains 1.5 and leaves 0.77, and GCR(2) th
 
 HMC at m 0.001, seconds per trajectory, setup and updates included (one trajectory on 24³×48, mean of two
 on 24⁴; mixed CG 1984 and 802 s). The two volumes do not have the same setup, 24 test vectors on 24³×48
-and 32 on 24⁴, so the rules can be compared within a column only:
+and 32 on 24⁴, so the rules can be compared within a column only. With 32 vectors on 24³×48 the last rule
+takes 1194 s (below).
 
 | rule | 24³×48 | 24⁴ |
 |---|---|---|
@@ -1045,8 +1046,9 @@ and 32 on 24⁴, so the rules can be compared within a column only:
 Propagators of 12 columns to 1e-18, setup S, v2, 24 test vectors, solve and setup: 24³×48 393 s against 842 s of mixed CGNE
 (2.1×), 24⁴ 132 against 257 s (1.9×).
 
-- **Open, not to be merged before it is settled (user, 2026-12-27): no rule may make HMC faster and the
-  propagators slower, nor 24⁴ slower than before.** Two causes were found.
+- **Open: no rule should make HMC faster and the propagators slower, nor 24⁴ slower than before.** The rule
+  was merged on 2026-12-27 by the user's decision, with 24⁴ 2% slower than before (512 against 503 s).
+  Two causes were found.
   1. Too few test vectors on 24³×48. Propagators of 12 columns (point source, v2), setup + solves in
      seconds, with mixed CGNE 842 on 24³×48 and 257 on 24⁴:
 
@@ -1060,12 +1062,14 @@ Propagators of 12 columns to 1e-18, setup S, v2, 24 test vectors, solve and setu
 
      So with 32 vectors the rules agree, and with 24 the new one is 2% slower. In HMC a new setup gives 47
      iterations per solve on 24³×48 with 24 vectors, and 22 on 24⁴ with 32. HMC on 24³×48 with 32 vectors
-     still does not fit in 24 GB (fails at 22.8 GB).
+     fits in 24 GB since work fields that wait are given back (peak 22.81 GiB, about the limit). One
+     trajectory takes 1194 s, 1.66 times faster than CG (1984 s) and 1.14 times faster than 24 vectors
+     (1355 s). Solves of the forces 554 against 768 s, updates 313 against 244 s
+     (`rounds_20261227/a2448_nv32.log`).
   2. The update in HMC on 24⁴. The first trajectory takes 538 s against 524 s with the old rule. The first
      update does one round instead of two (updates 130 against 148 s), the solves after it start at 31
      iterations instead of 26, and the next update waits for 1.5 times that larger start, so the solves
      take 248 against 215 s. The time of the update has to be settled together with the stopping rule.
-  Running: one HMC trajectory on 24³×48 with 28 vectors (`rounds_20261227/run8.sh`).
 - With the residual at most 0.1 the solves took 12-32 iterations in nine runs with fixed rounds. Above 0.5
   they took 44-154 or did not converge. This was the basis of the rule.
 - Rejected: leaving out the vectors that are already good (at most 2 of 48-60 improvements in a setup gain
