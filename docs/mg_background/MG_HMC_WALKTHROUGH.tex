@@ -586,8 +586,10 @@ made from the result.
 \end{itemize}
 
 \paragraph{When each is done.} Let $\bar n$ be the number of GCR iterations of a solve with $\mathcal
-K\dg\mathcal K$, divided by the number of its solves on the even sites. The solve for which the coarse
-parts were made sets the reference $\bar n_0$, provided that all its GCR solves converged. With the defaults of the parameter file,
+K\dg\mathcal K$, divided by the number of its solves on the even sites. The reference $\bar n_0$
+is the smallest $\bar n$ since the coarse parts were made. The first solve of a trajectory has no earlier
+solutions for its initial guess (\code{number\_of\_initial\_guess}) and takes more iterations than the next
+ones, so it alone would set the reference too high. With the defaults of the parameter file,
 \begin{center}
 \begin{tabular}{@{}p{0.50\linewidth}p{0.40\linewidth}@{}}
 \toprule

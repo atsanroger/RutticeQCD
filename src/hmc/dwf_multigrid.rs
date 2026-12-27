@@ -23,7 +23,7 @@
 //! of the smoothers) are kept from solve to solve and the cycles made from them for the new
 //! links, the smoother and GCR working with the operators of the new links; they are made again
 //! when the vectors change (a bootstrap) or when the GCR iterations per solve on the even sites
-//! have grown to `rebuild_growth` times those after the last rebuild, and then after a bootstrap
+//! have grown to `rebuild_growth` times the fewest since the last rebuild, and then after a bootstrap
 //! of y for the links of now, or when a solve on the even sites did not converge. GCR ends where
 //! it stalls (`solver::gcr::STALL_WINDOW`) instead of at its limit of iterations, and takes its
 //! first step in full where the source is near the lowest modes (`FULL_STEP_ABOVE`). Where the sweeps
@@ -85,7 +85,7 @@ pub struct DwfMultigridSetup {
     pub(crate) refresh_every: usize,
     /// Keep P and the coarse parts from solve to solve and make them again, after a bootstrap of
     /// the vectors, when the GCR iterations per solve on the even sites have grown to this many
-    /// times those after the last rebuild (module documentation); 0: make them for every solve.
+    /// times the fewest since the last rebuild (module documentation); 0: make them for every solve.
     pub(crate) rebuild_growth: f64,
     /// The solves with D† by one solve with D, D⁻† = Γ5 B5 D⁻¹ B5⁻¹ Γ5 (constant b, c); false:
     /// GCR with Γ5 M Γ5; `None` (the default): through D where B5 is invertible.
@@ -107,7 +107,7 @@ pub struct DwfMultigridSetup {
     /// What the backend keeps between the solves (`Kept`).
     state: Option<Box<dyn Any>>,
     since: usize,
-    /// GCR iterations per solve on the even sites after the last rebuild, and whether the next
+    /// The fewest GCR iterations per solve on the even sites since the last rebuild, and whether the next
     /// solve rebuilds.
     baseline: Option<f64>,
     rebuild_due: bool,
@@ -207,8 +207,9 @@ impl DwfMultigridSetup {
         fresh || (self.refresh_every > 0 && self.since >= self.refresh_every)
     }
 
-    /// After a solve with the cache: the iterations per solve on the even sites set the
-    /// baseline when the parts were just made, and are compared with it when they were reused.
+    /// After a solve with the cache: the iterations per solve on the even sites are compared with
+    /// the fewest since the parts were made. The first solve alone is no measure: at the start of
+    /// a trajectory it has no solutions for its guess (`Chrono`) and takes many more than the next.
     /// A solve that did not `converge` with the parts of before asks for a rebuild too: where GCR
     /// stalls it ends after few iterations, and their number does not tell. One that did not converge
     /// with the parts just made (the last retry, which CG finishes) asks for them again as well.
@@ -220,8 +221,9 @@ impl DwfMultigridSetup {
                 self.after_stall = !converged;
             }
             true => {
-                let base = self.baseline.unwrap_or(per_solve);
-                self.rebuild_due = !converged || per_solve > self.rebuild_growth * base;
+                let fewest = self.baseline.map_or(per_solve, |b| b.min(per_solve));
+                self.rebuild_due = !converged || per_solve > self.rebuild_growth * fewest;
+                self.baseline = Some(fewest);
                 self.after_stall = !converged;
             }
         }
@@ -950,6 +952,13 @@ mod tests {
         assert!(setup.rebuild_due && !setup.after_stall);
         setup.after_solve(true, 11.0, false);
         assert!(setup.rebuild_due && setup.after_stall);
+        // The first solve without a guess takes more than the next: growth is from the fewest.
+        setup.after_solve(false, 29.0, true);
+        setup.after_solve(true, 18.0, true);
+        setup.after_solve(true, 26.0, true);
+        assert!(!setup.rebuild_due);
+        setup.after_solve(true, 28.0, true);
+        assert!(setup.rebuild_due);
         // The retry stalls too, and CG finishes: the parts just made are not kept.
         setup.after_solve(false, 11.0, false);
         assert!(setup.rebuild_due && setup.after_stall && setup.baseline.is_none());

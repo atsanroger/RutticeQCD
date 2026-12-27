@@ -7,6 +7,11 @@
   The key `Setup.bootstrap_minimum_gain` is gone and refused. A small gain also came from a cycle still
   too weak, and the setup ended too early. In HMC on 24³×48 at mass 0.001 the first solve then stalled.
   Setups may do more or fewer rounds than before, so iteration counts change.
+- HMC: the multigrid is updated when the GCR iterations have grown to `rebuild_iteration_growth` times the
+  fewest since the last update, no longer times those of the first solve after it. With
+  `number_of_initial_guess` that first solve can have no earlier solutions, and the update came too late.
+- HMC: the solutions kept for `number_of_initial_guess` wait on the host, so that they fit beside the
+  multigrid on the device.
 - HMC with the domain-wall multigrid needs less device memory. Work fields are given back while another
   solve or the cycle runs, the pseudofermion waits on the host during a multigrid solve, and the force of a
   Ratio action holds the fields of one term at a time. 24³×48 with 32 test vectors fits in 24 GB.
