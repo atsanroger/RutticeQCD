@@ -1286,6 +1286,20 @@ not listed, so `!/.github/` must be added). Evaluated, not set up:
 
 ## Multigrid paper (`docs/mg_background/`)
 
+> **To be run again before the paper is submitted (user, 2026-12-27).** After the end of the bootstrap
+> (item 26) is settled, all from one committed version, whose hash the log prints:
+>
+> - **The solves with D†** (results.tex, Table `b5` and the GCR(8) paragraph under it). The present
+>   numbers are of 2026-12-08 (`multiconf/autoR/daggerT76`, `daggerT77`, code 7c36162), before the kernels
+>   were made faster (from 2026-12-18) and with the old end of the bootstrap. Checked 2026-12-27: they agree
+>   with their logs, and the table has iterations only, which the kernels change by rounding at most. The
+>   new end of the bootstrap can change them. The caption should then say that GCR with Γ5 M Γ5 does not
+>   restart from the true residual every 100 steps, while the solves with D do.
+> - **Every elapsed time and speed-up over CGNE** (mass scan, point source, volume). The runs are of late
+>   November and early December, before the faster kernels, which changed both the multigrid and CGNE.
+>
+> MG_WALKTHROUGH and the note still describe the old end of the bootstrap (gain below 4).
+
 Target (2026-10-26): arXiv, then Phys. Rev. D. Needed before submitting: more configurations,
 the third baseline and the volume trend (below), a dynamical ensemble, a rewrite to the
 journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
