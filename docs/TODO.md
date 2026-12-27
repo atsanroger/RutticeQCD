@@ -1070,6 +1070,24 @@ Propagators of 12 columns to 1e-18, setup S, v2, 24 test vectors, solve and setu
 - An idea of 2026-11-11, a floor of the lowest Ritz value from the quark mass (σ ≈ 0.23 m on 12⁴ and 16⁴
   with topological charge), would save the probe. It does not hold without such modes (16⁴ v2).
 
+### 26a. Reference numbers for whoever puts the multigrid HMC into Bridge++ (user, 2026-12-27, not started)
+
+The kernels can be called from C++, but the setup, its end, the updates and the treatment of stalls are in
+Rust. A port has to reach the same speed, so text and numbers must let its author find the first step
+that differs. After the rules of item 26 are settled and all numbers come from one version of the code:
+
+- `MG_HMC_WALKTHROUGH` holds every rule with its reason and its default, so that it can be written again
+  without reading Rust.
+- A table with fixed configuration and parameter file, for 24⁴ and 24³×48 with the same number of test
+  vectors: the largest eigenvalue and the Ritz values of the filter, the Ritz value, gain and residual of the
+  probe before every round, the iterations of the coarse solves with D and with Pauli-Villars, the GCR iterations
+  and the residual after each, the seconds of each part of the setup and of one cycle.
+- One HMC trajectory: the iterations of every solve, where the updates were made and why, plaquette and ΔH.
+- How closely a port should agree: quantities without random numbers to rounding, those that depend on the start
+  vectors within a stated range from several seeds. To be measured.
+- What costs speed without an error: too few test vectors, no levels below the coarse lattice, a late or a
+  weak update, each with its measured cost.
+
 ### 27. Findings of the reviews of 2026-11-12
 
 Four independent reviews (the bootstrap stop, the HMC multigrid and D† through D, the device
