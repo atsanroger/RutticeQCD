@@ -1275,18 +1275,11 @@ the same time within the scatter of the runs (0.6%).
 
 ## Continuous integration
 
-There is none (`.github/` does not exist; note that `.gitignore` ignores every top-level entry
-not listed, so `!/.github/` must be added). Evaluated, not set up:
+What runs is described in [DEVELOPMENT.md](DEVELOPMENT.md#continuous-integration). Open:
 
-- **Every push:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo test --release` on the CPU (about 10–15 minutes, mostly `tests/hmc.rs`).
-- **Separate job:** `cargo clippy --all-targets --features cuda-bridge` with the CUDA toolkit and
-  cmake installed (`RUTTICE_CUDA_ARCH=80` to shorten the nvcc build): compile check only.
-- **Not on hosted runners:** the GPU tests (`tests/cuda_bridge.rs`) need a self-hosted runner with
-  an NVIDIA GPU. The `mpi` feature needs OpenMPI and libclang (`tests/mpirun.rs` skips without
-  `mpirun`); `hdf5` 0.8 has known problems with HDF5 1.14.
-- A green CI would cover the CPU paths only; every number of the multigrid paper is from the
-  device.
+- `.github/gpu_tests.sh --report` marks a commit on GitHub with the result of the GPU tests. It needs a
+  token that may write commit statuses only, which has not been made.
+- The CUDA job compiles for one architecture and one toolkit (13.1).
 
 ## Multigrid paper (`docs/mg_background/`)
 

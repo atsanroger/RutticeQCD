@@ -203,7 +203,10 @@ opt-level = 2
 
 # CI (`cargo test --profile ci`): the release build with parallel code generation, which builds
 # several times faster on few cores. Rust does not reorder floating-point operations, so the
-# numbers are those of the release build.
+# numbers are those of the release build. The debug assertions and the checks for integer overflow
+# run here only.
 [profile.ci]
 inherits = "release"
 codegen-units = 16
+debug-assertions = true
+overflow-checks = true

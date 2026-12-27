@@ -152,6 +152,33 @@ RUSTFLAGS="-C target-cpu=native" CARGO_TARGET_DIR=target/native \
   cargo test --release --lib --test simd --test wilson --test clover --test mdwf --test even_odd
 ```
 
+## Continuous integration
+
+GitHub runs `.github/workflows/ci.yml` on every push to a branch that changes more than documents.
+Its machines have no GPU.
+
+| Job | What it checks |
+|---|---|
+| fmt and clippy | the format, and no warnings of clippy without features |
+| tests | all CPU tests, with debug assertions and checks for integer overflow; fails where a comparison with Bridge++ was skipped |
+| AVX2 tests, AVX-512 clippy | the tests of the SIMD code with AVX2; for AVX-512 only that it compiles |
+| MPI | clippy, and the programs under `mpirun` against one process |
+| HDF5 | clippy, and the reading and writing of configurations |
+| CUDA and NCCL, compiled only | the kernels compile for one architecture, clippy, and the GPU tests link |
+
+**No result of the GPU is checked there.** The GPU tests run by hand on a machine with a GPU, before
+a merge into `main`:
+
+```bash
+.github/gpu_tests.sh
+```
+
+With `--report` the script also marks the commit on GitHub as passed or failed. This needs a token in
+`RUTTICE_GITHUB_TOKEN` that may write commit statuses. The log is not sent.
+
+The version of Rust is fixed in the workflow (`RUST_VERSION`), so that a new clippy cannot fail an
+unchanged commit. Raise it now and then.
+
 ## Branches
 
 `main` is the code we release; every release on GitHub, and its Zenodo DOI, is cut from it.
@@ -183,7 +210,7 @@ when set (`env::refuse_removed`). The variables for tuning listed in [USAGE.md](
 
 ## Status and plans
 
-Version 0.2.0. See [CHANGELOG.md](../CHANGELOG.md). What is known and not done (structure,
+The changes of each version are in [CHANGELOG.md](../CHANGELOG.md). What is known and not done (structure,
 performance, continuous integration, the multigrid paper, open questions) is listed with the
 reasons and how to check it in [TODO.md](TODO.md).
 
