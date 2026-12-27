@@ -1047,18 +1047,25 @@ Propagators of 12 columns to 1e-18, setup S, v2, 24 test vectors, solve and setu
 
 - **Open, not to be merged before it is settled (user, 2026-12-27): no rule may make HMC faster and the
   propagators slower, nor 24⁴ slower than before.** Two causes were found.
-  1. Too few test vectors on 24³×48. With 24 the rule does 6 rounds for the propagator (setup 202 s), and
-     the solves take 46-47 iterations after 3, 4 and 6 rounds. In HMC a new setup gives 47 iterations per
-     solve on 24³×48 with 24 vectors, and 22 on 24⁴ with 32. The note has the same effect (Sec. on the
-     number of test vectors: 14-22 iterations with 32, 26-96 with 24). With 32 vectors on 24³×48 both
-     rules end after 3 rounds. HMC on 24³×48 used 24 because 32 did not fit in 24 GB on 2026-12-26,
-     before the forces and momenta were given back before the energies; 32 and 28 are being tried again.
+  1. Too few test vectors on 24³×48. Propagators of 12 columns (point source, v2), setup + solves in
+     seconds, with mixed CGNE 842 on 24³×48 and 257 on 24⁴:
+
+     | lattice | vectors | rule | rounds | setup | iterations | setup + solves |
+     |---|---|---|---|---|---|---|
+     | 24³×48 | 24 | gain 4 | 4 | 151 | 55.7 | 386 |
+     | 24³×48 | 24 | residual 0.03 | 6 | 202 | 46.5 | 393 |
+     | 24³×48 | 28 | residual 0.03 | 4 | 177 | 25.8 | 296 |
+     | 24³×48 | 32 | both | 3 | 167 | 19.0 | 257 |
+     | 24⁴ | 32 | both | 3 | 80 | 15.3 | 115 |
+
+     So with 32 vectors the rules agree, and with 24 the new one is 2% slower. In HMC a new setup gives 47
+     iterations per solve on 24³×48 with 24 vectors, and 22 on 24⁴ with 32. HMC on 24³×48 with 32 vectors
+     still does not fit in 24 GB (fails at 22.8 GB).
   2. The update in HMC on 24⁴. The first trajectory takes 538 s against 524 s with the old rule. The first
      update does one round instead of two (updates 130 against 148 s), the solves after it start at 31
      iterations instead of 26, and the next update waits for 1.5 times that larger start, so the solves
      take 248 against 215 s. The time of the update has to be settled together with the stopping rule.
-  Running: `rounds_20261227/run8.sh`, propagators of 12 columns with 24, 28 and 32 vectors under both
-  rules, then one HMC trajectory on 24³×48 with 32 and with 28.
+  Running: one HMC trajectory on 24³×48 with 28 vectors (`rounds_20261227/run8.sh`).
 - With the residual at most 0.1 the solves took 12-32 iterations in nine runs with fixed rounds. Above 0.5
   they took 44-154 or did not converge. This was the basis of the rule.
 - Rejected: leaving out the vectors that are already good (at most 2 of 48-60 improvements in a setup gain
