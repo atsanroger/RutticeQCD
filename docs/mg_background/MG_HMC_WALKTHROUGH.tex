@@ -1420,8 +1420,8 @@ The table shows three things.
 \item The lighter the quark, the more masses. At a physical light quark mass RBC and UKQCD use five or six and keep the largest ratio below
 $8$. JLQCD at $m=0.007$ uses one.
 \item RBC and UKQCD put all fermion actions on one level (48I, 64I, 32Ifine, and 32ID at $m=0.001$). Yin and Mawhinney propose this instead of several time scales, because
-masses can be tuned continuously and steps only in integer ratios. With enough masses the forces also tolerate a residual of
-$10^{-6}$ where $10^{-8}$ was used before~\cite{Yin11}; the paper does not say whether this is $|r|/|b|$ or its square. Their masses therefore serve reason (a) alone.
+masses can be tuned continuously and steps only in integer ratios. With enough masses the solves for the forces could also be
+stopped a factor of $100$ earlier than before~\cite{Yin11}. Their masses therefore serve reason (a) alone.
 \item CLS uses four masses together with a deflated solver, which removes the largest part of the cost increase towards small
 quark masses~\cite{CLS15}. A solver whose cost hardly depends on the mass did not make the splitting superfluous.
 \end{itemize}
@@ -1825,8 +1825,8 @@ T(n)=(2n+2)\sum_{i=0}^{k}t(m_i)+\sum_{i=1}^{k+1}t(m_i) .
 \end{equation}
 The first sum has the factor $2n+2$ and the second has none. An added mass thus costs $t(m_i)$ per force.
 
-\paragraph{CG.} The mass scan of the MG note gives the iterations on $24^3\times48$ (action S), and the time is nearly proportional to them. The scan uses quenched links and stops at $|r|^2/|b|^2<10^{-18}$. The solves of our HMC run on other links and to
-another tolerance. A light one takes $39.6$\,s with CG, against $61.7$\,s in the scan. The estimates below show the trend with the mass, and they do not predict the time of a run. A solve needs $4317$ iterations at $m=0.001$, $2529$ at $0.005$, $1405$ at $0.01$, $343$ at $0.05$ and
+\paragraph{CG.} The mass scan of the MG note gives the iterations on $24^3\times48$ (action S), and the time is nearly proportional to them. The scan uses quenched links and stops at $|r|^2/|b|^2<10^{-18}$. In our HMC the links and the tolerance
+differ, and a light solve takes $39.6$\,s with CG in place of the $61.7$\,s of the scan. We use the scan because it has all masses on the same links. A solve needs $4317$ iterations at $m=0.001$, $2529$ at $0.005$, $1405$ at $0.01$, $343$ at $0.05$ and
 $200$ at $0.1$. An interpolation gives $878$ at $0.017$ and $264$ at $0.07$. The line through the last two points of the scan, continued in the logarithms, gives $127$ at $0.18$ and $62$ at $0.45$. The three masses from $0.07$ up need
 \begin{equation}
 264+127+62=453
@@ -1933,7 +1933,7 @@ the times of the scan. It must therefore work with about half the steps, and $n=
 
 \subsection{One multigrid setup for several masses}\label{sec:sharedsetup}
 \emph{Our code does not do this.} Each action with a multigrid has its own setup. This subsection derives what the masses have in common. In short,
-one setup would fit all masses if the multigrid were built for $\Dpv^{-1}D$. Ours is built with $\Dpv\dg$ in place of the inverse, so that proof does not cover it, and a measurement must decide.
+one setup would fit all masses if the multigrid were built for $\Dpv^{-1}D$. Ours is built with $\Dpv\dg$ in place of the inverse, and the last part of this subsection says what it can still share.
 
 \paragraph{Wilson fermions.} Let $D_{\rm W}$ be the massless Wilson operator with $\gamma_5D_{\rm W}\gamma_5=D_{\rm W}\dg$, and let $D_{\rm W}v=\lambda v$. Then
 \begin{align}
