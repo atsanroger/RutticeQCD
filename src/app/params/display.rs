@@ -298,7 +298,7 @@ impl Params {
         let bootstrap = match gain {
             None => format!("{rounds} bootstrap rounds"),
             Some(gain) => {
-                format!("at most {rounds} bootstrap rounds (until one gains less than {gain})")
+                format!("at most {rounds} bootstrap rounds (until the cycle solves the lowest Ritz vector to {gain:e})")
             }
         };
         let first = match &setup.checkpoint {

@@ -210,12 +210,14 @@ impl DwfMultigridSetup {
     /// After a solve with the cache: the iterations per solve on the even sites set the
     /// baseline when the parts were just made, and are compared with it when they were reused.
     /// A solve that did not `converge` with the parts of before asks for a rebuild too: where GCR
-    /// stalls it ends after few iterations, and their number does not tell.
+    /// stalls it ends after few iterations, and their number does not tell. One that did not converge
+    /// with the parts just made (the last retry, which CG finishes) asks for them again as well.
     fn after_solve(&mut self, reused: bool, per_solve: f64, converged: bool) {
         match reused {
             false => {
-                self.baseline = Some(per_solve);
-                self.rebuild_due = false;
+                self.baseline = converged.then_some(per_solve);
+                self.rebuild_due = !converged;
+                self.after_stall = !converged;
             }
             true => {
                 let base = self.baseline.unwrap_or(per_solve);
@@ -620,7 +622,7 @@ impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
             None => (self.d, EoForm::Right),
         };
         let split = self.backend.split();
-        let mut a = PvRatio::new(d, self.pv, form, &self.even, &self.odd);
+        let mut a = PvRatio::new(d, self.pv, form, &self.even, &self.odd).release_all();
         let mut rhs = self.even.zeros_with(r.num_vectors());
         a.right_hand_side(split, &mut rhs, r);
         let mut y = rhs.zeros_like();
@@ -676,7 +678,7 @@ impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
             Some(d) => (d, EoForm::Left),
             None => (self.d, EoForm::Right),
         };
-        let mut a = PvRatio::new(d, self.pv, form, &self.even, &self.odd);
+        let mut a = PvRatio::new(d, self.pv, form, &self.even, &self.odd).release_all();
         // The right-hand side in e; r, not needed after it, holds y.
         let (rhs, y) = (e, r);
         crate::fit(rhs, y);
@@ -821,7 +823,7 @@ fn undo_a_useless_sweep<V: Vector>(
 }
 
 /// D†D x = b by solving D† w = r and D e = w on the residual r until |r|²/|b|² is below the
-/// tolerance (at most `stop.max_restarts` + 1 times).
+/// tolerance (at most `stop.max_restarts` times).
 pub(crate) fn two_solves<O: super::ForceOp, H>(
     op: &O,
     solves: &mut dyn EvenSolves<O::Field, H>,
@@ -861,7 +863,7 @@ impl<F: crate::fermion::EvenOdd<H>, H: Vector> LinearOp<H> for KOnDemand<'_, F, 
 
 /// K†K z = b on the even sites, K = T_ee⁻¹ Ŝ, by w = T_ee† Ŝ⁻† r and e = Ŝ⁻¹ T_ee w on the
 /// residual r, each Ŝ⁻¹ (Ŝ⁻†) the even part of a solve of D (D†) with no source on the odd
-/// sites, until |r|²/|b|² is below the tolerance (at most `stop.max_restarts` + 1 times).
+/// sites, until |r|²/|b|² is below the tolerance (at most `stop.max_restarts` times).
 pub(crate) fn two_solves_half<O: super::EvenOddHalves>(
     op: &O,
     lat: &Arc<Lattice>,
@@ -948,5 +950,10 @@ mod tests {
         assert!(setup.rebuild_due && !setup.after_stall);
         setup.after_solve(true, 11.0, false);
         assert!(setup.rebuild_due && setup.after_stall);
+        // The retry stalls too, and CG finishes: the parts just made are not kept.
+        setup.after_solve(false, 11.0, false);
+        assert!(setup.rebuild_due && setup.after_stall && setup.baseline.is_none());
+        setup.after_solve(false, 20.0, true);
+        assert!(!setup.rebuild_due && !setup.after_stall && setup.baseline == Some(20.0));
     }
 }

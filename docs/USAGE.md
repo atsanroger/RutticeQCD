@@ -317,11 +317,14 @@ only. `examples/mdwf_pv_eo_mg.yaml` is setup S at L_s = 8 and names the changes 
 vectors are filtered at a time: fewer take less memory. The bootstrap of the domain-wall
 multigrid ends by itself: after every round it measures the lowest Ritz value of Ã†Ã on the test
 vectors (printed on the device), and from the third round on a round begins by improving the
-lowest Ritz vector alone; when that gains less than `Setup.bootstrap_minimum_gain` (4), the
-round is not done and the bootstrap ends, after at least 2 and at most 8 rounds. HMC, when it
+lowest Ritz vector y alone, by four steps on Ã x = y with the cycle of the round. When these leave
+|y − Ã x|²/|y|² at `Setup.bootstrap_convergence_criterion_squared` (0.03) or below, the round is not done
+and the bootstrap ends, after at least 2 and at most 8 rounds. It also ends when two rounds in a row
+lower the Ritz value by less than 1.5. A larger criterion makes the setup shorter and the solves longer,
+which can pay where few solves follow. HMC, when it
 improves the vectors of an earlier solve, may end the bootstrap before its first round. That is `Setup.bootstrap_number_of_rounds : auto`,
 the same as no key or an empty value. A file with `Setup.bootstrap_number_of_rounds : N`
-does exactly N rounds; N together with `Setup.bootstrap_minimum_gain` is refused. Two rounds, the
+does exactly N rounds; N together with the criterion is refused. Two rounds, the
 earlier default, leave the vectors short of the lowest modes on 24⁴ at m = 0.001, and the solves
 with D of HMC then stall. GCR in HMC ends where it stalls, the largest |r|²/|b|² falling by less than
 10 over 10 steps, and does not run to `Solver.maximum_number_of_iteration`. The messages name the
@@ -329,7 +332,7 @@ trajectory, the action and the solve. Where one cycle M gives |A M b|² > 2 |b|�
 lowest modes, and GCR in HMC takes its first step in full, x = M b. The step that minimizes the residual
 is then very short, and with it the energy solves to 1e-24 stalled. A round of the two solves that does
 not lower the residual is taken back, and the bootstrap follows at once. That bootstrap does at least one
-round whatever the gain. FGMRES has no such check. A propagator run can add rounds the same way:
+round whatever the probe finds. FGMRES has no such check. A propagator run can add rounds the same way:
 `Setup.bootstrap_maximum_number_of_rounds : n` with GCR as the solver, after the rounds of the
 setup: N of `bootstrap_number_of_rounds : N`, or those of the automatic rule, which then ends at
 n rounds at most. Where GCR stalls, the largest |r|²/|b|² falling by less than 10 over 10 steps,

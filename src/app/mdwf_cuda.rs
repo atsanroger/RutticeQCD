@@ -147,7 +147,7 @@ impl Operators<f64> {
     /// products they would wait beside those of the cycle.
     fn pv_ratio(&self) -> PvRatio<'_, CudaMdwf<f64>, DeviceSpinor> {
         let (d, pv) = self.outer();
-        PvRatio::new(d, pv, self.form, &self.even, &self.odd).release_scratch()
+        PvRatio::new(d, pv, self.form, &self.even, &self.odd).release_all()
     }
 
     /// The operator the cycle preconditions, as the setup takes it.

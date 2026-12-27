@@ -1022,26 +1022,82 @@ parity of the coarse lattice (3⁴ blocks give 4⁴ and stagnate). Open: why 12�
   in the production runs (expected 0). A `fix/` or `feat/` branch.
 - **Tests.** The 12⁴ S exact cycle converges with it; production iteration counts unchanged.
 
-### 26. The bootstrap ended by a floor from the quark mass (2026-11-11, not started)
+### 26. When the bootstrap ends (rule by the residual of the probe since 2026-12-27)
 
-The bootstrap ends when the cycle of the next round gains less than `bootstrap_minimum_gain` on
-the lowest Ritz vector (`bootstrap_rounds`). The probe needs that cycle made: on 24⁴ at m 0.001
-about 13 s of the 141-146 s of the setup, after the three rounds that are needed. A floor known
-beforehand would end the rounds without it.
+The bootstrap ends when four steps on Ã x = y, with y the lowest Ritz vector, leave |y − Ã x|²/|y|² at 0.03
+or below (`Setup.bootstrap_convergence_criterion_squared`), or when two probes in a row gain less than 1.5.
+Before, it ended when the Ritz value fell by less than 4. A small fall also comes from a cycle that is still
+weak. On 24⁴ S 000602 the third probe gains 1.5 and leaves 0.77, and GCR(2) then does not converge in 200.
 
-- Measured (T1 of 2026-11-10, Lanczos on Ã†Ã, m 0.001 and 0.0012): on configurations with
-  topological charge the lowest singular value of Ã at m 0.001 is 2.1-2.4 × 10⁻⁴ on 12⁴ and 16⁴,
-  with d ln σ / d ln m = 0.94-0.99, so σ ≈ 0.23 m there; on 24⁴ it is 2.3-3.0 × 10⁻⁴ with
-  d ln σ / d ln m = 0.69-0.89 (an intercept of the size of the mass term). After the third round
-  the lowest Ritz value is 1.3-2.6 times (0.23 m)² on the three 24⁴ configurations.
-- To do: derive the factor (0.23 is measured for b 1.5, c 0.5, L_s 8, M5 1, α 1 in the
-  even-odd right form; for the overlap operator the eigenvalue on a zero mode is m itself, and
-  the site-diagonal factors of the even-odd form rescale it). Then end the rounds once the
-  lowest Ritz value is within a factor of the floor, without a probe.
-- A configuration without such modes (16⁴ v2, Q = 0: lowest σ 3.2 × 10⁻³) never reaches the
-  floor; there the probe stays.
-- The probe makes P of the same vectors as the setup after it; handing that P over would save a
-  few seconds more.
+HMC at m 0.001, seconds per trajectory, setup and updates included (one trajectory on 24³×48, mean of two
+on 24⁴; mixed CG 1984 and 802 s). The two volumes do not have the same setup, 24 test vectors on 24³×48
+and 32 on 24⁴, so the rules can be compared within a column only. With 32 vectors on 24³×48 the last rule
+takes 1194 s (below).
+
+| rule | 24³×48 | 24⁴ |
+|---|---|---|
+| gain below 4 (before) | 1490 | 503 |
+| gain below 2 | 1446 | 516 |
+| two gains below 4 in a row | 1375 | 551 |
+| residual 0.1 | 1446 | 498 |
+| residual 0.1, update when the extra solve time equals its cost | 1365 | 509 |
+| **residual 0.03** | **1356** | **512** |
+
+Propagators of 12 columns to 1e-18, setup S, v2, 24 test vectors, solve and setup: 24³×48 393 s against 842 s of mixed CGNE
+(2.1×), 24⁴ 132 against 257 s (1.9×).
+
+- **Open: no rule should make HMC faster and the propagators slower, nor 24⁴ slower than before.** The rule
+  was merged on 2026-12-27 by the user's decision, with 24⁴ 2% slower than before (512 against 503 s).
+  Two causes were found.
+  1. Too few test vectors on 24³×48. Propagators of 12 columns (point source, v2), setup + solves in
+     seconds, with mixed CGNE 842 on 24³×48 and 257 on 24⁴:
+
+     | lattice | vectors | rule | rounds | setup | iterations | setup + solves |
+     |---|---|---|---|---|---|---|
+     | 24³×48 | 24 | gain 4 | 4 | 151 | 55.7 | 386 |
+     | 24³×48 | 24 | residual 0.03 | 6 | 202 | 46.5 | 393 |
+     | 24³×48 | 28 | residual 0.03 | 4 | 177 | 25.8 | 296 |
+     | 24³×48 | 32 | both | 3 | 167 | 19.0 | 257 |
+     | 24⁴ | 32 | both | 3 | 80 | 15.3 | 115 |
+
+     So with 32 vectors the rules agree, and with 24 the new one is 2% slower. In HMC a new setup gives 47
+     iterations per solve on 24³×48 with 24 vectors, and 22 on 24⁴ with 32. HMC on 24³×48 with 32 vectors
+     fits in 24 GB since work fields that wait are given back (peak 22.81 GiB, about the limit). One
+     trajectory takes 1194 s, 1.66 times faster than CG (1984 s) and 1.14 times faster than 24 vectors
+     (1355 s). Solves of the forces 554 against 768 s, updates 313 against 244 s
+     (`rounds_20261227/a2448_nv32.log`).
+  2. The update in HMC on 24⁴. The first trajectory takes 538 s against 524 s with the old rule. The first
+     update does one round instead of two (updates 130 against 148 s), the solves after it start at 31
+     iterations instead of 26, and the next update waits for 1.5 times that larger start, so the solves
+     take 248 against 215 s. The time of the update has to be settled together with the stopping rule.
+- With the residual at most 0.1 the solves took 12-32 iterations in nine runs with fixed rounds. Above 0.5
+  they took 44-154 or did not converge. This was the basis of the rule.
+- Rejected: leaving out the vectors that are already good (at most 2 of 48-60 improvements in a setup gain
+  less than 2); updates in HMC without a bootstrap round on 24⁴ (516 s with it): P made again of the old
+  vectors 645 s, only the coarse matrices made again 663 s, the last 8 solutions as test vectors 674 s, each
+  with two stalls. Sixteen solutions are nearly dependent.
+- Not tried: the update when the extra iterations since the last one cost as much as it does, counted in
+  iterations so that runs repeat; a scan of the interval of the smoother.
+- An idea of 2026-11-11, a floor of the lowest Ritz value from the quark mass (σ ≈ 0.23 m on 12⁴ and 16⁴
+  with topological charge), would save the probe. It does not hold without such modes (16⁴ v2).
+
+### 26a. Reference numbers for whoever puts the multigrid HMC into Bridge++ (user, 2026-12-27, not started)
+
+The kernels can be called from C++, but the setup, its end, the updates and the treatment of stalls are in
+Rust. A port has to reach the same speed, so text and numbers must let its author find the first step
+that differs. After the rules of item 26 are settled and all numbers come from one version of the code:
+
+- `MG_HMC_WALKTHROUGH` holds every rule with its reason and its default, so that it can be written again
+  without reading Rust.
+- A table with fixed configuration and parameter file, for 24⁴ and 24³×48 with the same number of test
+  vectors: the largest eigenvalue and the Ritz values of the filter, the Ritz value, gain and residual of the
+  probe before every round, the iterations of the coarse solves with D and with Pauli-Villars, the GCR iterations
+  and the residual after each, the seconds of each part of the setup and of one cycle.
+- One HMC trajectory: the iterations of every solve, where the updates were made and why, plaquette and ΔH.
+- How closely a port should agree: quantities without random numbers to rounding, those that depend on the start
+  vectors within a stated range from several seeds. To be measured.
+- What costs speed without an error: too few test vectors, no levels below the coarse lattice, a late or a
+  weak update, each with its measured cost.
 
 ### 27. Findings of the reviews of 2026-11-12
 
@@ -1173,11 +1229,8 @@ Next:
   the host peak 19.7 → 12.1 GB.
 - The face exchange of several processes without NCCL (`Transport::Host`) copies the faces
   through pageable host buffers every hop; they are reused, but not pinned.
-- The stop of the bootstrap on S 000802 with 1 filter round: a gain of 3.9 against the
-  threshold 4 left the solve at 86 iterations. With 2 filter rounds no stop of rerunA was that
-  bad, but the threshold has no margin for it.
 - The PV block inverses made and unused under the regularized solve (item 27).
-- `bootstrap_number_of_steps` (4) and the gain of the probe (4): scans once the profile is in.
+- `bootstrap_number_of_steps` (4): a scan once the profile is in.
 - The 16 vectors of a round through the cycle together: the coarse operators would be read once
   for all of them, but 16 FGMRES(4) at once need about 50 GB on 24³×48 (estimated: about 3 GB per
   vector in single precision), beyond the GPU; at most 2 at a time there.
@@ -1237,6 +1290,20 @@ not listed, so `!/.github/` must be added). Evaluated, not set up:
 
 ## Multigrid paper (`docs/mg_background/`)
 
+> **To be run again before the paper is submitted (user, 2026-12-27).** After the end of the bootstrap
+> (item 26) is settled, all from one committed version, whose hash the log prints:
+>
+> - **The solves with D†** (results.tex, Table `b5` and the GCR(8) paragraph under it). The present
+>   numbers are of 2026-12-08 (`multiconf/autoR/daggerT76`, `daggerT77`, code 7c36162), before the kernels
+>   were made faster (from 2026-12-18) and with the old end of the bootstrap. Checked 2026-12-27: they agree
+>   with their logs, and the table has iterations only, which the kernels change by rounding at most. The
+>   new end of the bootstrap can change them. The caption should then say that GCR with Γ5 M Γ5 does not
+>   restart from the true residual every 100 steps, while the solves with D do.
+> - **Every elapsed time and speed-up over CGNE** (mass scan, point source, volume). The runs are of late
+>   November and early December, before the faster kernels, which changed both the multigrid and CGNE.
+>
+> MG_WALKTHROUGH and the note still describe the old end of the bootstrap (gain below 4).
+
 Target (2026-10-26): arXiv, then Phys. Rev. D. Needed before submitting: more configurations,
 the third baseline and the volume trend (below), a dynamical ensemble, a rewrite to the
 journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
@@ -1250,8 +1317,7 @@ journal's length (revtex, the line-by-line derivations to MG_WALKTHROUGH).
   a weak round comes before a strong one (12⁴ S blocks 6⁴: 3.5, then 280), which r_min 2 covers
   for the first round only. Open: 12⁴ B with 6 smoother steps, configuration 1, stops after two
   rounds at θ 4.4e-4 and GCR(2) stalls (1000 iterations; configuration 2 goes on to 1.9e-6, 21).
-  A stop that also asks θ to be near the floor (an estimate of the lowest eigenvalue of Ã†Ã) would
-  separate the two; not tried.
+  Since 2026-12-27 the residual of the probe decides (item 26); this 12⁴ case was not run again.
 - **`examples/coarse_hermiticity` on the device**: done 2026-11-15 (`--device`, a1d84fe on
   exp/coarseherm-device): the setup on the device, P†DP and P†D_PV P in double precision on the
   host. Table pvsv rerun with it and the automatic bootstrap (`autoR/pvsvD/`). Check on 12⁴ v2,
@@ -1608,8 +1674,8 @@ none). Logs: ruttice_20261016/therm16/regcheck_20261106/REPORT.md. Left:
 - **`dagger_solve : Through_D` (D† through D, MG note Sec. IV.D) on quenched 24⁴ with GCR(8)**: the
   forward solve of the second sweep plateaus at |r|²/|b|² ≈ 7e-9 (inner tolerance 1e-10) where
   the default route converges in 18-20; GCR(16) converges in both (258 against 256 iterations).
-  Decide which route stays once this is understood (both are kept, the default is Γ5 M Γ5).
-- **Both D† routes stay** (`MultiGrid_HMC.dagger_solve`, default Γ5 M Γ5): the solve through D needs b and c
+  Decide which route stays once this is understood (both are kept, the default is `Through_D`).
+- **Both D† routes stay** (`MultiGrid_HMC.dagger_solve`, default `Through_D`): the solve through D needs b and c
   independent of s (Γ5 B5† Γ5 = B − YC ≠ B5 for diagonal B, C), while Γ5 M Γ5 and the exact D₋
   relation of BNO also hold for reflection-symmetric b_s, c_s. When s-dependent coefficients are
   added to `MdwfParams`, `MdwfBackend::b5_of` must refuse them instead of computing a wrong B5.

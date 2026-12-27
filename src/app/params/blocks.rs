@@ -610,13 +610,15 @@ pub struct SetupBlock {
     #[serde(default = "four")]
     pub filter_number_in_block: usize,
     /// The multigrid bootstrap after it: rounds, FGMRES steps per vector and round. Domain-wall
-    /// fermions: without this key the rounds end once one lowers the lowest Ritz value of Ã†Ã
-    /// on the test vectors by less than `bootstrap_minimum_gain`, at most 8; with it, exactly
+    /// fermions: without this key the rounds end on `bootstrap_convergence_criterion_squared`, at most 8; with it, exactly
     /// this many; `auto` is the same as no key. Wilson and clover: the setup iterations of Bridge++ (4 by default).
     pub bootstrap_number_of_rounds: Option<BootstrapRounds>,
-    /// Domain-wall fermions: the factor a round must gain for another to follow (4 by default).
-    /// Refused with a number of rounds, which are all done.
-    pub bootstrap_minimum_gain: Option<f64>,
+    /// Domain-wall fermions: the rounds end once a few steps with the cycle solve the lowest Ritz
+    /// vector to this |r|²/|b|² (0.03 by default). Refused with a number of rounds, which are all
+    /// done.
+    pub bootstrap_convergence_criterion_squared: Option<f64>,
+    /// The key of the rule before; refused, naming the one above.
+    pub(crate) bootstrap_minimum_gain: Option<f64>,
     /// Domain-wall propagator solves with GCR: where GCR stalls, one more round of the
     /// bootstrap and the solve goes on from its solution, up to this many rounds in all. Needs
     /// a number of rounds in `bootstrap_number_of_rounds`, no gain.
@@ -636,6 +638,7 @@ impl Default for SetupBlock {
             filter_number_of_rounds: two(),
             filter_number_in_block: four(),
             bootstrap_number_of_rounds: None,
+            bootstrap_convergence_criterion_squared: None,
             bootstrap_minimum_gain: None,
             bootstrap_maximum_number_of_rounds: None,
             bootstrap_number_of_steps: four(),
@@ -724,15 +727,16 @@ impl LevelBlock {
 }
 
 impl SetupBlock {
-    /// The rounds of the domain-wall bootstrap and the gain that ends them (`BootstrapParams`):
-    /// a number of rounds is done exactly; otherwise the rounds end on the gain.
+    /// The rounds of the domain-wall bootstrap and the tolerance of the probe that ends them
+    /// (`BootstrapParams`): a number of rounds is done exactly; otherwise the probe ends them.
     pub(crate) fn domain_wall_rounds(&self) -> (usize, Option<f64>) {
         let default = BootstrapParams::automatic();
         match self.number_of_rounds() {
             Some(rounds) => (rounds, None),
             None => (
                 default.rounds,
-                self.bootstrap_minimum_gain.or(default.min_gain),
+                self.bootstrap_convergence_criterion_squared
+                    .or(default.probe_tolerance_sqr),
             ),
         }
     }
@@ -757,7 +761,7 @@ impl SetupBlock {
     pub(crate) fn rounds_auto(&self, at: &str) -> Result<bool, CliError> {
         let refused = |w: &str| {
             CliError::Invalid(format!(
-                "{at}.Setup.bootstrap_number_of_rounds : {w} is neither a number of rounds nor auto (write 0, 1, 2, ... or auto; with auto the rounds end when one gains less than bootstrap_minimum_gain)"
+                "{at}.Setup.bootstrap_number_of_rounds : {w} is neither a number of rounds nor auto (write 0, 1, 2, ... or auto; with auto the rounds end on bootstrap_convergence_criterion_squared)"
             ))
         };
         match &self.bootstrap_number_of_rounds {

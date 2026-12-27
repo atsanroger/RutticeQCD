@@ -51,7 +51,7 @@ pub(crate) use mdwf_vectors::pv_eo_bootstrap_rounds;
 #[cfg(feature = "cuda-bridge")]
 pub(crate) use mdwf_vectors::{bootstrap_rounds, low_modes, lowest_ritz_pair, memdiag, Waiting};
 pub use mdwf_vectors::{
-    pv_eo_bootstrap, pv_eo_low_modes, random_even, BootstrapParams, LowModeParams,
+    pv_eo_bootstrap, pv_eo_low_modes, random_even, BootstrapParams, LowModeParams, Probe,
 };
 pub use sap::Sap;
 #[cfg(feature = "cuda-bridge")]

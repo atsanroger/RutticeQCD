@@ -126,8 +126,8 @@ Solver:
         assert_eq!(cycle.pv_solver, FactorSolve::Regularized { eps: 1e-3 });
         assert_eq!(low.vectors, 16);
         assert_eq!(
-            (boot.rounds, boot.min_gain, boot.min_rounds),
-            (8, Some(4.0), 2)
+            (boot.rounds, boot.probe_tolerance_sqr, boot.min_rounds),
+            (8, Some(0.03), 2)
         );
         assert_eq!(p.form(), (EoForm::Left, false));
         assert!(p.multigrid.as_ref().unwrap().super_blocks().is_empty());
@@ -157,7 +157,7 @@ Solver:
             let text = with(gcr, true) + "  Setup:\n" + setup;
             parse(&text).map(|p| {
                 let (_, _, boot) = p.multigrid().unwrap();
-                (boot.rounds, boot.min_gain, boot.max_rounds)
+                (boot.rounds, boot.probe_tolerance_sqr, boot.max_rounds)
             })
         };
         // The automatic rule (also without the key) up to the maximum; a limit of its own stays.
@@ -165,7 +165,7 @@ Solver:
             max.to_string(),
             format!("    bootstrap_number_of_rounds : auto\n{max}"),
         ] {
-            assert_eq!(rounds(&setup).unwrap(), (8, Some(4.0), Some(8)), "{setup}");
+            assert_eq!(rounds(&setup).unwrap(), (8, Some(0.03), Some(8)), "{setup}");
         }
         assert_eq!(
             rounds(&format!(
@@ -173,7 +173,7 @@ Solver:
                 max.replace('8', "5")
             ))
             .unwrap(),
-            (5, Some(4.0), Some(5))
+            (5, Some(0.03), Some(5))
         );
         let few = rounds(
             "    bootstrap_number_of_rounds : auto\n    bootstrap_maximum_number_of_rounds : 1\n",
@@ -201,17 +201,17 @@ Solver:
         );
     }
 
-    /// A number of bootstrap rounds is done exactly, and a gain with it is refused; so is a gain
-    /// that would never end the rounds.
+    /// A number of bootstrap rounds is done exactly, and a criterion with it is refused; so are
+    /// one outside (0, 1) and the key of the rule before.
     #[test]
-    fn bootstrap_rounds_and_gain() {
+    fn bootstrap_rounds_and_criterion() {
         let solver =
             "  solver_type : gcr\n  operator_type : pv_left\n  preconditioner_type : multi_grid\n";
         let rule = |setup: &str| {
             let text = with(solver, true) + "  Setup:\n" + setup;
             parse(&text).map(|p| {
                 let (_, _, boot) = p.multigrid().unwrap();
-                (boot.rounds, boot.min_gain)
+                (boot.rounds, boot.probe_tolerance_sqr)
             })
         };
         assert_eq!(
@@ -219,17 +219,17 @@ Solver:
             (2, None)
         );
         assert_eq!(
-            rule("    bootstrap_minimum_gain : 10\n").unwrap(),
-            (8, Some(10.0))
+            rule("    bootstrap_convergence_criterion_squared : 0.1\n").unwrap(),
+            (8, Some(0.1))
         );
         assert_eq!(
-            rule("    bootstrap_number_of_rounds : auto\n    bootstrap_minimum_gain : 10\n")
+            rule("    bootstrap_number_of_rounds : auto\n    bootstrap_convergence_criterion_squared : 0.1\n")
                 .unwrap(),
-            (8, Some(10.0))
+            (8, Some(0.1))
         );
         for rounds in ["0", "1", "2", "5", "\"3\""] {
             let both = rule(&format!(
-                "    bootstrap_number_of_rounds : {rounds}\n    bootstrap_minimum_gain : 10\n"
+                "    bootstrap_number_of_rounds : {rounds}\n    bootstrap_convergence_criterion_squared : 0.1\n"
             ))
             .unwrap_err()
             .to_string();
@@ -240,7 +240,7 @@ Solver:
         }
         assert_eq!(
             rule("    bootstrap_number_of_rounds : AUTO\n").unwrap(),
-            (8, Some(4.0))
+            (8, Some(0.03))
         );
         let word = rule("    bootstrap_number_of_rounds : some\n")
             .unwrap_err()
@@ -255,7 +255,7 @@ Solver:
         );
         assert_eq!(
             rule("    bootstrap_number_of_rounds :\n").unwrap(),
-            (8, Some(4.0))
+            (8, Some(0.03))
         );
         for value in ["-1", "2.0", "true", "[2]"] {
             let refused = rule(&format!("    bootstrap_number_of_rounds : {value}\n"))
@@ -267,15 +267,21 @@ Solver:
                 "{value}: {refused}"
             );
         }
-        for gain in ["1", ".inf", ".nan", "-3"] {
-            let refused = rule(&format!("    bootstrap_minimum_gain : {gain}\n"))
-                .unwrap_err()
-                .to_string();
-            assert!(
-                refused.contains("bootstrap_minimum_gain must be a finite number above 1"),
-                "{gain}: {refused}"
-            );
+        for value in ["0", "1", ".inf", ".nan", "-3"] {
+            let refused = rule(&format!(
+                "    bootstrap_convergence_criterion_squared : {value}\n"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(refused.contains("must be between 0 and 1"), "{refused}");
         }
+        let old = rule("    bootstrap_minimum_gain : 4\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            old.contains("write bootstrap_convergence_criterion_squared"),
+            "{old}"
+        );
     }
 
     /// Coarse matrices in half precision are those of the device: refused on the CPU, with the

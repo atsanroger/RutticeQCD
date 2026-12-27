@@ -16,7 +16,7 @@ use crate::fermion::{EoForm, PvRatio, SplitParity};
 use crate::kernel::NColorSpinorReals;
 use crate::solver::preconditioner::multigrid::{
     bootstrap_rounds, low_modes, lowest_ritz_pair, random_even, Aggregation, BasisKind,
-    BootstrapParams, LevelLists, LowModeParams, PvEoParams, TwoGrid, Waiting,
+    BootstrapParams, LevelLists, LowModeParams, Probe, PvEoParams, TwoGrid, Waiting,
 };
 use crate::solver::{largest_magnitude, Chebyshev};
 use crate::{
@@ -72,13 +72,8 @@ pub enum Stage<'s, T: DeviceReal> {
         vectors: &'s DeviceSpinor<T>,
         lowest: f64,
     },
-    /// Round `round` was not needed: its cycle lowers the lowest Ritz value `lowest` only to
-    /// `probed`.
-    Ended {
-        round: usize,
-        lowest: f64,
-        probed: f64,
-    },
+    /// Round `round` was not needed, on what its probe found.
+    Ended { round: usize, probe: Probe },
 }
 
 /// 1.1 |λ_max| of `a`, the top of the interval of a smoother: by the power iteration from the
@@ -244,7 +239,7 @@ impl<T: DeviceReal> Waiting<DeviceSpinor<T>, Box<dyn Error>> for Stashed<T> {
     }
 }
 
-/// The bootstrap (`bootstrap_rounds`): rounds (`params.rounds`, `params.min_gain`) of
+/// The bootstrap (`bootstrap_rounds`): rounds (`params.rounds`, `params.probe_tolerance_sqr`) of
 /// `params.steps` steps of FGMRES on Ã x = y_j with the cycle of the vectors of the round
 /// before, for every vector, then orthonormalized. Each round hands the current vectors to `with_correction`, which makes their
 /// coarse correction and passes it on to the round (`Round`) with the vectors; the vectors wait
@@ -308,13 +303,7 @@ pub fn bootstrap<T: DeviceReal>(
                 lowest,
             })
         },
-        &mut |round, lowest, probed| {
-            (report.borrow_mut())(Stage::Ended {
-                round,
-                lowest,
-                probed,
-            })
-        },
+        &mut |round, probe| (report.borrow_mut())(Stage::Ended { round, probe }),
     )?;
     *cached_top = top.get();
     Ok(())

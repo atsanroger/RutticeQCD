@@ -620,16 +620,19 @@ impl MultigridBlock {
             chunk: self.setup.filter_number_in_block,
             seed: self.setup.seed,
         };
-        let (rounds, min_gain) = self.setup.domain_wall_rounds();
-        // With the rule (`min_gain`) the setup's rounds end on it, at their limit or at the
+        let (rounds, probe_tolerance_sqr) = self.setup.domain_wall_rounds();
+        // With the rule (`probe_tolerance_sqr`) the setup's rounds end on it, at their limit or at the
         // maximum the solves may add up to.
-        let rounds = match (min_gain, self.setup.bootstrap_maximum_number_of_rounds) {
+        let rounds = match (
+            probe_tolerance_sqr,
+            self.setup.bootstrap_maximum_number_of_rounds,
+        ) {
             (Some(_), Some(max)) => rounds.min(max),
             _ => rounds,
         };
         let boot = BootstrapParams {
             rounds,
-            min_gain,
+            probe_tolerance_sqr,
             min_rounds: BootstrapParams::automatic().min_rounds,
             first_round: 0,
             max_rounds: self.setup.bootstrap_maximum_number_of_rounds,
@@ -787,25 +790,24 @@ impl MultigridBlock {
             )));
         }
         self.setup.rounds_auto(at)?;
-        if self
-            .setup
-            .bootstrap_minimum_gain
-            .is_some_and(|gain| !gain.is_finite() || gain <= 1.0)
-        {
+        if self.setup.bootstrap_minimum_gain.is_some() {
             return Err(invalid(format!(
-                "{at}.Setup.bootstrap_minimum_gain must be a finite number above 1: it is the factor by which a round of the bootstrap must lower the lowest Ritz value for another round to follow (4 by default)"
+                "{at}.Setup.bootstrap_minimum_gain is gone: a small gain also came from a cycle still too weak, and the rounds ended too early; remove it, or write bootstrap_convergence_criterion_squared, the |r|²/|b|² to which the cycle must solve the lowest Ritz vector (0.03 by default)"
             )));
         }
-        if let (Some(rounds), Some(_)) = (
-            self.setup.number_of_rounds(),
-            self.setup.bootstrap_minimum_gain,
-        ) {
+        let criterion = self.setup.bootstrap_convergence_criterion_squared;
+        if criterion.is_some_and(|c| !(c > 0.0 && c < 1.0)) {
             return Err(invalid(format!(
-                "{at}.Setup.bootstrap_minimum_gain has no use with bootstrap_number_of_rounds : {rounds}, which does exactly that many rounds; write bootstrap_number_of_rounds : auto to end the rounds on the gain, or remove bootstrap_minimum_gain"
+                "{at}.Setup.bootstrap_convergence_criterion_squared must be between 0 and 1: it is the |r|²/|b|² to which the cycle must solve the lowest Ritz vector for the rounds of the bootstrap to end (0.03 by default)"
+            )));
+        }
+        if let (Some(rounds), Some(_)) = (self.setup.number_of_rounds(), criterion) {
+            return Err(invalid(format!(
+                "{at}.Setup.bootstrap_convergence_criterion_squared has no use with bootstrap_number_of_rounds : {rounds}, which does exactly that many rounds; write bootstrap_number_of_rounds : auto to end the rounds on it, or remove it"
             )));
         }
         if let Some(max) = self.setup.bootstrap_maximum_number_of_rounds {
-            // Rounds the setup may do: the number given, or with the rule (auto, a minimum gain)
+            // Rounds the setup may do: the number given, or with the rule (auto)
             // at least the rounds it does without a probe.
             let (least, what) = match self.setup.domain_wall_rounds() {
                 (rounds, None) => (rounds, "bootstrap_number_of_rounds"),
@@ -884,6 +886,10 @@ impl MultigridBlock {
             (
                 "Setup.bootstrap_minimum_gain",
                 self.setup.bootstrap_minimum_gain.is_some(),
+            ),
+            (
+                "Setup.bootstrap_convergence_criterion_squared",
+                self.setup.bootstrap_convergence_criterion_squared.is_some(),
             ),
             (
                 "Setup.bootstrap_maximum_number_of_rounds",

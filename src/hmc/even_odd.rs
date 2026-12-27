@@ -808,6 +808,11 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             &self.op,
             Some(self.multigrid_pv.as_ref().unwrap_or(&self.pv)),
         );
+        // The multigrid needs the room of φ_e, which the solve does not read.
+        let phi = match (&pre_and_kind.0, self.phi.as_mut()) {
+            (Preconditioner::DomainWallMultigrid(_), Some(phi)) => self.op.set_aside(phi),
+            _ => None,
+        };
         let start = std::time::Instant::now();
         let solved = match (self.neff.as_ref(), self.single.as_mut()) {
             #[allow(non_snake_case)]
@@ -843,6 +848,9 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             }
             (None, None) => Self::solve(self.solver, ops, lat, pre_and_kind, &mut z, v1, stop),
         };
+        if let Some(back) = phi {
+            self.phi = Some(back());
+        }
         let info = converged(solved, "the solve with the operator");
         self.meter.add(start, info.iterations);
         self.last_iterations = info.iterations;
@@ -915,25 +923,26 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
         let lat = LinkField::lattice(links.thin);
         let v1 = self.v1(lat);
         let v2 = self.solve_op(lat, &v1, self.stop_md, true);
-        // y_e = T_ee⁻† (K v2) for the operator, T_PV,ee⁻† χ for the denominator.
-        let even_inv_dag = |op: &O, v: &O::Half| {
-            let mut out = v.zeros_like();
+        drop(v1);
+        // The derivative for y_e = T_ee⁻† v. The fields of one term are given back before those of
+        // the next are made: beside the multigrid the device has no room for both.
+        let derivative = |op: &O, v: O::Half| {
+            let mut y = v.zeros_like();
             op.diag_inv(
                 &mut op.even_odd_work(),
-                &mut out,
-                v,
+                &mut y,
+                &v,
                 Parity::Even,
                 Dagger::Yes,
             );
-            out
+            drop(v);
+            let (y, x) = lift_to_whole(op, lat, &y, &v2);
+            op.derivative(&y, &x)
         };
-        let y = even_inv_dag(&self.op, &Self::factor(&self.op, lat, &v2, Dagger::No));
+        // v = K v2 for the operator, χ for the denominator.
+        let mut m = derivative(&self.op, Self::factor(&self.op, lat, &v2, Dagger::No));
         let chi = Self::gamma5(&self.pv, self.phi.as_ref().expect("drawn"));
-        let y_pv = even_inv_dag(&self.pv, &chi);
-        let (y, x) = lift_to_whole(&self.op, lat, &y, &v2);
-        let mut m = self.op.derivative(&y, &x);
-        let (y_pv, x_pv) = lift_to_whole(&self.pv, lat, &y_pv, &v2);
-        m.add_scaled(-1.0, &self.pv.derivative(&y_pv, &x_pv));
+        m.add_scaled(-1.0, &derivative(&self.pv, chi));
         O::Links::smeared_force(&m, links.thin, self.smearing.as_ref(), &levels)
     }
 }

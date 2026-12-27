@@ -869,6 +869,10 @@ impl<T: DeviceReal> EvenOdd<DeviceSpinor<T>> for CudaMdwf<T> {
         [None, None]
     }
 
+    fn release_work(&self, work: &mut Self::Work) {
+        *work = [None, None];
+    }
+
     fn hop(
         &self,
         work: &mut Self::Work,
@@ -1192,6 +1196,7 @@ impl CudaMdwf<f64> {
                 0,
             );
         }
+        drop(q);
         // w = (b − c Y) Q η: the fifth dimension, as `one_pass` counts it (`mdwf_fifth`).
         let flops = crate::meter::flop_scheme().factor_b(ls);
         count_fine::<f64>(eta.sites(), ls, flops, 3.0, 0.0);

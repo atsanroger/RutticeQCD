@@ -272,13 +272,13 @@ pub(crate) fn memdiag(step: &str) {
 /// Settings of the multigrid-accelerated improvement of the test vectors.
 #[derive(Clone, Copy, Debug)]
 pub struct BootstrapParams {
-    /// The rounds: exactly this many without `min_gain`, at most this many with it.
+    /// The rounds: exactly this many without `probe_tolerance_sqr`, at most this many with it.
     pub rounds: usize,
-    /// The rounds end once the cycle of the next would lower the lowest Ritz value of Ã†Ã on the
-    /// vectors by less than this factor (`bootstrap_rounds`): the vectors have reached the
-    /// lowest modes. `None`: all `rounds` are done.
-    pub min_gain: Option<f64>,
-    /// Rounds done before `min_gain` can end them. HMC sets 1 when it bootstraps again after a
+    /// The rounds end once `steps` steps with the cycle of the next solve Ã x = y, y the lowest
+    /// Ritz vector of Ã†Ã on the vectors, to this |y − Ã x|²/|y|² (`bootstrap_rounds`): the cycle
+    /// is then good on the modes that are hardest for it. `None`: all `rounds` are done.
+    pub probe_tolerance_sqr: Option<f64>,
+    /// Rounds done before the probe can end them. HMC sets 1 when it bootstraps again after a
     /// stalled solve: the stall shows that the vectors are not good enough, whatever the probe
     /// on the lowest Ritz vector says.
     pub min_rounds: usize,
@@ -300,7 +300,7 @@ impl Default for BootstrapParams {
     fn default() -> Self {
         Self {
             rounds: 2,
-            min_gain: None,
+            probe_tolerance_sqr: None,
             min_rounds: 0,
             first_round: 0,
             max_rounds: None,
@@ -311,8 +311,8 @@ impl Default for BootstrapParams {
 }
 
 impl BootstrapParams {
-    /// Rounds of four steps until the next would gain less than a factor 4, at least 2 and at
-    /// most 8: what a parameter file without `bootstrap_number_of_rounds` asks. Two rounds leave
+    /// Rounds of four steps until those with the cycle of the next leave at most 0.03 of the
+    /// lowest Ritz vector (`probe_tolerance_sqr`), at least 2 and at most 8: what a parameter file without `bootstrap_number_of_rounds` asks. Two rounds leave
     /// the vectors a factor 60 above the lowest modes on 24⁴ at m = 0.001, where the solves with D
     /// of HMC then stall; the third round gains 20-31, a fourth less than 2. After the first round
     /// a weak cycle (few vectors or smoother steps) can gain less than 4 on vectors still far
@@ -320,7 +320,7 @@ impl BootstrapParams {
     pub fn automatic() -> Self {
         Self {
             rounds: 8,
-            min_gain: Some(4.0),
+            probe_tolerance_sqr: Some(0.03),
             min_rounds: 2,
             ..Self::default()
         }
@@ -367,15 +367,40 @@ pub(crate) fn lowest_ritz_pair<H: Subspace>(a: &mut dyn LinearFn<H>, y: &H) -> (
     (theta[0], u)
 }
 
-/// |A x|²/|x|² of one vector.
-fn rayleigh_quotient<H: Vector>(a: &mut dyn LinearFn<H>, x: &H) -> f64 {
-    let mut ax = x.zeros_like();
-    a.mult(&mut ax, x);
-    let (mut above, mut below) = ([0.0], [0.0]);
-    ax.norm_sqr(&mut above);
-    x.norm_sqr(&mut below);
-    above[0] / below[0]
+/// What the probe of a round of the bootstrap found (`bootstrap_rounds`): x improves the lowest
+/// Ritz vector y with the cycle of the round.
+#[derive(Clone, Copy, Debug)]
+pub struct Probe {
+    /// |A y|²/|y|², the lowest Ritz value of A†A on the vectors.
+    pub lowest: f64,
+    /// |A x|²/|x|².
+    pub probed: f64,
+    /// |y − A x|²/|y|².
+    pub left: f64,
 }
+
+impl Probe {
+    fn of<H: Vector>(a: &mut dyn LinearFn<H>, lowest: f64, y: &H, x: &H) -> Self {
+        let norm_sqr = |v: &H| {
+            let mut n = [0.0];
+            v.norm_sqr(&mut n);
+            n[0]
+        };
+        let mut ax = x.zeros_like();
+        a.mult(&mut ax, x);
+        let probed = norm_sqr(&ax) / norm_sqr(x);
+        ax.axpy(&[C64::new(-1.0, 0.0)], y);
+        Self {
+            lowest,
+            probed,
+            left: norm_sqr(&ax) / norm_sqr(y),
+        }
+    }
+}
+
+/// Two probes in a row that lower the lowest Ritz value by less than this factor end the
+/// bootstrap, however much of the residual is left: more rounds then do not help.
+const WEAK_GAIN: f64 = 1.5;
 
 /// The levels below the coarse lattice of a cycle: the super-blocks of each level, how each is
 /// bootstrapped, and whether the solves of the Pauli-Villars factor have them too.
@@ -433,19 +458,25 @@ pub(crate) type LowestPair<'l, H> = dyn FnMut(&H) -> (f64, H) + 'l;
 /// The bootstrap, the same on every backend: rounds, each improving every test vector with the
 /// cycle made of the vectors of the round before (`with_cycle`), then the vectors
 /// orthonormalized. `lowest(y)` is the lowest Ritz pair of Ã†Ã on them (`lowest_ritz_pair` with
-/// the backend's Ã); it is needed for the probe of `params.min_gain`, and without it the rounds
+/// the backend's Ã); it is needed for the probe of `params.probe_tolerance_sqr`, and without it the rounds
 /// have no Ritz values to report.
 ///
-/// Without `params.min_gain` all `params.rounds` are done. With it a round begins with a probe:
-/// its cycle improves the lowest Ritz vector alone, and when that lowers |Ã x|²/|x|² by less
-/// than the gain against the Ritz value, the vectors have reached the lowest modes and the
-/// bootstrap ends with them unchanged; the first `params.min_rounds` rounds have no probe. The probe needs the cycle of the round, that of the
-/// current vectors: the cycle of the round before, made of the vectors before it, does not tell
-/// (24⁴, m 0.001: after two rounds it gains 1.0-1.5 where the next round gains 20-31). So ending
-/// costs one cycle made and one vector improved, about half a round.
+/// Without `params.probe_tolerance_sqr` all `params.rounds` are done. With it a round begins with
+/// a probe. Its cycle improves the lowest Ritz vector y alone, by a few steps on Ã x = y, and the
+/// bootstrap ends with the vectors unchanged when |y − Ã x|²/|y|² is at most the tolerance. The
+/// first `params.min_rounds` rounds have no probe.
+///
+/// How much |Ã x|²/|x|² falls does not tell. It falls little when the vectors have reached the
+/// lowest modes, and also while the cycle is too weak to solve for them. On 24³×48 at m 0.001 a
+/// probe that gained 2.7 left 0.90 of |y|², the solves of HMC stalled, and two more rounds lowered
+/// the Ritz value by 76. A gain below `WEAK_GAIN` twice in a row still ends the rounds.
+///
+/// The probe needs the cycle of the round, that of the current vectors: the cycle of the round
+/// before, made of the vectors before it, does not tell. So ending costs one cycle made and one
+/// vector improved, about half a round.
 ///
 /// `on_vector(round, j, x)`, `on_round(round, y, lowest)` and, when the probe ends the rounds,
-/// `on_end(round, lowest, probed)` report.
+/// `on_end(round, probe)` report.
 ///
 /// The cycles have the levels below the coarse lattice from the second round on. In the first,
 /// on the filtered vectors, the coarse solves were as fast without them (24⁴, m 0.001, on the
@@ -458,20 +489,23 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
     mut lowest: Option<&mut LowestPair<'_, H>>,
     on_vector: &mut dyn FnMut(usize, usize, &H),
     on_round: &mut dyn FnMut(usize, &H, f64),
-    on_end: &mut dyn FnMut(usize, f64, f64),
+    on_end: &mut dyn FnMut(usize, Probe),
 ) -> Result<H, E> {
     assert!(
-        params.min_gain.is_none() || lowest.is_some(),
+        params.probe_tolerance_sqr.is_none() || lowest.is_some(),
         "the probe of the bootstrap needs the lowest Ritz pair"
     );
     // The lowest Ritz pair of the current vectors, for the probe: of the vectors given when the
     // first round probes, else of those of the round before.
     let mut best = match lowest.as_mut() {
-        Some(l) if params.min_gain.is_some() && params.first_round >= params.min_rounds => {
+        Some(l)
+            if params.probe_tolerance_sqr.is_some() && params.first_round >= params.min_rounds =>
+        {
             Some(l(&y))
         }
         _ => None,
     };
+    let mut weak_before = false;
     for round in params.first_round..params.rounds {
         let mut ended = None;
         {
@@ -479,14 +513,17 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
                             cycle: &mut dyn LinearFn<H>,
                             mut waiting: W| {
                 memdiag("bootstrap vectors waiting");
-                if let Some(gain) = params.min_gain.filter(|_| round >= params.min_rounds) {
+                let tolerance = params.probe_tolerance_sqr;
+                if let Some(tolerance) = tolerance.filter(|_| round >= params.min_rounds) {
                     let (value, vector) = best.as_ref().expect("computed before probing");
                     let x = bootstrap_vector(&mut *a, &mut *cycle, vector, params.steps);
-                    let probed = rayleigh_quotient(&mut *a, &x);
-                    if *value < gain * probed {
-                        ended = Some((*value, probed));
+                    let probe = Probe::of(&mut *a, *value, vector, &x);
+                    let weak = probe.lowest < WEAK_GAIN * probe.probed;
+                    if probe.left <= tolerance || (weak && weak_before) {
+                        ended = Some(probe);
                         return Ok((waiting, true));
                     }
+                    weak_before = weak;
                 }
                 for j in 0..waiting.num_vectors() {
                     let x =
@@ -498,8 +535,8 @@ pub(crate) fn bootstrap_rounds<H: Subspace, W: Waiting<H, E>, E>(
             };
             y = with_cycle(y, round > 0, &mut work)?;
         }
-        if let Some((value, probed)) = ended {
-            on_end(round, value, probed);
+        if let Some(probe) = ended {
+            on_end(round, probe);
             break;
         }
         memdiag("bootstrap vectors back");
@@ -555,7 +592,7 @@ pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
     // The vectors go through the rounds by value; one vector stands in for them meanwhile.
     let taken = std::mem::replace(y, like.zeros_like());
     let report = std::cell::RefCell::new(report);
-    // The lowest Ritz pair only for the probe (the rule of `min_gain`).
+    // The lowest Ritz pair only for the probe (the rule of `probe_tolerance_sqr`).
     let mut ritz = |y: &HalfField<Aos, F>| {
         lowest_ritz_pair(&mut PvEvenOdd::new(op, pv, EoForm::Right, &like), y)
     };
@@ -612,17 +649,11 @@ pub(crate) fn pv_eo_bootstrap_rounds<F: Storage, G: GammaRepre>(
             waiting.back()
         },
         params
-            .min_gain
+            .probe_tolerance_sqr
             .map(|_| &mut ritz as &mut dyn FnMut(&_) -> _),
         &mut |_, _, _| {},
         &mut |round, _, lowest| (report.borrow_mut())(SetupStage::Round { round, lowest }),
-        &mut |round, lowest, probed| {
-            (report.borrow_mut())(SetupStage::Ended {
-                round,
-                lowest,
-                probed,
-            })
-        },
+        &mut |round, probe| (report.borrow_mut())(SetupStage::Ended { round, probe }),
     )?;
     Ok(())
 }

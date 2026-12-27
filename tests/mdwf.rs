@@ -1657,12 +1657,13 @@ fn setup_from_scratch<T: Storage>() -> usize {
     info.iterations
 }
 
-/// The rounds of the bootstrap end on the gain of the lowest Ritz vector: with a gain no round
-/// reaches, the vectors stay as they were, bit for bit; with a gain every round reaches, they
-/// are those of all the rounds; and two rounds give other vectors than three. With rounds before
+/// The rounds of the bootstrap end on what the probe leaves of the lowest Ritz vector: with a
+/// tolerance every probe meets, the vectors stay as they were, bit for bit; with one that none
+/// meets, they are those of all the rounds until two probes in a row gain less than 1.5; and two
+/// rounds give other vectors than three. With rounds before
 /// the probe (`min_rounds`), the vectors are those of exactly those rounds.
 #[test]
-fn bootstrap_rounds_end_on_the_gain() {
+fn bootstrap_rounds_end_on_the_probe() {
     let lat = Lattice::single_node([4, 4, 4, 8]);
     let u = random_gauge(&lat, 171);
     let pv_params = MdwfParams {
@@ -1682,18 +1683,18 @@ fn bootstrap_rounds_end_on_the_gain() {
         },
     );
     let agg = Aggregation::new(&lat, [2, 2, 2, 2]);
-    let after_from = |rounds: usize, min_gain: Option<f64>, min_rounds: usize| {
+    let after_from = |rounds: usize, tolerance: Option<f64>, min_rounds: usize| {
         let mut y = filtered.select(&[0, 1, 2, 3, 4, 5]);
         let params = BootstrapParams {
             rounds,
-            min_gain,
+            probe_tolerance_sqr: tolerance,
             min_rounds,
             ..BootstrapParams::default()
         };
         pv_eo_bootstrap(&op, &pv, &agg, &mut y, params).unwrap();
         y
     };
-    let after = |rounds: usize, min_gain: Option<f64>| after_from(rounds, min_gain, 0);
+    let after = |rounds: usize, tolerance: Option<f64>| after_from(rounds, tolerance, 0);
     let same = |x: &Field<f64, Spinor, Half>, y: &Field<f64, Spinor, Half>| {
         x.as_slice()
             .iter()
@@ -1706,17 +1707,22 @@ fn bootstrap_rounds_end_on_the_gain() {
     assert!(!same(&start, &one));
     assert!(
         same(&after(3, Some(1e300)), &start),
-        "a gain never reached ends before a round"
+        "a tolerance always met ends before a round"
     );
     assert!(
-        same(&after(3, Some(1e-300)), &three),
-        "a gain always reached takes every round"
+        same(&after(2, Some(1e-300)), &two),
+        "a tolerance never met takes every round"
+    );
+    // The gains of the probes here are 2.7, 1.41, 1.085.
+    assert!(
+        same(&after(3, Some(1e-300)), &two),
+        "two weak probes in a row end the rounds"
     );
     assert!(
         same(&after(0, Some(1e-300)), &start),
-        "no rounds, whatever the gain"
+        "no rounds, whatever the tolerance"
     );
-    // Rounds before the probe (HMC after a stall): the gain never reached ends the rounds after
+    // Rounds before the probe (HMC after a stall): the tolerance always met ends the rounds after
     // them, with the vectors of exactly those rounds.
     assert!(
         same(&after_from(3, Some(1e300), 1), &one),
@@ -1728,8 +1734,8 @@ fn bootstrap_rounds_end_on_the_gain() {
     );
 }
 
-/// The bootstrap that ends on the gain, split over processes (threads standing in for them),
-/// ends after the same round as on one process (the third, with the gain 1.2): its vectors differ from those of one process by
+/// The bootstrap that ends on its probe, split over processes (threads standing in for them),
+/// ends after the same round as on one process (the second): its vectors differ from those of one process by
 /// rounding, far less than from those of one round fewer. On one process it repeats bit for bit.
 #[test]
 fn bootstrap_rounds_end_alike_on_several_processes() {
@@ -1758,10 +1764,11 @@ fn bootstrap_rounds_end_alike_on_several_processes() {
     let index = op.even_odd_index().unwrap().clone();
     let mut start = Field::<f64, Spinor>::with_shape(&whole, 24, MOBIUS.ls, 6, 1);
     insert_parity(&mut start, &filtered, &index);
-    // The gains of the rounds here are 2.7, 1.41, 1.085, 1.015: a gain of 4 would end before the
-    // first round, 1.2 ends before the third, well apart from both neighbors.
+    // The gains of the probes here are 2.7, 1.41, 1.085, 1.015: two in a row below 1.5 end the
+    // bootstrap before the third round.
     let automatic = BootstrapParams {
-        min_gain: Some(1.2),
+        probe_tolerance_sqr: Some(1e-300),
+        min_rounds: 0,
         ..BootstrapParams::automatic()
     };
     // The bootstrap on the processes of `lat`, its vectors put back on the full lattice of the
@@ -1797,13 +1804,13 @@ fn bootstrap_rounds_end_alike_on_several_processes() {
         bits(&run(whole.clone(), automatic)),
         "one process repeats"
     );
-    // The round the gain ends on: the exact rounds whose vectors are those of the gain.
+    // The round the probe ends on: the exact rounds whose vectors are the same.
     let exact = |rounds| {
         run(
             whole.clone(),
             BootstrapParams {
                 rounds,
-                min_gain: None,
+                probe_tolerance_sqr: None,
                 ..automatic
             },
         )
@@ -1818,10 +1825,10 @@ fn bootstrap_rounds_end_alike_on_several_processes() {
             }
             found
         })
-        .expect("the gain ends the rounds before the last");
+        .expect("the probe ends the rounds before the last");
     let apart = rel(&one, &before);
     eprintln!("one process: {rounds} rounds; one round fewer differs by {apart:.1e}");
-    assert_eq!(rounds, 2, "the rounds the gain 1.2 ends after");
+    assert_eq!(rounds, 2, "the rounds the probe ends after");
     assert!(apart > 1e-4, "{apart:e}");
     for grid in [[1, 1, 1, 2], [2, 1, 1, 2]] {
         let parts = LocalComm::run(global, grid, |lat| run(lat, automatic));

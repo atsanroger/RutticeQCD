@@ -368,6 +368,10 @@ impl<T: DeviceReal> Vector for DeviceSpinor<T> {
         must(Self::new(&self.lat, self.ls, self.parity, num_vectors))
     }
 
+    fn release(&mut self) {
+        *self = self.zeros_with(0);
+    }
+
     fn select(&self, which: &[usize]) -> Self {
         let out = self.zeros_with(which.len());
         columns::select(&out.data, &self.data, self.vectors, which, self.lattice());

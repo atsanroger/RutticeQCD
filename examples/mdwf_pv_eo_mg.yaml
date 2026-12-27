@@ -83,12 +83,12 @@ MultiGrid:
     filter_number_of_vectors   : 16
     filter_number_of_rounds    : 2
     filter_number_in_block     : 4
-    ## The rounds of the bootstrap end once the next would lower the lowest Ritz value of
-    ## A^dag A on the test vectors by less than bootstrap_minimum_gain (4), after at most 8.
+    ## The rounds of the bootstrap end once a few steps with the cycle solve the lowest Ritz
+    ## vector to this |r|^2/|b|^2, after at most 8 rounds.
     ## bootstrap_number_of_rounds = {auto, N}: N does exactly N rounds, and
-    ## bootstrap_minimum_gain is then refused.
+    ## bootstrap_convergence_criterion_squared is then refused.
     bootstrap_number_of_rounds : auto
-    # bootstrap_minimum_gain     : 4
+    # bootstrap_convergence_criterion_squared : 0.03
     ## with GCR as the solver, rounds are added while GCR stalls, up to this many in all
     ## (the multigrid note's runs at L_s = 16 used 8)
     # bootstrap_maximum_number_of_rounds : 8

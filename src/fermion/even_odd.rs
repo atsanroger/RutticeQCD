@@ -21,6 +21,8 @@ pub enum Dagger {
 pub trait EvenOdd<H> {
     type Work;
     fn even_odd_work(&self) -> Self::Work;
+    /// The fields of `work` given back where the backend can make them again cheaply (the device).
+    fn release_work(&self, _work: &mut Self::Work) {}
     /// `out = M_{to, other} inp`: a hop from the other parity onto `to`.
     fn hop(&self, work: &mut Self::Work, out: &mut H, inp: &H, to: Parity, dagger: Dagger);
     /// `out = M_{pp} inp`.
@@ -278,6 +280,13 @@ impl<F: EvenOdd<H>, H: Vector> LinearFn<H> for SchurFactor<'_, F, H> {
     fn mult(&mut self, out: &mut H, inp: &H) {
         self.apply(out, inp, Dagger::No);
     }
+
+    fn idle(&mut self) {
+        for f in self.odd.iter_mut().chain([&mut self.even]) {
+            f.release();
+        }
+        self.op.release_work(&mut self.work);
+    }
 }
 
 impl<F: EvenOdd<H>, H: Vector> LinearOp<H> for SchurFactor<'_, F, H> {
@@ -303,6 +312,8 @@ pub struct PvRatio<'a, F: EvenOdd<H>, H> {
     kept: Option<Option<(H, Vec<f64>)>>,
     /// With `release_scratch`: the work fields are given back after each product.
     release: bool,
+    /// With `release_all`: those of the two operators as well.
+    release_work: bool,
 }
 
 impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
@@ -318,6 +329,7 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
             even: [like_even.zeros_like(), like_even.zeros_like()],
             kept: None,
             release: false,
+            release_work: false,
         }
     }
 
@@ -328,6 +340,14 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
     pub fn release_scratch(mut self) -> Self {
         self.release = true;
         self
+    }
+
+    /// `release_scratch` with the scratch fields of the two operators too: for the operator of the
+    /// solver, which waits during a whole cycle of its preconditioner. (The smoother keeps them:
+    /// its products follow one another, and new fields are set to zero each time.)
+    pub fn release_all(mut self) -> Self {
+        self.release_work = true;
+        self.release_scratch()
     }
 
     /// Keep b′_e of every `right_hand_side` (one field on the even sites more), so that the
@@ -357,6 +377,9 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
             let scratch = (&mut self.odd, &mut *e0);
             if which == 0 {
                 schur_factor(op, work, self.form, scratch, e1, inp, dagger);
+                if self.release_work {
+                    op.release_work(work);
+                }
             } else {
                 schur_factor(op, work, self.form, scratch, out, e1, dagger);
             }
@@ -368,8 +391,12 @@ impl<'a, F: EvenOdd<H>, H: Vector> PvRatio<'a, F, H> {
     fn give_back(&mut self) {
         if self.release {
             for f in self.odd.iter_mut().chain(self.even.iter_mut()) {
-                *f = f.zeros_with(0);
+                f.release();
             }
+        }
+        if self.release_work {
+            self.op.release_work(&mut self.work);
+            self.pv.release_work(&mut self.work_pv);
         }
     }
 }
@@ -500,6 +527,11 @@ impl<H: Vector> LinearFn<H> for AfterQ<'_, H> {
         crate::fit(&mut self.t, inp);
         (self.Q)(&mut self.t, inp, false);
         self.a.mult(out, &self.t);
+    }
+
+    fn idle(&mut self) {
+        self.t.release();
+        self.a.idle();
     }
 }
 
@@ -773,6 +805,13 @@ impl<F: EvenOdd<H>, H: Vector> LinearFn<H> for PvRatio<'_, F, H> {
     /// `out = Ã inp`: the factor of the operator, then the adjoint of the Pauli-Villars one.
     fn mult(&mut self, out: &mut H, inp: &H) {
         self.product(out, inp, (false, Dagger::No), (true, Dagger::Yes));
+    }
+
+    fn idle(&mut self) {
+        if self.release {
+            self.op.release_work(&mut self.work);
+            self.pv.release_work(&mut self.work_pv);
+        }
     }
 
     fn has_true_residual(&self) -> bool {

@@ -1027,15 +1027,14 @@ impl SetupLog {
                 let text = format!("round {} ({:.2} s)", round + 1, self.lap());
                 self.round(out, &text)
             }
-            SetupStage::Ended {
-                round,
-                lowest,
-                probed,
-            } => {
+            SetupStage::Ended { round, probe } => {
                 let text = format!(
-                    "round {} not needed ({:.2} s, Ritz value {lowest:.3e} -> {probed:.3e})",
+                    "round {} not needed ({:.2} s, |r|²/|b|² {:.1e} on the lowest Ritz vector, Ritz value {:.3e} -> {:.3e})",
                     round + 1,
-                    self.lap()
+                    self.lap(),
+                    probe.left,
+                    probe.lowest,
+                    probe.probed
                 );
                 self.round(out, &text)
             }
