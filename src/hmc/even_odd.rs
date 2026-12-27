@@ -12,7 +12,7 @@
 //!   X = (η, −T_oo⁻¹ M_oe η),   Y = (ζ, −T_oo⁻† (M_eo)† ζ),
 
 use super::fermion_action::{CloverInsertion, ForceOp, Gamma5};
-use super::solve::{cg_after_multigrid, chebyshev_cg, converged, Pre};
+use super::solve::{cg_after_multigrid, chebyshev_cg, converged, stop_for_cg, Pre};
 use super::{Chrono, LinkField, Links, MdAction, Mseries};
 use super::{NormalSolver, Preconditioner};
 use crate::fermion::{AfterQ, Dagger, EoForm, EvenOdd, OnParity, Schur, SchurFactor};
@@ -888,13 +888,13 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
         let ops = (&self.pv, None);
         // CG for the denominator, whatever the operator's solver: the two-step solvers do
         // not converge on the domain-wall operator itself.
-        let solver = match self.preconditioner {
-            Preconditioner::DomainWallMultigrid(_) => NormalSolver::Cg,
-            _ => self.solver,
+        let (solver, stop) = match self.preconditioner {
+            Preconditioner::DomainWallMultigrid(_) => (NormalSolver::Cg, stop_for_cg(self.stop_h)),
+            _ => (self.solver, self.stop_h),
         };
         let start = std::time::Instant::now();
         let info = converged(
-            Self::solve(solver, ops, lat, none, &mut v1, &v2, self.stop_h),
+            Self::solve(solver, ops, lat, none, &mut v1, &v2, stop),
             "the solve with the denominator",
         );
         self.meter.add(start, info.iterations);

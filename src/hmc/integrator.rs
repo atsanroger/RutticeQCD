@@ -178,6 +178,18 @@ impl<'a, U: LinkField> Hmc<'a, U> {
     /// P ← P + ε F_ℓ(U).
     fn update_p(&mut self, level: usize, eps: f64, p: &mut U, u: &U, watch: &mut Watch<'_>) {
         if self.cache[level].is_none() {
+            // The solves of the domain-wall multigrid have the memory of the other levels' forces.
+            let crowded = self
+                .terms
+                .iter_mut()
+                .any(|t| t.level == level && t.action.domain_wall_multigrid().is_some());
+            let aside: Vec<_> = match crowded {
+                true => self.cache.iter_mut().map(Option::take).collect(),
+                false => Vec::new(),
+            }
+            .into_iter()
+            .map(|f| f.map(U::set_aside))
+            .collect();
             // The sum made after the first force, not during its solves.
             let mut sum: Option<U> = None;
             let links = Links::new(u, &self.smeared);
@@ -194,6 +206,9 @@ impl<'a, U: LinkField> Hmc<'a, U> {
                 });
                 sum.get_or_insert_with(|| u.zeros_like())
                     .add_scaled(1.0, &f);
+            }
+            for (kept, back) in self.cache.iter_mut().zip(aside) {
+                *kept = back.map(|back| back());
             }
             self.cache[level] = Some(sum.unwrap_or_else(|| u.zeros_like()));
         }

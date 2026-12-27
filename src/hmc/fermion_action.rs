@@ -1,7 +1,7 @@
 //! Two flavors of fermions in HMC: the pseudofermion action S = φ† (D†D)⁻¹ φ and its force,
 //! for operators of Wilson type made of (optionally smeared) links.
 
-use super::solve::{chebyshev_cg, converged, Pre};
+use super::solve::{chebyshev_cg, converged, stop_for_cg, Pre};
 use super::{traceless_antihermitian, Chrono, LinkField, Links, MdAction, Mseries};
 use super::{MultigridSetup, NormalSolver, Preconditioner};
 use crate::fermion::{Bound, FermionOp, HopTerms, Variant};
@@ -872,9 +872,9 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
         let none = &mut Preconditioner::None;
         // CG for the denominator with the domain-wall multigrid: the two-step solvers do not
         // converge on the domain-wall operator itself.
-        let solver = match self.preconditioner {
-            Preconditioner::DomainWallMultigrid(_) => NormalSolver::Cg,
-            _ => self.solver,
+        let (solver, stop) = match self.preconditioner {
+            Preconditioner::DomainWallMultigrid(_) => (NormalSolver::Cg, stop_for_cg(self.stop_h)),
+            _ => (self.solver, self.stop_h),
         };
         let start = std::time::Instant::now();
         let (v1, iterations) = Self::solve(
@@ -887,7 +887,7 @@ impl<O: ForceOp> TwoFlavorRatio<O> {
                 force: false,
             },
             &v2,
-            self.stop_h,
+            stop,
         );
         self.meter.add(start, iterations);
         self.fresh = true;

@@ -43,6 +43,11 @@ pub trait LinkField: Sized + 'static {
     /// The field on the host, and from it.
     fn to_host(&self) -> Field<f64, Gauge>;
     fn from_host(u: &Field<f64, Gauge>) -> Self;
+    /// The field out of the way until the returned function gives it back, on a device in the
+    /// memory of the host. Here it stays where it is.
+    fn set_aside(self) -> Box<dyn FnOnce() -> Self> {
+        Box::new(move || self)
+    }
 }
 
 impl LinkField for Field<f64, Gauge> {

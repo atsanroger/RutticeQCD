@@ -1131,6 +1131,49 @@ mod tests {
         assert_eq!(setup.setups, 1, "the test vectors are kept");
     }
 
+    /// The heat bath solves with the denominator by CG. A bound on the iterations that suits the
+    /// multigrid's GCR (3 here) does not bound that CG, whose restarts would then come too early.
+    #[test]
+    fn the_bound_of_the_multigrid_does_not_stop_the_heat_bath() {
+        use crate::fermion::{Mdwf, MdwfParams};
+        use crate::solver::preconditioner::multigrid::{MdwfMultigridSettings, PvEoParams};
+        use crate::solver::Stop;
+        let lat = Lattice::single_node([4, 4, 4, 4]);
+        let u = random_gauge(&lat, 47);
+        let params = MdwfParams {
+            ls: 4,
+            m5: 1.6,
+            mass: 0.01,
+            b: 1.5,
+            c: 0.5,
+            boundary: [Boundary::Periodic; 4],
+        };
+        let denominator = MdwfParams {
+            mass: 0.05,
+            ..params
+        };
+        let stop = Stop {
+            tolerance_sqr: 1e-20,
+            max_iterations: 3,
+            max_restarts: 10,
+        };
+        let multigrid = || {
+            Preconditioner::DomainWallMultigrid(Box::new(DwfMultigridSetup::new(
+                MdwfMultigridSettings::new([2, 2, 2, 2], 8, PvEoParams::default()),
+                Stop::simple(1e-10, 3),
+            )))
+        };
+        let mdwf = |p| Mdwf::<f64>::new(&lat, p);
+        let cache = SmearingCache::new();
+        let links = Links::new(&u, &cache);
+        TwoFlavorRatio::new(mdwf(params), mdwf(denominator), None, stop, stop)
+            .with_preconditioner(multigrid())
+            .langevin(&links, &mut Mseries::new(19));
+        TwoFlavorRatioEo::new(mdwf(params), mdwf(denominator), None, stop, stop)
+            .with_preconditioner(multigrid())
+            .langevin(&links, &mut Mseries::new(19));
+    }
+
     /// The even-odd Ratio action of domain-wall fermions with the multigrid, (K†K)⁻¹ through
     /// the two solves of D† and D on the even sites, gives the energy and the force of CG.
     #[test]

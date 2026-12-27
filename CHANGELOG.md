@@ -15,9 +15,13 @@
 - HMC with the domain-wall multigrid needs less device memory. Work fields are given back while another
   solve or the cycle runs, the pseudofermion waits on the host during a multigrid solve, and the force of a
   Ratio action holds the fields of one term at a time. The coarse operators are given back after the energy
-  solve, since the next trajectory makes them anew. 24³×48 with 32 test vectors fits in 24 GB.
+  solve, since the next trajectory makes them anew. The forces kept for the other levels of the integrator
+  wait on the host during a multigrid solve. 24³×48 with 32 test vectors fits in 24 GB.
 - HMC: where a multigrid that was just made does not converge and CG finishes the solve, the next solve improves
   the test vectors again. Before, it reused the failed coarse operators.
+- HMC with the domain-wall multigrid: `maximum_number_of_iteration` no longer bounds the CG of the heat bath,
+  which solves with the denominator of a Ratio action. A bound of a few hundred suits the multigrid but
+  restarted that CG too early, and it failed with a denominator of small mass (0.005 on 24⁴).
 - The version in the log says when the program was compiled from changes not committed, with a hash of them.
 - GPU: the key `su3_recon` (`auto`, `12`, `18`; in `Gauge`, or in `HMC` for HMC) says how the operators
   keep the links. `12` keeps two rows and rebuilds the third where a link is read, `18` keeps whole links.
