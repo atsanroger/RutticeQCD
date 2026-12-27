@@ -372,6 +372,11 @@ impl<T: DeviceReal> Vector for DeviceSpinor<T> {
         *self = self.zeros_with(0);
     }
 
+    fn keep(self) -> Box<dyn Fn() -> Self> {
+        let kept = must(self.stash());
+        Box::new(move || must(kept.restore()))
+    }
+
     fn select(&self, which: &[usize]) -> Self {
         let out = self.zeros_with(which.len());
         columns::select(&out.data, &self.data, self.vectors, which, self.lattice());

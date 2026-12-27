@@ -5,14 +5,15 @@
 use crate::{LinearFn, Vector, C64};
 use std::collections::VecDeque;
 
-/// The last solutions of a sequence of solves with the same right-hand side.
+/// The last solutions of a sequence of solves with the same right-hand side. They wait on the host
+/// (`Vector::keep`): beside a multigrid the device has no room for them.
 pub(crate) struct Chrono<V> {
     /// How many solutions are kept; 0: no guess (start from zero).
     pub depth: usize,
-    past: VecDeque<V>,
+    past: VecDeque<Box<dyn Fn() -> V>>,
 }
 
-impl<V: Vector> Chrono<V> {
+impl<V: Vector + 'static> Chrono<V> {
     pub fn new(depth: usize) -> Self {
         Self {
             depth,
@@ -32,8 +33,9 @@ impl<V: Vector> Chrono<V> {
         }
         let mut v = x.zeros_like();
         v.copy_from(x);
-        self.past.push_front(v);
-        self.past.truncate(self.depth);
+        // The oldest first: the new one takes its memory.
+        self.past.truncate(self.depth - 1);
+        self.past.push_front(v.keep());
     }
 
     /// `x` = the guess for A x = b (zero without solutions kept).
@@ -46,8 +48,7 @@ impl<V: Vector> Chrono<V> {
         // floating point); a solution already in the span of the newer ones is dropped.
         let mut q: Vec<V> = Vec::new();
         for v in &self.past {
-            let mut w = v.zeros_like();
-            w.copy_from(v);
+            let mut w = v();
             let mut n0 = [0.0];
             w.norm_sqr(&mut n0);
             for _ in 0..2 {
@@ -131,6 +132,38 @@ fn solve_small(k: usize, g: &mut [C64], d: &mut [C64]) -> Option<Vec<C64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hmc::fermion_action::Psi;
+
+    /// Beyond `depth` the oldest solution goes, and a source of which a kept solution is the
+    /// answer is solved by the guess alone.
+    #[test]
+    fn a_kept_solution_is_found_again() {
+        struct Twice;
+        impl LinearFn<Psi> for Twice {
+            fn mult(&mut self, out: &mut Psi, inp: &Psi) {
+                out.copy_from(inp);
+                out.scale(&[2.0]);
+            }
+        }
+        let lat = crate::Lattice::single_node([4, 4, 4, 4]);
+        let x: Vec<Psi> = (1..4).map(|k| crate::random_fifth(&lat, 2, k)).collect();
+        let error = |chrono: &Chrono<Psi>, x: &Psi| {
+            let (mut b, mut got) = (x.zeros_like(), x.zeros_like());
+            Twice.mult(&mut b, x);
+            chrono.guess(&mut Twice, &b, &mut got);
+            got.axpy(&[C64::new(-1.0, 0.0)], x);
+            let (mut e, mut n) = ([0.0], [0.0]);
+            got.norm_sqr(&mut e);
+            x.norm_sqr(&mut n);
+            e[0] / n[0]
+        };
+        let mut chrono = Chrono::new(2);
+        for v in &x {
+            chrono.record(v);
+        }
+        assert!(error(&chrono, &x[1]) < 1e-28 && error(&chrono, &x[2]) < 1e-28);
+        assert!(error(&chrono, &x[0]) > 0.5);
+    }
 
     #[test]
     fn small_systems_are_solved() {

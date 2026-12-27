@@ -35,7 +35,7 @@ pub type HalfPsi = Field<f64, Spinor, Half>;
 /// the action reaches its fields only through this trait and `Vector`, so an operator in another
 /// layout or on another backend brings its own.
 pub trait EvenOddHalves: ForceOp + EvenOdd<Self::Half> {
-    type Half: Vector;
+    type Half: Vector + 'static;
     /// A zero field on the sites of `parity` of the shape the operator acts on.
     fn new_half(&self, lat: &Arc<Lattice>, parity: Parity) -> Self::Half;
     /// A field of one parity for its shape only, to make others like it: with no vectors
@@ -793,9 +793,14 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
 
     /// (K†K)⁻¹ v1 for the operator of the action; for the force (`md`) from the guess.
     fn solve_op(&mut self, lat: &Arc<Lattice>, v1: &O::Half, stop: Stop, md: bool) -> O::Half {
+        // The multigrid needs the room of φ_e, which the solve does not read.
+        let phi = match (&self.preconditioner, self.phi.as_mut()) {
+            (Preconditioner::DomainWallMultigrid(_), Some(phi)) => self.op.set_aside(phi),
+            _ => None,
+        };
         let mut z = v1.zeros_like();
         if md {
-            let odd = self.op.new_half(lat, Parity::Odd);
+            let odd = self.op.shape_half(lat, Parity::Odd);
             let mut k = SchurFactor::new(&self.op, EoForm::Left, v1, &odd);
             self.guess.guess(&mut Normal::new(&mut k, v1), v1, &mut z);
         }
@@ -808,11 +813,6 @@ impl<O: EvenOddHalves> TwoFlavorRatioEo<O> {
             &self.op,
             Some(self.multigrid_pv.as_ref().unwrap_or(&self.pv)),
         );
-        // The multigrid needs the room of φ_e, which the solve does not read.
-        let phi = match (&pre_and_kind.0, self.phi.as_mut()) {
-            (Preconditioner::DomainWallMultigrid(_), Some(phi)) => self.op.set_aside(phi),
-            _ => None,
-        };
         let start = std::time::Instant::now();
         let solved = match (self.neff.as_ref(), self.single.as_mut()) {
             #[allow(non_snake_case)]

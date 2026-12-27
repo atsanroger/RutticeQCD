@@ -231,7 +231,7 @@ fn clover_leaves(u: &Field<f64, Gauge>, b: &[Field<f64, Gauge>; 2]) -> Field<f64
 /// `Vector`, so an operator in another layout or on another backend brings its own fields and
 /// kernels, and the actions and the integrator stay as they are.
 pub trait ForceOp: FermionOp<Self::Field> + Sized {
-    type Field: Vector;
+    type Field: Vector + 'static;
     /// The links the operator is made of, and the fields of matrices of the force.
     type Links: LinkField;
     /// The operator on the links `u`.
