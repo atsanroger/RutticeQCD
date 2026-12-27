@@ -83,6 +83,29 @@ pub(super) fn load(path: &Path, like: &H, count: usize) -> Result<H, Box<dyn Err
     Ok(x)
 }
 
+/// The vectors `x` on the even sites in the format of `load`; on one process.
+#[cfg(feature = "cuda-bridge")]
+pub(super) fn save(path: &Path, x: &H) -> Result<(), Box<dyn Error>> {
+    use std::io::Write;
+    if x.lattice().comm.size() != 1 {
+        return Err("test vectors are saved on one process".into());
+    }
+    let (vectors, sites) = (x.num_vectors(), x.lattice().num_sites() / 2);
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
+    // The words `load` skips are zero: the first, and one eigenvalue for each vector.
+    let mut head = vec![0, vectors as u64, (sites * x.site_len()) as u64];
+    head.resize(3 + vectors, 0);
+    for word in head {
+        f.write_all(&word.to_le_bytes())?;
+    }
+    for site in 0..sites {
+        for v in x.site(0, site) {
+            f.write_all(&v.to_le_bytes())?;
+        }
+    }
+    Ok(f.flush()?)
+}
+
 /// The map of a preconditioner in the layout `L` of the fine fields, stored as `T`.
 enum MapIn<'a, L: CycleLayout<T>, T: Storage = f64> {
     None,
@@ -635,7 +658,7 @@ where
 /// The multigrid of a propagator run as its setup, or the last bootstrap round, left it, on
 /// either backend.
 pub(super) struct Built<B: MdwfBackend> {
-    vectors: B::Vectors,
+    pub(super) vectors: B::Vectors,
     /// P, the coarse operators and the levels below them.
     pub(super) parts: B::Parts,
     pub(super) settings: MdwfMultigridSettings,

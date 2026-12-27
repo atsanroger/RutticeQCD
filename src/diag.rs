@@ -7,6 +7,8 @@
 //! - `RUTTICE_GHOST_DIAG=k`: at the first coarse correction of the solve, the k lowest
 //!   singular directions of the quark coarse operator, told into true low modes and
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
+//! - `RUTTICE_SAVE_TEST_VECTORS=file`: the test vectors of the setup, to be read by `Setup.checkpoint`
+//!   at another mass.
 //! - `RUTTICE_BASIS_LIFTS=st|sds|s`: the lifts P is made of (Table basischoice); `st`, the
 //!   default, is the method of the note.
 
@@ -17,6 +19,12 @@ use std::cell::Cell;
 /// `RUTTICE_DAGGER_TEST=1`.
 pub(crate) fn dagger_test() -> bool {
     crate::env::switch("RUTTICE_DAGGER_TEST")
+}
+
+/// `RUTTICE_SAVE_TEST_VECTORS`: the file for the test vectors of the setup, for `Setup.checkpoint`.
+#[cfg(feature = "cuda-bridge")]
+pub(crate) fn save_test_vectors() -> Option<std::path::PathBuf> {
+    crate::env::parsed("RUTTICE_SAVE_TEST_VECTORS", "a file")
 }
 
 /// The first diagnostic of the device program that is set.

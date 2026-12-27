@@ -39,6 +39,22 @@ pub(crate) enum DeviceVectors {
     Single(Stashed<f32>),
 }
 
+impl DeviceVectors {
+    /// The vectors on the host in double precision, as `vectors_from_host` takes them.
+    pub(crate) fn to_host(&self) -> Result<Field<f64, Spinor, Half>, Box<dyn Error>> {
+        Ok(match self {
+            DeviceVectors::Double(y) => {
+                let y = y.restore()?;
+                y.to_host_half(&EvenOddIndex::new(&y.lat))?
+            }
+            DeviceVectors::Single(y) => {
+                let y = y.restore()?;
+                y.to_host_half(&EvenOddIndex::new(&y.lat))?
+            }
+        })
+    }
+}
+
 /// The coarse parts in the precision of the coarse solves, the tops of the smoothers of the
 /// outer operators, and the cached top of the plain right-form operator used by the bootstrap.
 #[derive(Clone)]

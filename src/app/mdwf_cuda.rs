@@ -295,7 +295,7 @@ fn setup_multigrid(
     log: &mut SetupLog,
     out: &mut dyn Write,
 ) -> Result<Built<OnDevice>, Box<dyn Error>> {
-    Built::setup(
+    let built = Built::setup(
         &OnDevice,
         params,
         file,
@@ -304,7 +304,11 @@ fn setup_multigrid(
         &ops.outers(),
         m,
         &mut |stage| log.stage(out, stage),
-    )
+    )?;
+    if let Some(path) = crate::diag::save_test_vectors() {
+        super::mdwf::save(&path, &built.vectors.to_host()?)?;
+    }
+    Ok(built)
 }
 
 /// The preconditioner of the file, the same for all solves; `cycles`: that of the multigrid.
