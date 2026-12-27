@@ -14,7 +14,8 @@
   multigrid on the device.
 - HMC with the domain-wall multigrid needs less device memory. Work fields are given back while another
   solve or the cycle runs, the pseudofermion waits on the host during a multigrid solve, and the force of a
-  Ratio action holds the fields of one term at a time. 24³×48 with 32 test vectors fits in 24 GB.
+  Ratio action holds the fields of one term at a time. The coarse operators are given back after the energy
+  solve, since the next trajectory makes them anew. 24³×48 with 32 test vectors fits in 24 GB.
 - HMC: where a multigrid that was just made does not converge and CG finishes the solve, the next solve improves
   the test vectors again. Before, it reused the failed coarse operators.
 - The version in the log says when the program was compiled from changes not committed, with a hash of them.

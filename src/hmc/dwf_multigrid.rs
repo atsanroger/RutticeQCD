@@ -515,7 +515,12 @@ fn solves_once<B: MdwfBackend + 'static>(
     if caching {
         // Rebuild for the next solve once the iterations per solve have grown.
         setup.after_solve(reuse, inner as f64 / count.max(1) as f64, unconverged == 0);
-        kept.parts = Some(parts);
+        // The solve for the energy ends a trajectory, and the first solve of the next makes the parts
+        // anew: the heat bath and the measurements between them have the room.
+        match force {
+            true => kept.parts = Some(parts),
+            false => setup.rebuild_due = true,
+        }
     }
     setup.state = Some(Box::new(kept));
     // The sweeps count no iterations of their own: those of the solve are GCR's, stalled or not.
