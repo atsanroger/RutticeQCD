@@ -1631,8 +1631,8 @@ none). Logs: ruttice_20261016/therm16/regcheck_20261106/REPORT.md. Left:
 - **`dagger_solve : Through_D` (D† through D, MG note Sec. IV.D) on quenched 24⁴ with GCR(8)**: the
   forward solve of the second sweep plateaus at |r|²/|b|² ≈ 7e-9 (inner tolerance 1e-10) where
   the default route converges in 18-20; GCR(16) converges in both (258 against 256 iterations).
-  Decide which route stays once this is understood (both are kept, the default is Γ5 M Γ5).
-- **Both D† routes stay** (`MultiGrid_HMC.dagger_solve`, default Γ5 M Γ5): the solve through D needs b and c
+  Decide which route stays once this is understood (both are kept, the default is `Through_D`).
+- **Both D† routes stay** (`MultiGrid_HMC.dagger_solve`, default `Through_D`): the solve through D needs b and c
   independent of s (Γ5 B5† Γ5 = B − YC ≠ B5 for diagonal B, C), while Γ5 M Γ5 and the exact D₋
   relation of BNO also hold for reflection-symmetric b_s, c_s. When s-dependent coefficients are
   added to `MdwfParams`, `MdwfBackend::b5_of` must refuse them instead of computing a wrong B5.
