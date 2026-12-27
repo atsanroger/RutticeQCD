@@ -43,14 +43,11 @@
 \begin{document}
 \maketitle
 
-Note on HMC with the even-odd multigrid solver of RutticeQCD.
-
-
-This document goes through HMC for M\"obius domain-wall fermions, from the path integral to the
-solves of the force, and shows where the multigrid enters. It is the companion of the MG
-walkthrough\footnote{\code{docs/mg\_background/MG\_WALKTHROUGH.tex}; references to it are marked
-``of the MG walkthrough''.}, which derives the operator, the even-odd forms, the multigrid and the
-solve with $D\dg$; the MG note leaves HMC to future work.
+We derive HMC for M\"obius domain-wall fermions with the even-odd multigrid solver of RutticeQCD, from the path
+integral to the solves of the force. The operator, the even-odd forms, the multigrid and the solve with $D\dg$
+are derived in the MG walkthrough\footnote{\code{docs/mg\_background/MG\_WALKTHROUGH.tex}; references to it are marked
+``of the MG walkthrough''.}. Measurements of the solver outside HMC are quoted from the MG
+note\footnote{\code{docs/mg\_background/MDWF\_MULTIGRID\_NOTE.tex}.}.
 
 The measurements quoted here are from October and November 2026. The two solves of
 Sec.~\ref{sec:twosolves} then stopped at a fixed tolerance, and GCR had neither the stall test nor the
@@ -106,7 +103,7 @@ heavy too:
 \begin{equation}
 \det\!\big(D\dg D\big)\;\longrightarrow\;\frac{\det\!\big(D\dg D\big)}{\det\!\big(\Dpv\dg\Dpv\big)} .
 \end{equation}
-This is the ``Ratio'' action.
+The pseudofermion action made for this ratio in the next section is called a Ratio action.
 
 \section{Pseudofermions: a determinant as a Gaussian integral}
 \paragraph{One complex variable.} For a number $a>0$ and a complex variable $\phi=x+iy$,
@@ -128,14 +125,14 @@ So a determinant is a Gaussian integral over \emph{bosonic} fields $\phi$, the p
 \begin{equation}
 \det A=\int\mathcal D\phi\;e^{-\phi\dg A^{-1}\phi} .
 \end{equation}
-\paragraph{The ratio.} Take $A$ such that $\det A$ is our ratio. With $H=\Gfive D$ (whose
-determinant has the modulus of $\det D$),
+\paragraph{The ratio.} We need a matrix $A$ whose inverse has our ratio as its determinant, since $A$ then stands in the
+exponent. With $H=\Gfive D$ and $H_{\rm PV}=\Gfive\Dpv$ (whose determinants have the moduli of $\det D$ and $\det\Dpv$),
 \begin{align}
 A&=H_{\rm PV}\,(H\dg H)^{-1}\,H_{\rm PV}\dg,\nonumber\\
 \det A&=\det H_{\rm PV}\,\det(H\dg H)^{-1}\,\det H_{\rm PV}\dg
 =\frac{\det(H_{\rm PV}\dg H_{\rm PV})}{\det(H\dg H)}.
 \end{align}
-Note this is the \emph{inverse} of the ratio; the action uses $A^{-1}$ in the exponent, so
+The Gaussian integral with $A$ in the exponent gives $\det A^{-1}$, so
 \begin{equation}
 \int\mathcal D\phi\;e^{-\phi\dg A\phi}=\det A^{-1}=\frac{\det(H\dg H)}{\det(H_{\rm PV}\dg H_{\rm PV})}
 =\frac{\det(D\dg D)}{\det(\Dpv\dg\Dpv)},
@@ -147,7 +144,9 @@ S_F[U,\phi]=\phi\dg A\phi=\phi\dg H_{\rm PV}(H\dg H)^{-1}H_{\rm PV}\dg\phi .
 The joint distribution of $(U,\phi)$ is $e^{-S_g-S_F}$; integrating out $\phi$ gives back $P[U]$.
 
 \section{Even-odd: only $\mathcal K$ depends on the links}
-Factor $D$ into block triangular matrices (LDU):
+We want $\det D$ from an operator on half of the lattice. Order the even sites before the odd ones, so that $D$ has the
+blocks below, and let $S=\Ce-D_{eo}\Co^{-1}D_{oe}$ be its Schur complement on the even sites. Factor $D$ into block
+triangular matrices (LDU),
 \begin{equation}
 \begin{pmatrix}\Ce&D_{eo}\\D_{oe}&\Co\end{pmatrix}
 =\begin{pmatrix}1&D_{eo}\Co^{-1}\\0&1\end{pmatrix}
@@ -181,7 +180,7 @@ $v_1=H_{\rm PV}\dg\phi_e=\mathcal K_{\rm PV}\dg\Gfive\phi_e$,
 This is the action of the code (Bridge++'s \code{Action\_F\_alt\_Ratio\_eo}).
 
 \section{The idea of HMC}
-Sampling $U$ with $P[U]\propto e^{-S[U]}$, $S=S_g+S_F$, by small random changes is hopeless, since each
+Sampling $U$ with $P[U]\propto e^{-S[U]}$, $S=S_g+S_F$, by small random changes is slow, since each
 accepted change moves one link a little. HMC moves all links at once along a long path, and still
 samples $P[U]$ exactly.
 
@@ -237,7 +236,7 @@ U&\leftarrow e^{i\epsilon\Pi}U,\nonumber\\
 Each of the three updates changes only $U$ or only $\Pi$ by an amount that depends on the other
 one, so each is volume preserving (a shear), and the product of shears is too. Reversing $\Pi$
 and running the step again undoes it, update by update. The energy error after a trajectory is
-$O(\epsilon^2)$.
+$O(\epsilon^2)$ (Eq.~\eqref{eq:dHosc} for one oscillator).
 
 \paragraph{Omelyan.} With a parameter $\lambda\approx0.193$,
 \begin{equation}
@@ -245,11 +244,11 @@ $O(\epsilon^2)$.
 \Pi\leftarrow\Pi-(1-2\lambda)\epsilon F,\quad U\leftarrow e^{i\frac\epsilon2\Pi}U,\quad
 \Pi\leftarrow\Pi-\lambda\epsilon F .
 \end{equation}
-It is still reversible and volume preserving, and $\lambda$ is chosen to make the leading error
-term about ten times smaller than that of leapfrog, at two force evaluations per step instead of
+It is still reversible and volume preserving. The value of $\lambda$ makes the leading error
+term about ten times smaller than that of leapfrog~\cite{TakaishiForcrand}, at two force evaluations per step instead of
 one. $e^{i\epsilon\Pi}$ is evaluated by its Taylor series (order 8 in the runs).
 
-\paragraph{Nested steps.} The gauge force is cheap and the fermion force expensive. The runs use
+\paragraph{Nested steps.} The gauge force is cheap and the fermion force expensive (Table~\ref{tab:forces}). The runs use
 two levels (\code{number\_of\_steps :\ [n, 2]}). The outer level has the fermion force and $n$ Omelyan
 steps. Each of its link updates is done by the inner level, 2 steps with the gauge force.
 
@@ -288,19 +287,19 @@ N_F^{(\ell)}=1+\prod_{j=0}^{\ell}2n_j .
 \end{equation}
 For $\ell=0$ this is $2n_0+1$, as above.
 
-One solve with $\mathcal K\dg\mathcal K$ by the multigrid is itself made of solves on the even sites,
-one with $D\dg$ and one with $D$, repeated until the residual is small enough
+One solve with $\mathcal K\dg\mathcal K$ by the multigrid is itself made of two solves on the even sites,
+one with $D\dg$ and one with $D$. The pair is repeated until the residual is small enough
 (Sec.~\ref{sec:twosolves}). With one repetition per solve, a trajectory has $2(2n+2)$ of them.
 
-\paragraph{Step size and stability.} The force grows as the quark mass falls (the low modes of $\mathcal K$
-come closer to zero). If $\epsilon$ times the largest force frequency exceeds a threshold, the
-integrator becomes unstable and $\Delta\mathcal H$ explodes rather than growing smoothly. On the
+\paragraph{Step size and stability.} The force grows as the quark mass falls, because the low modes of $\mathcal K$
+come closer to zero (Sec.~\ref{sec:onemode}). If $\epsilon$ times the largest force frequency exceeds a threshold, the
+integrator becomes unstable and its error grows exponentially (Sec.~\ref{sec:acceptance}). On the
 dynamical $16^4$ configuration at $m=0.01$, $n=10$ gave $\Delta\mathcal H\approx10^3$ (every
 trajectory rejected), $n=20$ gave $|\Delta\mathcal H|\approx0.05$ (acceptance $0.98$), and
 $n=40$ gave $0.005$.
 
 \section{The heat bath for $\phi_e$}\label{sec:heatbath}
-$\phi_e$ must be drawn from $e^{-S_F}$ at fixed $U$. Draw $\xi_e$ Gaussian, $P(\xi_e)\propto
+At fixed $U$ the pseudofermion $\phi_e$ must be drawn from $e^{-S_F}$. Draw $\xi_e$ Gaussian, $P(\xi_e)\propto
 e^{-|\xi_e|^2}$, and set
 \begin{equation}
 \phi_e=H_{\rm PV}\,(H_{\rm PV}\dg H_{\rm PV})^{-1}H\dg\,\xi_e .
@@ -336,14 +335,14 @@ $v_1\dg(\mathcal K\dg\mathcal K)^{-1}=v_2\dg$. The fourth line uses the same in 
 $a\dg b+b\dg a=2\Re\,a\dg b$ in the first two. So one force
 evaluation needs exactly one solve, $v_2=(\mathcal K\dg \mathcal K)^{-1}v_1$; the rest are
 multiplications. $\delta \mathcal K$ comes from the hops in $S$ alone, since $\Ce$ does not depend on the links.
-For a variation of one link, only the hops through that link contribute, and the two terms above
-become a local outer product of $v_2$, $\mathcal Kv_2$ and $\chi$ at the two ends of the link. With stout
-smearing the operator sees the smeared links; the force is taken with respect to them and carried
-back to the thin links by the chain rule through the smearing steps.
+For a variation of one link, only the hops through that link contribute. The two terms above
+then become a local outer product of $v_2$, $\mathcal Kv_2$ and $\chi$ at the two ends of the link. With stout
+smearing the operator sees the smeared links. The force is taken with respect to them, and the chain rule carries it
+back to the thin links through the smearing steps.
 
 \section{A Ratio over another mass}\label{sec:hasenbusch}
 The force of the action above grows as the quark mass $m$ falls, and the outer level then needs more steps
-(Sec.~\ref{sec:integrator}), each with solves at the small mass. Hasenbusch's method splits the determinant so
+(Sec.~\ref{sec:integrator}), each with solves at the small mass. Hasenbusch's method~\cite{Hasenbusch01} splits the determinant so
 that the solves at the small mass go with a smaller force.
 
 \paragraph{Definition.} Take a second mass $m_{\rm h}$ with $m<m_{\rm h}<1$ and write
@@ -398,7 +397,7 @@ $\mathcal K\dg\mathcal Kz=b$.
 error there biases the Metropolis test. These solves are done to $|r|^2/|b|^2<10^{-24}$
 (\code{convergence\_criterion\_squared\_H}, by default the tolerance of the forces).
 \paragraph{Force.} An error in the force only changes the trajectory, which the test corrects,
-\emph{as long as the integrator stays reversible}. A solve from a zero initial guess is a function of
+as long as the integrator stays reversible. A solve from a zero initial guess is a function of
 the links and of the preconditioner. If the preconditioner is fixed too, reversibility holds up to rounding. With a
 multigrid kept from older links it holds to the tolerance of the solve (Sec.~\ref{sec:twoerrors}), and $10^{-16}$ is ample
 (\code{convergence\_criterion\_squared}, by default $10^{-24}$). Starting the
@@ -591,7 +590,7 @@ made from the result.
 K\dg\mathcal K$, divided by the number of its solves on the even sites. The reference $\bar n_0$
 is the smallest $\bar n$ since the coarse parts were made. The first solve of a trajectory has no earlier
 solutions for its initial guess (\code{number\_of\_initial\_guess}) and takes more iterations than the next
-ones, so it alone would set the reference too high. With the defaults of the parameter file,
+ones. It alone would set the reference too high. With the defaults of the parameter file,
 \begin{center}
 \begin{tabular}{@{}p{0.50\linewidth}p{0.40\linewidth}@{}}
 \toprule
@@ -649,7 +648,7 @@ The \emph{gain} $g$ says how much the round would lower the Ritz value of $\phi$
 says how much of the source $\phi$ the cycle has left unsolved. Since $x=0$ gives $\rho=1$ and FGMRES minimizes the
 residual, $0\le\rho\le1$.
 
-\paragraph{The gain alone does not tell.} A small gain has two opposite causes. Let $\sigma_{\min}$ be the
+\paragraph{Two causes of a small gain.} The gain does not suffice for the decision, because a small one has two opposite causes. Let $\sigma_{\min}$ be the
 smallest singular value of $\AR$. Every $x$ has $|\AR x|^2\ge\sigma_{\min}^2|x|^2$, so
 \begin{equation}
 g=\frac{\theta}{\tilde\theta}\le\frac{\theta}{\sigma_{\min}^2} .
@@ -684,7 +683,7 @@ The first condition says that the cycle is good (\code{Setup.bootstrap\_converge
 The second ends the rounds when they no longer lower the Ritz value much, although $\rho$ is above its limit. One weak gain
 does not suffice for it, by the argument above. At most eight rounds are done. When the probe ends the bootstrap, the
 vectors stay as they are. On the device the parts made for the probe then become those of the solve, if they have its settings and its
-levels (the cycle of the first round has no levels below the coarse lattice). When the probe does not end the
+levels. The cycle of the first round has no levels below the coarse lattice. When the probe does not end the
 bootstrap, the round is done with the cycle that the probe has already made.
 
 \paragraph{The minimum number of rounds.}
@@ -714,8 +713,8 @@ enlarges the error of the solve. The key is refused in these two cases.
 \end{itemize}
 \section{\textcolor{red}{New!!!} Why the solve with $D$ stalls}\label{sec:stall}
 In this section the solve with $D$ is the second solve of a sweep, also where the first is made through $D$.
-The solves that stall are these, and their right-hand side comes out of a
-solve with $D\dg$. That makes it lie where $D$ is small. Write $S=\sum_i\sigma_iu_iv_i\dg$ for
+It is the solve that stalls. Its right-hand side comes out of a
+solve with $D\dg$ and therefore lies where $D$ is small, as we now show. Write $S=\sum_i\sigma_iu_iv_i\dg$ for
 the singular values $\sigma_i$ of the Schur complement and its left and right singular vectors
 $u_i$, $v_i$. The two solves of Sec.~\ref{sec:twosolves} give, up to the site-local factor
 $\Ce\Ce\dg$,
@@ -732,17 +731,16 @@ with $e$ the error the sweep before left, which also lies where $S$ is small.
 
 This right-hand side stalls GCR only where the cycle is poor. GCR($k$) builds a polynomial in
 $\AR\mathcal M$ and reduces quickly the part of the residual on which $\AR\mathcal M$ is close to
-the identity. At the residual $s$ of a stalled solve we measure $|\AR\mathcal Ms|/|s|=6$--$10$ and
-$|\langle s,\AR\mathcal Ms\rangle|/(|s|\,|\AR\mathcal Ms|)\approx10^{-4}$, while the Ritz values
-of $\AR\mathcal M$ lie between $0.6$ and $1.7$. There the cycle amplifies instead of inverting,
-and $\AR\mathcal M$ is far from normal, so two kept directions cannot lower the residual. How
-well the cycle inverts $D$ on its lowest modes is a property of the multigrid; this section only
-records where HMC meets it.
+the identity. At the residual $\tilde r$ of a stalled solve we measure $|\AR\mathcal M\tilde r|/|\tilde r|=6$--$10$ and
+$|\langle\tilde r,\AR\mathcal M\tilde r\rangle|/(|\tilde r|\,|\AR\mathcal M\tilde r|)\approx10^{-4}$, while the Ritz values
+of $\AR\mathcal M$ lie between $0.6$ and $1.7$. The cycle thus amplifies this residual. The second number is the cosine
+between $\tilde r$ and the new direction. One step along that direction lowers $|\tilde r|^2$ by the square of this cosine, relative to
+$|\tilde r|^2$ (Sec.~\ref{sec:fullstep}), so the solve stands still.
 
-The table shows the solves with $D$ of $D\dg D$ solved by sweeps from a random $b$, outside HMC
-(setup S of the MG note, $m=0.001$, inner tolerance $10^{-10}$, one GCR solve of up to 2000 steps
-in the first sweep and 1000 in the second; iterations, or ``stalls'' with the residual
-$|r|^2/|b|^2$ of the solve after 1000 steps where it was recorded).
+The table gives the iterations of the solves with $D$ when $D\dg D$ is solved by sweeps from a random $b$, outside HMC.
+The conditions are setup S of the MG note, $m=0.001$ and the inner tolerance $10^{-10}$. A GCR solve has up to 2000 steps
+in the first sweep and 1000 in the second. The entry ``stalls'' stands with the residual
+$|r|^2/|b|^2$ of the solve after 1000 steps where it was recorded.
 \begin{center}
 \begin{tabular}{@{}llrrr@{}}
 \toprule
@@ -758,7 +756,7 @@ GCR(8) & conf.\ v2 & 13 & 16 & \\
 \bottomrule
 \end{tabular}
 \end{center}
-The solves with $D\dg$ of the same sweeps converge in 10--15 steps on every configuration: their
+The solves with $D\dg$ of the same sweeps converge in 10--15 steps on every configuration. Their
 right-hand side is $b$ or the residual of the normal equation. On the dynamical $16^4$ lattice none
 of 330 solves with $D$ stalls with GCR(2).
 
@@ -768,14 +766,14 @@ kept. This is why the code takes such a sweep back (Sec.~\ref{sec:retry}).
 
 A larger Krylov space gets past the stall. GCR(8) converges on all four configurations, on
 configuration 702 only after a plateau at $0.57$ from step 10 to beyond step 50. FGMRES($k$) (\code{solver\_type FGMRES})
-needs as many vectors as GCR($k$); in one HMC trajectory on configuration v2 FGMRES(3) takes 305
-iterations and 148\,s, GCR(3) 9506 iterations and 2498\,s. Increasing the Chebyshev steps of the
-smoother from 8 to 16 cures the second sweep on configuration v2 but in HMC only moves the stall
+needs as many vectors as GCR($k$). In one HMC trajectory on configuration v2 FGMRES(3) takes 305
+iterations and 148\,s, and GCR(3) takes 9506 iterations and 2498\,s. With 16 Chebyshev steps of the smoother in place of 8 the
+second sweep on configuration v2 converges. In HMC the same change only moves the stall
 to a smaller residual ($5\times10^{-14}$ instead of $10^{-10}$).
 
 \subsection{The first step of GCR}\label{sec:fullstep}
-The code treats the first step of GCR specially when the source is near the lowest modes. We first show
-what the cycle does to such a source, then why the usual step fails on it, and then what the code does.
+The code treats the first step of GCR specially when the source is near the lowest modes, because the usual step
+is very short on such a source.
 
 \paragraph{The cycle on a low mode.} Write $\tilde A$ for $\AR$ or $\AL^{(\alpha)}$, and
 $\tilde A=\sum_i\sigma_iu_iv_i\dg$ with its own singular values and vectors. Take the source $b=u$, the left singular vector
@@ -857,7 +855,7 @@ lower $|r|^2$ by less than a factor of two. A source of ordinary weights has $|\
 cycle is good, and GCR then takes its usual step.
 
 \section{Settings, precisions and the whole solve}\label{sec:glance}
-This section collects what is needed to write the solve with $\mathcal K\dg\mathcal K$ again.
+To write the solve with $\mathcal K\dg\mathcal K$ again one needs its parameters, its precisions and the order of its steps.
 
 \subsection{The parameters}\label{sec:params}
 The two tables list the keys of the action in \code{examples/hmc\_domainwall\_mg.yaml}, a run on $4^3\times8$ with
@@ -1026,8 +1024,8 @@ their source and $x_e$ from $y$ as in Sec.~\ref{sec:innerres}.
 \section{The residual mass along the run}\label{sec:mres}
 \paragraph{Definition.} At finite $L_s$ the two walls of the fifth dimension are not fully separated,
 and chiral symmetry is broken a little even at $m=0$. The residual mass measures this. Let $q(x)$ be the
-four-dimensional quark field made from the walls of a solution of the five-dimensional equation, and
-$q_{\rm mid}(x)$ the field made in the same way at the middle of the fifth dimension. With sums over the
+four-dimensional quark field made from the walls of a solution of the five-dimensional equation. Let
+$q_{\rm mid}(x)$ be the field made in the same way at the middle of the fifth dimension. With sums over the
 spatial points of the time slice $t$,
 \begin{equation}
 m_{\rm res}(t)=\frac{C_{J_{5q}}(t)}{C_{\rm PS}(t)},\qquad
@@ -1057,70 +1055,26 @@ whatever solver the actions use. Its noise is made from the number of the trajec
 the chain and the trajectories stay the same.
 
 \section{How to choose the settings of a run}\label{sec:tuning}
-The sections above say what each part of HMC does. This section says how to choose the numbers in the parameter
-file. It defines the settings, derives how the acceptance and the cost depend on them, explains the intermediate
-masses, and then reads our own logs as an example.
-
-\paragraph{The answer in short.} The settings are chosen in this order, and Sec.~\ref{sec:procedure} gives the details.
+\subsection{The answer in short}\label{sec:short}
+The settings are chosen in this order. Section~\ref{sec:procedure} gives the details.
 \begin{enumerate}
 \item Fix the action, that is $\beta$, the smearing, $m$ and $L_s$, and thermalize.
-\item Make the solves precise enough that a trajectory can be run backward.
-\item Put the gauge action on an inner level with small steps, since it costs little.
-\item Split the fermion determinant with intermediate masses until no force has rare large peaks.
-\item Lower the number of outer steps until the acceptance is $0.8$ to $0.9$.
-\item Give the action with the most expensive solves and the smallest force the larger step.
+\item Make the solves precise enough that a trajectory can be run backward (Sec.~\ref{sec:twoerrors}).
+\item Split the fermion determinant with intermediate masses until no force has rare large peaks
+(Sec.~\ref{sec:adding}).
+\item Put the gauge action on an inner level with small steps, since it costs little (Table~\ref{tab:forces}).
+\item Lower the number of outer steps until the acceptance is $0.8$ to $0.9$ (Sec.~\ref{sec:cost}).
+\item Give the action with the most expensive solves and the smallest force the larger step
+(Sec.~\ref{sec:example}).
 \end{enumerate}
-A reader who is new to intermediate masses can read the example of Sec.~\ref{sec:onemode} before Sec.~\ref{sec:whysplit}.
-
-\subsection{Two kinds of errors}\label{sec:twoerrors}
-A setting can be wrong in two ways, and the remedies differ.
-\begin{itemize}
-\item \emph{Errors that the Metropolis test corrects.} The step size, the integrator, the levels and the intermediate
-masses change how well the molecular dynamics conserves $\mathcal H$. A bad choice gives a large
-$\Delta\mathcal H$ and rejections. The chain still samples $P[U]$, because the detailed balance shown with the Metropolis test
-holds for any reversible and volume-preserving update.
-\item \emph{Errors that it does not correct.} These break an assumption of that proof. They are an energy that
-is not solved precisely enough, a molecular dynamics that is not reversible, and measurements that start before the chain has
-reached equilibrium. The run looks healthy and its averages are shifted.
-\end{itemize}
-
-\paragraph{The tolerance of the forces.} Let $\tilde F$ be the force that the inexact solve returns. The proof of
-the Metropolis test needs two properties of the update, the preservation of volume and reversibility. We ask which of them $\tilde F$ can break. The answer is neither, as long as $\tilde F$ depends on the links alone.
-
-First let every solve start from zero with a fixed solver. Then $\tilde F(U)$ is a function of the links alone. The
-update $\Pi\leftarrow\Pi-\epsilon\tilde F(U)$ is still a shear, so it preserves volume. Running it backward uses the
-same $U$ and hence the same $\tilde F(U)$, so it is undone exactly, up to rounding. A loose tolerance then
-only makes $\tilde F$ differ from the derivative of $S$. The energy is conserved less well, and the test corrects
-that. This is an error of the first kind.
-
-Now let the solve use its history. It does with \code{number\_of\_initial\_guess}, whose guess is made from the
-solutions before, and with a multigrid whose coarse parts are kept (Sec.~\ref{sec:keeps}). On the way back the
-history is another one, so at the same $U$ the solver returns $\tilde F'(U)\ne\tilde F(U)$. The two agree only to the
-tolerance of the solve. This is an error of the second kind. Brower et al.\ measured it with initial guesses made from past
-solutions. In their single-precision runs on $16^4$ the dynamics was reversible within the precision only for
-$|r|^2/|b|^2$ of about $10^{-14}$, and $10^{-12}$ did not suffice~\cite{Brower95}.
-
-The key \code{HMC\_General.reversibility\_checks}~$=N$ measures this in our code before the first trajectory. Each check runs a
-trajectory, reverses $\Pi$ and runs it again. The block \code{[Reversibility]} of the log gives the difference of $\mathcal H$ from
-the start (\code{H back - H}) and the largest differences of a link and of a momentum.
-
-\paragraph{The tolerance of the energy.} The solve for $S_F$ at the end enters $\Delta\mathcal H$ directly. The value
-of $S_F$ is large, since $S_F=|\xi_e|^2$ at the start and every complex component of $\xi_e$ contributes $1$ on average. On
-$24^3\times48$ with $L_s=8$ the even sites have
-\begin{equation}
-\tfrac12\cdot24^3\cdot48\cdot8\cdot12=3.2\times10^7
-\end{equation}
-components. For an error of $0.01$ in $\Delta\mathcal H$ the value of $S_F$ must be right to
-$0.01/(3.2\times10^7)=3\times10^{-10}$. With $z=(\mathcal K\dg\mathcal K)^{-1}v_1$ and the residual $r$ of the solve, the error of $S_F$ is
-$|z\dg r|\le|z|\,|r|$, so it falls with the tolerance. This is why the energy has a tolerance of its own, far below that of the forces. Step 3 of
-Sec.~\ref{sec:procedure} tests whether it is low enough.
+For $m=0.001$ on our lattices, with the multigrid on the lightest action, we suggest to start with the intermediate masses $0.01$ and
+$0.1$ and $10$ outer steps. If this chain needs more steps, the single mass $0.05$ is the better choice (Sec.~\ref{sec:chaincost}).
 
 \subsection{The settings and what they do}\label{sec:settings}
-The words are those of Secs.~\ref{sec:integrator}--\ref{sec:precision}. The \emph{trajectory length} $\tau$ is the
-fictitious time between two Metropolis tests. The \emph{number of steps} $n_0$ divides it on the outermost level, so
-$\epsilon=\tau/n_0$. A \emph{level} is a set of actions that share a step size, and \code{level\_of\_action} assigns
-an action to it. The \emph{intermediate masses} are the $m_{\rm h}$ of Sec.~\ref{sec:hasenbusch}, of which there may
-be several. In the table, more of a setting means more steps, more masses, a longer trajectory, a smaller tolerance or a larger $L_s$.
+The \emph{trajectory length} $\tau$ is the fictitious time between two Metropolis tests. The \emph{number of steps} $n_0$ divides it on
+the outermost level, so $\epsilon=\tau/n_0$. A \emph{level} is a set of actions that share a step size. The \emph{intermediate masses} are
+the $m_{\rm h}$ of Sec.~\ref{sec:hasenbusch}, of which there may be several. In the table, more of a setting means more steps,
+more masses, a longer trajectory, a smaller tolerance or a larger $L_s$.
 \begin{center}
 \footnotesize
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.205\linewidth}>{\raggedright\arraybackslash}p{0.225\linewidth}>{\raggedright\arraybackslash}p{0.255\linewidth}>{\raggedright\arraybackslash}p{0.225\linewidth}@{}}
@@ -1140,7 +1094,7 @@ levels\newline\code{number\_of\_steps}, \code{level\_of\_action} & an inner acti
 inside, or a large force too far outside & \code{|F|\textasciicircum2/2}, solves and seconds of each action\\
 \addlinespace
 intermediate masses\newline\code{Fopr\_denominator} & one more action, with its own solves and, with the multigrid, its own setup & too few
-give large fluctuations of the force (Sec.~\ref{sec:whysplit}) & outliers of \code{dH}; spread of \code{|F|\textasciicircum2/2} along a trajectory\\
+give large fluctuations of the force (Sec.~\ref{sec:adding}) & outliers of \code{dH}; spread of \code{|F|\textasciicircum2/2} along a trajectory\\
 \addlinespace
 tolerance of the forces\newline\code{convergence\_}\newline\code{criterion\_squared} & iterations of $2n_0+1$ solves & breaks reversibility if the solver has a
 history & \code{H back - H}\\
@@ -1159,17 +1113,55 @@ comparable to $m$ & \code{m\_res} (Sec.~\ref{sec:mres})\\
 \end{tabular}
 \end{center}
 The last two rows belong to the action. Changing one of them changes the probability that is sampled, so they are fixed before the
-tuning starts. The smearing changes the force too. The operator sees smeared links, and the chain
-rule carries its force back through every smearing step (Sec.~\ref{sec:force}). JLQCD found that three stout steps and the
-scaling $b+c=2$ of the kernel, the four-dimensional Hermitian operator whose sign the fifth dimension approximates, reduce the residual mass by an order of magnitude, because they suppress the low
-modes of the kernel~\cite{Kaneko13}.
+tuning starts. RBC and UKQCD began one ensemble with $L_s=10$ and found a pion of $170$\,MeV, because $m_{\rm res}$ was larger than
+expected. They went on with $L_s=12$, and the $1100$ trajectories made before belong to another action~\cite{RBC48I}.
 
-The quark that the run simulates has the mass $m+m_{\rm res}$. RBC and UKQCD began one ensemble with $L_s=10$ and
-found a pion of $170$\,MeV, because $m_{\rm res}$ was larger than expected. They went on with
-$L_s=12$, and the $1100$ trajectories made before belong to another action~\cite{RBC48I}.
+\subsection{Two kinds of errors}\label{sec:twoerrors}
+A setting can be wrong in two ways, and the remedies differ.
+\begin{itemize}
+\item \emph{Errors that the Metropolis test corrects.} The step size, the integrator, the levels and the intermediate
+masses change how well the molecular dynamics conserves $\mathcal H$. A bad choice gives a large
+$\Delta\mathcal H$ and rejections. The chain still samples $P[U]$, because the proof of detailed balance
+holds for any reversible and volume-preserving update.
+\item \emph{Errors that it does not correct.} These break an assumption of that proof. They are an energy that
+is not solved precisely enough, a molecular dynamics that is not reversible, and measurements that start before
+equilibrium. The averages are then shifted, and the acceptance does not show it.
+\end{itemize}
+
+\paragraph{The tolerance of the forces.} A loose tolerance is an error of the first kind if the solver uses the links alone, and of the
+second kind if it uses its history. Let $\tilde F$ be the force that the inexact solve returns.
+
+First let every solve start from zero with a fixed solver. Then $\tilde F(U)$ is a function of the links alone. The
+update $\Pi\leftarrow\Pi-\epsilon\tilde F(U)$ is still a shear, so it preserves volume. Running it backward uses the
+same $U$ and hence the same $\tilde F(U)$, so it is undone exactly, up to rounding. A loose tolerance
+only makes $\tilde F$ differ from the derivative of $S$. The energy is conserved less well, and the test corrects
+that.
+
+Now let the solve use its history. It does with \code{number\_of\_initial\_guess}, whose guess is made from the
+solutions before, and with a multigrid whose coarse parts are kept (Sec.~\ref{sec:keeps}). On the way back the
+history is another one, so at the same $U$ the solver returns $\tilde F'(U)\ne\tilde F(U)$. The two agree only to the
+tolerance of the solve, and reversibility is broken at that level. Brower et al.\ measured this with initial guesses made from past
+solutions. In their single-precision runs on $16^4$ the dynamics was reversible within the precision only for
+$|r|^2/|b|^2$ of about $10^{-14}$, and $10^{-12}$ did not suffice~\cite{Brower95}.
+
+The key \code{HMC\_General.reversibility\_checks}~$=N$ measures reversibility before the first trajectory. Each check runs a
+trajectory, reverses $\Pi$ and runs it again. The block \code{[Reversibility]} of the log gives the difference of $\mathcal H$ from
+the start (\code{H back - H}) and the largest differences of a link and of a momentum.
+
+\paragraph{The tolerance of the energy.} The energy needs a far smaller tolerance than the forces, because $\Delta\mathcal H$ is a small
+difference of large numbers. At the start $S_F=|\xi_e|^2$, and every complex component of $\xi_e$ contributes $1$ on average. On
+$24^3\times48$ with $L_s=8$ the even sites have
+\begin{equation}
+\tfrac12\cdot24^3\cdot48\cdot8\cdot12=3.2\times10^7
+\end{equation}
+components. For an error of $0.01$ in $\Delta\mathcal H$ the value of $S_F$ must be right to
+$0.01/(3.2\times10^7)=3\times10^{-10}$. With $z=(\mathcal K\dg\mathcal K)^{-1}v_1$ and the residual $r$ of the solve, the error of $S_F$ is
+$|z\dg r|\le|z|\,|r|$, so it falls with the tolerance.
 
 \subsection{From the step size to the acceptance}\label{sec:acceptance}
-\paragraph{What makes $\Delta\mathcal H$.} We first solve one case exactly. Take one coordinate $q$ with momentum $p$ and
+The acceptance depends on the step size through $\Delta\mathcal H$, and one oscillator shows how.
+
+\paragraph{One oscillator.} Take one coordinate $q$ with momentum $p$ and
 \begin{equation}
 \mathcal H=\tfrac12p^2+\tfrac12\omega^2q^2,\qquad F=\omega^2q .
 \end{equation}
@@ -1192,36 +1184,33 @@ With $\mathcal H=\tfrac12(p^2+kq^2)+\tfrac18\epsilon^2\omega^4q^2$ and $\omega^4
 Three things follow.
 \begin{itemize}
 \item The error is proportional to $\epsilon^2$, and it does not grow with the number of steps.
-\item It comes from the \emph{change} of $F^2$ between the two ends. By Eq.~\eqref{eq:dHosc} a large force of constant size
+\item It comes from the \emph{change} of $F^2$ between the two ends. A large force of constant size
 makes no error, and a small one that fluctuates does.
 \item For $\epsilon\omega>2$ the coefficient $k$ is negative. The curves $p^2+kq^2={}$const are then
 hyperbolas, and $q$ and $p$ grow exponentially. This is the instability of Sec.~\ref{sec:integrator}.
 \end{itemize}
 
-\paragraph{The same for our runs.} We want to know which number of the log predicts $\Delta\mathcal H$. The answer is $\epsilon^2C_1$ times the change of $|F|^2$ of each
-action, with a constant $C_1$ given below. Other terms contribute too, and the log does not have them. For any integrator of this kind there is an $\tilde{\mathcal H}$ near $\mathcal H$ that is
-conserved, called the shadow Hamiltonian. Clark, Kennedy and Silva give it for one Omelyan step and for nested
-leapfrog levels~\cite{ClarkKennedySilva}. We write $S_G$ for the gauge action, $F_G$ for its force, $S_F$ for the sum of the
-actions on the outer level and $F_F$ for their force. With the step $\epsilon$ on the outer level, $\epsilon_G$ on the inner one,
-and their expansion used on both levels,
-\begin{align}
-\tilde{\mathcal H}&=\mathcal H+\epsilon^2\big[C_1|F_F|^2+C_2\,F_F\!\cdot\!F_G-C_2\,\Pi\!\cdot\!S_F''\Pi\big]
-+\epsilon_G^2\big[C_1|F_G|^2-C_2\,\Pi\!\cdot\!S_G''\Pi\big]+O(\epsilon^4),\nonumber\\
-C_1&=\frac{6\lambda^2-6\lambda+1}{12}=0.0054,\qquad C_2=\frac{1-6\lambda}{24}=-0.0066\qquad(\lambda=0.1932).
+\paragraph{Our runs.} We want to know which numbers of the log tell about $\Delta\mathcal H$. As for the oscillator, a part of it is the change of the squared force of
+each action, times the square of its step.
+
+The reason is that the integrator conserves a quantity $\tilde{\mathcal H}$ close to $\mathcal H$, called the shadow Hamiltonian.
+In the example it is $\tfrac12(p^2+kq^2)$. Let $F_F$ be the force of the actions on the outer level, with step $\epsilon$, and $F_G$ that of the gauge action on the
+inner level, with step $\epsilon_G$. Let $|F|^2$ be the sum over all links and components. For Omelyan steps on both levels the expansion of Clark, Kennedy and
+Silva~\cite{ClarkKennedySilva} gives
+\begin{equation}
+\tilde{\mathcal H}=\mathcal H+C_1\big[\epsilon^2|F_F|^2+\epsilon_G^2|F_G|^2\big]+M+O(\epsilon^4),\qquad
+C_1=\frac{6\lambda^2-6\lambda+1}{12}=0.0054\quad(\lambda=0.1932).
 \label{eq:shadow}
-\end{align}
-Here $S''$ is the matrix of second derivatives, $|F|^2$ is the sum over all links, and the dot is the sum over all links of the products
-of components. Since $\tilde{\mathcal H}$ is conserved, $\Delta\mathcal H$ is minus the change of the brackets between start and
-end. The log prints $\frac12|F_i|^2$ of every action at every force evaluation (with \code{verbose\_level} set to \code{Detailed}), so the terms with
-$C_1$ can be read from it, except for the product of the forces of two actions on the same level. The terms with $C_2$ are not printed. The mixed term $F_F\!\cdot\!F_G$ has the outer $\epsilon^2$, so
-more gauge steps do not reduce it~\cite{ClarkKennedySilva}.
+\end{equation}
+The remaining terms of second order are collected in $M$. They contain the product $F_F\!\cdot\!F_G$, with the factor $\epsilon^2$, and the second
+derivatives of the actions. Since $\tilde{\mathcal H}$ is conserved, $\Delta\mathcal H$ is minus the change of all terms after
+$\mathcal H$ between start and end.
 
-For $\lambda=\frac12$ the two half steps of the links have no force between them, and the Omelyan step becomes a leapfrog step. The same formulas then give
-$C_1=-\frac1{24}$ and $C_2=-\frac1{12}$. The size $\sqrt{C_1^2+C_2^2}$ is $0.093$ for leapfrog and $0.0086$ for Omelyan, a
-factor $10.9$~\cite{TakaishiForcrand}. At the same cost Omelyan has a step twice as long, which raises the error by $4$. The
-error is still smaller by $10.9/4=2.7$.
+The log prints $\frac12|F_i|^2$ of every action $i$ at every force evaluation (with \code{verbose\_level} set to \code{Detailed}). This gives the
+terms with $C_1$, except for the product of the forces of two actions on the same level. The log does not contain $M$. Its term
+$F_F\!\cdot\!F_G$ has the outer $\epsilon^2$, so more gauge steps do not reduce it~\cite{ClarkKennedySilva}.
 
-\paragraph{How $\Delta\mathcal H$ is distributed.} Let $Z=\int dU\,d\Pi\,e^{-\mathcal H}$ and let $(U',\Pi')$ be the end of
+\paragraph{The mean of $\Delta\mathcal H$ is half its variance.} Let $Z=\int dU\,d\Pi\,e^{-\mathcal H}$ and let $(U',\Pi')$ be the end of
 the trajectory from $(U,\Pi)$. In equilibrium
 \begin{align}
 \langle e^{-\Delta\mathcal H}\rangle&=\frac1Z\int dU\,d\Pi\;e^{-\mathcal H(U,\Pi)}\,e^{-[\mathcal H(U',\Pi')-\mathcal
@@ -1236,7 +1225,6 @@ nearly independent regions, so we take it as Gaussian with mean $h$ and variance
 1=\langle e^{-\Delta\mathcal H}\rangle=e^{-h+\sigma^2/2}\quad\Rightarrow\quad\sigma^2=2h .
 \label{eq:sigma}
 \end{equation}
-The mean is positive and is half the variance.
 
 \paragraph{The acceptance.} Let $w_h(x)$ be the Gaussian of mean $h$ and variance $2h$. Completing the square gives
 \begin{equation}
@@ -1250,7 +1238,6 @@ P_{\rm acc}&=\int dx\,w_h(x)\min(1,e^{-x})\nonumber\\
 &=2\int_{-\infty}^0dx\,w_h(x)=\operatorname{erfc}\!\big(\tfrac12\sqrt h\big) .
 \label{eq:erfc}
 \end{align}
-JLQCD uses this formula to compare runs at a common acceptance~\cite{Kaneko13}.
 
 \paragraph{Scaling.} $\Delta\mathcal H$ is $\epsilon^2$ times a change of sums over the lattice. The change of a sum of
 $V$ nearly independent terms fluctuates like $\sqrt V$, so $\sigma\propto\epsilon^2\sqrt V$ and
@@ -1260,37 +1247,48 @@ h=\tfrac12\sigma^2\;\propto\;V\,\epsilon^4 .
 \end{equation}
 Halving the step lowers $h$ by $16$. Doubling the volume at a fixed acceptance needs $2^{1/4}=1.19$ times the steps.
 
-\paragraph{Estimate $h$ from the square.} The mean of $N$ values of $\Delta\mathcal H$ has the error $\sqrt{2h/N}$. For
-$h=0.1$ and $N=20$ this is $0.1$, as large as $h$. For small $h$ one has $\langle\Delta\mathcal
-H^2\rangle=2h+h^2\approx2h$, and the relative error of this estimate is $\sqrt{2/N}$, or $32\%$ for $N=20$. A step size
-computed from it through Eq.~\eqref{eq:scaling} has a quarter of that error.
+\paragraph{Estimate $h$ from the square.} Single values of $\Delta\mathcal H$ have both signs, and their mean is too noisy to give $h$. The mean of $N$ values has the error $\sqrt{2h/N}$. For
+$h=0.1$ and $N=20$ this is $0.1$, as large as $h$. The square is better. For small $h$ one has $\langle\Delta\mathcal
+H^2\rangle=2h+h^2\approx2h$, so
+\begin{equation}
+h\approx\tfrac12\langle\Delta\mathcal H^2\rangle .
+\label{eq:hsquare}
+\end{equation}
+Its relative error is $\sqrt{2/N}$, or $32\%$ for $N=20$. A step size computed from it through Eq.~\eqref{eq:scaling} has a quarter of
+that error.
 
-\subsection{What to minimize}\label{sec:cost}
-\paragraph{The measure.} Let $t$ be the time per trajectory. Let $\tau_{\rm int}$ be the integrated autocorrelation
-time of an observable, in trajectories. It is $\tau_{\rm int}=\frac12+\sum_{j\ge1}\kappa_j$, where $\kappa_j$ is the correlation between configurations $j$ trajectories apart. The error of its mean after $N$ trajectories is that of $N/(2\tau_{\rm int})$
-independent ones, so the time for a given error is proportional to $t\,\tau_{\rm int}$. Rejections are contained in $\tau_{\rm int}$, and we now make this visible. Let the correlation
-of the observable between neighboring configurations be $\kappa$ if every trajectory is accepted. If a fraction $1-P_{\rm acc}$ is
+\subsection{Which acceptance to aim at}\label{sec:cost}
+An acceptance of $0.8$ to $0.9$ is the target. The cost is lowest near $0.65$, but there the step is closer to the instability. A
+higher acceptance wastes solves on small steps.
+
+\paragraph{The measure of cost.} Let $t$ be the time per trajectory and $\kappa_j$ the correlation of an observable between configurations $j$
+trajectories apart. The integrated autocorrelation time is $\tau_{\rm int}=\frac12+\sum_{j\ge1}\kappa_j$, in trajectories. The error of the
+mean after $N$ trajectories is that of $N/(2\tau_{\rm int})$ independent ones, so the time for a given error is proportional to
+$t\,\tau_{\rm int}$. For $\kappa_j=\kappa^j$ the sum is
+\begin{equation}
+\tau_{\rm int}=\frac12+\sum_{j\ge1}\kappa^j=\frac12\,\frac{1+\kappa}{1-\kappa}\;\approx\;\frac1{1-\kappa}\qquad(\kappa\to1).
+\label{eq:tauint}
+\end{equation}
+Let $\kappa$ be the correlation of neighbors if every trajectory is accepted. If a fraction $1-P_{\rm acc}$ is
 rejected independently of the observable, those leave the correlation at $1$, and
 \begin{align}
 \kappa'&=(1-P_{\rm acc})+P_{\rm acc}\,\kappa,\nonumber\\
 1-\kappa'&=P_{\rm acc}\,(1-\kappa) .
 \end{align}
-For a slow observable $\tau_{\rm int}\approx1/(1-\kappa)$, by the sum done in Sec.~\ref{sec:length}, so
+For a slow observable this gives
 \begin{equation}
 \boxed{\;\text{cost}\;\propto\;t\,\tau_{\rm int}\;=\;\frac{t}{P_{\rm acc}}\;\tau_{\rm int}^{(P_{\rm acc}=1)}\;}
 \label{eq:cost}
 \end{equation}
-At a fixed trajectory length the last factor is the same for all step sizes, and $t/P_{\rm acc}$ is enough to compare them. To compare trajectory lengths one
-needs $\tau_{\rm int}$.
+At a fixed trajectory length the last factor is the same for all step sizes, and $t/P_{\rm acc}$ is enough to compare them.
 
 \paragraph{The best step size.} If the solves dominate, $t\propto1/\epsilon$. By Eq.~\eqref{eq:scaling}, $y=\frac12\sqrt h$ is proportional to
-$\epsilon^2$. We maximize
+$\epsilon^2$. The cost is lowest where
 \begin{equation}
-\epsilon\,P_{\rm acc}\;\propto\;\sqrt y\,\operatorname{erfc}(y) .
+\epsilon\,P_{\rm acc}\;\propto\;\sqrt y\,\operatorname{erfc}(y)
 \end{equation}
-Numerically the maximum is at $y=0.32$, where $h=0.41$ and $P_{\rm acc}=0.65$. Takaishi and de Forcrand find $61\%$ with a simpler
-form of the acceptance~\cite{TakaishiForcrand}. The maximum is flat on the side of small steps. Compared with the best
-value the cost is
+is largest. Numerically this is at $y=0.32$, where $h=0.41$ and $P_{\rm acc}=0.65$. Takaishi and de Forcrand find $61\%$ with a simpler
+form of the acceptance~\cite{TakaishiForcrand}. Compared with the best value the cost is
 \begin{center}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
@@ -1301,46 +1299,132 @@ cost over the best & $1.00$ & $1.01$ & $1.09$ & $1.37$ & $1.84$\\
 \bottomrule
 \end{tabular}
 \end{center}
-An acceptance of $0.8$ loses $9\%$ and leaves room before the instability. The published runs of the table below have
-$0.70$--$0.97$.
-
-The Gaussian law fails when single trajectories have a very large $\Delta\mathcal H$. We have an example on $12^3\times24$ at $m=0.001$, without an
-intermediate mass (steps $[20,2]$, $\tau=1$, $90$ trajectories). Three trajectories have $\Delta\mathcal H=11$, $26$ and
-$52$, and $\langle\Delta\mathcal H\rangle=1.02$. Eq.~\eqref{eq:erfc} would give $P_{\rm acc}=0.48$ for this mean, and the run
-accepted $82$ of $90$. The remedy for such outliers is in Sec.~\ref{sec:whysplit}.
+An acceptance of $0.8$ loses $9\%$ and leaves room before the instability. Above $0.9$ the cost rises quickly.
 
 \subsection{The trajectory length}\label{sec:length}
-Take the oscillator again, solved exactly, with a new Gaussian momentum at every start,
+At a fixed step size a longer trajectory is cheaper for the slow observables. Take the oscillator again, solved exactly, with a new Gaussian momentum at every start,
 $\langle p^2\rangle=1$ and $\langle q^2\rangle=1/\omega^2$. After the time $\tau$
 \begin{align}
 q'&=q\cos\omega\tau+\frac p\omega\sin\omega\tau,\nonumber\\
-\kappa&=\frac{\langle q'q\rangle}{\langle q^2\rangle}=\cos\omega\tau .
+\kappa&=\frac{\langle q'q\rangle}{\langle q^2\rangle}=\cos\omega\tau\;\approx\;1-\tfrac12\omega^2\tau^2\qquad(\omega\tau\ll1).
 \end{align}
-After $j$ trajectories the correlation is $\kappa^j$, and
-\begin{equation}
-\tau_{\rm int}=\frac12+\sum_{j\ge1}\kappa^j=\frac12\,\frac{1+\kappa}{1-\kappa}\;\approx\;\frac{2}{\omega^2\tau^2}
-\qquad(\omega\tau\ll1).
-\end{equation}
-A trajectory costs a time proportional to $\tau$, so the cost $t\,\tau_{\rm int}\propto1/(\omega^2\tau)$ falls as the trajectory gets
-longer. Short trajectories forget their direction too often. The gain ends for a mode with $\omega\tau$ of order $1$, and at
+By Eq.~\eqref{eq:tauint} this mode has $\tau_{\rm int}\approx2/(\omega^2\tau^2)$. A trajectory costs a time proportional to $\tau$, so the cost
+$t\,\tau_{\rm int}\propto1/(\omega^2\tau)$ falls as the trajectory gets
+longer. The gain ends for a mode with $\omega\tau$ of order $1$, and at
 $\omega\tau=2\pi$ the mode is back where it started. A field has many $\omega$, and the slowest observable is the one to
-watch. JLQCD saw the topological charge change more often with larger $\tau$ in a quenched study at $a^{-1}\approx3.5$\,GeV, and
+watch. JLQCD saw the topological charge change more often with larger $\tau$ in a quenched study at $a^{-1}\approx3.5$\,GeV. They
 doubled $\tau$ from $1$ to $2$ in the runs with $a^{-1}\approx3.6$\,GeV~\cite{Kaneko13,Noaki13}.
 
-\subsection{Why the determinant is split}\label{sec:whysplit}
-The split is due to Hasenbusch, who found a larger step size at the same acceptance and up to a factor of two in cost in the two-dimensional
-Schwinger model~\cite{Hasenbusch01}. There are two separate reasons for intermediate masses. The first concerns the force and does not involve the solver. The second
-concerns the cost of a solve.
+% Tables tab:chains and tab:chaincost and fig_masses.pdf are made by chains.py.
+\section{Intermediate masses, our run and the procedure}\label{sec:masses}
+Intermediate masses make the force steadier, so that fewer steps suffice. They leave the sampled distribution unchanged. Each one adds
+solves at its own mass, so light masses are expensive to add and heavy ones are cheap.
 
-\paragraph{Reason (a), the force of one pseudofermion fluctuates.} We look at one mode. Let $\mathcal K\dg\mathcal K$ at the
-mass $m$ have the eigenvalue $x^2+m^2$ on it. This form is a model, in which $x$ depends on the links and not on the mass. For the Ratio action over $m_{\rm h}$ and one complex component $\varphi$ of the
-pseudofermion,
+\subsection{The problem in one eigenvalue}\label{sec:onemode}
+The problem is that a pseudofermion stays fixed while the eigenvalues move. We model one eigenvalue of $\mathcal K\dg\mathcal K$ by $x^2+m^2$,
+where $x$ depends on the links and not on the mass. Let $\varphi$ be the one complex component of the pseudofermion on this mode.
+We leave out the denominator $x^2+1$ of the Pauli--Villars operator, which is near $1$ for small $x$. The action and its force along $x$ are
+\begin{equation}
+S=\frac{|\varphi|^2}{x^2+m^2},\qquad \frac{\partial S}{\partial x}=-\frac{2x\,|\varphi|^2}{(x^2+m^2)^2} .
+\end{equation}
+Take $m=0.001$ and let the trajectory start at $x_0=0.01$. The heat bath draws a Gaussian number $\xi$ and sets
+$|\varphi|^2=|\xi|^2(x_0^2+m^2)$. With $|\xi|^2=1$, its mean,
+\begin{align}
+|\varphi|^2&=x_0^2+m^2=1.01\times10^{-4},\nonumber\\
+S&=1,\qquad \Big|\frac{\partial S}{\partial x}\Big|=\frac{2x_0}{x_0^2+m^2}=\frac{0.02}{1.01\times10^{-4}}=198 .
+\end{align}
+Now let the links move the eigenvalue to $x=0.001$ while $\varphi$ stays fixed. With $x^2+m^2=2\times10^{-6}$,
+\begin{align}
+S&=\frac{1.01\times10^{-4}}{2\times10^{-6}}=50.5,\nonumber\\
+\Big|\frac{\partial S}{\partial x}\Big|&=\frac{0.002\times1.01\times10^{-4}}{(2\times10^{-6})^2}=5.05\times10^{4} .
+\end{align}
+The force that belongs to the determinant at this $x$ is the derivative of $\ln(x^2+m^2)$,
+\begin{equation}
+\frac{2x}{x^2+m^2}=\frac{0.002}{2\times10^{-6}}=1000 .
+\end{equation}
+The pseudofermion was drawn for the old eigenvalue, and it exerts $50$ times the force of the determinant. We call such a short, large rise of
+the force of one action along a trajectory a \emph{spike}. The step must be small enough for the spike, although most of the trajectory does
+not need it.
+
+Single trajectories with a very large $\Delta\mathcal H$ are seen in a run on $12^3\times24$ at $m=0.001$ without an
+intermediate mass (steps $[20,2]$, $\tau=1$, $90$ trajectories). Three trajectories have $\Delta\mathcal H=11$, $26$ and
+$52$, and $\langle\Delta\mathcal H\rangle=1.02$. The Gaussian law of Eq.~\eqref{eq:erfc} fails for such outliers. It would give
+$P_{\rm acc}=0.48$ for this mean, and the run accepted $82$ of $90$.
+
+\subsection{The method for \texorpdfstring{$k$}{k} intermediate masses}\label{sec:chain}
+\paragraph{Definition.} Choose masses
+\begin{equation}
+m=m_0<m_1<\dots<m_k<m_{k+1}=1,
+\end{equation}
+and write $\mathcal K_i$ for $\mathcal K$ at the mass $m_i$, so that $\mathcal K_{k+1}=\mathcal K_{\rm PV}$. All other parameters of the
+operators are equal. We call the list $\{m_1,\dots,m_k\}$ the \emph{chain}. On the even sites
+\begin{align}
+\prod_{i=0}^{k}\frac{\det(\mathcal K_i\dg\mathcal K_i)}{\det(\mathcal K_{i+1}\dg\mathcal K_{i+1})}
+=\frac{\det(\mathcal K\dg\mathcal K)}{\det(\mathcal K_{\rm PV}\dg\mathcal K_{\rm PV})} ,
+\label{eq:chain}
+\end{align}
+because every determinant in the middle appears once above and once below. Ratio $i$ gets its own pseudofermion $\phi_i$ on the even sites and the action
+of Sec.~\ref{sec:hasenbusch} for the pair $(m_i,m_{i+1})$,
+\begin{equation}
+S_i=v_i\dg(\mathcal K_i\dg\mathcal K_i)^{-1}v_i,\qquad v_i=\mathcal K_{i+1}\dg\,\Gfive\phi_i .
+\label{eq:Si}
+\end{equation}
+
+\paragraph{The sampled distribution does not change.} Integrate over all $\phi_i$ at fixed links,
+\begin{equation}
+\int\prod_{i=0}^{k}\mathcal D\phi_i\;e^{-\sum_iS_i}
+=\prod_{i=0}^{k}\int\mathcal D\phi_i\;e^{-S_i}
+\;\propto\;\prod_{i=0}^{k}\frac{\det(\mathcal K_i\dg\mathcal K_i)}{\det(\mathcal K_{i+1}\dg\mathcal K_{i+1})} .
+\end{equation}
+By Eq.~\eqref{eq:chain} this is the ratio of the unsplit action. The links therefore have the same probability $P[U]$ for every chain. The
+intermediate masses are parameters of the algorithm, like the step size, and no observable depends on them in equilibrium.
+
+\paragraph{Solves of a trajectory.} The lighter mass of a pair is inverted in the force and the energy, and the heavier one in the heat
+bath (Secs.~\ref{sec:heatbath} and~\ref{sec:force}). Let every action have $n$ Omelyan steps on the outer level. The count of Sec.~\ref{sec:howmany}, sorted by mass, is
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+mass & solves & used by\\
+\midrule
+$m_0=m$ & $2n+2$ & forces and energy of $S_0$\\
+$m_1,\dots,m_k$, each & $(2n+2)+1$ & forces and energy of $S_i$, heat bath of $S_{i-1}$\\
+$m_{k+1}=1$ & $1$ & heat bath of $S_k$\\
+\bottomrule
+\end{tabular}
+\end{center}
+A split by itself removes no solve at the light mass. The gain must come from fewer steps.
+
+\paragraph{In our parameter file.} Each ratio is one section \code{Action\_F\_1}, \code{Action\_F\_2}, and so on, with \code{action\_type : Ratio}. The key \code{quark\_mass} of \code{Fopr} is the mass
+$m_i$ that is inverted, and the one of \code{Fopr\_denominator} is $m_{i+1}$. The last action leaves out \code{Fopr\_denominator} and is then over Pauli--Villars. \code{Action\_F\_1} is $S_0$, \code{Action\_F\_2} is $S_1$, and so on.
+A chain of five masses reads as follows.
+\begin{center}
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+section & \code{Fopr} & \code{Fopr\_denominator} & \code{solver\_type} & \code{level\_of\_action}\\
+\midrule
+\code{Action\_F\_1} & $0.001$ & $0.005$ & \code{GCR} with \code{MG} & $0$\\
+\code{Action\_F\_2} & $0.005$ & $0.017$ & \code{CG} & $0$\\
+\code{Action\_F\_3} & $0.017$ & $0.07$ & \code{CG} & $0$\\
+\code{Action\_F\_4} & $0.07$ & $0.18$ & \code{CG} & $0$\\
+\code{Action\_F\_5} & $0.18$ & $0.45$ & \code{CG} & $0$\\
+\code{Action\_F\_6} & $0.45$ & left out & \code{CG} & $0$\\
+\code{Action\_G} & & & & $1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The mass of \code{Fopr\_denominator} in one section must be the mass of \code{Fopr} in the next. All other parameters of the operators must agree,
+except \code{neff\_alpha}, which concerns only the solver. Otherwise the determinants in Eq.~\eqref{eq:chain} do not cancel, and the run samples another distribution.
+An action with \code{preconditioner\_type : MG} has a \code{MultiGrid} section and a setup of its own.
+
+\subsection{What the masses change}\label{sec:adding}
+In the model every chain has the same mean force at the start of a trajectory. The masses reduce its noise, bound the spikes, and separate the large forces from the expensive solves. The model of
+Sec.~\ref{sec:onemode} shows all of this, now with the denominators. We drop the index and write $m$, $m_{\rm h}$ for the pair $m_i$, $m_{i+1}$. With $x_0$ the value at the start,
 \begin{equation}
 S=|\varphi|^2\,\frac{x^2+m_{\rm h}^2}{x^2+m^2},\qquad
 |\varphi|^2=|\xi|^2\,\frac{x_0^2+m^2}{x_0^2+m_{\rm h}^2} .
 \end{equation}
-The second equation is the heat bath, done at the value $x_0$ of the start. Here $|\xi|^2$ has mean $1$ and variance
-$1$, since $\xi$ is a complex Gaussian number. The force along $x$ is
+Here $|\xi|^2$ has mean $1$ and variance $1$, since $\xi$ is a complex Gaussian number. The force along $x$ is
 \begin{align}
 \frac{\partial S}{\partial x}&=|\varphi|^2\,\frac{2x(x^2+m^2)-2x(x^2+m_{\rm h}^2)}{(x^2+m^2)^2}
 =-2x\,|\varphi|^2\,\frac{m_{\rm h}^2-m^2}{(x^2+m^2)^2} .
@@ -1353,39 +1437,180 @@ g=\frac{2x\,(m_{\rm h}^2-m^2)}{(x^2+m^2)(x^2+m_{\rm h}^2)}
 \label{eq:gmode}
 \end{equation}
 
-\emph{The mean stays, the noise falls.} Now use a chain of masses $m=m_0<m_1<\dots<m_k<m_{k+1}=1$ with a Ratio action for each
-pair of neighbors and an independent $\xi_i$ for each. The $g_i$ of Eq.~\eqref{eq:gmode} form a telescoping sum,
-\begin{align}
-\Big\langle\sum_i|\xi_i|^2g_i\Big\rangle&=\sum_ig_i=2x\Big[\frac{1}{x^2+m^2}-\frac{1}{x^2+1}\Big],\nonumber\\
-\operatorname{Var}\Big(\sum_i|\xi_i|^2g_i\Big)&=\sum_ig_i^2\;\le\;\Big(\sum_ig_i\Big)^2 .
-\end{align}
-The mean force is that of the determinant, and no splitting can change it. The variance is the noise that the pseudofermions add. For one action it
-equals the square of the mean. For $k+1$ equal parts it is smaller by $k+1$.
+\paragraph{The mean force stays.} Let $g_i$ be the $g$ of the pair $(m_i,m_{i+1})$. The $\xi_i$ of the actions are independent and have $\langle|\xi_i|^2\rangle=1$. In the sum over the
+chain the terms in the middle cancel,
+\begin{equation}
+\Big\langle\sum_{i=0}^k|\xi_i|^2g_i\Big\rangle=\sum_{i=0}^kg_i=2x\Big[\frac{1}{x^2+m_0^2}-\frac{1}{x^2+1}\Big]
+=\frac{\partial}{\partial x}\ln\frac{x^2+m_0^2}{x^2+1} .
+\end{equation}
+This is the force of the determinant. It contains no intermediate mass, so no choice of the masses can change it.
 
-\emph{The spikes are bounded.} A \emph{spike} is a short, large rise of the force of one action along a trajectory. Along the trajectory $\varphi$ stays fixed while $x$ moves. The force at $x$ is $|\xi|^2g(x)$ times
+The masses decide which action carries the force at a given $x$. For $m_i\ll x\ll m_{i+1}$ the first term of $g_i$ dominates. For $x\gg m_{i+1}$ and
+$x\ll m_i$ the two terms nearly cancel,
+\begin{equation}
+g_i\approx\frac2x,\qquad\quad
+g_i\approx\frac{2(m_{i+1}^2-m_i^2)}{x^3},\qquad\quad g_i\approx2x\Big[\frac1{m_i^2}-\frac1{m_{i+1}^2}\Big] .
+\label{eq:granges}
+\end{equation}
+The first is the whole sum. Each action thus acts on the modes between its two masses (Fig.~\ref{fig:massforce}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{fig_masses}
+\caption{Model. Mean force $g_i$ of each Ratio action on a mode $x$, Eq.~\eqref{eq:gmode}, for $m=0.001$ and the chains $\{0.05\}$ (left) and
+$\{0.005,0.017,0.07,0.18,0.45\}$ (right). Each curve is labeled by the mass that is inverted. The dashed line is the sum.}
+\label{fig:massforce}
+\end{figure}
+
+\paragraph{The noise falls.} Each $|\xi_i|^2$ has variance $1$, so the variance of the sum over the square of its mean is
+\begin{equation}
+\sigma_F^2(x)=\frac{\sum_ig_i(x)^2}{\big(\sum_ig_i(x)\big)^2}\;\le\;1 .
+\end{equation}
+It is $1$ if one action carries the whole force, and $1/j$ if $j$ actions share it equally. A mass far away from $x$ changes almost nothing at $x$.
+
+\paragraph{The spikes are bounded.} Along the trajectory $\varphi$ stays fixed while $x$ moves. The force at $x$ is $|\xi|^2g(x)$ times
 \begin{equation}
 R=\frac{x_0^2+m^2}{x_0^2+m_{\rm h}^2}\cdot\frac{x^2+m_{\rm h}^2}{x^2+m^2}\;\le\;\frac{m_{\rm h}^2}{m^2} .
 \end{equation}
 The bound holds because $(x^2+m^2)/(x^2+m_{\rm h}^2)$ lies between $m^2/m_{\rm h}^2$ (at $x=0$) and $1$. A mode that
-starts at $x_0>m_{\rm h}$ and falls to $x\le m$ reaches at least a quarter of it. Table~\ref{tab:chains} gives the bound for several choices of the masses. The bound depends only on the ratio of neighboring masses.
+starts at $x_0>m_{\rm h}$ and falls to $x\le m$ reaches at least a quarter of it.
 
-This is why the masses in the table below lie roughly evenly on a logarithmic scale. The same experience is
-reported from production runs. RBC and UKQCD find that occasional large forces lower the acceptance, and that they are
-more pronounced for the lightest ratios~\cite{Mawhinney19}.
+The largest ratio of neighboring masses therefore bounds the spikes of the whole chain. The product of the ratios is fixed,
+\begin{equation}
+\prod_{i=0}^k\frac{m_{i+1}}{m_i}=\frac1{m_0} ,
+\end{equation}
+so the largest ratio is smallest when all are equal. Then, with $m=m_0$ again,
+\begin{equation}
+\frac{m_{i+1}}{m_i}=r=m^{-1/(k+1)} .
+\label{eq:equalratio}
+\end{equation}
+For $m=0.001$, two intermediate masses give $r=10$ and five give $r=3.2$.
 
-\paragraph{Reason (b), the expensive solves can go to large steps.} The model also gives the size of the force. For the many
-modes with $x\gg m_{\rm h}$, Eq.~\eqref{eq:gmode} becomes $g\approx2m_{\rm h}^2/x^3$, against $2/x$ for the action over $\Dpv$ in the range $m\ll x\ll1$. The
-light action thus loses the force of the high modes. It keeps a small norm and the expensive solves with $m$. The heavy
-action has the large norm and cheap solves with $m_{\rm h}$. Urbach et al.\ put the first on a larger step and choose the masses so that
-the more expensive a force is, the less it contributes~\cite{Urbach05}. This saves solves with $m$. The saving is proportional
-to the cost of such a solve, so it depends on the solver.
+\paragraph{Four chains for $m=0.001$.} Table~\ref{tab:chains} gives the noise, the bound and the example of Sec.~\ref{sec:onemode} for four chains. The last one is that of the
+48I and 64I runs of RBC and UKQCD~\cite{RBC48I}.
+\begin{table}[ht]
+\centering
+\caption{Model. The bound is $(m_{i+1}/m_i)^2$ for the largest ratio. $\sigma_F$ is the standard deviation of the
+force of one mode over its mean, at the start of a trajectory. The last column is the force at $x=0.001$ of a pseudofermion drawn at $x_0=0.01$ with all $|\xi_i|^2=1$.
+The determinant has $1000$ there.}
+\label{tab:chains}
+\medskip
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+chain & ratios of neighbors & bound & \multicolumn{3}{c}{$\sigma_F$ at $x=$} & force after\\
+\cmidrule(lr){4-6}
+ & & & $0.001$ & $0.01$ & $0.1$ & the move\\
+\midrule
+none & $1000$ & $10^6$ & $1.00$ & $1.00$ & $1.00$ & $50500$\\
+$0.05$ & $50$, $20$ & $2500$ & $1.00$ & $0.96$ & $0.82$ & $48500$\\
+$0.01$, $0.05$ & $10$, $5$, $20$ & $400$ & $0.98$ & $0.68$ & $0.82$ & $25000$\\
+$0.005$, $0.017$, $0.07$, $0.18$, $0.45$ & $5.0$, $3.4$, $4.1$, $2.6$, $2.5$, $2.2$ & $25$ & $0.93$ & $0.63$ & $0.57$ & $10000$\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}
+\item The mass $0.05$ hardly changes the example, because both $0.01$ and $0.001$ lie between $m$ and $m_1$. Only a mass at or
+below the starting point helps. For $m_1=0.005$ the light action gives
+\begin{align}
+|\varphi_0|^2&=\frac{x_0^2+m^2}{x_0^2+m_1^2}=\frac{1.01\times10^{-4}}{1.25\times10^{-4}}=0.808,\nonumber\\
+\Big|\frac{\partial S_0}{\partial x}\Big|&=\frac{2x\,|\varphi_0|^2(m_1^2-m^2)}{(x^2+m^2)^2}
+=\frac{0.002\times0.808\times2.4\times10^{-5}}{4\times10^{-12}}=9.7\times10^3 .
+\end{align}
+\item The noise falls most where several masses lie close to $x$. At $x=0.001$ it stays near $1$ for all chains, because the lightest action carries the lowest modes alone.
+\end{itemize}
+A real force sums over many modes, and the links couple them. The table orders the chains, and it does not predict $\Delta\mathcal H$.
 
-In one of their runs the average norms of the two forces were in the ratio $1:40$, and the
-numbers of steps they needed only $1:6$. They conclude that a constant product of step and \emph{maximal} force is a first criterion and
-cannot be the only one~\cite{Urbach05}. Eq.~\eqref{eq:shadow} shows why, since the mixed terms and the second derivatives do not
-appear in the norms.
+\paragraph{The expensive solves can go to larger steps.} For the modes with $x\gg m_1$ the lightest action has $g_0\approx2m_1^2/x^3$ by Eq.~\eqref{eq:granges}, against
+$2/x$ without a split. It thus loses the force of the high modes and keeps the solves at the light mass. Its force is small, so it can have a larger step than the others. This
+saves solves at the light mass, and the saving is proportional to the cost of such a solve.
 
-\paragraph{What large collaborations use.} The table lists settings that we read in the publications.
+\subsection{The cost, with CG and with the multigrid}\label{sec:chaincost}
+At equal steps every added mass is a loss, and a light one more than a heavy one. It must be recovered by fewer steps. Let $t(m_i)$ be the time of one solve with $\mathcal K_i\dg\mathcal K_i$. With $n$ steps for all actions, the table of Sec.~\ref{sec:chain} gives
+\begin{equation}
+T(n)=(2n+2)\sum_{i=0}^{k}t(m_i)+\sum_{i=1}^{k+1}t(m_i) .
+\label{eq:chaincost}
+\end{equation}
+
+\paragraph{The time of a solve.} We use the mass scan of the MG note on $24^3\times48$ (action S, medians over four quenched configurations, one random right-hand side, $|r|^2/|b|^2<10^{-18}$). It has all masses on the
+same links, and the time is nearly proportional to the iterations.
+\begin{itemize}
+\item CG needs $4317$ iterations at $m=0.001$, $2529$ at $0.005$, $1405$ at $0.01$, $343$ at $0.05$ and
+$200$ at $0.1$. An interpolation gives $878$ at $0.017$ and $264$ at $0.07$. The line through the last two points of the scan, continued in the logarithms, gives $127$ at $0.18$ and $62$ at $0.45$.
+The three masses from $0.07$ up together need $264+127+62=453$ iterations, one tenth of the lightest solve. The mass $0.005$ alone adds $59\%$ of it.
+\item The multigrid ($\alpha=0.6$) needs $18$ iterations at $m=0.001$ and $11$ at $0.05$. They grow by $1.6$ between the two masses, and those of CG by $12.6$. One solve with $D$ takes $8.3$\,s at
+$m=0.001$, and $\mathcal K\dg\mathcal K$ needs two (Sec.~\ref{sec:twosolves}). This makes $16.6$\,s against $61.7$\,s with CG.
+\end{itemize}
+HMC shows the same. In the first trajectory on $24^3\times48$ without initial guesses, a solve at $m=0.001$ takes
+$39.6$\,s with CG and $13.9$\,s with the multigrid of $32$ test vectors, setup excluded. A solve at $m=0.05$ takes $5.6$\,s with CG. A light solve thus costs $7.1$ heavy ones with CG and $2.5$ with the multigrid.
+
+\begin{table}[ht]
+\centering
+\caption{Estimate. Time of the solves of one trajectory by Eq.~\eqref{eq:chaincost}, with $n=20$ for all actions and the times of the mass scan
+(no initial guess). ``Multigrid'' has it on the lightest action and CG on all others, setups excluded. ``Relative'' is to the chain $\{0.05\}$ with the same solver.
+``Equal $n$'' is the $n$ at which the chain costs as much as $\{0.05\}$ with $n=20$.}
+\label{tab:chaincost}
+\medskip
+\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & CG iterations & \multicolumn{3}{c}{CG on all actions} & \multicolumn{3}{c}{multigrid on the lightest}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+chain & per force & time (s) & relative & equal $n$ & time (s) & relative & equal $n$\\
+\midrule
+none & $4317$ & $2590$ & $0.92$ & $21.9$ & $700$ & $0.75$ & $26.9$\\
+$0.05$ & $4660$ & $2820$ & $1$ & $20$ & $930$ & $1$ & $20$\\
+$0.01$, $0.05$ & $6065$ & $3700$ & $1.31$ & $15.0$ & $1800$ & $1.95$ & $9.6$\\
+$0.005$, $0.017$, $0.07$, $0.18$, $0.45$ & $8177$ & $5030$ & $1.78$ & $10.7$ & $3130$ & $3.38$ & $4.9$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What the multigrid changes.} Table~\ref{tab:chaincost} and the model lead to four statements.
+\begin{itemize}
+\item \emph{The need for masses stays.} Eq.~\eqref{eq:gmode} contains the masses and the pseudofermion, and no solver. We therefore expect
+that the multigrid does not make the intermediate masses unnecessary.
+\item \emph{An added mass is recovered later.} With CG the five masses gain if they need $10$ steps or fewer where $\{0.05\}$ needs $20$. With the multigrid on the lightest action they
+must come down to about $5$. The light solve has become cheaper than the CG solve at $0.01$, which takes $20.4$\,s, so the added light masses dominate the cost.
+\item \emph{Larger steps for the light action save less.} Let it have $10$ steps in place of $20$, and so $23$ solves in place of $43$. We multiply the time of its solves without setups by $20/43$ and take
+the setups and the iterations per solve as unchanged. The estimated savings are
+\begin{align}
+\text{CG, $24^3\times48$, first trajectory of $1514$\,s:}&\quad 1269\cdot\tfrac{20}{43}=590\text{\,s}\quad(39\%),\nonumber\\
+\text{multigrid, $24^3\times48$, first trajectory of $984$\,s:}&\quad (742-311)\cdot\tfrac{20}{43}=200\text{\,s}\quad(20\%),\nonumber\\
+\text{multigrid, $24^4$, second trajectory of $409$\,s:}&\quad (294-47)\cdot\tfrac{20}{43}=115\text{\,s}\quad(28\%).
+\label{eq:halfsteps}
+\end{align}
+The subtracted times are those of the setups with $32$ test vectors. The runs kept $6$, $4$ and $8$ solutions for the initial guess.
+\item \emph{A second multigrid needs a second setup.} The multigrid belongs to one operator (Sec.~\ref{sec:sharedsetup}). With the $311$\,s of setups of the first trajectory and the times of the scan, the setup is recovered after
+\begin{align}
+m=0.005:&\quad \frac{311}{36.4-2\cdot6.9}=14\text{ solves},\nonumber\\
+m=0.01:&\quad \frac{311}{20.4-2\cdot6.0}=37\text{ solves}.
+\end{align}
+Here $36.4$ and $20.4$\,s are the CG solves, and $6.9$ and $6.0$\,s are single multigrid solves with $D$. A trajectory has $2n+2$ solves of an action, which is $42$ for $n=20$ and $12$ for $n=5$. By this estimate a second multigrid saves time at $0.005$ with many steps, and at $0.01$ hardly any.
+At $0.05$ CG is the better solver, because the setups spread over $43$ solves cost $7.2$\,s per solve, more than the $5.6$\,s of CG.
+\end{itemize}
+
+\paragraph{A first chain for $m=0.001$.} We suggest equal ratios of about $10$, which is $\{0.01,0.1\}$ by Eq.~\eqref{eq:equalratio}. With the multigrid on the lightest action this chain costs $1.8$ times $\{0.05\}$ at equal steps, by
+the times of the scan. It must therefore work with about half the steps, and $n=10$ is the first value to try. If it needs more, $\{0.05\}$ is the better chain.
+
+\subsection{How others choose the masses}\label{sec:others}
+The lighter the quark, the more masses are used. At a physical light quark mass RBC and UKQCD use five or six masses and keep the largest ratio below $8$. JLQCD at $m=0.007$ uses one. CLS uses four masses together with a deflated solver, which removes
+the largest part of the cost increase towards small quark masses~\cite{CLS15}. There a solver whose cost hardly depends on the mass did not make the splitting superfluous.
+
+The rules behind such choices differ in the number of levels.
+\begin{itemize}
+\item \emph{Several levels} save solves at the light mass, and need ratios large enough to order the forces by size. Urbach et al.\ tune the masses so that the more expensive a force is, the less it contributes. Each action gets its own step, with the step times the \emph{maximal} force constant as a first criterion.
+This criterion is not enough. In one run the average norms of two forces were in the ratio $1:40$, and the numbers of steps they needed only $1:6$~\cite{Urbach05}. L\"uscher and Schaefer take twisted masses with ratios of about $10$,
+$\mu_k\simeq0.1\,\mu_{k+1}$, and report no need for fine tuning~\cite{LuescherSchaefer}. CLS follows this rule roughly~\cite{CLS15}.
+\item \emph{One level} needs forces of similar size, so that one step suits all. Yin and Mawhinney (RBC and UKQCD) propose it, since masses can be tuned continuously and steps only in integer ratios~\cite{Yin11}. The tuning compares the histograms of the largest force times the step for all ratios. On $32^3\times64$ with
+$m=0.00054$ and $\{0.0056,0.028,0.1,0.28,0.56\}$ the ratios $(0.00054,0.0056)$ and $(0.028,0.1)$ had forces almost twice as large as the others. The $96^3\times192$ run got one more mass, and the
+histograms became similar~\cite{Mawhinney19}.
+\item \emph{A rule for one mass.} Hasenbusch and Jansen make the condition numbers of the two factors equal. With the extreme eigenvalues $\lambda_{\min}$ and $\lambda_{\max}$ of the squared Hermitian Wilson operator and a twisted mass $\mu$, these are $\lambda_{\max}/\mu^2$ and
+$\mu^2/\lambda_{\min}$, so $\mu^2=\sqrt{\lambda_{\min}\lambda_{\max}}$~\cite{HasenbuschJansen}. This is Eq.~\eqref{eq:equalratio} for $k=1$. The minimum of the cost in the mass is shallow in the Schwinger model~\cite{Hasenbusch01} and
+broad in an SU(2) theory with Wilson fermions~\cite{Bussone19}. We therefore expect that a rough choice suffices to start.
+\end{itemize}
+
+The table lists settings that we read in the publications.
 \begin{center}
 \footnotesize
 \setlength{\tabcolsep}{3.2pt}
@@ -1410,93 +1635,78 @@ ours & $24^3\!\times\!48\!\times\!8$ & $0.001$ & $0.05$ & $50$ & Omelyan, 20 & 2
 \end{center}
 {\small All masses are in lattice units. ``Ratio'' is the largest ratio of neighboring masses, with $1$ as the last mass of
 the domain-wall runs. FG is the force-gradient integrator, of fourth order. Its steps cost more than Omelyan steps, so the $n_0$ of the two are not comparable. A dash means that the source does not give the number or that two sources
-disagree. The 32ID runs and those of Gavai et al.\ also have the dislocation suppressing determinant ratio in the action. JLQCD runs have $am_s=0.040$ at $\beta=4.17$ and $0.025$ at $\beta=4.35$.
+disagree. The 32ID runs and those of Gavai et al.\ also have the dislocation suppressing determinant ratio in the action.
 Gavai et al.\ quote about $0.9$ for the lower and more than $0.97$ for the higher temperatures. CLS uses Wilson fermions, and its masses are twisted
 masses; $0.0003$ is its infrared cutoff.}
 
-\medskip
-The table shows three things.
+\subsection{One multigrid setup for several masses}\label{sec:sharedsetup}
+Our multigrid has a setup for every mass, because its low modes and its lifts depend on the mass. One setup would fit all masses if the multigrid were built for $\Dpv^{-1}D$, whose eigenvectors do not depend on the mass.
+Ours is built with $\Dpv\dg$ in place of the inverse. Its test vectors alone may be shared.
+
+\paragraph{The eigenvectors of $D$ depend on the mass.} The mass is only in the boundary condition of the fifth dimension. In $D=D_+-D_-Y$ (Sec.~\ref{W-sec:split} of the MG walkthrough) the hop $Y$ contains it in two entries,
+\begin{align}
+Y(m)&=Y(0)+m\,Y_1,\nonumber\\
+(Y_1\psi)_0&=\Pp\psi_{L_s-1},\qquad (Y_1\psi)_{L_s-1}=\Pm\psi_0,\qquad (Y_1\psi)_s=0\ \text{ otherwise,}\nonumber\\
+D(m)&=D(0)-m\,D_-Y_1 .
+\label{eq:dwmass}
+\end{align}
+Let $D(m)\psi=\lambda\psi$. At another mass $m'$
+\begin{equation}
+D(m')\psi=\lambda\psi-(m'-m)\,D_-Y_1\psi ,
+\end{equation}
+and the last term is not a multiple of $\psi$ in general.
+
+\paragraph{Those of $\Dpv^{-1}D$ do not.} Since $\Dpv=D(1)$, Eq.~\eqref{eq:dwmass} gives
+\begin{align}
+D(m)&=\Dpv+(1-m)\,D_-Y_1,\nonumber\\
+\Dpv^{-1}D(m)&=1+(1-m)\,T,\qquad T=\Dpv^{-1}D_-Y_1 .
+\label{eq:Tshift}
+\end{align}
+The matrix $T$ contains no $m$. If $Tv_j=(\lambda_j-1)v_j$, where $\lambda_j$ is the eigenvalue at $m=0$, then
+\begin{equation}
+\Dpv^{-1}D(m)\,v_j=\big[1+(1-m)(\lambda_j-1)\big]v_j=\big[m+(1-m)\lambda_j\big]v_j .
+\end{equation}
+The mass changes the eigenvalues only. Now take $D(m)\psi=\eta$, let the $v_j$ be complete, and expand $\Dpv^{-1}\eta=\sum_jc_jv_j$, where the $c_j$ do not depend on $m$. Then
+\begin{equation}
+\psi=\big[\Dpv^{-1}D(m)\big]^{-1}\Dpv^{-1}\eta=\sum_j\frac{c_j}{m+(1-m)\lambda_j}\,v_j .
+\end{equation}
+The vectors with small $|\lambda_j|$ dominate the solution, and they are the same for every mass. For this operator we therefore expect that one $\Pro$ can serve several masses.
+
+\paragraph{What does not carry over to our multigrid.}
 \begin{itemize}
-\item The lighter the quark, the more masses. At a physical light quark mass RBC and UKQCD use five or six and keep the largest ratio below
-$8$. JLQCD at $m=0.007$ uses one.
-\item RBC and UKQCD put all fermion actions on one level (48I, 64I, 32Ifine, and 32ID at $m=0.001$). Yin and Mawhinney propose this instead of several time scales, because
-masses can be tuned continuously and steps only in integer ratios. With enough masses the solves for the forces could also be
-stopped a factor of $100$ earlier than before~\cite{Yin11}. Their masses therefore serve reason (a) alone.
-\item CLS uses four masses together with a deflated solver, which removes the largest part of the cost increase towards small
-quark masses~\cite{CLS15}. A solver whose cost hardly depends on the mass did not make the splitting superfluous.
+\item \emph{The operator.} $\AR=(\Spv\Cpve^{-1})\dg S\Ce^{-1}$ contains the adjoint of the Pauli--Villars factor in place of its inverse, and $\Ce^{-1}$ depends on $m$. Equation~\eqref{eq:Tshift}
+says nothing about its eigenvectors.
+\item \emph{The low modes of the setup.} The filter and the bootstrap use $\AR\dg\AR$, whose eigenvectors are singular vectors of $\AR$. They depend on $m$.
+\item \emph{The lifts.} $\Pro$ is made from the two lifts of each test vector $y_j$ (Sec.~\ref{W-sec:lifts} of the MG walkthrough), and both contain $S$ or $\Ce^{-1}$ at the mass of the setup. At another mass the coarse correction is no longer exact on the $y_j$.
 \end{itemize}
+Boyle and Yamaguchi state the same obstacle for their domain-wall multigrid. The low-mode spaces of the denominators do not coincide, because of the
+form of the mass term~\cite{BoyleYamaguchi21}.
 
-\subsection{What the multigrid changes}\label{sec:mgchange}
-On $24^3\times48$ (action S of the MG note, medians over four configurations, one random right-hand side) the iterations of a
-solve grow from $m=0.05$ to $m=0.001$ as follows (Table ``Mass scan'' of the MG note).
-\begin{center}
-\begin{tabular}{@{}lrrr@{}}
-\toprule
- & $m=0.05$ & $m=0.001$ & growth\\
-\midrule
-CG, iterations & $343$ & $4317$ & $12.6$\\
-multigrid ($\alpha=0.6$), iterations & $11$ & $18$ & $1.6$\\
-\bottomrule
-\end{tabular}
-\end{center}
-The same holds in HMC. In the first trajectory on $24^3\times48$ without initial guesses, a solve of the light action takes
-$39.6$\,s with CG and $13.9$\,s with the multigrid of 32 test vectors, setup excluded. A solve of the heavy action
-at $m=0.05$ takes $5.6$\,s with CG. A light solve thus costs $7.1$ heavy ones with CG and $2.5$ with the multigrid.
+For twisted-mass fermions the obstacle is absent. With $Q$ the massless Hermitian Wilson operator, $(Q+i\mu)\dg(Q+i\mu)=Q^2+\mu^2$ has the eigenvectors of $Q$ for every $\mu$. Alexandrou et al.\ update the setup at the lightest mass and use
+it for all other Hasenbusch masses until the next update. Their HMC became an order of magnitude faster than with CG~\cite{Alexandrou16}.
 
-\paragraph{What this means for the choice.} The following is an expectation from these costs and from
-Sec.~\ref{sec:whysplit}. No run has tested it yet.
-\begin{itemize}
-\item \emph{Reason (b) loses weight.} Moving the light action to larger steps saves light solves, and these have become
-cheaper. Table~\ref{tab:halfsteps} estimates the saving.
-\item \emph{Reason (a) stays.} Eq.~\eqref{eq:gmode} contains the masses and the pseudofermion, and no solver. We therefore expect
-that the multigrid does not make the intermediate masses unnecessary.
-\item \emph{Each further light action costs a setup of its own.} The multigrid belongs to one operator (Sec.~\ref{sec:hasenbusch}).
-On $24^3\times48$ with 32 test vectors the setups of the first trajectory take $311$\,s. Spread over $43$ solves this is $7.2$\,s per
-solve. For an intermediate mass whose CG solve is shorter than that, CG is the better solver in such a trajectory. The heavy action at $m=0.05$ is such a case.
-Later trajectories only update the vectors. On $24^4$ the setups take $128$\,s in the first trajectory and $47$\,s in the second.
-\end{itemize}
-We expect a useful chain to have the multigrid on the lightest action and CG on the others, with the first intermediate mass
-close enough to $m$ to tame the spikes.
-
-\begin{table}[ht]
-\centering
-\caption{Estimated saving if the light action has $10$ steps in place of $20$, and so $23$ solves in place of $43$. The time of its solves
-without the setups is multiplied by $20/43$. Setups and iterations per solve are taken as unchanged. ``Guess'' is
-\code{number\_of\_initial\_guess}, and the multigrid has 32 test vectors on both lattices. Times in seconds.}
-\label{tab:halfsteps}
-\medskip
-\small
-\begin{tabular}{@{}llrrrrrr@{}}
-\toprule
-lattice, trajectory & light action solved by & guess & trajectory & light action & its setups & saving & share\\
-\midrule
-$24^3\times48$, first & CG & 6 & $1514$ & $1269$ & -- & $590$ & $39\%$\\
-$24^3\times48$, first & multigrid & 4 & $984$ & $742$ & $311$ & $200$ & $20\%$\\
-$24^4$, second & multigrid & 8 & $409$ & $294$ & $47$ & $115$ & $28\%$\\
-\bottomrule
-\end{tabular}
-\end{table}
+\paragraph{Sharing the test vectors only.} The obstacle of the lifts disappears if $\Pro$ is not shared. One keeps the $y_j$ of one mass and makes the lifts, $\Pro$ and the coarse operators from them
+at the other mass. The coarse correction is then exact on the $y_j$ again. The $y_j$ are the expensive part. In the second trajectory on $24^4$ with $32$ vectors their updates take $47$\,s, as in Eq.~\eqref{eq:halfsteps}. The saving depends on how well the $y_j$ of one mass cover the low modes of the other.
 
 \subsection{Our settings as an example}\label{sec:example}
 \paragraph{The run.} We use the tree-level Symanzik gauge action at $\beta=4.17$, three stout steps with $\rho=0.1$, and M\"obius
-fermions with $L_s=8$, $b=1.5$, $c=0.5$, $M_5=1$ and $m=0.001$. One intermediate mass $m_{\rm h}=0.05$ gives the light action
+fermions with $L_s=8$, $b=1.5$, $c=0.5$, $M_5=1$ and $m=0.001$. One intermediate mass $0.05$ gives the light action
 \code{Action\_F\_1} ($0.001$ over $0.05$) and the heavy action \code{Action\_F\_2} ($0.05$ over $\Dpv$). The trajectory length is
 $1$, the integrator Omelyan with steps $[20,2]$. Both fermion actions are on level 0 and the gauge action is on level 1. The
 values $0.05$ and $[20,2]$ were chosen without tuning.
 
 The start is a $12^3\times24$ configuration from $101$ trajectories, repeated to fill the larger lattice. The first trajectory
-from it does not start in equilibrium, and Eq.~\eqref{eq:creutz} does not apply to it. Trajectories are counted from this start.
+from it does not start in equilibrium, and Eq.~\eqref{eq:creutz} does not apply to it.
 
-\paragraph{Did the split help?} The same start on $24^3\times48$ was also run without the intermediate mass and with the same
-steps. All six trajectories were rejected, with $\Delta\mathcal H$ between $4\times10^8$ and $4\times10^{11}$. With $m_{\rm h}=0.05$ the
+\paragraph{At these steps the split was necessary.} The same start on $24^3\times48$ was also run without the intermediate mass and with the same
+steps. All six trajectories were rejected, with $\Delta\mathcal H$ between $4\times10^8$ and $4\times10^{11}$. With the mass $0.05$ the
 first five trajectories were accepted, with
 \begin{equation}
 \Delta\mathcal H=-0.647,\quad0.019,\quad0.017,\quad-0.085,\quad-0.109 .
 \end{equation}
-The solver was CG in both runs, so this is reason (a) at work.
+The solver was CG in both runs, so the force made the difference.
 
-\paragraph{Which action should have the larger step?} We read three things per action from the log, which are the force, the
-time and the number of solves. For the force we form two numbers. The first is the root mean square $f_i$ of a component. A link has
+\paragraph{Which action should have the larger step?} It is the action with the largest time and the smallest force. The time and the number of solves are in the log. For the force we form two numbers. The first is the root mean square $f_i$ of a component. A link has
 $8$ components and the lattice $4V$ links, so
 \begin{equation}
 f_i=\sqrt{|F_i|^2/(32V)}=\sqrt{2X_i/(32V)},\qquad X_i=\tfrac12|F_i|^2\ \text{ the number in the log.}
@@ -1529,50 +1739,36 @@ action & $\epsilon_i$ & $X_i$ (largest) & $f_i$ & $\epsilon_if_i$ & $\delta_i$ &
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:forces} is read from left to right.
 \begin{itemize}
-\item \code{Action\_F\_1} takes $81\%$ of the time and has the smallest force, ten times below that of \code{Action\_F\_2} on average.
-It is the action to move to a larger step. The product $\epsilon_if_i$ would allow a factor of ten. By the largest
+\item \code{Action\_F\_1} takes $81\%$ of the time and has the smallest force (Table~\ref{tab:forces}). It is the action to move to a larger step. The product $\epsilon_if_i$ would allow a factor of ten. By the largest
 force it is only $\sqrt{5.4\times10^4/5.4\times10^3}=3.2$. A factor of two is the cautious first try.
 \item The force of \code{Action\_F\_1} fluctuates most. Within the first trajectory $X_1$ goes from $2.8\times10^3$ up
-to $5.4\times10^3$ and down to $3.5\times10^2$. That of \code{Action\_F\_2} moves by a few percent. This
-is reason (a), with the ratio $50$ of the masses.
+to $5.4\times10^3$ and down to $3.5\times10^2$. That of \code{Action\_F\_2} moves by a few percent. The light action has the ratio $50$ of the masses, and so the larger bound.
 \item \code{Action\_G} has the largest product $\epsilon_if_i$ and costs almost nothing. Doubling its steps adds at
 most $20$\,s to a trajectory of $754$\,s. It is the cheapest change to try.
 \end{itemize}
 
-\paragraph{Is the step too small?} We leave out the first trajectory on $24^3\times48$. The other four have
+\paragraph{The larger step for the light action.} Three levels with steps $[10,1,2]$ do this, with \code{Action\_F\_1} on level 0, \code{Action\_F\_2} on level 1 and \code{Action\_G} on level 2. By the
+formula for $N_F^{(\ell)}$ in Sec.~\ref{sec:integrator} the numbers of forces are $21$, $41$ and $161$.
+The last two are those of $[20,2]$. Only the light action changes, from $41$ forces to $21$. Its step doubles, so $\delta_1$ grows by $4$, to $0.006$--$0.12$. We expect the larger step to be acceptable if
+$|\Delta\mathcal H|$ stays of order $0.1$. The solutions used for the guess are then twice as far apart in $\tau$, so the solves may need more iterations, and the saving of Eq.~\eqref{eq:halfsteps} is then smaller.
+
+\paragraph{Twenty steps are probably too many.} We leave out the first trajectory on $24^3\times48$. The other four have
 $\langle\Delta\mathcal H^2\rangle=0.0050$, so $h\approx0.0025$ and Eq.~\eqref{eq:erfc} gives $P_{\rm acc}=0.97$. For $P_{\rm acc}=0.8$ we need
 $h=0.13$, and Eq.~\eqref{eq:scaling} gives
 \begin{equation}
 n_0=20\,\Big(\frac{0.0025}{0.13}\Big)^{1/4}\approx7.5 .
 \end{equation}
-This is an estimate from four trajectories, and it leaves out spikes and the instability. It points in the same direction as the runs of
-JLQCD, which have the same gauge action, $\beta$ and number of smearing steps, $m=0.007$, and four Omelyan steps with an acceptance of
-$0.90$~\cite{Kaneko13}. Twenty steps are therefore probably too many.
+This is an estimate from four trajectories, and it leaves out spikes and the instability. The runs of
+JLQCD point in the same direction. They have the same gauge action, $\beta$ and number of smearing steps, $m=0.007$, and four Omelyan steps with an acceptance of
+$0.90$~\cite{Kaneko13}.
 
 \paragraph{The residual mass.} The log gives $m_{\rm res}=7.3\times10^{-4}$ on $24^3\times48$ after five trajectories, and
-$2.1\times10^{-3}$ on $24^4$ (one noise source on one configuration each). Both are comparable to $m=0.001$. The masses
-$m+m_{\rm res}$ are $1.7$ and $3.1$ times the $m$ of the parameter file. JLQCD uses $L_s=12$ at this $\beta$~\cite{Kaneko13}.
+$2.1\times10^{-3}$ on $24^4$ (one noise source on one configuration each). The masses
+$m+m_{\rm res}$ are $1.7$ and $3.1$ times the $m$ of the parameter file.
+This calls for a larger $L_s$ (Sec.~\ref{sec:procedure}).
 
-\paragraph{The test that is set up.} The next runs on $24^4$ change one thing. They have three levels with steps $[10,1,2]$.
-\code{Action\_F\_1} is on level 0, \code{Action\_F\_2} on level 1 and \code{Action\_G} on level 2. By the
-formula for $N_F^{(\ell)}$ in Sec.~\ref{sec:integrator},
-\begin{align}
-N_F^{(0)}&=1+2\cdot10=21,\nonumber\\
-N_F^{(1)}&=1+(2\cdot10)(2\cdot1)=41,\nonumber\\
-N_F^{(2)}&=1+(2\cdot10)(2\cdot1)(2\cdot2)=161 .
-\end{align}
-The last two are the numbers of the present $[20,2]$. Only the light action changes, from $41$ forces to $21$. We look for the following.
-\begin{itemize}
-\item \emph{Solves.} \code{Action\_F\_1} should report $23$ solves and \code{Action\_F\_2} still $43$.
-\item \emph{$\Delta\mathcal H$.} The step of the light action doubles, so $\delta_1$ grows by $4$, to $0.006$--$0.12$. If
-$|\Delta\mathcal H|$ stays of order $0.1$, the larger step is acceptable. A few trajectories can exclude a bad choice. They cannot measure the acceptance.
-\item \emph{Iterations per solve.} The solutions used for the guess are twice as far apart in $\tau$, so the solves may need more iterations. The
-multigrid may also ask for more updates per solve. Both reduce the saving of Table~\ref{tab:halfsteps}.
-\end{itemize}
-
-\subsection{A procedure for a new run}\label{sec:procedure}
+\subsection{The procedure for a new run}\label{sec:procedure}
 Change one setting at a time and keep the start configuration. Tune on a small lattice of the same $\beta$ and masses first. RBC and
 UKQCD tuned on $32^3\times64$ and repeated that configuration to start the $96^3\times192$ run~\cite{Mawhinney19}.
 \begin{enumerate}
@@ -1581,24 +1777,23 @@ configurations. If it is not well below $m$, raise $L_s$ now.
 \item \emph{Thermalize.} Use small steps, and set \code{Metropolis\_test} to \code{false} for the first trajectories from a cold start. Look at the
 plaquette and at a slower quantity such as $t_0/a^2$ or $m_{\rm res}$. Start tuning when they no longer drift. The forces depend on the
 thermalization, so earlier tuning is of little use~\cite{Mawhinney19}.
-\item \emph{Check the solver tolerances.} Set \code{reversibility\_checks} to 2 and look at \code{H back - H}. It should be
+\item\label{step:tolerance} \emph{Check the solver tolerances.} Set \code{reversibility\_checks} to 2 and look at \code{H back - H}. It should be
 far below $1$, and we suggest $10^{-3}$ or less. If it is larger, lower the tolerance of the forces, or
 set the guess to 0. Then lower the tolerance of the energy by $100$ once. If $\Delta\mathcal H$ moves by more than $0.01$, it was too loose.
-\item \emph{Take the gauge action out of the problem.} Double the steps of its level. If
+\item \emph{Choose the first masses.} Take equal ratios of about $10$ and put all fermion actions on level 0. For $m=0.001$ this is $\{0.01,0.1\}$ with $n_0=10$ (Sec.~\ref{sec:chaincost}).
+\item\label{step:gauge} \emph{Take the gauge action out of the problem.} Double the steps of its level. If
 $\Delta\mathcal H$ falls clearly, keep them and double again. If not, go back.
-\item \emph{Look for spikes.} Run 20 trajectories or more and look at the largest $|\Delta\mathcal H|$ and at the largest $X_i$ of
+\item\label{step:spikes} \emph{Look for spikes.} Run $20$ trajectories or more and look at the largest $|\Delta\mathcal H|$ and at the largest $X_i$ of
 each action. If a few trajectories have $|\Delta\mathcal H|$ far above the others, the split is too coarse. Lower the largest ratio of
-neighboring masses, by moving a mass or adding one.
+neighboring masses, by moving a mass or adding one. Lowering $m_{i+1}$ takes force from action $i$ and gives it to action $i+1$. Stop when no action has much larger spikes than the others.
 \item \emph{Set the outer step.} Compute $h=\frac12\langle\Delta\mathcal H^2\rangle$ and set
-\begin{equation}
-n_0^{\rm new}=n_0\Big(\frac{h}{0.13}\Big)^{1/4}
-\end{equation}
-for an acceptance near $0.8$. Go there in steps of at most a factor of two, because the instability has no warning in $h$.
+$n_0^{\rm new}=n_0\,(h/0.13)^{1/4}$ for an acceptance near $0.8$. Go there in steps of at most a factor of two, because the instability has no warning in $h$.
+\item \emph{Compare chains.} Add a mass at the largest ratio and repeat the last two steps. Keep it if $t/P_{\rm acc}$ of Eq.~\eqref{eq:cost} falls.
 \item \emph{Distribute the actions over levels.} Make Table~\ref{tab:forces} for the run. Move the action with the largest time
 and the smallest $\epsilon_if_i$ and $\delta_i$ outward by a factor of two. Keep it if $t/P_{\rm acc}$ falls.
 \item \emph{Reduce the cost of a solve.} Now try \code{number\_of\_initial\_guess} and the settings of the multigrid (Sec.~\ref{sec:keeps}).
 These leave $\Delta\mathcal H$ the same up to the tolerance, so a single trajectory from the same start compares them. On $24^3\times48$ the first trajectory
-with CG went from $1984$ to $1514$\,s with 6 solutions, with $\Delta\mathcal H=-0.647$ in both. Repeat step 3 after it.
+with CG went from $1984$ to $1514$\,s with 6 solutions, with $\Delta\mathcal H=-0.647$ in both. Repeat step~\ref{step:tolerance} after it.
 \item \emph{Set the trajectory length.} This needs $\tau_{\rm int}$ and so a long chain. Compare $t\,\tau_{\rm int}$ of the slowest observable for
 $\tau=1$ and $2$ at the same $\epsilon$.
 \item \emph{Watch the production run.} Check that $\langle e^{-\Delta\mathcal H}\rangle=1$ within its error. RBC and UKQCD found a heat bath and energy solved
@@ -1606,6 +1801,8 @@ too loosely because this average was not $1$ and had occasional values of order 
 \end{enumerate}
 
 \subsection{Symptoms, causes and remedies}\label{sec:symptoms}
+A large $\Delta\mathcal H$ has different causes if it occurs in most trajectories or only in a few, so look at several trajectories before changing anything. If it is large in
+most, double the gauge steps first (step~\ref{step:gauge}), since this is the cheapest change.
 \begin{center}
 \footnotesize
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.25\linewidth}>{\raggedright\arraybackslash}p{0.36\linewidth}>{\raggedright\arraybackslash}p{0.32\linewidth}@{}}
@@ -1617,12 +1814,12 @@ the level with the largest $\epsilon_if_i$ or $\delta_i$\\
 \addlinespace
 $\Delta\mathcal H>10^3$, every trajectory rejected & instability, $\epsilon\omega>2$ for some mode & twice the outer steps, or an intermediate mass\\
 \addlinespace
-$\Delta\mathcal H$ small, with rare values far above $1$ & spikes of the light force, Sec.~\ref{sec:whysplit} & an intermediate mass closer to $m$\\
+$\Delta\mathcal H$ small, with rare values far above $1$ & spikes of the light force, Sec.~\ref{sec:adding} & an intermediate mass closer to $m$ (step~\ref{step:spikes})\\
 \addlinespace
 $\Delta\mathcal H$ does not fall when the steps are doubled & an energy solve is too loose, or the error comes from another level & lower the tolerance of the energy; then
 change the other levels one by one\\
 \addlinespace
-$\langle e^{-\Delta\mathcal H}\rangle$ differs from $1$ by many errors & not in equilibrium, not reversible, or an inexact energy or heat bath & run on, then step 3
+$\langle e^{-\Delta\mathcal H}\rangle$ differs from $1$ by many errors & not in equilibrium, not reversible, or an inexact energy or heat bath & run on, then step~\ref{step:tolerance}
 of Sec.~\ref{sec:procedure}\\
 \addlinespace
 acceptance high, plaquette or $t_0$ drifts & the chain is not thermalized; on $24^3\times48$ the plaquette rose from $0.5944$ to $0.5958$ in our five
@@ -1631,7 +1828,7 @@ accepted trajectories & discard these trajectories; do not change the step\\
 \code{H back - H} above $10^{-3}$ & force tolerance too loose for a solver with a history, or an integration close to the instability & lower the
 tolerance or the number of guesses; if that does not help, more steps\\
 \addlinespace
-$m_{\rm res}$ comparable to $m$ & $L_s$ too small, or a coarse lattice with many low modes of the kernel & larger $L_s$, more $b+c$ or smearing; all
+$m_{\rm res}$ comparable to $m$ & $L_s$ too small, or a coarse lattice with many low modes of the kernel & larger $L_s$, more $b+c$ or smearing~\cite{Kaneko13}; all
 of these start a new ensemble\\
 \addlinespace
 multigrid iterations rise along the trajectory & the coarse parts are those of older links (Sec.~\ref{sec:keeps}); on $24^3\times48$ they went from $16$ to
@@ -1644,445 +1841,9 @@ small; otherwise treat as spikes\\
 \end{tabular}
 \end{center}
 
-% Tables tab:chains and tab:chaincost and fig_masses.pdf are made by chains.py.
-\section{Several intermediate masses}\label{sec:masses}
-Section~\ref{sec:hasenbusch} splits the determinant once, and Sec.~\ref{sec:whysplit} shows that published runs near the physical quark
-mass split it five or six times. This section explains the method for any number of masses, computes what each added mass gains and costs
-in a model, and reports how others choose the masses.
-
-\subsection{The problem in one eigenvalue}\label{sec:onemode}
-We use the model of Eq.~\eqref{eq:gmode}. One eigenvalue of $\mathcal K\dg\mathcal K$ is $x^2+m^2$, where $x$ depends on the links. Take $m=0.001$ and leave out the
-denominator $x^2+1$ of the Pauli--Villars operator, which is $1$ for small $x$. The action of the one mode is
-\begin{equation}
-S=\frac{|\varphi|^2}{x^2+m^2},\qquad \frac{\partial S}{\partial x}=-\frac{2x\,|\varphi|^2}{(x^2+m^2)^2} .
-\end{equation}
-Let the trajectory start at $x_0=0.01$, and let the Gaussian number of the heat bath have $|\xi|^2=1$, its mean. Then
-\begin{align}
-|\varphi|^2&=x_0^2+m^2=1.01\times10^{-4},\nonumber\\
-S&=1,\qquad \Big|\frac{\partial S}{\partial x}\Big|=\frac{2x_0}{x_0^2+m^2}=\frac{0.02}{1.01\times10^{-4}}=198 .
-\end{align}
-Now let the links move the eigenvalue to $x=0.001$ while $\varphi$ stays fixed. With $x^2+m^2=2\times10^{-6}$,
-\begin{align}
-S&=\frac{1.01\times10^{-4}}{2\times10^{-6}}=50.5,\nonumber\\
-\Big|\frac{\partial S}{\partial x}\Big|&=\frac{0.002\times1.01\times10^{-4}}{(2\times10^{-6})^2}=5.05\times10^{4} .
-\end{align}
-The force that belongs to the determinant at this $x$ is the derivative of $\ln(x^2+m^2)$,
-\begin{equation}
-\frac{2x}{x^2+m^2}=\frac{0.002}{2\times10^{-6}}=1000 .
-\end{equation}
-The pseudofermion was drawn for the old eigenvalue, and it exerts $50$ times the force of the determinant. The step size must be small enough
-for this force, although most of the trajectory does not need it.
-
-\subsection{The method for \texorpdfstring{$k$}{k} intermediate masses}\label{sec:chain}
-\paragraph{Definition.} Choose masses
-\begin{equation}
-m=m_0<m_1<\dots<m_k<m_{k+1}=1,
-\end{equation}
-and write $D_i$ and $\mathcal K_i$ for $D$ and $\mathcal K$ at the mass $m_i$, so that $\mathcal K_{k+1}=\mathcal K_{\rm PV}$. All other parameters of the
-operators are equal. We call the list $\{m_1,\dots,m_k\}$ the \emph{chain}. On the even sites
-\begin{align}
-\prod_{i=0}^{k}\frac{\det(\mathcal K_i\dg\mathcal K_i)}{\det(\mathcal K_{i+1}\dg\mathcal K_{i+1})}
-&=\frac{\det(\mathcal K_0\dg\mathcal K_0)}{\det(\mathcal K_1\dg\mathcal K_1)}\cdot
-\frac{\det(\mathcal K_1\dg\mathcal K_1)}{\det(\mathcal K_2\dg\mathcal K_2)}\cdots
-\frac{\det(\mathcal K_k\dg\mathcal K_k)}{\det(\mathcal K_{k+1}\dg\mathcal K_{k+1})}\nonumber\\
-&=\frac{\det(\mathcal K\dg\mathcal K)}{\det(\mathcal K_{\rm PV}\dg\mathcal K_{\rm PV})} ,
-\label{eq:chain}
-\end{align}
-because every determinant in the middle appears once above and once below.
-
-\paragraph{One pseudofermion per ratio.} Ratio $i$ gets its own field $\phi_i$ on the even sites and the action
-\begin{equation}
-S_i=v_i\dg(\mathcal K_i\dg\mathcal K_i)^{-1}v_i,\qquad v_i=\mathcal K_{i+1}\dg\,\Gfive\phi_i .
-\label{eq:Si}
-\end{equation}
-This is the action of Sec.~\ref{sec:hasenbusch} for the pair $(m_i,m_{i+1})$. The lighter mass is inverted, and the heavier one multiplies.
-
-\paragraph{The sampled distribution does not change.} Integrate over all $\phi_i$ at fixed links,
-\begin{equation}
-\int\prod_{i=0}^{k}\mathcal D\phi_i\;e^{-\sum_iS_i}
-=\prod_{i=0}^{k}\int\mathcal D\phi_i\;e^{-S_i}
-\;\propto\;\prod_{i=0}^{k}\frac{\det(\mathcal K_i\dg\mathcal K_i)}{\det(\mathcal K_{i+1}\dg\mathcal K_{i+1})} .
-\end{equation}
-By Eq.~\eqref{eq:chain} this is the ratio of the unsplit action. The links therefore have the same probability $P[U]$ for every chain. The
-intermediate masses are parameters of the algorithm, like the step size, and no observable depends on them in equilibrium.
-
-\paragraph{Heat bath.} For each $i$ draw an independent Gaussian $\xi_i$ on the even sites. The formula of Sec.~\ref{sec:heatbath} with $\mathcal K\to\mathcal K_i$,
-$\mathcal K_{\rm PV}\to\mathcal K_{i+1}$, and $H_i=\Gfive\mathcal K_i$ gives
-\begin{equation}
-\phi_i=H_{i+1}\,(\mathcal K_{i+1}\dg\mathcal K_{i+1})^{-1}H_i\dg\,\xi_i ,\qquad S_i=|\xi_i|^2\ \text{ at the start.}
-\end{equation}
-It needs one solve, at the heavier mass $m_{i+1}$.
-
-\paragraph{Force.} Equation~\eqref{eq:force} becomes, with $\chi_i=\Gfive\phi_i$ and $w_i=(\mathcal K_i\dg\mathcal K_i)^{-1}v_i$,
-\begin{equation}
-\delta S_i=2\,\Re\,\chi_i\dg\,\delta\mathcal K_{i+1}\,w_i-2\,\Re\,(\mathcal K_iw_i)\dg\,\delta\mathcal K_i\,w_i .
-\end{equation}
-It needs one solve, at the lighter mass $m_i$. The total fermion force is the sum of the $k+1$ forces.
-
-\paragraph{Solves of a trajectory.} Let action $i$ have $n$ Omelyan steps on the outer level. By the count of Sec.~\ref{sec:howmany} it needs $2n+1$ solves for the
-forces and one for the energy at the end, all at $m_i$, and one for the heat bath at $m_{i+1}$. Sorted by mass, this is
-\begin{center}
-\begin{tabular}{@{}lll@{}}
-\toprule
-mass & solves & used by\\
-\midrule
-$m_0=m$ & $2n+2$ & forces and energy of $S_0$\\
-$m_1,\dots,m_k$, each & $(2n+2)+1$ & forces and energy of $S_i$, heat bath of $S_{i-1}$\\
-$m_{k+1}=1$ & $1$ & heat bath of $S_k$\\
-\bottomrule
-\end{tabular}
-\end{center}
-A split does not remove any solve at the light mass by itself. The gain must come from a smaller $n$.
-
-\subsection{What changes when masses are added}\label{sec:adding}
-We follow four chains for $m=0.001$. They are no intermediate mass, $\{0.05\}$, $\{0.01,0.05\}$, and the five masses
-$\{0.005,0.017,0.07,0.18,0.45\}$ of the 48I and 64I runs of RBC and UKQCD~\cite{RBC48I}.
-
-\paragraph{The sum of the forces.} In the model the determinant of the mode is $(x^2+m^2)/(x^2+1)$. Its contribution to $\partial S/\partial x$ is
-\begin{equation}
-\frac{\partial}{\partial x}\Big[-\ln\frac{x^2+m^2}{x^2+1}\Big]=-2x\Big[\frac1{x^2+m^2}-\frac1{x^2+1}\Big]=-\sum_{i=0}^kg_i(x),
-\end{equation}
-with $g_i$ from Eq.~\eqref{eq:gmode} for the pair $(m_i,m_{i+1})$. The sign is that of $\partial S/\partial x=-|\xi|^2g$ there. The left side contains no intermediate mass. The mean over the heat bath is therefore the same for all chains. The masses
-only decide which action carries the force at a given $x$. For $m_i\ll x\ll m_{i+1}$ the first term of $g_i$ dominates, and
-\begin{equation}
-g_i\approx\frac2x .
-\end{equation}
-This is the whole sum. For $x\gg m_{i+1}$ and for $x\ll m_i$ the same formula gives
-\begin{equation}
-g_i\approx\frac{2(m_{i+1}^2-m_i^2)}{x^3},\qquad g_i\approx2x\Big[\frac1{m_i^2}-\frac1{m_{i+1}^2}\Big] .
-\end{equation}
-Each action thus acts on the modes between its two masses (Fig.~\ref{fig:massforce}).
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{fig_masses}
-\caption{Model. Mean force $g_i$ of each Ratio action on a mode $x$, Eq.~\eqref{eq:gmode}, for $m=0.001$ and the chains $\{0.05\}$ (left) and
-$\{0.005,0.017,0.07,0.18,0.45\}$ (right). Each curve is labeled by the mass that is inverted. The dashed line is the sum.}
-\label{fig:massforce}
-\end{figure}
-
-\paragraph{The noise.} The force of action $i$ at the start is $|\xi_i|^2g_i$, and the $|\xi_i|^2$ are independent with mean $1$ and variance $1$. The variance of the
-sum over the square of its mean is
-\begin{equation}
-\sigma_F^2(x)=\frac{\sum_ig_i(x)^2}{\big(\sum_ig_i(x)\big)^2} .
-\end{equation}
-It is $1$ if one action carries the whole force, and $1/j$ if $j$ actions share it equally. Adding a mass far away from $x$ changes almost nothing at $x$.
-
-\paragraph{The spikes.} Section~\ref{sec:whysplit} shows that the force of action $i$ can grow along a trajectory by at most
-$(m_{i+1}/m_i)^2$ over the $|\xi_i|^2g_i(x)$ of a fresh pseudofermion. The largest ratio of neighbors sets the bound of the chain. The product of
-the ratios is fixed,
-\begin{equation}
-\prod_{i=0}^k\frac{m_{i+1}}{m_i}=\frac1m ,
-\end{equation}
-so the largest ratio is smallest when all are equal. Then
-\begin{equation}
-\frac{m_{i+1}}{m_i}=r=m^{-1/(k+1)},\qquad k+1=\frac{\ln(1/m)}{\ln r} .
-\label{eq:equalratio}
-\end{equation}
-For $m=0.001$, two intermediate masses give $r=10$ and five give $r=3.2$.
-
-\begin{table}[ht]
-\centering
-\caption{Model. The four chains for $m=0.001$. The bound is $(m_{i+1}/m_i)^2$ for the largest ratio. $\sigma_F$ is the standard deviation of the
-force of one mode over its mean, at the start of a trajectory. The last column is the force at $x=0.001$ of a pseudofermion drawn at $x_0=0.01$ with all $|\xi_i|^2=1$, the
-example of Sec.~\ref{sec:onemode}; the determinant has $1000$ there.}
-\label{tab:chains}
-\medskip
-\small
-\begin{tabular}{@{}llrrrrr@{}}
-\toprule
-chain & ratios of neighbors & bound & \multicolumn{3}{c}{$\sigma_F$ at $x=$} & force after\\
-\cmidrule(lr){4-6}
- & & & $0.001$ & $0.01$ & $0.1$ & the move\\
-\midrule
-none & $1000$ & $10^6$ & $1.00$ & $1.00$ & $1.00$ & $50500$\\
-$0.05$ & $50$, $20$ & $2500$ & $1.00$ & $0.96$ & $0.82$ & $48500$\\
-$0.01$, $0.05$ & $10$, $5$, $20$ & $400$ & $0.98$ & $0.68$ & $0.82$ & $25000$\\
-$0.005$, $0.017$, $0.07$, $0.18$, $0.45$ & $5.0$, $3.4$, $4.1$, $2.6$, $2.5$, $2.2$ & $25$ & $0.93$ & $0.63$ & $0.57$ & $10000$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\paragraph{Reading Table~\ref{tab:chains}.} The table shows three things.
-\begin{itemize}
-\item The mass $0.05$ hardly changes the example, because the mode moves from $0.01$ to $0.001$, and both values lie between $m$ and $m_1$. Only a mass at or
-below the starting point helps. For $m_1=0.005$ the reader can check the light action by hand,
-\begin{align}
-|\varphi_0|^2&=\frac{x_0^2+m^2}{x_0^2+m_1^2}=\frac{1.01\times10^{-4}}{1.25\times10^{-4}}=0.808,\nonumber\\
-\Big|\frac{\partial S_0}{\partial x}\Big|&=\frac{2x\,|\varphi_0|^2(m_1^2-m^2)}{(x^2+m^2)^2}
-=\frac{0.002\times0.808\times2.4\times10^{-5}}{4\times10^{-12}}=9.7\times10^3 .
-\end{align}
-\item The noise falls most where several masses lie close to $x$. At $x=0.001$ it stays near $1$ for all chains, because the lightest action carries the lowest modes alone.
-\item The bound falls with every mass that lowers the largest ratio.
-\end{itemize}
-The model has one mode with a given motion. A real force sums over many modes, and the links couple them. The table orders the chains, and it does not predict $\Delta\mathcal H$.
-
-\subsection{The cost}\label{sec:chaincost}
-\paragraph{Cost of a chain.} Let $t(m_i)$ be the time of one solve with $\mathcal K_i\dg\mathcal K_i$. With $n$ steps for all actions, the table of Sec.~\ref{sec:chain} gives
-\begin{equation}
-T(n)=(2n+2)\sum_{i=0}^{k}t(m_i)+\sum_{i=1}^{k+1}t(m_i) .
-\label{eq:chaincost}
-\end{equation}
-The first sum has the factor $2n+2$ and the second has none. An added mass thus costs $t(m_i)$ per force.
-
-\paragraph{CG.} The mass scan of the MG note gives the iterations on $24^3\times48$ (action S), and the time is nearly proportional to them. The scan uses quenched links and stops at $|r|^2/|b|^2<10^{-18}$. In our HMC the links and the tolerance
-differ, and a light solve takes $39.6$\,s with CG in place of the $61.7$\,s of the scan. We use the scan because it has all masses on the same links. A solve needs $4317$ iterations at $m=0.001$, $2529$ at $0.005$, $1405$ at $0.01$, $343$ at $0.05$ and
-$200$ at $0.1$. An interpolation gives $878$ at $0.017$ and $264$ at $0.07$. The line through the last two points of the scan, continued in the logarithms, gives $127$ at $0.18$ and $62$ at $0.45$. The three masses from $0.07$ up need
-\begin{equation}
-264+127+62=453
-\end{equation}
-iterations, one tenth of the lightest solve. Heavy masses are cheap. The mass $0.005$ alone adds $59\%$ of the lightest solve.
-
-\paragraph{Multigrid.} The iterations of the multigrid grow only from $11$ at $m=0.05$ to $18$ at $m=0.001$ (Sec.~\ref{sec:mgchange}). One solve with $D$ takes $8.3$\,s at $m=0.001$, and $\mathcal K\dg\mathcal K$ needs two (Sec.~\ref{sec:twosolves}). This
-makes $16.6$\,s against $61.7$\,s with CG. The light solve has become cheaper than the CG solve at $0.01$, which takes $20.4$\,s. An added light mass that stays with CG then dominates the cost.
-
-\begin{table}[ht]
-\centering
-\caption{Estimate. Time of the solves of one trajectory by Eq.~\eqref{eq:chaincost}, with $n=20$ for all actions and the times of the mass scan on $24^3\times48$
-(relative residual $10^{-9}$, no initial guess). ``Multigrid'' has it on the lightest action and CG on all others, setups excluded. ``Relative'' is to the chain $\{0.05\}$ with the same solver.
-The last column of each group is the $n$ at which the chain costs as much as $\{0.05\}$ with $n=20$.}
-\label{tab:chaincost}
-\medskip
-\small
-\begin{tabular}{@{}lrrrrrrr@{}}
-\toprule
- & CG iterations & \multicolumn{3}{c}{CG on all actions} & \multicolumn{3}{c}{multigrid on the lightest}\\
-\cmidrule(lr){3-5}\cmidrule(l){6-8}
-chain & per force & time (s) & relative & equal $n$ & time (s) & relative & equal $n$\\
-\midrule
-none & $4317$ & $2590$ & $0.92$ & $21.9$ & $700$ & $0.75$ & $26.9$\\
-$0.05$ & $4660$ & $2820$ & $1$ & $20$ & $930$ & $1$ & $20$\\
-$0.01$, $0.05$ & $6065$ & $3700$ & $1.31$ & $15.0$ & $1800$ & $1.95$ & $9.6$\\
-$0.005$, $0.017$, $0.07$, $0.18$, $0.45$ & $8177$ & $5030$ & $1.78$ & $10.7$ & $3130$ & $3.38$ & $4.9$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\paragraph{Reading Table~\ref{tab:chaincost}.} At equal steps every added mass is a loss. With CG the five masses gain if they need $10$ steps or fewer where $\{0.05\}$ needs $20$. With the multigrid on the lightest action alone they
-must come down to about $5$ to break even. The cheaper the lightest solve, the more steps the added masses must save.
-
-\paragraph{Multigrid on the second mass too.} The multigrid saves $t_{\rm CG}-t_{\rm MG}$ per solve, and its setup must be earned back. With the $311$\,s of setups
-of the first trajectory (Sec.~\ref{sec:mgchange}) and the times of the scan, the number of solves needed follows. In the scan CG takes $36.4$\,s at $m=0.005$ and $20.4$\,s at $0.01$, and one multigrid solve with $D$ takes $6.9$ and $6.0$\,s. This gives
-\begin{align}
-m=0.005:&\quad \frac{311}{36.4-2\cdot6.9}=14,\nonumber\\
-m=0.01:&\quad \frac{311}{20.4-2\cdot6.0}=37 .
-\end{align}
-A trajectory has $2n+2$ solves of an action, which is $42$ for $n=20$ and $12$ for $n=5$. This is an estimate, since the setup time belongs to $32$ test vectors and $m=0.001$, and the solve times to
-the scan. It suggests that a second multigrid saves time at $0.005$ with many steps, and at $0.01$ hardly any. For the five masses with
-$n=20$ it lowers the time from $3130$ to $2180$\,s, before its setup.
-
-\subsection{How others choose the masses}\label{sec:others}
-\paragraph{Equal condition numbers (Hasenbusch, Jansen).} In the Schwinger model Hasenbusch varied the hopping parameter of the auxiliary operator, which sets its mass, adjusted the step to an acceptance of $0.8$ for each value,
-and compared the applications of the matrix. The minimum was shallow~\cite{Hasenbusch01}. For QCD Hasenbusch and Jansen give a rule. Let $\lambda_{\min}$ and $\lambda_{\max}$ be the extreme
-eigenvalues of $Q^2$, the squared Hermitian Wilson operator, and let $\mu$ be a twisted mass with $\lambda_{\min}\ll\mu^2\ll\lambda_{\max}$. The two factors $Q^2+\mu^2$ and $(Q^2+\mu^2)/Q^2$ have the condition numbers $\lambda_{\max}/\mu^2$ and
-$\mu^2/\lambda_{\min}$. They are equal for
-\begin{equation}
-\mu^2=\sqrt{\lambda_{\min}\lambda_{\max}} .
-\end{equation}
-This is Eq.~\eqref{eq:equalratio} for $k=1$. The authors note that it needs both eigenvalues before the run. For their other splitting, by a shift of the Wilson mass, they scanned the shift for the largest acceptance at a fixed step. Their
-gain was more than a factor of two at the smallest masses~\cite{HasenbuschJansen}.
-
-\paragraph{Small force for the expensive solve (Urbach et al.).} They use two or three pseudofermions and tune the masses so that the more expensive a force is, the less it contributes.
-Each action then gets its own step, with $\Delta\tau_i\,\|F_i\|_{\max}$ constant as a first criterion~\cite{Urbach05}. The force of the light action fell roughly as the square of the first twisted mass. In the model this is
-the $m_{i+1}^2/x^3$ of the modes above $m_{i+1}$.
-
-\paragraph{Equal steps on a logarithmic scale (L\"uscher, Schaefer, CLS).} L\"uscher and Schaefer use
-\begin{equation}
-\mu_k\simeq0.1\,\mu_{k+1},\qquad \mu_n\simeq1
-\end{equation}
-for the twisted masses. They report good results in all cases and no need for fine tuning. They also write that there is no solid theoretical understanding of why such factorizations stabilize
-HMC~\cite{LuescherSchaefer}. The forces are then ordered by a factor of about $10$ and go on several levels. CLS follows this rule roughly. Most fermion forces are on the middle one of three levels, and only the
-smallest components go to the outer one~\cite{CLS15}.
-
-\paragraph{All masses on one level (RBC and UKQCD).} Yin and Mawhinney give two reasons to keep all fermion actions on one level. Several time scales bring overheads, and their steps can only have integer
-ratios, while masses can be tuned continuously. They report a factor of two in many of their calculations from the splitting together with the force-gradient integrator~\cite{Yin11}. The 48I and 64I runs have five masses and one step for all quark
-actions~\cite{RBC48I}. Mawhinney describes the tuning. For every step and every ratio one records the largest $|F\,\Delta\tau|$ on the lattice and compares the histograms of the ratios. Large values lower the acceptance, and the lightest ratios have more of them. On $32^3\times64$ with
-$m=0.00054$ and $\{0.0056,0.028,0.1,0.28,0.56\}$ the ratios $(0.00054,0.0056)$ and $(0.028,0.1)$ had forces almost twice as large as the others. The $96^3\times192$ run got one more mass, and the
-histograms became similar~\cite{Mawhinney19}.
-
-\paragraph{Equal pseudofermions (Clark, Kennedy).} They split without masses. With $A$ for the kernel $\mathcal D\dg\mathcal D$ of the quark operator $\mathcal D$,
-\begin{equation}
-\det A=\big[\det A^{1/n_{\rm pf}}\big]^{n_{\rm pf}},
-\end{equation}
-and each of the $n_{\rm pf}$ pseudofermions has the kernel $A^{-1/n_{\rm pf}}$ in a rational approximation. No mass has to be tuned, and all operators are identical. On a $16^4$ lattice the instability seen with one
-pseudofermion was absent with two and three. The cost was similar to that of Urbach et al.~\cite{ClarkKennedy}. In the model the action of one of them is $|\varphi|^2(x^2+m^2)^{-1/n_{\rm pf}}$, and its spikes are bounded by
-\begin{equation}
-\Big(\frac{x_0^2+m^2}{x^2+m^2}\Big)^{1/n_{\rm pf}}\le\Big(\frac1{m^2}\Big)^{1/n_{\rm pf}}\qquad(x_0^2+m^2\le1).
-\end{equation}
-This is the bound $r^2$ of Eq.~\eqref{eq:equalratio} with $n_{\rm pf}=k+1$. The difference is the cost, since each of these pseudofermions needs a multi-shift solve (all terms of the rational function in one CG) with the light mass, and with intermediate masses only one does.
-
-\paragraph{Variance of the forces (Bussone et al.).} They choose Omelyan steps with $\lambda=\frac16$, for which $C_2=0$ in Eq.~\eqref{eq:shadow}. The error of $\mathcal H$ then depends only on
-the squares of the forces. They measure the variance of $|F_i|^2$ and the matrix applications as functions of one mass, and compute the acceptance and the cost for all step numbers without
-new runs. The prediction agreed with simulations to $10\%$ in an SU(2) theory with Wilson fermions, and the minimum in the mass was broad~\cite{Bussone19}.
-
-\paragraph{One level or several.} The two choices answer different needs.
-\begin{itemize}
-\item Several levels save solves at the light mass. They need forces of different size, so the ratios must be large enough to order the forces.
-\item One level needs forces of similar size, so that one step suits all. Masses are added until the largest forces are equal. The cost is lower if the number of steps falls faster than the sum of the $t(m_i)$ in Eq.~\eqref{eq:chaincost} grows.
-\end{itemize}
-
-\paragraph{What follows for a run at $m=0.001$.} The sources and Tables~\ref{tab:chains} and~\ref{tab:chaincost} together suggest the following order.
-\begin{enumerate}
-\item Start with equal ratios of about $10$, which is $\{0.01,0.1\}$ by Eq.~\eqref{eq:equalratio}. With the multigrid on the lightest action this chain costs $1.8$ times $\{0.05\}$ at equal steps, by
-the times of the scan. It must therefore work with about half the steps, and $n=10$ is the first value to try. If it needs more, $\{0.05\}$ is the better chain.
-\item Record the largest value of $X_i$ (Sec.~\ref{sec:example}) for each action over $20$ trajectories or more.
-\item Move the masses until no action has much larger spikes than the others. Lowering $m_{i+1}$ takes force from action $i$ and gives it to action $i+1$.
-\item Reduce $n$ to the wanted acceptance, and compare $t/P_{\rm acc}$ of Eq.~\eqref{eq:cost}.
-\item Add a mass at the largest ratio and repeat. Keep it if $t/P_{\rm acc}$ falls. Heavy masses are the cheap ones to add.
-\end{enumerate}
-
-\subsection{One multigrid setup for several masses}\label{sec:sharedsetup}
-\emph{Our code does not do this.} Each action with a multigrid has its own setup. This subsection derives what the masses have in common. In short,
-one setup would fit all masses if the multigrid were built for $\Dpv^{-1}D$. Ours is built with $\Dpv\dg$ in place of the inverse, and the last part of this subsection says what it can still share.
-
-\paragraph{Wilson fermions.} Let $D_{\rm W}$ be the massless Wilson operator with $\gamma_5D_{\rm W}\gamma_5=D_{\rm W}\dg$, and let $D_{\rm W}v=\lambda v$. Then
-\begin{align}
-(D_{\rm W}+m)\,v&=(\lambda+m)\,v,\nonumber\\
-(\gamma_5v)\dg(D_{\rm W}+m)&=v\dg\gamma_5D_{\rm W}+m\,v\dg\gamma_5=v\dg D_{\rm W}\dg\gamma_5+m\,v\dg\gamma_5=(\lambda^*+m)\,(\gamma_5v)\dg .
-\end{align}
-The mass shifts all eigenvalues and keeps the right eigenvectors $v$ and the left ones $\gamma_5v$. A prolongation $P$ with $P\dg P=1$ that contains the lowest ones serves every mass, and
-the coarse operator is shifted too,
-\begin{equation}
-P\dg(D_{\rm W}+m)P=P\dg D_{\rm W}P+m .
-\end{equation}
-The singular vectors do change. They are the eigenvectors of $\gamma_5(D_{\rm W}+m)=\gamma_5D_{\rm W}+m\gamma_5$, and $\gamma_5$ does not commute with $\gamma_5D_{\rm W}$. A
-twisted mass keeps both. With $Q=\gamma_5D_{\rm W}$ Hermitian, $Q+i\mu$ has the eigenvectors of $Q$, and
-\begin{equation}
-(Q+i\mu)\dg(Q+i\mu)=Q^2+\mu^2 .
-\end{equation}
-
-\paragraph{Domain-wall fermions.} The mass is only in the boundary condition of the fifth dimension. In $D=D_+-D_-Y$ (Sec.~\ref{W-sec:split} of the MG walkthrough) the hop $Y$ contains it in two entries,
-\begin{align}
-Y(m)&=Y(0)+m\,Y_1,\nonumber\\
-(Y_1\psi)_0&=\Pp\psi_{L_s-1},\qquad (Y_1\psi)_{L_s-1}=\Pm\psi_0,\qquad (Y_1\psi)_s=0\ \text{ otherwise,}\nonumber\\
-D(m)&=D(0)-m\,D_-Y_1 .
-\label{eq:dwmass}
-\end{align}
-Let $D(m)\psi=\lambda\psi$. At another mass
-\begin{equation}
-D(m')\psi=\lambda\psi-(m'-m)\,D_-Y_1\psi ,
-\end{equation}
-and the last term is not a multiple of $\psi$ in general. The eigenvectors of $D(m)$ depend on $m$, and the argument for Wilson fermions fails.
-
-\paragraph{After dividing by Pauli--Villars it holds again.} Since $\Dpv=D(1)$, Eq.~\eqref{eq:dwmass} gives
-\begin{align}
-D(m)&=\Dpv+(1-m)\,D_-Y_1,\nonumber\\
-\Dpv^{-1}D(m)&=1+(1-m)\,T,\qquad T=\Dpv^{-1}D_-Y_1 .
-\label{eq:Tshift}
-\end{align}
-The matrix $T$ contains no $m$. The operators $\Dpv^{-1}D(m)$ of all masses thus share their eigenvectors. If $Tv_j=(\lambda_j-1)v_j$, where $\lambda_j$ is the eigenvalue at $m=0$, then
-\begin{equation}
-\Dpv^{-1}D(m)\,v_j=\big[1+(1-m)(\lambda_j-1)\big]v_j=\big[m+(1-m)\lambda_j\big]v_j .
-\end{equation}
-The mass changes the eigenvalues only.
-
-Now take $D(m)\psi=\eta$, and let the $v_j$ be complete. Expand $\Dpv^{-1}\eta=\sum_jc_jv_j$, where the $c_j$ do not depend on $m$. Then
-\begin{equation}
-\psi=\big[\Dpv^{-1}D(m)\big]^{-1}\Dpv^{-1}\eta=\sum_j\frac{c_j}{m+(1-m)\lambda_j}\,v_j .
-\end{equation}
-The vectors that dominate the solution are those with small $|\lambda_j|$, and they are the same for every mass. We therefore expect that one $\Pro$ can serve several masses.
-
-\paragraph{What does not carry over to our multigrid.}
-\begin{itemize}
-\item \emph{The operator.} Our operator $\AR=(\Spv\Cpve^{-1})\dg S\Ce^{-1}$ contains the adjoint of the Pauli--Villars factor in place of its inverse, and $\Ce^{-1}$ depends on $m$. Equation~\eqref{eq:Tshift}
-says nothing about its eigenvectors.
-\item \emph{The low modes of the setup.} The filter and the bootstrap use $\AR\dg\AR$, whose eigenvectors are singular vectors of $\AR$. They depend on $m$.
-\item \emph{The lifts.} $\Pro$ is made from the two lifts of each $y_j$ (Sec.~\ref{W-sec:lifts} of the MG walkthrough), and both contain $S$ or $\Ce^{-1}$ at the mass of the setup. At another mass the coarse correction is no longer exact on the $y_j$.
-\end{itemize}
-How many iterations this costs has to be measured. Boyle and Yamaguchi state the obstacle for their domain-wall multigrid. The low-mode spaces of the denominators do not coincide, because of the
-form of the mass term~\cite{BoyleYamaguchi21}.
-
-\paragraph{Sharing the test vectors only.} The third obstacle disappears if $\Pro$ is not shared. One keeps the $y_j$ of one mass and makes the lifts, $\Pro$ and the coarse operators from them
-at the other mass. The coarse correction is then exact on the $y_j$ again. The $y_j$ are the expensive part. In the second trajectory on $24^4$ with $32$ vectors their updates take $71$\,s. What remains open is how well the $y_j$ of one mass cover the low modes of the other.
-
-\paragraph{What a shared setup must still compute.} If one $\Pro$ is used for several masses, Eq.~\eqref{eq:dwmass} gives the coarse operators
-\begin{equation}
-\Pro\dg D(m)\Pro=\Pro\dg D(0)\Pro-m\,\Pro\dg D_-Y_1\Pro .
-\end{equation}
-\begin{itemize}
-\item \emph{Once for all masses:} the test vectors, $\Pro$, the coarse Pauli--Villars operator, and the two matrices on the right.
-\item \emph{For every mass:} the sum above, the inverses of its diagonal blocks, the levels below, the top of the interval of the smoother, and the fine operators.
-\end{itemize}
-The filter and the bootstrap would be done once per update.
-
-\paragraph{Who has done it.}
-\begin{itemize}
-\item \emph{Twisted mass.} Alexandrou et al.\ update the setup with one iteration before every solve at the lightest mass and use the result for all other Hasenbusch masses until the next update. The iterations averaged over a trajectory
-were stable in $2000$ trajectories at the physical point, and the solver made HMC an order of magnitude faster than CG~\cite{Alexandrou16}. In a later account with four determinants the multigrid is faster than CG for all but the
-heaviest one, which stays with CG. The speed-up of the $N_f=2$ run is $8$, setups included~\cite{Bacchio18}. The singular vectors are the same for all twisted masses, as shown above. Our operator does not have this property.
-\item \emph{Domain wall.} Boyle and Yamaguchi name the sharing of the setup over several determinant factors as a prospect for HMC. Because of the obstacle above they consider another splitting,
-\begin{equation}
-\frac{\det(D\dg D)}{\det(\Dpv\dg\Dpv)}=\frac{\det(D\dg D)}{\det(D\dg D+\Delta_1)}\cdot\frac{\det(D\dg D+\Delta_1)}{\det(D\dg D+\Delta_2)}\cdot\frac{\det(D\dg D+\Delta_2)}{\det(\Dpv\dg\Dpv)} ,
-\end{equation}
-with numbers $\Delta_1<\Delta_2$~\cite{BoyleYamaguchi21}. All shifted operators have the eigenvectors of $D\dg D$. They give no HMC results. Our multigrid solves with $D$ and $D\dg$ one after the other, and it does not solve with
-$D\dg D+\Delta$.
-\end{itemize}
-
-\subsection{In our parameter file}\label{sec:masskeys}
-Each ratio of the chain is one section \code{Action\_F\_1}, \code{Action\_F\_2}, and so on, with \code{action\_type : Ratio}. The key \code{quark\_mass} of \code{Fopr} is the mass
-$m_i$ that is inverted, and the one of \code{Fopr\_denominator} is $m_{i+1}$. Without \code{Fopr\_denominator} the action is over Pauli--Villars, so the last action leaves it out. \code{Action\_F\_1} is $S_0$ of Eq.~\eqref{eq:Si}, \code{Action\_F\_2} is $S_1$, and so on. The chain of five masses reads as follows.
-\begin{center}
-\small
-\begin{tabular}{@{}lllll@{}}
-\toprule
-section & \code{Fopr} & \code{Fopr\_denominator} & \code{solver\_type} & \code{level\_of\_action}\\
-\midrule
-\code{Action\_F\_1} & $0.001$ & $0.005$ & \code{GCR} with \code{MG} & $0$\\
-\code{Action\_F\_2} & $0.005$ & $0.017$ & \code{CG} & $0$\\
-\code{Action\_F\_3} & $0.017$ & $0.07$ & \code{CG} & $0$\\
-\code{Action\_F\_4} & $0.07$ & $0.18$ & \code{CG} & $0$\\
-\code{Action\_F\_5} & $0.18$ & $0.45$ & \code{CG} & $0$\\
-\code{Action\_F\_6} & $0.45$ & left out & \code{CG} & $0$\\
-\code{Action\_G} & & & & $1$\\
-\bottomrule
-\end{tabular}
-\end{center}
-The section of the second action is
-{\small
-\begin{verbatim}
-Action_F_2:
-  action_type     : Ratio
-  operator_type   : Even_odd
-  level_of_action : 0
-  smeared         : true
-  Fopr:
-    fermion_type            : Domainwall_5din
-    extent_of_5th_dimension : 8
-    domain_wall_height      : 1.0
-    quark_mass              : 0.005
-    coefficient_b           : 1.5
-    coefficient_c           : 0.5
-    neff_alpha              : 0.6
-    boundary_condition      : [1, 1, 1, -1]
-  Fopr_denominator:
-    fermion_type            : Domainwall_5din
-    extent_of_5th_dimension : 8
-    domain_wall_height      : 1.0
-    quark_mass              : 0.017
-    coefficient_b           : 1.5
-    coefficient_c           : 0.5
-    boundary_condition      : [1, 1, 1, -1]
-  Solver:
-    solver_type                     : CG
-    precision                       : mixed
-    convergence_criterion_squared   : 1.0e-16
-    convergence_criterion_squared_H : 1.0e-24
-    number_of_initial_guess         : 8
-\end{verbatim}
-}
-Three points need care.
-\begin{itemize}
-\item \emph{The chain must be closed.} The mass of \code{Fopr\_denominator} in one section must be the mass of \code{Fopr} in the next, and all other parameters of the operators must agree, except \code{neff\_alpha}, which concerns only the solver. Otherwise the determinants
-in Eq.~\eqref{eq:chain} do not cancel, and the run samples another distribution.
-\item \emph{The levels.} Level $0$ is the outermost. The list \code{number\_of\_steps} of \code{Builder\_Integrator} has one entry per level. With \code{[5, 8]} and the levels of the table, every
-fermion action has $N_F^{(0)}=1+2\cdot5=11$ forces and the gauge action $N_F^{(1)}=1+(2\cdot5)(2\cdot8)=161$.
-\item \emph{The solver.} An action with \code{preconditioner\_type : MG} has a \code{MultiGrid} section and a setup of its own.
-\end{itemize}
-Tests of the chains $\{0.01,0.05\}$ and $\{0.005,0.017,0.07,0.18,0.45\}$ on $24^4$ are running.
-
 \section{Memory ($24^4$, $m=0.001$, 20 vectors, levels below)}
-The memory table and the measurements below were taken with MINRES on the Pauli--Villars factor,
-before the regularized solve; they have not been repeated with it.
+The table was taken with MINRES on the Pauli--Villars factor, before the regularized solve
+(Sec.~\ref{W-sec:coarsesolve} of the MG walkthrough).
 \begin{center}
 \begin{tabular}{@{}lr@{}}
 \toprule
@@ -2098,9 +1859,10 @@ peak (live) & 19.1\\
 \end{tabular}
 \end{center}
 Mixed CG needs about 9\,GB on the same lattice. After the last momentum update the code computes the kinetic
-energy and gives back the momenta and the kept forces of all levels before it solves for the energy at the end.
+energy. It then gives back the momenta and the kept forces of all levels, and solves for the energy at the end.
 
-\section{What the measurements say so far}
+\section{Measurements}
+The measurements were taken with MINRES on the Pauli--Villars factor, before the regularized solve.
 \begin{itemize}
 \item On a thermalized dynamical $16^4$ configuration (60 trajectories at $m=0.05$, then 40 at
 $m=0.01$ from the quenched one) the multigrid reproduces the trajectories of CG. The plaquette agrees to
@@ -2112,8 +1874,8 @@ needed about 55 iterations, each a whole cycle that took the time of about 24 CG
 \item On the quenched $24^4$ configuration CG needs about 6400 iterations per solve, but a
 trajectory of length 1 there blows up ($\Delta\mathcal H\approx4\times10^9$), so it is no test of HMC.
 \item With the settings of Sec.~\ref{sec:example} the multigrid is faster than CG. The first trajectory at $m=0.001$
-with 32 test vectors and no initial guess takes $1194$\,s against $1984$\,s on $24^3\times48$, and $538$\,s against
-$836$\,s on $24^4$, setups included. On $24^3\times48$ with initial guesses it takes $984$\,s (4 solutions) against
+takes $1194$\,s against $1984$\,s on $24^3\times48$, and $538$\,s against
+$836$\,s on $24^4$. These times are with 32 test vectors, without initial guess and with the setups. On $24^3\times48$ with initial guesses it takes $984$\,s (4 solutions) against
 $1514$\,s (6 solutions).
 \end{itemize}
 
@@ -2184,11 +1946,9 @@ multi-GPU runs & \code{hop\_pack}, \code{hop\_gemm\_comm}, \code{hop\_comm}, \co
 \bibitem{Hasenbusch01} M.~Hasenbusch, \emph{Speeding up the hybrid Monte Carlo algorithm for dynamical fermions}, Phys.\ Lett.\ B \textbf{519} (2001) 177 [hep-lat/0107019].
 \bibitem{HasenbuschJansen} M.~Hasenbusch and K.~Jansen, \emph{Speeding up lattice QCD simulations with clover-improved Wilson fermions}, Nucl.\ Phys.\ B \textbf{659} (2003) 299 [hep-lat/0211042].
 \bibitem{LuescherSchaefer} M.~L\"uscher and S.~Schaefer, \emph{Lattice QCD with open boundary conditions and twisted-mass reweighting}, Comput.\ Phys.\ Commun.\ \textbf{184} (2013) 519 [arXiv:1206.2809].
-\bibitem{ClarkKennedy} M.~A.~Clark and A.~D.~Kennedy, \emph{Accelerating dynamical fermion computations using the rational hybrid Monte Carlo (RHMC) algorithm with multiple pseudofermion fields}, Phys.\ Rev.\ Lett.\ \textbf{98} (2007) 051601 [hep-lat/0608015].
 \bibitem{Bussone19} A.~Bussone, M.~Della Morte, V.~Drach and C.~Pica, \emph{Tuning the hybrid Monte Carlo algorithm using molecular dynamics forces' variances}, Comput.\ Phys.\ Commun.\ \textbf{234} (2019) 179 [arXiv:1801.06412].
 \bibitem{BoyleYamaguchi21} P.~Boyle and A.~Yamaguchi, \emph{Comparison of domain wall fermion multigrid methods}, arXiv:2103.05034.
 \bibitem{Alexandrou16} C.~Alexandrou, S.~Bacchio, J.~Finkenrath, A.~Frommer, K.~Kahl and M.~Rottmann, \emph{Adaptive aggregation-based domain decomposition multigrid for twisted mass fermions}, Phys.\ Rev.\ D \textbf{94} (2016) 114509 [arXiv:1610.02370].
-\bibitem{Bacchio18} S.~Bacchio, C.~Alexandrou and J.~Finkenrath, \emph{Multigrid accelerated simulations for twisted mass fermions}, EPJ Web Conf.\ \textbf{175} (2018) 02002 [arXiv:1710.06198].
 \end{thebibliography}
 
 \end{document}
