@@ -29,7 +29,7 @@ pub fn read_hdf5(
     let expected = shape(lat.global);
     if found != expected {
         return match found[..] {
-            [lt, lz, ly, lx, NDim, 3, 3, 2] => Err(IoError::Lattice {
+            [lt, lz, ly, lx, crate::NDim, 3, 3, 2] => Err(IoError::Lattice {
                 file: [lx, ly, lz, lt],
                 expected: lat.global,
             }),
