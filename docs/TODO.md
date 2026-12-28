@@ -1099,6 +1099,16 @@ that differs. After the rules of item 26 are settled and all numbers come from o
 - What costs speed without an error: too few test vectors, no levels below the coarse lattice, a late or a
   weak update, each with its measured cost.
 
+### 26b. Small points of the multigrid HMC (review of 2026-12-28, not urgent)
+
+- `Chrono::record` copies the solution on the device before `Vector::keep` takes it to the host. A `keep`
+  from a reference would save the copy and, on 24³×48, 0.47 GiB for a moment.
+- `Chrono::guess` has all kept solutions on the device at once. With the multigrid on 24³×48, 6 did not
+  fit in 24 GB and 4 did. More of them would need single precision or one at a time.
+- A solve that is not for a force drops the coarse parts and asks for an update (`dwf_multigrid.rs`), since it
+  ends a trajectory. An energy measured in the middle of a trajectory would cost one more update. The
+  results would stay right.
+
 ### 27. Findings of the reviews of 2026-11-12
 
 Four independent reviews (the bootstrap stop, the HMC multigrid and D† through D, the device

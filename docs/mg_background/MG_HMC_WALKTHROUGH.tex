@@ -49,10 +49,6 @@ are derived in the MG walkthrough\footnote{\code{docs/mg\_background/MG\_WALKTHR
 ``of the MG walkthrough''.}. Measurements of the solver outside HMC are quoted from the MG
 note\footnote{\code{docs/mg\_background/MDWF\_MULTIGRID\_NOTE.tex}.}.
 
-The measurements quoted here are from October and November 2026. The two solves of
-Sec.~\ref{sec:twosolves} then stopped at a fixed tolerance, and GCR had neither the stall test nor the
-full first step of Sec.~\ref{sec:stall}.
-
 \tableofcontents
 
 
@@ -991,10 +987,14 @@ sweeps(z, b, tol, fresh, force):
     // steps, solves, all_converged are updated by every gcr
 
   if growth > 0:
-    if made:  nbar0 = steps / solves       // used only if all_converged
-              update_due = after_stall = not all_converged
-    else:     update_due  = not all_converged or steps / solves > growth * nbar0
-              after_stall = not all_converged
+    nbar = steps / solves
+    if made:  nbar0 = nbar                 // used only if all_converged
+              update_due = not all_converged
+    else:     nbar0 = min(nbar0, nbar)     // the fewest since the parts were made
+              update_due = not all_converged or nbar > growth * nbar0
+    after_stall = not all_converged
+    if not force:                          // the solve for the energy ends a trajectory
+              drop the parts;  update_due = true
   return result
 
 gcr(A, M, bt, tol_in):                     // A y = bt from y = 0
@@ -1688,6 +1688,25 @@ it for all other Hasenbusch masses until the next update. Their HMC became an or
 \paragraph{Sharing the test vectors only.} The obstacle of the lifts disappears if $\Pro$ is not shared. One keeps the $y_j$ of one mass and makes the lifts, $\Pro$ and the coarse operators from them
 at the other mass. The coarse correction is then exact on the $y_j$ again. The $y_j$ are the expensive part. In the second trajectory on $24^4$ with $32$ vectors their updates take $47$\,s, as in Eq.~\eqref{eq:halfsteps}. The saving depends on how well the $y_j$ of one mass cover the low modes of the other.
 
+Table~\ref{tab:shared} tests this outside HMC. With the $y_j$ of $m=0.001$, the solves at the three larger masses need at most one iteration more than with their own. The setup takes $13$--$14$\,s, including the time to read the $y_j$ from a file. With a filter and a
+bootstrap at each mass it takes $60$--$71$\,s.
+
+\begin{table}[ht]
+\centering
+\caption{GCR(2) iterations of one solve with $D(m)$ to $|Dx-b|^2/|b|^2<10^{-18}$, with test vectors made at the same mass and at $m=0.001$. One thermalized dynamical $24^4$ configuration, one right-hand side, $L_s=8$, $32$ test vectors. $\Pro$ and the coarse operators
+are made at the mass of the solve.}
+\label{tab:shared}
+\medskip
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+mass of the solve & $0.001$ & $0.005$ & $0.01$ & $0.05$\\
+\midrule
+test vectors of the same mass & $13$ & $12$ & $11$ & $12$\\
+test vectors of $m=0.001$ & $13$ & $13$ & $12$ & $9$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Our settings as an example}\label{sec:example}
 \paragraph{The run.} We use the tree-level Symanzik gauge action at $\beta=4.17$, three stout steps with $\rho=0.1$, and M\"obius
 fermions with $L_s=8$, $b=1.5$, $c=0.5$, $M_5=1$ and $m=0.001$. One intermediate mass $0.05$ gives the light action
@@ -1841,28 +1860,40 @@ small; otherwise treat as spikes\\
 \end{tabular}
 \end{center}
 
-\section{Memory ($24^4$, $m=0.001$, 20 vectors, levels below)}
-The table was taken with MINRES on the Pauli--Villars factor, before the regularized solve
-(Sec.~\ref{W-sec:coarsesolve} of the MG walkthrough).
-\begin{center}
-\begin{tabular}{@{}lr@{}}
+\section{Memory}\label{sec:memory}
+Table~\ref{tab:memory} gives the largest use of device memory in a run. With the multigrid, $24^3\times48$ with $32$ test vectors fits on a device with $24$\,GB.
+
+\begin{table}[ht]
+\centering
+\caption{Peak of the device memory in GiB for HMC at $m=0.001$ with the intermediate mass $0.05$ and steps $[10,1,2]$, $L_s=8$. The multigrid has $32$ test vectors, GCR(2) and two levels below the coarse lattice, and CG has mixed precision. The run with the multigrid on $24^4$ kept the forces of all levels on the device.}
+\label{tab:memory}
+\medskip
+\begin{tabular}{@{}lrrrr@{}}
 \toprule
-part & GB\\
+ & \multicolumn{2}{c}{multigrid} & \multicolumn{2}{c}{CG}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+lattice & solutions for the guess & peak & solutions for the guess & peak\\
 \midrule
-HMC itself (links, smeared levels, momenta, pseudofermion, operators) & 3.3\\
-multigrid kept between solves ($\Pro$ 4.75) & 6.6\\
-fields of the sweeps & 2.6\\
-the solve with $D\dg$ on top (GCR, Schur factors, cycle) & 6.4\\
-\midrule
-peak (live) & 19.1\\
+$24^4$ & $8$ & $15.3$ & $8$ & $6.4$\\
+$24^3\times48$ & $4$ & $21.9$ & $6$ & $12.3$\\
 \bottomrule
 \end{tabular}
-\end{center}
-Mixed CG needs about 9\,GB on the same lattice. After the last momentum update the code computes the kinetic
+\end{table}
+
+The peak is reached with the multigrid in use. The following keeps it low.
+\begin{itemize}
+\item $\Pro$ and the matrices of the coarse operators are stored in half precision. For the coarse operators this is the key \code{coarse\_precision}.
+\item The earlier solutions for the initial guess wait on the host. On $24^3\times48$ one of them, a field on the even sites in double precision, has $\frac V2\cdot8\cdot24\cdot8$ bytes, or $0.47$\,GiB. They all return to the device while the guess is computed, and this limits their number beside the multigrid.
+\item The pseudofermion $\phi_e$, of the same size, waits on the host during the solve.
+\item The integrator keeps the last force of every level, since the end of a step and the start of the next have the same links. A force has $4V\cdot18\cdot8$ bytes, or $0.36$\,GiB on $24^3\times48$. During a solve with the multigrid the forces of the other levels wait on the host.
+\item The coarse parts are given back after the solve for the energy, since the next trajectory makes them anew. The heat bath and the residual mass use this memory.
+\end{itemize}
+After the last momentum update the code computes the kinetic
 energy. It then gives back the momenta and the kept forces of all levels, and solves for the energy at the end.
 
 \section{Measurements}
-The measurements were taken with MINRES on the Pauli--Villars factor, before the regularized solve.
+\paragraph{Tests on small lattices.} These used MINRES on the Pauli--Villars factor in place of the regularized solve
+(Sec.~\ref{W-sec:coarsesolve} of the MG walkthrough), a fixed tolerance of the two solves, and a GCR without the stall test and the full first step.
 \begin{itemize}
 \item On a thermalized dynamical $16^4$ configuration (60 trajectories at $m=0.05$, then 40 at
 $m=0.01$ from the quenched one) the multigrid reproduces the trajectories of CG. The plaquette agrees to
@@ -1873,6 +1904,10 @@ needed about 55 iterations, each a whole cycle that took the time of about 24 CG
 3--4 times slower per trajectory.
 \item On the quenched $24^4$ configuration CG needs about 6400 iterations per solve, but a
 trajectory of length 1 there blows up ($\Delta\mathcal H\approx4\times10^9$), so it is no test of HMC.
+\end{itemize}
+
+\paragraph{The multigrid against CG.} These runs used the regularized Pauli--Villars solve.
+\begin{itemize}
 \item With the settings of Sec.~\ref{sec:example} the multigrid is faster than CG. The first trajectory at $m=0.001$
 takes $1194$\,s against $1984$\,s on $24^3\times48$, and $538$\,s against
 $836$\,s on $24^4$. These times are with 32 test vectors, without initial guess and with the setups. On $24^3\times48$ with initial guesses it takes $984$\,s (4 solutions) against
