@@ -268,7 +268,7 @@ pub(crate) struct KrylovRecord {
 /// Where the solves of a sweep stop when |r|² of D†D has to fall by `needed`: a hundred times
 /// below, but not below 1e-20, near what double precision can reach.
 fn tolerance_for(needed: f64) -> f64 {
-    (0.01 * needed).clamp(1e-20, 1e-2)
+    (crate::diag::inner().unwrap_or(0.01) * needed).clamp(1e-20, 1e-2)
 }
 
 /// The solver on the even sites.
@@ -485,11 +485,13 @@ fn solves_once<B: MdwfBackend + 'static>(
                             - 1,
                         ..setup.inner
                     })),
-                    false => Krylov::Gcr(
-                        Gcr::new(setup.inner, setup.directions)
+                    false => {
+                        let mut g = Gcr::new(setup.inner, setup.directions)
                             .stalling(STALL_WINDOW, STALL_FACTOR)
-                            .full_first_step(FULL_STEP_ABOVE),
-                    ),
+                            .full_first_step(FULL_STEP_ABOVE);
+                        g.from_q_below = crate::diag::from_q();
+                        Krylov::Gcr(g)
+                    }
                 },
             },
             cycles,
@@ -1085,6 +1087,9 @@ pub(crate) fn two_solves_half<O: super::EvenOddHalves>(
     let mut before = None;
     refine_normal(&mut k, 0.0, z, b, stop, &mut |_, x, e, r, t, left| {
         undo_a_useless_sweep(&mut before, x, e, left)?;
+        if crate::diag::inner().is_some() {
+            eprintln!("SWEEP from {:.2e} to {:.0e}", left[0], stop.tolerance_sqr);
+        }
         solves.aim(needed(stop, left));
         // x is not needed by the two solves: set aside meanwhile (on the device, to the host).
         let back = op.set_aside(x);

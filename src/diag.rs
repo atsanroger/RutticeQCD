@@ -9,6 +9,8 @@
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
 //! - `RUTTICE_STALL_TEST=n`: in HMC, at the first n solves in which GCR with the domain-wall multigrid stalls, the
 //!   same system is solved again with other settings and other test vectors (`hmc::dwf_multigrid`).
+//! - `RUTTICE_FROM_Q=f`: in HMC, GCR takes its direction from the last q after a step that removed less than the share f.
+//! - `RUTTICE_INNER=f`: in HMC, the solves of a sweep stop at f times what the sweep needs (0.01 when unset).
 //! - `RUTTICE_BASIS_LIFTS=st|sds|s`: the lifts P is made of (Table basischoice); `st`, the
 //!   default, is the method of the note.
 
@@ -31,6 +33,16 @@ pub(crate) fn device_only_set() -> Option<&'static str> {
 /// n of `RUTTICE_STALL_TEST=n`, 0 when unset.
 pub(crate) fn stall_tests() -> usize {
     crate::env::parsed("RUTTICE_STALL_TEST", "a number of stalled solves").unwrap_or(0)
+}
+
+/// f of `RUTTICE_FROM_Q=f`.
+pub(crate) fn from_q() -> Option<f64> {
+    crate::env::parsed("RUTTICE_FROM_Q", "a share of |r|^2")
+}
+
+/// f of `RUTTICE_INNER=f`.
+pub(crate) fn inner() -> Option<f64> {
+    crate::env::parsed("RUTTICE_INNER", "a factor")
 }
 
 /// `RUTTICE_BASIS_LIFTS`: `st`, `sds` or `s`, none when unset.
