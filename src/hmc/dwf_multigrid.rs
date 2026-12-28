@@ -49,7 +49,7 @@ use crate::field::linear::Watched;
 use crate::kernel::GammaRepre;
 use crate::solver::gcr::{FULL_STEP_ABOVE, STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
-    Cycles, FactorSolve, MdwfBackend, MdwfMultigridSettings, OnCpu, SetupStage,
+    Cycles, MdwfBackend, MdwfMultigridSettings, OnCpu, SetupStage,
 };
 use crate::solver::{refine_normal, Fgmres, Gcr, SolveError, SolveInfo, Solver, Stop};
 use crate::{Lattice, LinearFn, LinearOp, Parity, Vector, C64};
@@ -570,8 +570,7 @@ fn print_stage(place: &str, stage: SetupStage<'_>) {
 }
 
 /// `RUTTICE_STALL_TEST`: the even-site solve with the source r that stalled, again with one thing
-/// changed at a time. First on the parts of the stall: the Krylov space, the coarse solves, the
-/// smoother, the form of the operator, a random source. Then on other test vectors for the links of now: those of
+/// changed at a time: the Krylov solver, on the parts of the stall and on other test vectors for the links of now, those of
 /// a full setup, and those of the stall after one and two more rounds, which are given back.
 fn stall_test<B: MdwfBackend>(
     backend: &B,
@@ -587,45 +586,36 @@ fn stall_test<B: MdwfBackend>(
     let last = outers.len() - 1;
     let settings = setup.mg;
     let k = setup.directions;
-    // One solve: of the outer operator `which`, at most 60 steps, the stall not looked for unless `stops`.
+    // One solve with the parts and the outer operator that stalled, at most 60 steps.
     let solve = |name: &str,
-                 mg: &MdwfMultigridSettings,
                  parts: &B::Parts,
-                 which: usize,
-                 (k, stops): (usize, bool),
-                 r: &B::Half|
+                 krylov: Krylov<B::Half>|
      -> Result<(), Box<dyn Error>> {
         let start = std::time::Instant::now();
-        let cycles = backend.cycles(plain, outers, lat, mg, parts)?;
+        let cycles = backend.cycles(plain, outers, lat, &settings, parts)?;
         let steps = cycles.coarse_steps();
         if let Some(s) = &steps {
             s.record();
         }
         let (even, odd) = backend.halves(plain.0, lat);
-        let (a, b, form) = outers[which];
+        let (a, b, form) = outers[last];
         let mut a = PvRatio::new(a, b, form, &even, &odd).release_all();
-        let (mut rhs, mut y) = (r.zeros_like(), r.zeros_like());
-        a.right_hand_side_even(&mut rhs, r);
-        let gcr = Gcr::new(Stop::simple(tolerance, 60), k).full_first_step(FULL_STEP_ABOVE);
-        let gcr = match stops {
-            true => gcr.stalling(STALL_WINDOW, STALL_FACTOR),
-            false => gcr,
-        };
+        let (mut rhs, mut y) = (source.zeros_like(), source.zeros_like());
+        a.right_hand_side_even(&mut rhs, source);
         let mut krylov = Recorded {
-            solver: Krylov::Gcr(gcr),
+            solver: krylov,
             keep: true,
             residuals: Vec::new(),
         };
-        let mut m = cycles.cycle(which);
+        let mut m = cycles.cycle(last);
         let info = krylov.solve(&mut a, Some(m.as_mut()), &mut y, &rhs);
         drop(m);
         let its = match &info {
             Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
-            Err(e) => return Err(format!("{e:?}").into()),
-        };
-        let first = match &krylov.solver {
-            Krylov::Gcr(g) => g.first_cycle,
-            _ => 0.0,
+            Err(e) => {
+                eprintln!("STALL {place} | {name} | {e:?}");
+                return Ok(());
+            }
         };
         let coarse = steps.map_or(Vec::new(), |s| s.take());
         let numbers = |factor: &str| -> Vec<usize> {
@@ -639,73 +629,59 @@ fn stall_test<B: MdwfBackend>(
             .map(|r| format!("{r:.1e}"))
             .collect();
         eprintln!(
-            "STALL {place} | {name} | {its} its {} | first {first:.1} | {:.1} s\n  r2 {}\n  coarse D {:?}\n  coarse PV {:?}",
+            "STALL {place} | {name} | {its} its {} | {:.1} s\n  r2 {}\n  coarse D {:?}\n  coarse PV {:?}",
             if info.is_ok() { "ok" } else { "NOT CONVERGED" },
             start.elapsed().as_secs_f64(),
             history.join(" "),
             numbers("D"),
             numbers("PV")
         );
+        if let Krylov::Gcr(g) = &krylov.solver {
+            let show = |f: &dyn Fn(&(f64, f64, f64, bool)) -> String| -> String {
+                let p = g.probe.iter().flatten().map(f).collect::<Vec<_>>();
+                p.join(" ")
+            };
+            eprintln!(
+                "  gain {}\n  cos2 {}\n  share {}\n  from q {}",
+                show(&|p| format!("{:.1}", p.0)),
+                show(&|p| format!("{:.0e}", p.1)),
+                show(&|p| format!("{:.0e}", p.2)),
+                show(&|p| u8::from(p.3).to_string())
+            );
+        }
         Ok(())
     };
-    let with = |change: &dyn Fn(&mut crate::solver::preconditioner::multigrid::PvEoParams)| {
-        let mut mg = settings;
-        change(&mut mg.cycle);
-        mg
+    let gcr = |k: usize, below: Option<f64>| {
+        let mut g = Gcr::new(Stop::simple(tolerance, 60), k).full_first_step(FULL_STEP_ABOVE);
+        g.probe = Some(Vec::new());
+        g.from_q_below = below;
+        Krylov::Gcr(g)
     };
-    // A source with less of the low modes: Ã Ã r.
-    let far = {
-        let (even, odd) = backend.halves(plain.0, lat);
-        let mut a = PvRatio::new(plain.0, plain.1, EoForm::Right, &even, &odd).release_all();
-        let (mut one, mut two) = (source.zeros_like(), source.zeros_like());
-        a.mult(&mut one, source);
-        a.mult(&mut two, &one);
-        two
+    let fgmres = |m: usize| {
+        Krylov::Fgmres(Fgmres::new(Stop {
+            tolerance_sqr: tolerance,
+            max_iterations: m,
+            max_restarts: 60 / m - 1,
+        }))
     };
     let on = |name: &str, parts: &B::Parts| -> Result<(), Box<dyn Error>> {
-        let s = |what: &str| format!("{name}, {what}");
+        solve(&format!("{name}, GCR({k})"), parts, gcr(k, None))?;
+        for below in [0.01, 0.1, 0.5] {
+            let what = format!("{name}, GCR({k}) from q below {below}");
+            solve(&what, parts, gcr(k, Some(below)))?;
+        }
+        solve(&format!("{name}, GCR(4)"), parts, gcr(4, None))?;
         solve(
-            &s("as it stalled"),
-            &settings,
+            &format!("{name}, GCR(4) from q below 0.1"),
             parts,
-            last,
-            (k, true),
-            source,
+            gcr(4, Some(0.1)),
         )?;
-        solve(
-            &s("no stall rule"),
-            &settings,
-            parts,
-            last,
-            (k, false),
-            source,
-        )?;
-        solve(
-            &s("right form, alpha 1"),
-            &settings,
-            parts,
-            0,
-            (k, false),
-            source,
-        )?;
-        solve(&s("source A A r"), &settings, parts, last, (k, false), &far)?;
-        solve(&s("GCR(4)"), &settings, parts, last, (4, false), source)
+        for m in [2, 3, 4] {
+            solve(&format!("{name}, FGMRES({m})"), parts, fgmres(m))?;
+        }
+        Ok(())
     };
     on("old parts", &parts)?;
-    let tight_pv = with(&|c| c.pv_tolerance_sqr = 1e-6);
-    let tight_d = with(&|c| c.coarse_tolerance_sqr = 1e-6);
-    let less_eps = with(&|c| c.pv_solver = FactorSolve::Regularized { eps: 1e-5 });
-    let more_eps = with(&|c| c.pv_solver = FactorSolve::Regularized { eps: 1e-2 });
-    let smoother = with(&|c| c.chebyshev_steps = 16);
-    for (name, mg) in [
-        ("old parts, PV to 1e-6", &tight_pv),
-        ("old parts, D to 1e-6", &tight_d),
-        ("old parts, eps 1e-5", &less_eps),
-        ("old parts, eps 1e-2", &more_eps),
-        ("old parts, Chebyshev 16", &smoother),
-    ] {
-        solve(name, mg, &parts, last, (k, false), source)?;
-    }
     drop(parts);
     let report = &mut |stage: SetupStage<'_>| print_stage(&place, stage);
     let (fresh, parts, _) =

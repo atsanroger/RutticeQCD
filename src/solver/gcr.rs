@@ -37,6 +37,12 @@ pub struct Gcr<V> {
     /// 1, the source is near the lowest modes: the cycle solves them but leaves much of the others,
     /// and the step that minimizes the residual hardly moves.
     pub(crate) first_cycle: f64,
+    /// Diagnosis: with f, the step after one that removed less than the share f of |r|² takes its
+    /// direction from the last q in place of r (the step of Orthodir).
+    pub(crate) from_q_below: Option<f64>,
+    /// Diagnosis: with `Some`, of every step |A z|²/|v|² and |<v, A z>|²/(|v|²|A z|²) before the
+    /// orthogonalization, z = M v, the share of |r|² the step removed, and whether v was q.
+    pub(crate) probe: Option<Vec<(f64, f64, f64, bool)>>,
 }
 
 impl<V: Vector> Gcr<V> {
@@ -50,6 +56,8 @@ impl<V: Vector> Gcr<V> {
             full_above: None,
             stalled: false,
             first_cycle: 0.0,
+            from_q_below: None,
+            probe: None,
         }
     }
 
@@ -107,6 +115,7 @@ impl<V: Vector> Solver<V> for Gcr<V> {
             // `kept` before it, cyclically.
             let (mut next, mut kept) = (0, 0);
             let mut in_cycle = 0;
+            let mut from_q = false;
             while in_cycle < self.stop.max_iterations && iterations < limit {
                 r.norm_sqr(&mut rr);
                 if not_finite(&rr) {
@@ -139,14 +148,29 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                 }
                 let slots = self.pairs.len();
                 let z = next;
+                let last_q = from_q.then(|| {
+                    let mut q = r.zeros_like();
+                    q.copy_from(&self.pairs[(z + slots - 1) % slots].1);
+                    q
+                });
+                let mut raw = (0.0, 0.0);
                 {
+                    let v = last_q.as_ref().unwrap_or(r);
                     let (zv, qv) = &mut self.pairs[z];
                     match m.as_mut() {
-                        Some(m) => m.mult(zv, r),
-                        None => zv.copy_from(r),
+                        Some(m) => m.mult(zv, v),
+                        None => zv.copy_from(v),
                     }
                     a.mult(qv, zv);
+                    if self.probe.is_some() {
+                        let (mut vv, mut qq) = (vec![0.0; nv], vec![0.0; nv]);
+                        v.norm_sqr(&mut vv);
+                        qv.norm_sqr(&mut qq);
+                        v.dot(qv, &mut dots);
+                        raw = (qq[0] / vv[0], dots[0].norm_sqr() / (vv[0] * qq[0]));
+                    }
                 }
+                drop(last_q);
                 // Orthogonalize against the kept pairs.
                 for back in 1..=kept {
                     let old = (next + slots - back) % slots;
@@ -187,6 +211,11 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                         full = true;
                     }
                 }
+                let share = dots[0].norm_sqr() / rr[0].max(f64::MIN_POSITIVE);
+                if let Some(p) = &mut self.probe {
+                    p.push((raw.0, raw.1, share, from_q));
+                }
+                from_q = !full && self.from_q_below.is_some_and(|f| share < f);
                 x.axpy(&dots, zv);
                 let minus: Vec<C64> = dots.iter().map(|d| -*d).collect();
                 r.axpy(&minus, qv);
