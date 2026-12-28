@@ -49,7 +49,7 @@ use crate::field::linear::Watched;
 use crate::kernel::GammaRepre;
 use crate::solver::gcr::{FULL_STEP_ABOVE, STALL_FACTOR, STALL_WINDOW};
 use crate::solver::preconditioner::multigrid::{
-    Cycles, MdwfBackend, MdwfMultigridSettings, OnCpu, SetupStage,
+    Cycles, FactorSolve, MdwfBackend, MdwfMultigridSettings, OnCpu, SetupStage,
 };
 use crate::solver::{refine_normal, Fgmres, Gcr, SolveError, SolveInfo, Solver, Stop};
 use crate::{Lattice, LinearFn, LinearOp, Parity, Vector, C64};
@@ -101,6 +101,8 @@ pub struct DwfMultigridSetup {
     solves: usize,
     /// Keep a record of every solve for the log (`take_records`).
     pub(crate) detail: bool,
+    /// Solves that stall still to be tested (`RUTTICE_STALL_TEST`).
+    stall_tests: usize,
     records: Vec<SolveRecord>,
     /// |A M b|²/|b|² of the last GCR that stalled (`Gcr::first_cycle`).
     first_cycle: Option<f64>,
@@ -153,6 +155,7 @@ impl DwfMultigridSetup {
             place: String::new(),
             solves: 0,
             detail: false,
+            stall_tests: crate::diag::stall_tests(),
             records: Vec::new(),
             first_cycle: None,
             vectors: None,
@@ -406,7 +409,13 @@ fn solves_once<B: MdwfBackend + 'static>(
                 (Some(_), false) => {}
             }
             let before = kept_vectors.take();
-            let quiet = &mut |_: SetupStage<'_>| {};
+            let testing = setup.stall_tests > 0;
+            let place = setup.solve_at_work();
+            let quiet = &mut |stage: SetupStage<'_>| {
+                if testing {
+                    print_stage(&place, stage);
+                }
+            };
             let mut mg = setup.mg;
             let b = &mut mg.bootstrap;
             // From the vectors of before the probe may end the bootstrap at once: the rounds a
@@ -441,6 +450,7 @@ fn solves_once<B: MdwfBackend + 'static>(
     }
     let made = (!reuse).then(|| (reason, start.elapsed().as_secs_f64()));
     let start = std::time::Instant::now();
+    let failed;
     let (inner, count, unconverged, records, first_cycle, mut result) = {
         let cycles = backend.cycles((d, pv), &outers, lat, &setup.mg, &parts)?;
         if let (true, Some(steps)) = (setup.detail, cycles.coarse_steps()) {
@@ -489,8 +499,11 @@ fn solves_once<B: MdwfBackend + 'static>(
             records: Vec::new(),
             first_cycle: None,
             by_need: setup.inner_by_need,
+            testing: setup.stall_tests > 0,
+            failed: None,
         };
         let result = run(&mut solves);
+        failed = solves.failed.take();
         (
             solves.inner,
             solves.count,
@@ -501,6 +514,20 @@ fn solves_once<B: MdwfBackend + 'static>(
         )
     };
     setup.first_cycle = first_cycle;
+    let mut parts = Some(parts);
+    if let Some((source, tolerance)) = failed {
+        setup.stall_tests -= 1;
+        let kept = kept_vectors.take().expect("made above");
+        let parts = parts.take().expect("made above");
+        kept_vectors = Some(stall_test(
+            backend,
+            &outers,
+            lat,
+            setup,
+            (kept, parts),
+            (&source, tolerance),
+        )?);
+    }
     if setup.detail {
         setup.records.push(SolveRecord {
             number: setup.solves,
@@ -514,7 +541,8 @@ fn solves_once<B: MdwfBackend + 'static>(
     if caching {
         // Rebuild for the next solve once the iterations per solve have grown.
         setup.after_solve(reuse, inner as f64 / count.max(1) as f64, unconverged == 0);
-        setup.parts = Some(Box::new(parts));
+        setup.rebuild_due |= parts.is_none();
+        setup.parts = parts.map(|p| Box::new(p) as Box<dyn Any>);
     }
     setup.vectors = kept_vectors.map(|v| Box::new(v) as Box<dyn Any>);
     // The sweeps count no iterations of their own: those of the solve are GCR's, stalled or not.
@@ -522,6 +550,188 @@ fn solves_once<B: MdwfBackend + 'static>(
         info.iterations = inner;
     }
     Ok(result)
+}
+
+/// `RUTTICE_STALL_TEST`: what the rounds of a bootstrap found.
+fn print_stage(place: &str, stage: SetupStage<'_>) {
+    match stage {
+        SetupStage::Round { round, lowest } => {
+            eprintln!("STALL {place}: round {} lowest {lowest:.3e}", round + 1)
+        }
+        SetupStage::Ended { round, probe } => eprintln!(
+            "STALL {place}: ended before round {}, lowest {:.3e} probed {:.3e} left {:.3e}",
+            round + 1,
+            probe.lowest,
+            probe.probed,
+            probe.left
+        ),
+        _ => {}
+    }
+}
+
+/// `RUTTICE_STALL_TEST`: the even-site solve with the source r that stalled, again with one thing
+/// changed at a time. First on the parts of the stall: the Krylov space, the coarse solves, the
+/// smoother, the form of the operator, a random source. Then on other test vectors for the links of now: those of
+/// a full setup, and those of the stall after one and two more rounds, which are given back.
+fn stall_test<B: MdwfBackend>(
+    backend: &B,
+    outers: &[(&B::Op, &B::Op, EoForm)],
+    lat: &Arc<Lattice>,
+    setup: &DwfMultigridSetup,
+    (vectors, parts): (B::Vectors, B::Parts),
+    (source, tolerance): (&B::Half, f64),
+) -> Result<B::Vectors, Box<dyn Error>> {
+    let place = setup.solve_at_work();
+    eprintln!("STALL {place}: tolerance {tolerance:.2e}");
+    let plain = (outers[0].0, outers[0].1);
+    let last = outers.len() - 1;
+    let settings = setup.mg;
+    let k = setup.directions;
+    // One solve: of the outer operator `which`, at most 60 steps, the stall not looked for unless `stops`.
+    let solve = |name: &str,
+                 mg: &MdwfMultigridSettings,
+                 parts: &B::Parts,
+                 which: usize,
+                 (k, stops): (usize, bool),
+                 r: &B::Half|
+     -> Result<(), Box<dyn Error>> {
+        let start = std::time::Instant::now();
+        let cycles = backend.cycles(plain, outers, lat, mg, parts)?;
+        let steps = cycles.coarse_steps();
+        if let Some(s) = &steps {
+            s.record();
+        }
+        let (even, odd) = backend.halves(plain.0, lat);
+        let (a, b, form) = outers[which];
+        let mut a = PvRatio::new(a, b, form, &even, &odd).release_all();
+        let (mut rhs, mut y) = (r.zeros_like(), r.zeros_like());
+        a.right_hand_side_even(&mut rhs, r);
+        let gcr = Gcr::new(Stop::simple(tolerance, 60), k).full_first_step(FULL_STEP_ABOVE);
+        let gcr = match stops {
+            true => gcr.stalling(STALL_WINDOW, STALL_FACTOR),
+            false => gcr,
+        };
+        let mut krylov = Recorded {
+            solver: Krylov::Gcr(gcr),
+            keep: true,
+            residuals: Vec::new(),
+        };
+        let mut m = cycles.cycle(which);
+        let info = krylov.solve(&mut a, Some(m.as_mut()), &mut y, &rhs);
+        drop(m);
+        let its = match &info {
+            Ok(i) | Err(SolveError::NotConverged(i)) => i.iterations,
+            Err(e) => return Err(format!("{e:?}").into()),
+        };
+        let first = match &krylov.solver {
+            Krylov::Gcr(g) => g.first_cycle,
+            _ => 0.0,
+        };
+        let coarse = steps.map_or(Vec::new(), |s| s.take());
+        let numbers = |factor: &str| -> Vec<usize> {
+            (coarse.iter().filter(|c| c.factor == factor))
+                .map(|c| c.steps.last().map_or(0, |s| s.0))
+                .collect()
+        };
+        let history: Vec<String> = krylov
+            .residuals
+            .iter()
+            .map(|r| format!("{r:.1e}"))
+            .collect();
+        eprintln!(
+            "STALL {place} | {name} | {its} its {} | first {first:.1} | {:.1} s\n  r2 {}\n  coarse D {:?}\n  coarse PV {:?}",
+            if info.is_ok() { "ok" } else { "NOT CONVERGED" },
+            start.elapsed().as_secs_f64(),
+            history.join(" "),
+            numbers("D"),
+            numbers("PV")
+        );
+        Ok(())
+    };
+    let with = |change: &dyn Fn(&mut crate::solver::preconditioner::multigrid::PvEoParams)| {
+        let mut mg = settings;
+        change(&mut mg.cycle);
+        mg
+    };
+    // A source with less of the low modes: Ã Ã r.
+    let far = {
+        let (even, odd) = backend.halves(plain.0, lat);
+        let mut a = PvRatio::new(plain.0, plain.1, EoForm::Right, &even, &odd).release_all();
+        let (mut one, mut two) = (source.zeros_like(), source.zeros_like());
+        a.mult(&mut one, source);
+        a.mult(&mut two, &one);
+        two
+    };
+    let on = |name: &str, parts: &B::Parts| -> Result<(), Box<dyn Error>> {
+        let s = |what: &str| format!("{name}, {what}");
+        solve(
+            &s("as it stalled"),
+            &settings,
+            parts,
+            last,
+            (k, true),
+            source,
+        )?;
+        solve(
+            &s("no stall rule"),
+            &settings,
+            parts,
+            last,
+            (k, false),
+            source,
+        )?;
+        solve(
+            &s("right form, alpha 1"),
+            &settings,
+            parts,
+            0,
+            (k, false),
+            source,
+        )?;
+        solve(&s("source A A r"), &settings, parts, last, (k, false), &far)?;
+        solve(&s("GCR(4)"), &settings, parts, last, (4, false), source)
+    };
+    on("old parts", &parts)?;
+    let tight_pv = with(&|c| c.pv_tolerance_sqr = 1e-6);
+    let tight_d = with(&|c| c.coarse_tolerance_sqr = 1e-6);
+    let less_eps = with(&|c| c.pv_solver = FactorSolve::Regularized { eps: 1e-5 });
+    let more_eps = with(&|c| c.pv_solver = FactorSolve::Regularized { eps: 1e-2 });
+    let smoother = with(&|c| c.chebyshev_steps = 16);
+    for (name, mg) in [
+        ("old parts, PV to 1e-6", &tight_pv),
+        ("old parts, D to 1e-6", &tight_d),
+        ("old parts, eps 1e-5", &less_eps),
+        ("old parts, eps 1e-2", &more_eps),
+        ("old parts, Chebyshev 16", &smoother),
+    ] {
+        solve(name, mg, &parts, last, (k, false), source)?;
+    }
+    drop(parts);
+    let report = &mut |stage: SetupStage<'_>| print_stage(&place, stage);
+    let (fresh, parts, _) =
+        backend.rebuild(plain, outers, lat, &settings, None, true, None, report)?;
+    drop(fresh);
+    on("full setup", &parts)?;
+    drop(parts);
+    let mut vectors = vectors;
+    let mut one_round = settings;
+    one_round.bootstrap.min_rounds = 1;
+    one_round.bootstrap.rounds = 1;
+    for rounds in 1..=2 {
+        let (v, parts, _) = backend.rebuild(
+            plain,
+            outers,
+            lat,
+            &one_round,
+            Some(vectors),
+            true,
+            None,
+            report,
+        )?;
+        vectors = v;
+        on(&format!("{rounds} more rounds"), &parts)?;
+    }
+    Ok(vectors)
 }
 
 /// The solves on the even sites of one solve of D†D, with the cycles of the backend.
@@ -545,6 +755,9 @@ struct Solves<'a, B: MdwfBackend> {
     first_cycle: Option<f64>,
     /// `DwfMultigridSetup::inner_by_need`.
     by_need: bool,
+    /// `RUTTICE_STALL_TEST`: the first solve that stalled, its source r and |r|²/|b|² to stop at.
+    testing: bool,
+    failed: Option<(B::Half, f64)>,
 }
 
 impl<B: MdwfBackend> Solves<'_, B> {
@@ -680,6 +893,11 @@ impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
             None => (self.d, EoForm::Right),
         };
         let mut a = PvRatio::new(d, self.pv, form, &self.even, &self.odd).release_all();
+        let source = (self.testing && self.failed.is_none()).then(|| {
+            let mut c = r.zeros_like();
+            c.copy_from(r);
+            c
+        });
         // The right-hand side in e; r, not needed after it, holds y.
         let (rhs, y) = (e, r);
         crate::fit(rhs, y);
@@ -696,6 +914,9 @@ impl<B: MdwfBackend> EvenSolves<B::Field, B::Half> for Solves<'_, B> {
                 B::mult_q_half(d, e, &x);
             }
             None => a.solution_even(e, y),
+        }
+        if let (Some(source), true, Krylov::Gcr(g)) = (source, info.is_err(), &self.krylov.solver) {
+            self.failed = Some((source, g.stop.tolerance_sqr));
         }
         self.counted(info)
     }

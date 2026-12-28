@@ -7,6 +7,8 @@
 //! - `RUTTICE_GHOST_DIAG=k`: at the first coarse correction of the solve, the k lowest
 //!   singular directions of the quark coarse operator, told into true low modes and
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
+//! - `RUTTICE_STALL_TEST=n`: in HMC, at the first n solves in which GCR with the domain-wall multigrid stalls, the
+//!   same system is solved again with other settings and other test vectors (`hmc::dwf_multigrid`).
 //! - `RUTTICE_BASIS_LIFTS=st|sds|s`: the lifts P is made of (Table basischoice); `st`, the
 //!   default, is the method of the note.
 
@@ -24,6 +26,11 @@ pub(crate) fn device_only_set() -> Option<&'static str> {
     ["RUTTICE_GHOST_DIAG", "RUTTICE_DAGGER_TEST"]
         .into_iter()
         .find(|name| crate::env::is_set(name))
+}
+
+/// n of `RUTTICE_STALL_TEST=n`, 0 when unset.
+pub(crate) fn stall_tests() -> usize {
+    crate::env::parsed("RUTTICE_STALL_TEST", "a number of stalled solves").unwrap_or(0)
 }
 
 /// `RUTTICE_BASIS_LIFTS`: `st`, `sds` or `s`, none when unset.
