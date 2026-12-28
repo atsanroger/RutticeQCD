@@ -289,6 +289,13 @@ impl<'a, U: LinkField> Hmc<'a, U> {
         self.evolve(0, self.trajectory_length, &mut p, &mut trial, &mut |_| {});
         flip(&mut p);
         let h2 = energy(self, &trial, &p);
+        for multigrid in self
+            .terms
+            .iter_mut()
+            .filter_map(|t| t.action.domain_wall_multigrid())
+        {
+            multigrid.end_trajectory();
+        }
         let worst = |a: &U, b: &U| {
             a.to_host()
                 .as_slice()
@@ -341,6 +348,9 @@ impl<'a, U: LinkField> Hmc<'a, U> {
                 .enumerate()
                 .map(|(term, a)| {
                     let energy = a.hamiltonian(&links);
+                    if let Some(multigrid) = a.domain_wall_multigrid() {
+                        multigrid.end_trajectory();
+                    }
                     watch(Worked {
                         term,
                         force: None,

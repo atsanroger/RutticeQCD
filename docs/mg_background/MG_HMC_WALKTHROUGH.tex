@@ -993,9 +993,10 @@ sweeps(z, b, tol, fresh, force):
     else:     nbar0 = min(nbar0, nbar)     // the fewest since the parts were made
               update_due = not all_converged or nbar > growth * nbar0
     after_stall = not all_converged
-    if not force:                          // the solve for the energy ends a trajectory
-              drop the parts;  update_due = true
   return result
+
+end_of_trajectory():                       // after the solve for the energy
+  drop the parts;  update_due = true
 
 gcr(A, M, bt, tol_in):                     // A y = bt from y = 0
   y = 0;  rt = bt;  pairs = {};  history = {}

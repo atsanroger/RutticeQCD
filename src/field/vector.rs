@@ -19,17 +19,19 @@ pub trait Vector: Sized {
     /// A work field that is not needed for a while may give its memory back; `fit` makes it
     /// again. The device has a pool for this and leaves no vectors; by default nothing happens.
     fn release(&mut self) {}
-    /// `self` kept for later where it takes no room from the solves in between (the device: on
-    /// the host). The closure gives a copy, as often as it is called.
-    fn keep(self) -> Box<dyn Fn() -> Self>
+    /// A copy of `self` for later, where it takes no room from the solves in between (the device:
+    /// on the host). The closure gives the vector back, as often as it is called.
+    fn keep(&self) -> Box<dyn Fn() -> Self>
     where
         Self: 'static,
     {
-        Box::new(move || {
-            let mut copy = self.zeros_like();
-            copy.copy_from(&self);
+        let copy = |v: &Self| {
+            let mut copy = v.zeros_like();
+            copy.copy_from(v);
             copy
-        })
+        };
+        let kept = copy(self);
+        Box::new(move || copy(&kept))
     }
     /// The vectors `which` of this set, in that order, as a set of their own.
     fn select(&self, which: &[usize]) -> Self;

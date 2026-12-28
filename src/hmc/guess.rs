@@ -31,11 +31,9 @@ impl<V: Vector + 'static> Chrono<V> {
         if self.depth == 0 {
             return;
         }
-        let mut v = x.zeros_like();
-        v.copy_from(x);
         // The oldest first: the new one takes its memory.
         self.past.truncate(self.depth - 1);
-        self.past.push_front(v.keep());
+        self.past.push_front(x.keep());
     }
 
     /// `x` = the guess for A x = b (zero without solutions kept).

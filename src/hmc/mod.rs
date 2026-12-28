@@ -1404,6 +1404,16 @@ mod tests {
         );
         assert!(worst_h < 1e-9 && worst_f < 1e-8);
         assert!(setup.reuses > 0, "the coarse parts are reused");
+        // Of the four energies above none asks for new parts. The end of a trajectory does.
+        let made = setup.rebuilds;
+        assert!(made < 4, "{made} rebuilds in eight solves");
+        let multigrid = mg.preconditioner.domain_wall_multigrid();
+        multigrid.expect("set above").end_trajectory();
+        mg.force(&Links::new(&v, &cache));
+        let Preconditioner::DomainWallMultigrid(setup) = &mg.preconditioner else {
+            unreachable!()
+        };
+        assert_eq!(setup.rebuilds, made + 1, "new parts after a trajectory");
     }
 
     /// Mixed precision, CG in single precision corrected in double, gives the energy and the

@@ -263,6 +263,10 @@ impl<T: DeviceReal> DeviceSpinor<T> {
 
     /// The fields to the host, to make room on the device.
     pub(crate) fn stash(self) -> Result<Stashed<T>, CudaError> {
+        self.copy_to_host()
+    }
+
+    fn copy_to_host(&self) -> Result<Stashed<T>, CudaError> {
         let mut host = PinnedHost::new(self.data.len)?;
         self.data.download_into(&mut host)?;
         Ok(Stashed {
@@ -372,8 +376,8 @@ impl<T: DeviceReal> Vector for DeviceSpinor<T> {
         *self = self.zeros_with(0);
     }
 
-    fn keep(self) -> Box<dyn Fn() -> Self> {
-        let kept = must(self.stash());
+    fn keep(&self) -> Box<dyn Fn() -> Self> {
+        let kept = must(self.copy_to_host());
         Box::new(move || must(kept.restore()))
     }
 

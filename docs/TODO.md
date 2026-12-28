@@ -22,10 +22,14 @@ The sections below were written as the work went and are not all current; this o
      PRD length remain. MG_WALKTHROUGH (28 pages) already holds the line-by-line derivations.
    - For the final build: `\shownewfalse` (146 `\New` marks); `check_manifest.py` lists 29
      numbers as NOCHECK (not compared with a log by the script), to be looked at once.
-2. **Then: the multigrid in HMC (second paper).** On the dynamical 16⁴ the multigrid is 3.4–4.2×
-   slower per trajectory than CG, because CG needs only about 300 iterations there. It needs a
-   volume where CG takes more than about 1300 iterations, so it waits for compute access (the
-   talk with Kanamori).
+2. **Then: the multigrid in HMC (second paper), the theme of 0.12** (user, 2026-12-28). At Ls 8 it is
+   faster than CG on 24³×48 at mass 0.001 (CHANGELOG 0.11.2). Open for 0.12:
+   - Large Ls. At Ls 8 the residual mass is as large as m = 0.001, so a smaller mass needs a larger Ls.
+     To be measured on 24⁴: the residual mass at Ls 8, 12 and 16; the solves with D and D† at Ls 12
+     and 16 on a thermalized configuration; then trajectories at Ls 16 against CG.
+   - The basis. `MultiGrid.basis` is not chosen by the program, in propagator runs or in HMC. Setup S needs
+     `Shared` at Ls 16 and setup B `Split` (USAGE). `Split` has not been run in HMC.
+   - The rule for the update of the multigrid.
 3. **The way to 1.0**: the section after the next one. Real multi-GPU runs come first there.
 4. **Low priority:** a HIP port (on hold).
 5. **Done:** the review of the CUDA code against CLAUDE.md (2026-12-11 to 12-15), and 0.11.0,
@@ -72,7 +76,7 @@ After 1.0: a HIP port, a GPU backend in Rust, other gauge groups, solver steps i
 
 | Version | Contents (proposed) |
 |---|---|
-| 0.12 | item 2 and the performance work |
+| 0.12 | domain-wall HMC with the multigrid, complete at large Ls |
 | 0.13 | item 1, and changes of the interfaces after the handover to Bridge++ |
 | 1.0-rc | items 3 to 5 |
 | 1.0 | after people outside have used the rc |
@@ -1081,6 +1085,23 @@ Propagators of 12 columns to 1e-18, setup S, v2, 24 test vectors, solve and setu
 - An idea of 2026-11-11, a floor of the lowest Ritz value from the quark mass (σ ≈ 0.23 m on 12⁴ and 16⁴
   with topological charge), would save the probe. It does not hold without such modes (16⁴ v2).
 
+### 26c. The time of the solves with D† (measured 2026-12-28, for the MG note)
+
+Every solve of the multigrid HMC is one with D† and one with D, so the time of D† belongs beside Table
+`tab:b5`, which has iterations only. Seconds per right-hand side without the setup, median of four
+configurations, GCR(2) to 1e-18, commit 6b7ee25, mass 0.001, Ls 8, a random and a residual right-hand side:
+
+| lattice | setup | D | D† through D | D† by Γ5MΓ5 |
+|---|---|---|---|---|
+| 24³×48 | S | 8.7, 10.0 | 8.2, 10.1 | 9.3, 11.6 |
+| 24³×48 | B | 8.9, 10.3 | 9.0, 10.4 | 10.2, 11.4 |
+| 24⁴ | S | 3.6, 3.7 | 3.5, 4.1 | 4.3, 5.3 |
+| 24⁴ | B | 4.4, 4.8 | 4.1, 4.8 | 4.9, 5.6 |
+
+An iteration takes the same time in all three, so the times follow the iterations. To do: add these
+columns to `tab:b5` when the elapsed times of the note are rerun from one commit, and change its cell of
+12⁴ S (random, Γ5MΓ5: two of four configurations stall, three before) with the paragraph on GCR(8).
+
 ### 26a. Reference numbers for whoever puts the multigrid HMC into Bridge++ (user, 2026-12-27, not started)
 
 The kernels can be called from C++, but the setup, its end, the updates and the treatment of stalls are in
@@ -1099,15 +1120,10 @@ that differs. After the rules of item 26 are settled and all numbers come from o
 - What costs speed without an error: too few test vectors, no levels below the coarse lattice, a late or a
   weak update, each with its measured cost.
 
-### 26b. Small points of the multigrid HMC (review of 2026-12-28, not urgent)
+### 26b. The initial guess of HMC and the device memory (review of 2026-12-28, not urgent)
 
-- `Chrono::record` copies the solution on the device before `Vector::keep` takes it to the host. A `keep`
-  from a reference would save the copy and, on 24³×48, 0.47 GiB for a moment.
-- `Chrono::guess` has all kept solutions on the device at once. With the multigrid on 24³×48, 6 did not
-  fit in 24 GB and 4 did. More of them would need single precision or one at a time.
-- A solve that is not for a force drops the coarse parts and asks for an update (`dwf_multigrid.rs`), since it
-  ends a trajectory. An energy measured in the middle of a trajectory would cost one more update. The
-  results would stay right.
+`Chrono::guess` has all kept solutions on the device at once. With the multigrid on 24³×48, 6 did not fit in
+24 GB and 4 did. More of them would need single precision or one at a time.
 
 ### 27. Findings of the reviews of 2026-11-12
 

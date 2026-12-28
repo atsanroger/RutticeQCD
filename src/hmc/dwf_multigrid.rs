@@ -104,8 +104,9 @@ pub struct DwfMultigridSetup {
     records: Vec<SolveRecord>,
     /// |A M b|²/|b|² of the last GCR that stalled (`Gcr::first_cycle`).
     first_cycle: Option<f64>,
-    /// What the backend keeps between the solves (`Kept`).
-    state: Option<Box<dyn Any>>,
+    /// What the backend keeps between the solves: the test vectors, and P with the coarse parts.
+    vectors: Option<Box<dyn Any>>,
+    parts: Option<Box<dyn Any>>,
     since: usize,
     /// The fewest GCR iterations per solve on the even sites since the last rebuild, and whether the next
     /// solve rebuilds.
@@ -154,7 +155,8 @@ impl DwfMultigridSetup {
             detail: false,
             records: Vec::new(),
             first_cycle: None,
-            state: None,
+            vectors: None,
+            parts: None,
             since: 0,
             baseline: None,
             rebuild_due: false,
@@ -175,6 +177,13 @@ impl DwfMultigridSetup {
         self.place = place;
         self.solves = 0;
         self.records.clear();
+    }
+
+    /// The trajectory is over. The first solve of the next one makes P and the coarse parts anew,
+    /// so the heat bath and the measurements between them have the room of the present ones.
+    pub(crate) fn end_trajectory(&mut self) {
+        self.parts = None;
+        self.rebuild_due = true;
     }
 
     /// The solves since the last call, with `detail`.
@@ -298,10 +307,9 @@ impl<H: Vector> Solver<H> for Recorded<H> {
 /// The sweeps of a solve, over the solves on the even sites (`two_solves`, `two_solves_half`).
 type Run<'r, V, H> = dyn FnMut(&mut dyn EvenSolves<V, H>) -> Result<SolveInfo, SolveError> + 'r;
 
-/// What the setup keeps for a backend between the solves.
-struct Kept<B: MdwfBackend> {
-    vectors: Option<B::Vectors>,
-    parts: Option<B::Parts>,
+/// What the setup kept for a backend, if it is of the type `T`.
+fn take_kept<T: 'static>(kept: &mut Option<Box<dyn Any>>) -> Option<T> {
+    kept.take().and_then(|k| k.downcast().ok()).map(|k| *k)
 }
 
 /// `run` with the solves on the even sites of `setup`'s multigrid for the current links of
@@ -373,18 +381,9 @@ fn solves_once<B: MdwfBackend + 'static>(
     // A rebuild improves the vectors first: P made of the kept y for links that have moved
     // away from those y was made for is worse than the P kept.
     let due = setup.due(fresh) || setup.rebuild_due;
-    let mut kept = setup
-        .state
-        .take()
-        .and_then(|k| k.downcast::<Kept<B>>().ok())
-        .map_or(
-            Kept::<B> {
-                vectors: None,
-                parts: None,
-            },
-            |k| *k,
-        );
-    let reuse = caching && kept.parts.is_some() && !setup.rebuild_due && !due;
+    let mut kept_vectors: Option<B::Vectors> = take_kept(&mut setup.vectors);
+    let kept_parts: Option<B::Parts> = take_kept(&mut setup.parts);
+    let reuse = caching && kept_parts.is_some() && !setup.rebuild_due && !due;
     let reason = setup.reason(fresh);
     let d_alpha = match setup.alpha != 1.0 {
         true => Some(B::with_alpha(d, setup.alpha)?),
@@ -395,24 +394,24 @@ fn solves_once<B: MdwfBackend + 'static>(
     if let Some(a) = &d_alpha {
         outers.push((a, pv, EoForm::Left));
     }
-    let parts = match kept.parts.take().filter(|_| reuse) {
+    let parts = match kept_parts.filter(|_| reuse) {
         Some(parts) => {
             setup.reuses += 1;
             parts
         }
         None => {
-            match (&kept.vectors, due) {
+            match (&kept_vectors, due) {
                 (None, _) => setup.setups += 1,
                 (Some(_), true) => setup.refreshes += 1,
                 (Some(_), false) => {}
             }
-            let kept_vectors = kept.vectors.take();
+            let before = kept_vectors.take();
             let quiet = &mut |_: SetupStage<'_>| {};
             let mut mg = setup.mg;
             let b = &mut mg.bootstrap;
             // From the vectors of before the probe may end the bootstrap at once: the rounds a
             // setup from the filtered vectors must do are not needed.
-            if kept_vectors.is_some() {
+            if before.is_some() {
                 b.min_rounds = 0;
             }
             // After a stall the probe could end the bootstrap at once on vectors that gave it,
@@ -422,7 +421,7 @@ fn solves_once<B: MdwfBackend + 'static>(
                 b.rounds = b.rounds.max(1);
             }
             let (vectors, parts, vector_seconds) =
-                backend.rebuild((d, pv), &outers, lat, &mg, kept_vectors, due, None, quiet)?;
+                backend.rebuild((d, pv), &outers, lat, &mg, before, due, None, quiet)?;
             // The vectors count as the setup, P and the coarse parts as the rebuild.
             setup.seconds.setup += vector_seconds;
             setup.seconds.rebuild += start.elapsed().as_secs_f64() - vector_seconds;
@@ -433,7 +432,7 @@ fn solves_once<B: MdwfBackend + 'static>(
             // Consumed; with the cache `after_solve` decides the next one.
             setup.rebuild_due = false;
             setup.after_stall = false;
-            kept.vectors = Some(vectors);
+            kept_vectors = Some(vectors);
             parts
         }
     };
@@ -515,14 +514,9 @@ fn solves_once<B: MdwfBackend + 'static>(
     if caching {
         // Rebuild for the next solve once the iterations per solve have grown.
         setup.after_solve(reuse, inner as f64 / count.max(1) as f64, unconverged == 0);
-        // The solve for the energy ends a trajectory, and the first solve of the next makes the parts
-        // anew: the heat bath and the measurements between them have the room.
-        match force {
-            true => kept.parts = Some(parts),
-            false => setup.rebuild_due = true,
-        }
+        setup.parts = Some(Box::new(parts));
     }
-    setup.state = Some(Box::new(kept));
+    setup.vectors = kept_vectors.map(|v| Box::new(v) as Box<dyn Any>);
     // The sweeps count no iterations of their own: those of the solve are GCR's, stalled or not.
     if let Ok(info) | Err(SolveError::NotConverged(info)) = &mut result {
         info.iterations = inner;
