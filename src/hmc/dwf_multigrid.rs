@@ -23,7 +23,7 @@
 //! of the smoothers) are kept from solve to solve and the cycles made from them for the new
 //! links, the smoother and GCR working with the operators of the new links; they are made again
 //! when the vectors change (a bootstrap) or when the GCR iterations per solve on the even sites
-//! have grown to `rebuild_growth` times those after the last rebuild, and then after a bootstrap
+//! have grown to `rebuild_growth` times the fewest since the last rebuild, and then after a bootstrap
 //! of y for the links of now, or when a solve on the even sites did not converge. GCR ends where
 //! it stalls (`solver::gcr::STALL_WINDOW`) instead of at its limit of iterations, and takes its
 //! first step in full where the source is near the lowest modes (`FULL_STEP_ABOVE`). Where the sweeps
@@ -85,7 +85,7 @@ pub struct DwfMultigridSetup {
     pub(crate) refresh_every: usize,
     /// Keep P and the coarse parts from solve to solve and make them again, after a bootstrap of
     /// the vectors, when the GCR iterations per solve on the even sites have grown to this many
-    /// times those after the last rebuild (module documentation); 0: make them for every solve.
+    /// times the fewest since the last rebuild (module documentation); 0: make them for every solve.
     pub(crate) rebuild_growth: f64,
     /// The solves with D† by one solve with D, D⁻† = Γ5 B5 D⁻¹ B5⁻¹ Γ5 (constant b, c); false:
     /// GCR with Γ5 M Γ5; `None` (the default): through D where B5 is invertible.
@@ -104,10 +104,11 @@ pub struct DwfMultigridSetup {
     records: Vec<SolveRecord>,
     /// |A M b|²/|b|² of the last GCR that stalled (`Gcr::first_cycle`).
     first_cycle: Option<f64>,
-    /// What the backend keeps between the solves (`Kept`).
-    state: Option<Box<dyn Any>>,
+    /// What the backend keeps between the solves: the test vectors, and P with the coarse parts.
+    vectors: Option<Box<dyn Any>>,
+    parts: Option<Box<dyn Any>>,
     since: usize,
-    /// GCR iterations per solve on the even sites after the last rebuild, and whether the next
+    /// The fewest GCR iterations per solve on the even sites since the last rebuild, and whether the next
     /// solve rebuilds.
     baseline: Option<f64>,
     rebuild_due: bool,
@@ -154,7 +155,8 @@ impl DwfMultigridSetup {
             detail: false,
             records: Vec::new(),
             first_cycle: None,
-            state: None,
+            vectors: None,
+            parts: None,
             since: 0,
             baseline: None,
             rebuild_due: false,
@@ -175,6 +177,13 @@ impl DwfMultigridSetup {
         self.place = place;
         self.solves = 0;
         self.records.clear();
+    }
+
+    /// The trajectory is over. The first solve of the next one makes P and the coarse parts anew,
+    /// so the heat bath and the measurements between them have the room of the present ones.
+    pub(crate) fn end_trajectory(&mut self) {
+        self.parts = None;
+        self.rebuild_due = true;
     }
 
     /// The solves since the last call, with `detail`.
@@ -207,8 +216,9 @@ impl DwfMultigridSetup {
         fresh || (self.refresh_every > 0 && self.since >= self.refresh_every)
     }
 
-    /// After a solve with the cache: the iterations per solve on the even sites set the
-    /// baseline when the parts were just made, and are compared with it when they were reused.
+    /// After a solve with the cache: the iterations per solve on the even sites are compared with
+    /// the fewest since the parts were made. The first solve alone is no measure: at the start of
+    /// a trajectory it has no solutions for its guess (`Chrono`) and takes many more than the next.
     /// A solve that did not `converge` with the parts of before asks for a rebuild too: where GCR
     /// stalls it ends after few iterations, and their number does not tell. One that did not converge
     /// with the parts just made (the last retry, which CG finishes) asks for them again as well.
@@ -220,8 +230,9 @@ impl DwfMultigridSetup {
                 self.after_stall = !converged;
             }
             true => {
-                let base = self.baseline.unwrap_or(per_solve);
-                self.rebuild_due = !converged || per_solve > self.rebuild_growth * base;
+                let fewest = self.baseline.map_or(per_solve, |b| b.min(per_solve));
+                self.rebuild_due = !converged || per_solve > self.rebuild_growth * fewest;
+                self.baseline = Some(fewest);
                 self.after_stall = !converged;
             }
         }
@@ -296,10 +307,9 @@ impl<H: Vector> Solver<H> for Recorded<H> {
 /// The sweeps of a solve, over the solves on the even sites (`two_solves`, `two_solves_half`).
 type Run<'r, V, H> = dyn FnMut(&mut dyn EvenSolves<V, H>) -> Result<SolveInfo, SolveError> + 'r;
 
-/// What the setup keeps for a backend between the solves.
-struct Kept<B: MdwfBackend> {
-    vectors: Option<B::Vectors>,
-    parts: Option<B::Parts>,
+/// What the setup kept for a backend, if it is of the type `T`.
+fn take_kept<T: 'static>(kept: &mut Option<Box<dyn Any>>) -> Option<T> {
+    kept.take().and_then(|k| k.downcast().ok()).map(|k| *k)
 }
 
 /// `run` with the solves on the even sites of `setup`'s multigrid for the current links of
@@ -371,18 +381,9 @@ fn solves_once<B: MdwfBackend + 'static>(
     // A rebuild improves the vectors first: P made of the kept y for links that have moved
     // away from those y was made for is worse than the P kept.
     let due = setup.due(fresh) || setup.rebuild_due;
-    let mut kept = setup
-        .state
-        .take()
-        .and_then(|k| k.downcast::<Kept<B>>().ok())
-        .map_or(
-            Kept::<B> {
-                vectors: None,
-                parts: None,
-            },
-            |k| *k,
-        );
-    let reuse = caching && kept.parts.is_some() && !setup.rebuild_due && !due;
+    let mut kept_vectors: Option<B::Vectors> = take_kept(&mut setup.vectors);
+    let kept_parts: Option<B::Parts> = take_kept(&mut setup.parts);
+    let reuse = caching && kept_parts.is_some() && !setup.rebuild_due && !due;
     let reason = setup.reason(fresh);
     let d_alpha = match setup.alpha != 1.0 {
         true => Some(B::with_alpha(d, setup.alpha)?),
@@ -393,24 +394,24 @@ fn solves_once<B: MdwfBackend + 'static>(
     if let Some(a) = &d_alpha {
         outers.push((a, pv, EoForm::Left));
     }
-    let parts = match kept.parts.take().filter(|_| reuse) {
+    let parts = match kept_parts.filter(|_| reuse) {
         Some(parts) => {
             setup.reuses += 1;
             parts
         }
         None => {
-            match (&kept.vectors, due) {
+            match (&kept_vectors, due) {
                 (None, _) => setup.setups += 1,
                 (Some(_), true) => setup.refreshes += 1,
                 (Some(_), false) => {}
             }
-            let kept_vectors = kept.vectors.take();
+            let before = kept_vectors.take();
             let quiet = &mut |_: SetupStage<'_>| {};
             let mut mg = setup.mg;
             let b = &mut mg.bootstrap;
             // From the vectors of before the probe may end the bootstrap at once: the rounds a
             // setup from the filtered vectors must do are not needed.
-            if kept_vectors.is_some() {
+            if before.is_some() {
                 b.min_rounds = 0;
             }
             // After a stall the probe could end the bootstrap at once on vectors that gave it,
@@ -420,7 +421,7 @@ fn solves_once<B: MdwfBackend + 'static>(
                 b.rounds = b.rounds.max(1);
             }
             let (vectors, parts, vector_seconds) =
-                backend.rebuild((d, pv), &outers, lat, &mg, kept_vectors, due, None, quiet)?;
+                backend.rebuild((d, pv), &outers, lat, &mg, before, due, None, quiet)?;
             // The vectors count as the setup, P and the coarse parts as the rebuild.
             setup.seconds.setup += vector_seconds;
             setup.seconds.rebuild += start.elapsed().as_secs_f64() - vector_seconds;
@@ -431,7 +432,7 @@ fn solves_once<B: MdwfBackend + 'static>(
             // Consumed; with the cache `after_solve` decides the next one.
             setup.rebuild_due = false;
             setup.after_stall = false;
-            kept.vectors = Some(vectors);
+            kept_vectors = Some(vectors);
             parts
         }
     };
@@ -513,9 +514,9 @@ fn solves_once<B: MdwfBackend + 'static>(
     if caching {
         // Rebuild for the next solve once the iterations per solve have grown.
         setup.after_solve(reuse, inner as f64 / count.max(1) as f64, unconverged == 0);
-        kept.parts = Some(parts);
+        setup.parts = Some(Box::new(parts));
     }
-    setup.state = Some(Box::new(kept));
+    setup.vectors = kept_vectors.map(|v| Box::new(v) as Box<dyn Any>);
     // The sweeps count no iterations of their own: those of the solve are GCR's, stalled or not.
     if let Ok(info) | Err(SolveError::NotConverged(info)) = &mut result {
         info.iterations = inner;
@@ -950,6 +951,13 @@ mod tests {
         assert!(setup.rebuild_due && !setup.after_stall);
         setup.after_solve(true, 11.0, false);
         assert!(setup.rebuild_due && setup.after_stall);
+        // The first solve without a guess takes more than the next: growth is from the fewest.
+        setup.after_solve(false, 29.0, true);
+        setup.after_solve(true, 18.0, true);
+        setup.after_solve(true, 26.0, true);
+        assert!(!setup.rebuild_due);
+        setup.after_solve(true, 28.0, true);
+        assert!(setup.rebuild_due);
         // The retry stalls too, and CG finishes: the parts just made are not kept.
         setup.after_solve(false, 11.0, false);
         assert!(setup.rebuild_due && setup.after_stall && setup.baseline.is_none());

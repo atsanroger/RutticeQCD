@@ -370,6 +370,16 @@ impl crate::hmc::LinkField for DeviceLinks {
     fn zeros_like(&self) -> Self {
         must(Self::zeros(&self.lat))
     }
+    fn set_aside(self) -> Box<dyn FnOnce() -> Self> {
+        let Self { lat, data } = self;
+        let mut host = must(PinnedHost::new(data.len));
+        must(data.download_into(&mut host));
+        drop(data);
+        Box::new(move || {
+            let data = must(DeviceBuffer::upload(&host));
+            Self { lat, data }
+        })
+    }
     fn duplicate(&self) -> Self {
         let mut v = must(Self::zeros(&self.lat));
         must(v.data.copy_from(&self.data));

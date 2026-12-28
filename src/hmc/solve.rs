@@ -329,6 +329,16 @@ impl CostMeter {
     }
 }
 
+/// The stopping rule of an action with the domain-wall multigrid, for its solves by CG. The
+/// iterations of the file are those of the multigrid's GCR (a few hundred). CG at a small mass
+/// needs thousands (24⁴, m 0.001, about 6400 per solve), so at least 50000 for it.
+pub(crate) fn stop_for_cg(stop: Stop) -> Stop {
+    Stop {
+        max_iterations: stop.max_iterations.max(50_000),
+        ..stop
+    }
+}
+
 /// The result of the domain-wall multigrid, or where it stalled even after making its parts again
 /// (`hmc::dwf_multigrid`), CG on the normal equations of `a` from the solution so far, with a
 /// warning: a trajectory is not lost to the multigrid. With `stop_on_failure` the failure is
@@ -379,14 +389,8 @@ pub(crate) fn cg_after_multigrid<V: Vector>(
         return result;
     }
     setup.finished_by_cg += 1;
-    // The iterations of the file are those of the multigrid's GCR (a few hundred): CG at a small
-    // mass needs thousands (24⁴, m 0.001: about 6400 a solve), so at least 50000 for it.
-    let stop = Stop {
-        max_iterations: stop.max_iterations.max(50_000),
-        ..stop
-    };
     NormalSolver::Cg
-        .solve(a, Pre::None, z, b, stop)
+        .solve(a, Pre::None, z, b, stop_for_cg(stop))
         .map(|mut info| {
             info.iterations += done;
             info

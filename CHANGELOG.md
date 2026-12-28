@@ -1,17 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.11.2 (2026-12-28)
+
+HMC of domain-wall fermions with the multigrid is faster than with CG. On 24³×48 at mass 0.001, Ls 8,
+with an intermediate mass of 0.05 and 20 steps, a trajectory took 1011 s instead of 1804 s with CG, and
+the light action 754 s of it instead of 1556 s. These are means of two trajectories. HMC at larger Ls is not
+measured yet.
+
 
 - The bootstrap of the domain-wall multigrid ends when its cycle solves the lowest Ritz vector to
   `Setup.bootstrap_convergence_criterion_squared` (0.03), or when two rounds in a row gain less than 1.5.
   The key `Setup.bootstrap_minimum_gain` is gone and refused. A small gain also came from a cycle still
   too weak, and the setup ended too early. In HMC on 24³×48 at mass 0.001 the first solve then stalled.
   Setups may do more or fewer rounds than before, so iteration counts change.
+- HMC: the multigrid is updated when the GCR iterations have grown to `rebuild_iteration_growth` times the
+  fewest since the last update, no longer times those of the first solve after it. With
+  `number_of_initial_guess` that first solve can have no earlier solutions, and the update came too late.
+- HMC: the solutions kept for `number_of_initial_guess` wait on the host, so that they fit beside the
+  multigrid on the device.
 - HMC with the domain-wall multigrid needs less device memory. Work fields are given back while another
   solve or the cycle runs, the pseudofermion waits on the host during a multigrid solve, and the force of a
-  Ratio action holds the fields of one term at a time. 24³×48 with 32 test vectors fits in 24 GB.
+  Ratio action holds the fields of one term at a time. The coarse operators are given back after the energy
+  solve, since the next trajectory makes them anew. The forces kept for the other levels of the integrator
+  wait on the host during a multigrid solve. A solution kept for the initial guess goes there without a second
+  copy on the device. 24³×48 with 32 test vectors fits in 24 GB.
 - HMC: where a multigrid that was just made does not converge and CG finishes the solve, the next solve improves
   the test vectors again. Before, it reused the failed coarse operators.
+- HMC with the domain-wall multigrid: `maximum_number_of_iteration` no longer bounds the CG of the heat bath,
+  which solves with the denominator of a Ratio action. A bound of a few hundred suits the multigrid but
+  restarted that CG too early, and it failed with a denominator of small mass (0.005 on 24⁴).
 - The version in the log says when the program was compiled from changes not committed, with a hash of them.
 - GPU: the key `su3_recon` (`auto`, `12`, `18`; in `Gauge`, or in `HMC` for HMC) says how the operators
   keep the links. `12` keeps two rows and rebuilds the third where a link is read, `18` keeps whole links.

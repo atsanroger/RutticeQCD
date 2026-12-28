@@ -469,7 +469,7 @@ pub(crate) struct MultigridHmcBlock {
     /// (`hmc::DwfMultigridSetup::inner_by_need`).
     pub convergence_criterion_squared_inner: Option<f64>,
     /// Domain-wall fermions: keep P and the coarse operators from solve to solve, and make them
-    /// again when the GCR iterations per solve have grown to this many times those after the
+    /// again when the GCR iterations per solve have grown to this many times the fewest since the
     /// last rebuild (`hmc::DwfMultigridSetup::rebuild_growth`); left out: 1.5; 0: for every solve.
     pub rebuild_iteration_growth: Option<f64>,
     /// Domain-wall fermions: how the solves with D† are made (`Through_D`, the default where B5 is

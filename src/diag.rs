@@ -293,23 +293,6 @@ mod dagger {
             later - after,
             memory()
         )?;
-            // The same with eight kept directions (Sec. V.B.2 of the note: a larger Krylov space
-            // against the stall of GCR(2)).
-            let t = Instant::now();
-            let (it, ok, rel) = corrected(Variant::Dagger, host, 300, &mut |target, tol, max| {
-                let mut w = target.zeros_like();
-                let (_, r) = solve_dag(&mut *m, &mut w, target, max, tol, 8)?;
-                Ok((w, r))
-            })?;
-            let eighth = coarse_applications();
-            writeln!(
-            out,
-            "  {name}: D† by GCR(8) with Γ5 M Γ5: {it:4} its{}  |D†w − b|²/|b|² {rel:.1e}  {:.1} s  {} coarse applications",
-            if ok { "" } else { " (not converged)" },
-            t.elapsed().as_secs_f64(),
-            eighth - later
-        )?;
-            let later = eighth;
             // The same D† w = b by one solve with D.
             let t = Instant::now();
             let (it, ok, rel) = corrected(Variant::Dagger, host, 300, &mut |target, tol, max| {
@@ -327,6 +310,24 @@ mod dagger {
             if ok { "" } else { " (not converged)" },
             t.elapsed().as_secs_f64(),
             last - later
+        )?;
+        }
+        // D† with eight kept directions (a larger Krylov space against the stall of GCR(2)). It
+        // comes last because it needs the most memory, too much for 24³×48 on 24 GB.
+        for (name, host) in [("random b", &b_host), ("sweep residual r", &r_host)] {
+            let before = coarse_applications();
+            let t = Instant::now();
+            let (it, ok, rel) = corrected(Variant::Dagger, host, 300, &mut |target, tol, max| {
+                let mut w = target.zeros_like();
+                let (_, r) = solve_dag(&mut *m, &mut w, target, max, tol, 8)?;
+                Ok((w, r))
+            })?;
+            writeln!(
+            out,
+            "  {name}: D† by GCR(8) with Γ5 M Γ5: {it:4} its{}  |D†w − b|²/|b|² {rel:.1e}  {:.1} s  {} coarse applications",
+            if ok { "" } else { " (not converged)" },
+            t.elapsed().as_secs_f64(),
+            coarse_applications() - before
         )?;
         }
         Ok(())
