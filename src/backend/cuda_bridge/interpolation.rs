@@ -451,7 +451,7 @@ impl DeviceBasis {
                 assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
                 if i < n {
                     let mut bs = s.zeros_like();
-                    op.dsym_lift(&mut bs, s);
+                    op.apply_b5(&mut bs, s);
                     basis.add(i, &bs);
                 } else {
                     bv.add(i - n, s);
@@ -517,7 +517,7 @@ impl DeviceBasis {
             let mut c = self.coarse_field::<T>(s.vectors);
             if split {
                 let mut bs = s.zeros_like();
-                op.dsym_lift(&mut bs, s);
+                op.apply_b5(&mut bs, s);
                 self.restrict(&mut c, &bs);
             } else {
                 self.restrict(&mut c, s);

@@ -402,7 +402,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         // Built as the fields are stored; the inverses on the coarse sites in double precision.
         // On a split basis the quark factor is coarsened as P_q† D B5⁻¹ P_q.
         let mut coarse_d = match basis.is_split() {
-            true => basis.coarse_op_dsym(op, &mut op.work())?,
+            true => basis.coarse_op_of_d_b(op, &mut op.work())?,
             false => basis.coarse_op(op, &mut op.work()),
         }
         .to_storage::<f64>();
