@@ -834,6 +834,12 @@ where
                 }
             }
         }
+        if crate::diag::middle_through_t() {
+            for (x, block) in blocks.iter_mut().enumerate() {
+                crate::diag::through_t(block, x, dim);
+            }
+            println!("  middle factor through the t̂ alone");
+        }
         self.coarse_d.site_blocks(blocks)
     }
 

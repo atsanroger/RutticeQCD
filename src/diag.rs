@@ -69,6 +69,60 @@ pub(crate) fn middle_on_fine() -> bool {
     crate::env::is_set("RUTTICE_MIDDLE_ON_FINE")
 }
 
+/// `RUTTICE_MIDDLE_THROUGH_T=1`: the shared basis with M_c Π, Π the projector on the P† t̂ of each
+/// coarse site and chirality, so that the correction has the rank of a split basis.
+pub(crate) fn middle_through_t() -> bool {
+    crate::env::is_set("RUTTICE_MIDDLE_THROUGH_T")
+}
+
+thread_local! {
+    /// P† t̂ of the P made last, [vector][coarse site][component].
+    pub(crate) static T_HAT: std::cell::RefCell<Vec<Vec<crate::C64>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `block` Π for the coarse site `x`; the first half of the `dim` components is one chirality.
+pub(crate) fn through_t(block: &mut [crate::C64], x: usize, dim: usize) {
+    let half = dim / 2;
+    T_HAT.with(|t| {
+        let t = t.borrow();
+        assert_eq!(2 * t.len(), half, "as many t̂ as s in the shared basis");
+        for first in [0, half] {
+            // An orthonormal basis of the P† t̂ by Gram-Schmidt, twice.
+            let mut q: Vec<Vec<crate::C64>> = Vec::new();
+            for v in t.iter() {
+                let mut u = v[x * dim + first..x * dim + first + half].to_vec();
+                for _ in 0..2 {
+                    for p in &q {
+                        let c: crate::C64 = p
+                            .iter()
+                            .zip(&u)
+                            .fold(crate::C64::ZERO, |z, (a, b)| z + a.conj() * *b);
+                        u.iter_mut().zip(p).for_each(|(b, a)| *b = *b - c * *a);
+                    }
+                }
+                let norm = u.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
+                assert!(norm > 0.0, "a t̂ that depends on the ones before");
+                u.iter_mut().for_each(|z| *z = z.scale(1.0 / norm));
+                q.push(u);
+            }
+            for row in block.chunks_exact_mut(dim) {
+                let old = row[first..first + half].to_vec();
+                row[first..first + half].fill(crate::C64::ZERO);
+                for p in &q {
+                    let c: crate::C64 = old
+                        .iter()
+                        .zip(p)
+                        .fold(crate::C64::ZERO, |z, (a, b)| z + *a * *b);
+                    for (r, b) in row[first..first + half].iter_mut().zip(p) {
+                        *r = *r + c * b.conj();
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// `RUTTICE_SEEN=1`: the part of the images of the lifts that the coarse spaces hold.
 pub(crate) fn seen() -> bool {
     crate::env::is_set("RUTTICE_SEEN")

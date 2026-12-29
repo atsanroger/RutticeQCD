@@ -475,6 +475,22 @@ impl DeviceBasis {
             basis.pv = Some(Box::new(bv));
         }
         trace_checksum("P made on the device", || basis.checksum());
+        if !split && crate::diag::middle_through_t() {
+            let mut kept = Vec::new();
+            lifted_vectors((op, pv), &DeviceParities, &whole, y, 2, None, |i, t| {
+                if i < n {
+                    return;
+                }
+                let mut c = basis.coarse_field::<T>(t.vectors);
+                basis.restrict(&mut c, t);
+                let mut wide = basis.coarse_field::<f64>(t.vectors);
+                crate::ConvertFrom::convert_from(&mut wide, &c);
+                let values = wide.to_complex().expect("the coarse vectors on the host");
+                let one = values.len() / t.vectors;
+                kept.extend(values.chunks_exact(one).map(<[_]>::to_vec));
+            });
+            crate::diag::T_HAT.with(|t| *t.borrow_mut() = kept);
+        }
         if crate::diag::seen() {
             basis.print_seen((op, pv), &whole, y);
         }
