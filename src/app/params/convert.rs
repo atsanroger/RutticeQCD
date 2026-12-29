@@ -630,6 +630,7 @@ impl MultigridBlock {
             (Some(_), Some(max)) => rounds.min(max),
             _ => rounds,
         };
+        let coarse = self.setup.bootstrap_coarse_convergence_criterion_squared;
         let boot = BootstrapParams {
             rounds,
             probe_tolerance_sqr,
@@ -637,7 +638,11 @@ impl MultigridBlock {
             first_round: 0,
             max_rounds: self.setup.bootstrap_maximum_number_of_rounds,
             steps: self.setup.bootstrap_number_of_steps,
-            cycle,
+            cycle: PvEoParams {
+                coarse_tolerance_sqr: coarse.unwrap_or(cycle.coarse_tolerance_sqr),
+                pv_tolerance_sqr: coarse.unwrap_or(cycle.pv_tolerance_sqr),
+                ..cycle
+            },
         };
         (cycle, low, boot)
     }
@@ -794,6 +799,13 @@ impl MultigridBlock {
             return Err(invalid(format!(
                 "{at}.Setup.bootstrap_minimum_gain is gone: a small gain also came from a cycle still too weak, and the rounds ended too early; remove it, or write bootstrap_convergence_criterion_squared, the |r|²/|b|² to which the cycle must solve the lowest Ritz vector (0.03 by default)"
             )));
+        }
+        if let Some(c) = self.setup.bootstrap_coarse_convergence_criterion_squared {
+            if !(c > 0.0 && c < 1.0) {
+                return Err(invalid(format!(
+                    "{at}.Setup.bootstrap_coarse_convergence_criterion_squared must be between 0 and 1"
+                )));
+            }
         }
         let criterion = self.setup.bootstrap_convergence_criterion_squared;
         if criterion.is_some_and(|c| !(c > 0.0 && c < 1.0)) {
