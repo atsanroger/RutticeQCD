@@ -212,6 +212,9 @@ fn basis_in<T: DeviceReal>(
         !settings.basis_single,
         settings.basis,
     )?);
+    if crate::diag::residual_parts() {
+        crate::diag::LAST_BASIS.with(|b| *b.borrow_mut() = Some(basis.clone()));
+    }
     report(SetupStage::Checksum("P", &|| {
         basis.checksum().expect("a checksum on the device")
     }));

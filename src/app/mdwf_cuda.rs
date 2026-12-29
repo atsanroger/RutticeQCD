@@ -508,6 +508,11 @@ impl<'a> DeviceSolver<'a> {
             record.results.push(attempt.result);
             let more = !reached && attempt.stalled && self.may_add_round();
             if !more && (failed || reached || record.out_of_corrections()) {
+                if crate::diag::residual_parts() {
+                    let x_host = x.park()?;
+                    residual_parts(&self.ops.op, r, out)?;
+                    break DeviceSpinor::unpark(x_host)?;
+                }
                 break x;
             }
             x_host = Some(x.park()?);
@@ -705,4 +710,120 @@ impl SourceFields for DeviceFields<'_> {
         self.op.midpoint_4d(&mut m, psi);
         Ok((q.to_host()?, m.to_host()?))
     }
+}
+
+/// `RUTTICE_RESIDUAL_PARTS=1`: what the residual r of a solve is made of.
+fn residual_parts(
+    op: &CudaMdwf<f64>,
+    r: DeviceSpinor,
+    out: &mut dyn Write,
+) -> Result<(), Box<dyn Error>> {
+    use crate::fermion::Variant;
+    type Single = crate::backend::cuda_bridge::DeviceSpinor<f32>;
+    let mut d = CudaMdwf::<f32>::converted_from(op, *op.params())?;
+    d.set_alpha(1.0);
+    let norm = |v: &Single| {
+        let mut n = [0.0];
+        v.norm_sqr(&mut n);
+        n[0].sqrt()
+    };
+    let unit = |v: &mut Single| {
+        let n = norm(v);
+        v.scale(&[1.0 / n]);
+        n
+    };
+    let times = |v: &Single, variant: Variant| {
+        let mut w = v.zeros_like();
+        d.mult(&mut d.work(), &mut w, v, variant);
+        w
+    };
+    // (D†D)⁻¹ b by CG.
+    let inverse = |b: &Single| {
+        let one = C64::new(1.0, 0.0);
+        let (mut x, mut res, mut p) = (b.zeros_like(), b.zeros_like(), b.zeros_like());
+        res.copy_from(b);
+        p.copy_from(b);
+        let start = norm(b).powi(2);
+        let (mut rr, mut steps) = (start, 0);
+        while rr > 1e-8 * start && steps < 20000 {
+            let q = times(&times(&p, Variant::D), Variant::Dagger);
+            let mut pq = [C64::new(0.0, 0.0)];
+            p.dot(&q, &mut pq);
+            let a = rr / pq[0].re;
+            x.axpy(&[one.scale(a)], &p);
+            res.axpy(&[one.scale(-a)], &q);
+            let new = norm(&res).powi(2);
+            p.aypx(&[one.scale(new / rr)], &res);
+            rr = new;
+            steps += 1;
+        }
+        (x, steps, (rr / start).sqrt())
+    };
+    let mut r32 = r.in_single()?;
+    drop(r);
+    unit(&mut r32);
+    let (mut e, steps_e, left_e) = inverse(&times(&r32, Variant::Dagger));
+    let e_size = unit(&mut e);
+    let (u, steps_l, left_l) = inverse(&e);
+    let mut l = times(&u, Variant::D);
+    drop(u);
+    unit(&mut l);
+    let low = |v: &Single, variant| norm(&times(v, variant));
+    writeln!(
+        out,
+        "  residual parts: |r|/|D⁻¹ r| {:.3e}; |D e|/|e| {:.3e} ({steps_e} steps, {left_e:.0e}); |D† l|/|l| {:.3e} ({steps_l} steps, {left_l:.0e})",
+        1.0 / e_size,
+        low(&e, Variant::D),
+        low(&l, Variant::Dagger),
+    )?;
+    crate::diag::LAST_BASIS.with(|b| -> Result<(), Box<dyn Error>> {
+        let b = b.borrow();
+        let Some(basis) = b.as_ref() else {
+            return Ok(());
+        };
+        let outside = |v: &Single| {
+            let mut c = basis.coarse_field::<f32>(1);
+            basis.restrict(&mut c, v);
+            let mut inside = [0.0];
+            c.norm_sqr(&mut inside);
+            1.0 - inside[0] / norm(v).powi(2)
+        };
+        // P_q coarsens D_B: its solutions are B5⁻¹ P_q c, so B5 e is to lie in P_q.
+        let mut right = e.zeros_like();
+        match basis.coarsens_d_b() {
+            true => d.apply_b5(&mut right, &e),
+            false => right.copy_from(&e),
+        }
+        writeln!(
+            out,
+            "  residual parts: outside the coarse space: r {:.4e}, e {:.4e}, l {:.4e}",
+            outside(&r32),
+            outside(&right),
+            outside(&l)
+        )?;
+        Ok(())
+    })?;
+    for (name, v) in [("r", &r32), ("e", &e), ("l", &l)] {
+        let host = v.to_host()?;
+        let ls = op.params().ls;
+        let mut profile = vec![[0.0f64; 2]; ls];
+        for spinor in host.as_slice().chunks_exact(24 * ls) {
+            for (s_5th, w) in spinor.chunks_exact(24).enumerate() {
+                for c in 0..12 {
+                    profile[s_5th][0] += (w[c] + w[12 + c]).powi(2) / 2.0;
+                    profile[s_5th][1] += (w[c] - w[12 + c]).powi(2) / 2.0;
+                }
+            }
+        }
+        let line = |k: usize| {
+            profile
+                .iter()
+                .map(|p| format!("{:.1e}", p[k]))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        writeln!(out, "  residual parts: {name} over s, γ5 = +: {}", line(0))?;
+        writeln!(out, "  residual parts: {name} over s, γ5 = −: {}", line(1))?;
+    }
+    Ok(())
 }

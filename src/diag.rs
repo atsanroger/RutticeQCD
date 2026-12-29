@@ -9,6 +9,8 @@
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
 //! - `RUTTICE_QUARK_BASIS=s_db|s_d|st_db|st_d`: with a split basis, whether P_q is made of the s lifts alone or of
 //!   the s and t̂ lifts, and whether it coarsens D_B or D; `s_db` is the method.
+//! - `RUTTICE_RESIDUAL_PARTS=1`: at the end of a solve the error e = D⁻¹ r and the left vector l = (D D†)⁻¹ r of its
+//!   residual, how low they are, how much of them lies outside the coarse space, and where they sit in s.
 //! - `RUTTICE_LEFT_MODES=1`: each time the shared P is made, how much of the left low modes
 //!   Γ5 B5 s lies outside it.
 //! - `RUTTICE_FROM_Q=f`: GCR takes its direction from the last q after a step that removed less than the share f of |r|².
@@ -29,6 +31,18 @@ pub(crate) fn dagger_test() -> bool {
 /// `RUTTICE_LEFT_MODES=1`.
 pub(crate) fn left_modes() -> bool {
     crate::env::switch("RUTTICE_LEFT_MODES")
+}
+
+/// `RUTTICE_RESIDUAL_PARTS=1`.
+pub(crate) fn residual_parts() -> bool {
+    crate::env::switch("RUTTICE_RESIDUAL_PARTS")
+}
+
+#[cfg(feature = "cuda-bridge")]
+thread_local! {
+    /// The P made last, for `RUTTICE_RESIDUAL_PARTS`.
+    pub(crate) static LAST_BASIS: std::cell::RefCell<Option<std::rc::Rc<crate::backend::cuda_bridge::DeviceBasis>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// `RUTTICE_QUARK_BASIS`: whether P_q holds the t̂ lifts too, and whether it coarsens D_B.

@@ -179,6 +179,13 @@ impl<T: DeviceReal> DeviceSpinor<T> {
         Self::upload(psi, None, |x| x)
     }
 
+    /// The fields on the whole lattice in single precision.
+    pub(crate) fn in_single(&self) -> Result<DeviceSpinor<f32>, CudaError> {
+        let mut out = DeviceSpinor::<f32>::zeros_fifth(&self.lat, self.ls)?;
+        out.convert_from(self);
+        Ok(out)
+    }
+
     /// The fields back on the host.
     pub fn to_host(&self) -> Result<Field<f64, Spinor>, CudaError> {
         assert!(self.parity.is_none(), "a field on one parity");
