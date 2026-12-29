@@ -9,6 +9,8 @@
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
 //! - `RUTTICE_LEFT_MODES=1`: each time the shared P is made, how much of the left low modes
 //!   Γ5 B5 s lies outside it.
+//! - `RUTTICE_FROM_Q=f`: GCR takes its direction from the last q after a step that removed less than the share f of |r|².
+//! - `RUTTICE_GCR_PROBE=1`: of every step of GCR the angle between the residual and its new direction.
 //! - `RUTTICE_BASIS_LIFTS=st|sds|s`: the lifts P is made of (Table basischoice); `st`, the
 //!   default, is the method of the note.
 
@@ -36,6 +38,16 @@ pub(crate) fn device_only_set() -> Option<&'static str> {
     ]
     .into_iter()
     .find(|name| crate::env::is_set(name))
+}
+
+/// f of `RUTTICE_FROM_Q=f`.
+pub(crate) fn from_q() -> Option<f64> {
+    crate::env::parsed("RUTTICE_FROM_Q", "a share of |r|^2")
+}
+
+/// `RUTTICE_GCR_PROBE=1`.
+pub(crate) fn gcr_probe() -> bool {
+    crate::env::switch("RUTTICE_GCR_PROBE")
 }
 
 /// `RUTTICE_BASIS_LIFTS`: `st`, `sds` or `s`, none when unset.
