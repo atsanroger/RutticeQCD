@@ -7,6 +7,8 @@
 //! - `RUTTICE_GHOST_DIAG=k`: at the first coarse correction of the solve, the k lowest
 //!   singular directions of the quark coarse operator, told into true low modes and
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
+//! - `RUTTICE_LEFT_MODES=1`: each time the shared P is made, how much of the left low modes
+//!   Γ5 B5 s lies outside it.
 //! - `RUTTICE_BASIS_LIFTS=st|sds|s`: the lifts P is made of (Table basischoice); `st`, the
 //!   default, is the method of the note.
 
@@ -19,11 +21,21 @@ pub(crate) fn dagger_test() -> bool {
     crate::env::switch("RUTTICE_DAGGER_TEST")
 }
 
+#[cfg(feature = "cuda-bridge")]
+/// `RUTTICE_LEFT_MODES=1`.
+pub(crate) fn left_modes() -> bool {
+    crate::env::switch("RUTTICE_LEFT_MODES")
+}
+
 /// The first diagnostic of the device program that is set.
 pub(crate) fn device_only_set() -> Option<&'static str> {
-    ["RUTTICE_GHOST_DIAG", "RUTTICE_DAGGER_TEST"]
-        .into_iter()
-        .find(|name| crate::env::is_set(name))
+    [
+        "RUTTICE_GHOST_DIAG",
+        "RUTTICE_DAGGER_TEST",
+        "RUTTICE_LEFT_MODES",
+    ]
+    .into_iter()
+    .find(|name| crate::env::is_set(name))
 }
 
 /// `RUTTICE_BASIS_LIFTS`: `st`, `sds` or `s`, none when unset.

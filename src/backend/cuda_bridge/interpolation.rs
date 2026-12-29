@@ -2,6 +2,7 @@
 //! the test vectors, applied as P and P†.
 
 use super::*;
+use crate::fermion::{FermionOp, Variant};
 use crate::kernel::{Dirac, Gamma, GammaRepre, Real, Unit};
 use crate::solver::preconditioner::multigrid::{
     lifted_vectors, Aggregation, Basis, BasisKind, LiftSource, Lifts, MultigridError, Transfer,
@@ -466,7 +467,68 @@ impl DeviceBasis {
             basis.pv = Some(Box::new(bv));
         }
         trace_checksum("P made on the device", || basis.checksum());
+        if !split && crate::diag::left_modes() {
+            basis.print_left_modes((op, pv), &whole, y);
+        }
         Ok(basis)
+    }
+
+    /// Whether the shared P holds the left low modes (`RUTTICE_LEFT_MODES=1`). s is a right low
+    /// mode of D and l = Γ5 B5 s the left one. As P is orthonormal and Γ5 P = P σ3, the part of
+    /// l outside P is 1 − |P† B5 s|² / |B5 s|². The same for s itself, which P was made of, is
+    /// the check of the numbers.
+    fn print_left_modes<T: DeviceReal, Y: LiftSource<DeviceSpinor<T>>>(
+        &self,
+        (op, pv): (&CudaMdwf<T>, &CudaMdwf<T>),
+        whole: &DeviceSpinor<T>,
+        y: &Y,
+    ) {
+        let n = y.count();
+        let norms = |v: &DeviceSpinor<T>| {
+            let mut out = vec![0.0; v.vectors];
+            v.norm_sqr(&mut out);
+            out
+        };
+        let outside = |v: &DeviceSpinor<T>| {
+            let mut c = self.coarse_field::<T>(v.vectors);
+            self.restrict(&mut c, v);
+            let mut inside = vec![0.0; v.vectors];
+            c.norm_sqr(&mut inside);
+            let whole = norms(v);
+            (0..v.vectors)
+                .map(|j| 1.0 - inside[j] / whole[j])
+                .collect::<Vec<f64>>()
+        };
+        let size = |variant: Variant, v: &DeviceSpinor<T>| {
+            let mut w = v.zeros_like();
+            op.mult(&mut op.work(), &mut w, v, variant);
+            let (image, whole) = (norms(&w), norms(v));
+            (0..v.vectors)
+                .map(|j| (image[j] / whole[j]).sqrt())
+                .collect::<Vec<f64>>()
+        };
+        let mut rows = Vec::new();
+        lifted_vectors((op, pv), &DeviceParities, whole, y, 2, None, |i, s| {
+            if i >= n {
+                return;
+            }
+            let (s_outside, s_size) = (outside(s), size(Variant::D, s));
+            let mut l = s.zeros_like();
+            op.apply_b5(&mut l, s);
+            let l_outside = outside(&l);
+            let mut left = s.zeros_like();
+            super::wilson::gamma5(&mut left, &l, true);
+            let l_size = size(Variant::Dagger, &left);
+            for j in 0..s.vectors {
+                rows.push((i + j, s_size[j], l_size[j], s_outside[j], l_outside[j]));
+            }
+        });
+        println!("  left modes:  j   |D s|/|s|   |D† l|/|l|   s outside P   l outside P");
+        for (j, a, b, c, d) in &rows {
+            println!("  left modes: {j:2}   {a:.3e}   {b:.3e}   {c:.3e}   {d:.3e}");
+        }
+        let mean = rows.iter().map(|r| r.4).sum::<f64>() / rows.len() as f64;
+        println!("  left modes: mean of l outside P {mean:.4e}");
     }
 
     /// The test vectors of the levels below the coarse lattice, as `pv_eo_coarse_vectors` of
