@@ -616,6 +616,7 @@ impl MultigridBlock {
                 directions: self.least_squares.number_of_directions,
                 rounds: self.least_squares.number_of_rounds,
                 tolerance_sqr: self.least_squares.convergence_criterion_squared,
+                minimum_ratio: self.least_squares.minimum_ratio,
             },
             ..PvEoParams::default()
         };

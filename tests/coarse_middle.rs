@@ -189,6 +189,7 @@ fn least_squares_on_the_whole_coarse_space_forget_the_coarse_solve() {
         directions: 1 << 20,
         rounds: 2,
         tolerance_sqr: 1e-12,
+        minimum_ratio: 0.0,
     };
     for (op_a, form) in [
         (&op, EoForm::Right),

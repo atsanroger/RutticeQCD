@@ -443,9 +443,9 @@ pub(crate) struct MiddleKey {
 /// the other outer operators of the same parts reuse them (M_c holds no links).
 pub(crate) type MiddleCache<B> = Rc<RefCell<Vec<(MiddleKey, Rc<B>)>>>;
 
-/// The k lowest right singular vectors V of the quark coarse operator, shared by the corrections of
+/// The k lowest right singular vectors V of the quark coarse operator and their singular values, shared by the corrections of
 /// the same parts and made at the first correction (`Correction::use_least_squares`).
-pub(crate) type LowDirections<C> = Rc<RefCell<Option<Rc<C>>>>;
+pub(crate) type LowDirections<C> = Rc<RefCell<Option<Rc<(C, Vec<f64>)>>>>;
 
 /// The least squares after the quark coarse solve: c ← c + V a with the a that minimizes |q − S J† P (c + V a)|
 /// on the even sites, S the Schur complement of D and q what the solve of its system aims at. The
@@ -456,13 +456,10 @@ struct LeastSquares<V, C> {
     /// The shape of the fields on the odd sites, released: `Schur` makes its work fields when it
     /// is applied.
     odd: V,
-    /// (W†W)⁻¹ for W = S J† P V, k × k by rows, on the links of this correction.
+    /// (W†W)⁻¹ for W = S J† P V, k × k by rows, on the links of this correction; with a threshold
+    /// (`LeastSquaresParams::minimum_ratio`) on the directions above it.
     inverse: Option<Vec<C64>>,
 }
-
-/// Directions a of V whose |W a|² is below this part of the largest are left out: single precision
-/// does not resolve them.
-const LEAST_SQUARES_CUT: f64 = 1e-7;
 
 /// How many columns of M_c a probe of `Correction::use_middle` makes at once: each needs a
 /// field on the even sites and its coarse fields.
@@ -634,6 +631,7 @@ where
                 v
             }
         };
+        let (v, sigma) = &*v;
         let k = v.num_vectors();
         let made = start.elapsed().as_secs_f64();
         let mut schur = Schur::new(self.plain.0, Parity::Even, &released(&self.h), &odd);
@@ -649,12 +647,13 @@ where
             schur.mult_dag(&mut x, &y);
             self.transfer.restrict(&mut g, &x);
             s.convert_from(&g);
-            for (i, z) in dots_with(&*v, &s, 0).into_iter().enumerate() {
+            for (i, z) in dots_with(v, &s, 0).into_iter().enumerate() {
                 gram[i * k + j] = z;
             }
         }
         if let Some(least_squares) = &mut self.least_squares {
-            least_squares.inverse = Some(hermitian_inverse(k, &gram, LEAST_SQUARES_CUT));
+            let ratio = self.params.least_squares.minimum_ratio;
+            least_squares.inverse = Some(inverse_above(sigma, &gram, ratio));
         }
         eprintln!(
             "least squares on {k} directions: V {made:.2} s, W†W {:.2} s",
@@ -663,7 +662,7 @@ where
     }
 
     /// The k lowest right singular vectors of the quark coarse operator, from 2k random vectors.
-    fn low_directions(&mut self) -> C {
+    fn low_directions(&mut self) -> (C, Vec<f64>) {
         let settings = self.params.least_squares;
         let (sites, dim) = self.coarse_d.shape();
         let k = settings.directions.min(sites * dim);
@@ -682,7 +681,7 @@ where
             sigma[0],
             sigma[k - 1]
         );
-        v
+        (v, sigma)
     }
 
     /// c ← c + V a (`LeastSquares`), from the solutions w and c of the two coarse solves; `h` and
@@ -695,6 +694,7 @@ where
         let (Some(v), Some(inverse)) = (v, &least_squares.inverse) else {
             unreachable!("prepared at the start of the correction");
         };
+        let v = &v.0;
         let (k, nv) = (v.num_vectors(), self.c.num_vectors());
         // h = q = O_M J† P w, as in `middle_fine` before its restriction.
         self.g_pv.convert_from(&self.w);
@@ -724,7 +724,7 @@ where
         schur.mult_dag(&mut x, &self.h);
         self.transfer.restrict(&mut self.g, &x);
         self.gc.convert_from(&self.g);
-        let right: Vec<Vec<C64>> = (0..nv).map(|n| dots_with(&*v, &self.gc, n)).collect();
+        let right: Vec<Vec<C64>> = (0..nv).map(|n| dots_with(v, &self.gc, n)).collect();
         for i in 0..k {
             let a: Vec<C64> = right
                 .iter()
@@ -1278,25 +1278,35 @@ fn dots_with<C: Vector>(v: &C, x: &C, n: usize) -> Vec<C64> {
     out
 }
 
-/// The inverse of the Hermitian positive k × k matrix `a` (by rows) on the eigenvectors above
-/// `cut` times its largest eigenvalue, zero on the others.
-fn hermitian_inverse(k: usize, a: &[C64], cut: f64) -> Vec<C64> {
-    let mut symmetric = vec![C64::ZERO; k * k];
+/// The inverse of `gram` = W†W, W = S J† P V with D_c V = U Σ, on the directions y of V whose
+/// ratio |S J† P y| / |D_c y| is above `minimum`, zero on the others. The y are the
+/// eigenvectors of Σ⁻¹ W†W Σ⁻¹, orthogonal in both norms, so the least squares on some of them
+/// leave the others alone.
+fn inverse_above(sigma: &[f64], gram: &[C64], minimum: f64) -> Vec<C64> {
+    let k = sigma.len();
+    let mut scaled = vec![C64::ZERO; k * k];
     for i in 0..k {
         for j in 0..k {
-            symmetric[i * k + j] = (a[i * k + j] + a[j * k + i].conj()).scale(0.5);
+            scaled[i * k + j] =
+                (gram[i * k + j] + gram[j * k + i].conj()).scale(0.5 / (sigma[i] * sigma[j]));
         }
     }
-    let (lambda, u) = crate::numerics::hermitian_eigen(k, &symmetric);
-    let top = lambda.iter().fold(0.0f64, |m, &l| m.max(l));
+    let (lambda, u) = crate::numerics::hermitian_eigen(k, &scaled);
     let mut out = vec![C64::ZERO; k * k];
-    for l in (0..k).filter(|&l| lambda[l] > cut * top) {
+    let mut taken = 0;
+    for l in (0..k).filter(|&l| lambda[l] > (minimum * minimum).max(f64::MIN_POSITIVE)) {
+        taken += 1;
         for i in 0..k {
             for j in 0..k {
-                out[i * k + j] += (u[i * k + l] * u[j * k + l].conj()).scale(1.0 / lambda[l]);
+                out[i * k + j] += (u[i * k + l] * u[j * k + l].conj())
+                    .scale(1.0 / (lambda[l] * sigma[i] * sigma[j]));
             }
         }
     }
+    let mut ratios: Vec<f64> = lambda.iter().map(|l| l.max(0.0).sqrt()).collect();
+    ratios.sort_by(f64::total_cmp);
+    ratios.truncate(64);
+    eprintln!("least squares: {taken} of {k} directions above {minimum}, ratios {ratios:.1?}");
     out
 }
 

@@ -605,6 +605,8 @@ pub struct LeastSquaresParams {
     pub rounds: usize,
     /// ... with coarse solves to |r|²/|b|² below this.
     pub tolerance_sqr: f64,
+    /// Only the directions y with |S J† P y| above this times |D_c y| are put right.
+    pub minimum_ratio: f64,
 }
 
 impl Default for LeastSquaresParams {
@@ -613,6 +615,7 @@ impl Default for LeastSquaresParams {
             directions: 0,
             rounds: 8,
             tolerance_sqr: 1e-8,
+            minimum_ratio: 0.0,
         }
     }
 }
