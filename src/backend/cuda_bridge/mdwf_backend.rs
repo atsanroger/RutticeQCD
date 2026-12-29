@@ -204,13 +204,18 @@ fn basis_in<T: DeviceReal>(
     y: &Stashed<T>,
     report: &mut dyn FnMut(SetupStage<'_>),
 ) -> Result<(Rc<DeviceBasis>, Option<LevelVectors>), Box<dyn Error>> {
+    let kind = match crate::diag::start_last_basis() {
+        Some(true) => crate::solver::preconditioner::multigrid::BasisKind::Split,
+        Some(false) => crate::solver::preconditioner::multigrid::BasisKind::Shared,
+        None => settings.basis,
+    };
     let basis = Rc::new(DeviceBasis::pv_eo_stashed(
         d,
         pv,
         agg,
         y,
         !settings.basis_single,
-        settings.basis,
+        kind,
     )?);
     if crate::diag::residual_parts() {
         crate::diag::LAST_BASIS.with(|b| *b.borrow_mut() = Some(basis.clone()));

@@ -45,12 +45,29 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+const QUARK_BASES: [&str; 6] = ["s_db", "s_d", "st_db", "st_d", "s_d_pv_st", "shared"];
+
+thread_local! {
+    /// The choice of `RUTTICE_LAST_BASIS` once the last basis is made.
+    static LAST_CHOICE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// `RUTTICE_LAST_BASIS`: the basis of the solve, made of the y of a setup with another one. From
+/// this call on `quark_basis` answers for it. Whether it is split, if the variable is set.
+pub(crate) fn start_last_basis() -> Option<bool> {
+    let last = crate::env::choice("RUTTICE_LAST_BASIS", &QUARK_BASES)?;
+    LAST_CHOICE.set(Some(last));
+    println!("  last basis: {}", QUARK_BASES[last]);
+    Some(QUARK_BASES[last] != "shared")
+}
+
 /// `RUTTICE_QUARK_BASIS`: whether P_q holds the t̂ lifts too, and whether it coarsens D_B.
 pub(crate) fn quark_basis() -> (bool, bool) {
-    match crate::env::choice(
-        "RUTTICE_QUARK_BASIS",
-        &["s_db", "s_d", "st_db", "st_d", "s_d_pv_st"],
-    ) {
+    let choice = match LAST_CHOICE.get() {
+        Some(last) => Some(last),
+        None => crate::env::choice("RUTTICE_QUARK_BASIS", &QUARK_BASES[..5]),
+    };
+    match choice {
         Some(1) => (false, false),
         Some(2) => (true, true),
         Some(3) => (true, false),
@@ -61,7 +78,10 @@ pub(crate) fn quark_basis() -> (bool, bool) {
 
 /// `RUTTICE_QUARK_BASIS=s_d_pv_st`: P_q of the s alone, P_v of the s and the t̂.
 pub(crate) fn pv_holds_s() -> bool {
-    std::env::var("RUTTICE_QUARK_BASIS").is_ok_and(|v| v == "s_d_pv_st")
+    match LAST_CHOICE.get() {
+        Some(last) => QUARK_BASES[last] == "s_d_pv_st",
+        None => std::env::var("RUTTICE_QUARK_BASIS").is_ok_and(|v| v == "s_d_pv_st"),
+    }
 }
 
 /// `RUTTICE_MIDDLE_ON_FINE=1`: the middle factor on the fine lattice.
