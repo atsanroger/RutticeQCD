@@ -755,7 +755,8 @@ where
         &mut self,
         cache: &MiddleCache<D::SiteBlocks>,
     ) -> Result<(), MultigridError> {
-        if self.params.middle_on_fine {
+        // With the t̂ lifts in P_q alone the two coarse spaces differ in size and M_c is not square.
+        if self.params.middle_on_fine || crate::diag::quark_basis().0 {
             self.middle = None;
             return Ok(());
         }

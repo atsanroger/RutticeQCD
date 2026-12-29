@@ -745,7 +745,7 @@ fn residual_parts(
         p.copy_from(b);
         let start = norm(b).powi(2);
         let (mut rr, mut steps) = (start, 0);
-        while rr > 1e-8 * start && steps < 20000 {
+        while rr > 1e-4 * start && steps < 20000 {
             let q = times(&times(&p, Variant::D), Variant::Dagger);
             let mut pq = [C64::new(0.0, 0.0)];
             p.dot(&q, &mut pq);
