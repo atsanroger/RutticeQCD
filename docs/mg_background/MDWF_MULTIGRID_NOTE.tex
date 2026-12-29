@@ -108,7 +108,7 @@
 \newcommand{\Pq}{\Pro_q}
 \newcommand{\Pv}{\Pro_v}
 \newcommand{\Dc}{\mathcal D_{\mathrm c}}
-\newcommand{\Dsym}{D_{\mathrm{sym}}}
+\newcommand{\DB}{D_B}
 \newcommand{\Dcpv}{\mathcal D_{\mathrm c}^{\mathrm{PV}}}
 \renewcommand{\Re}{\operatorname{Re}}
 \newcommand{\Ce}{D_{ee}}
@@ -269,7 +269,7 @@ chirality-split prolongation $\Pro$ built from both lifts of each setup vector a
 Pauli--Villars factor; the coarse correction is then exact on the setup vectors for the
 right-preconditioned form (Eq.~\eqref{eq:exact}). \New At $L_s=16$ this coarsening stalls with
 unsmeared links, and for that case we study a split-basis variant, which coarsens the
-$\Gfive$-Hermitian operator $\Dsym=DB_5^{-1}$ with separate bases for the two factors
+$\Gfive$-Hermitian operator $\DB=DB_5^{-1}$ with separate bases for the two factors
 (Sec.~\ref{sec:split}). Every aggregate contains the entire fifth dimension, so the coarse lattice
 is four-dimensional and both coarse operators remain nearest-neighbor. To treat the remaining low
 modes of the quark factor without explicit coarse-grid deflation, we add further aggregation levels
@@ -1508,21 +1508,21 @@ defines a variant that restores it; \ifresults{}Sec.~\ref{sec:ls16comp} uses it 
 the shared basis stalls with unsmeared links, and \fi{}the rest of the method is unchanged.
 
 \paragraph{The operator.} We factor out the site-local matrix $B_5=b-cY$ of Eq.~\eqref{eq:DB5} and
-write $D^{-1}=B_5^{-1}\Dsym^{-1}$, where
+write $D^{-1}=B_5^{-1}\DB^{-1}$, where
 \begin{equation}
-\Dsym=DB_5^{-1}=D_{\mathrm{diag}}B_5^{-1}-\tfrac12K
-\label{eq:Dsym}
+\DB=DB_5^{-1}=D_{\mathrm{diag}}B_5^{-1}-\tfrac12K
+\label{eq:DB}
 \end{equation}
-by Eq.~\eqref{eq:D}. Because $B_5$ is site-local, $\Dsym$ remains one-hop; its hop is
+by Eq.~\eqref{eq:D}. Because $B_5$ is site-local, $\DB$ remains one-hop; its hop is
 $-\frac12K$, that of Shamir's operator, and its part within a site is $D_{\mathrm{diag}}B_5^{-1}$.
 By $\Gfive B_5\dg\Gfive=B_5$ and Eq.~\eqref{eq:b5sim} it is $\Gfive$-Hermitian,
 \begin{equation}
-\Gfive\Dsym\dg\Gfive=\big(\Gfive B_5\dg\Gfive\big)^{-1}\,\Gfive D\dg\Gfive
-=B_5^{-1}\,B_5DB_5^{-1}=\Dsym .
-\label{eq:Dsymherm}
+\Gfive\DB\dg\Gfive=\big(\Gfive B_5\dg\Gfive\big)^{-1}\,\Gfive D\dg\Gfive
+=B_5^{-1}\,B_5DB_5^{-1}=\DB .
+\label{eq:DBherm}
 \end{equation}
 
-\paragraph{The correction.} The quark factor uses a prolongation $\Pq$ for $\Dsym$ and the
+\paragraph{The correction.} The quark factor uses a prolongation $\Pq$ for $\DB$ and the
 Pauli--Villars factor a separate prolongation $\Pv$ for $\Dpv\dg$. With the factors of
 Table~\ref{tab:factors}, the correction of an even-site residual $r$ is
 \begin{equation}
@@ -1533,14 +1533,14 @@ e&=O_L\;J\dg B_5^{-1}\Pq\,\Dc^{-1}\Pq\dg J\;\;O_M\;\;
 \end{aligned}
 \label{eq:corr}
 \end{equation}
-with $\Dc=\Pq\dg\Dsym\Pq$, $\Dcpv=\Pv\dg\Dpv\Pv$ and \New $M_c=\Pq\dg J\,O_M\,J\dg\Pv$, which
+with $\Dc=\Pq\dg\DB\Pq$, $\Dcpv=\Pv\dg\Dpv\Pv$ and \New $M_c=\Pq\dg J\,O_M\,J\dg\Pv$, which
 maps a coarse vector of the Pauli--Villars basis to one of the quark basis. Since $B_5$ is
 site-local, $J\dg B_5^{-1}=B_{5,e}^{-1}J\dg$; $B_{5,e}^{-1}$ comes before $O_L$, since for
 $\alpha\neq1$ it does not commute with $O_L=Q_e^{-1}$. Figure~\ref{fig:corrsplit} follows a
 residual through this correction.
 
 \paragraph{The bases.} The derivation of Sec.~\ref{sec:basis} carries over with one change. The
-second solve now returns the solution $x$ of $\Dsym x=JS\Ce^{-1}y$, and since $\Dsym x=DB_5^{-1}x$,
+second solve now returns the solution $x$ of $\DB x=JS\Ce^{-1}y$, and since $\DB x=DB_5^{-1}x$,
 this is $x=B_5\hat s$; applying $B_5^{-1}$ recovers $\hat s$. The correction therefore returns
 $y$ when $\hat t\in\operatorname{range}\Pv$ and $B_5\hat s\in\operatorname{range}\Pq$. So $\Pq$ is
 built as in Sec.~\ref{sec:agg} from the $n$ test vectors $B_5\hat s_1,\dots,B_5\hat s_n$, and $\Pv$
@@ -1552,7 +1552,7 @@ The order of $B_5$ and the chirality split matters. At $c\neq0$, $\Gfive B_5\Gfi
 lift, splitting $B_5\hat s$ by $\Gfive$ gives $\operatorname{span}\{B_5\hat s,\;\Gfive B_5\hat s\}$,
 whereas splitting $\hat s$ first and then multiplying by $B_5$ gives
 $\operatorname{span}\{B_5\hat s,\;B_5\Gfive\hat s\}$, a different subspace. The near-null vectors
-of the $\Gfive$-Hermitian $\Dsym$ are $B_5\hat s$, so the split acts on $B_5\hat s$ in $\Pq$. The
+of the $\Gfive$-Hermitian $\DB$ are $B_5\hat s$, so the split acts on $B_5\hat s$ in $\Pq$. The
 adjoint Pauli--Villars factor $\Dpv\dg=B_{\mathrm{PV},5}\dg(\Dpv B_{\mathrm{PV},5}^{-1})\dg$, with
 $B_{\mathrm{PV},5}=B_5|_{m=1}$, has the $B_5$ factor on the left, so its lifts $\hat t$ carry no
 right-side $B_5$ and are split directly in $\Pv$.
@@ -1564,9 +1564,9 @@ each coarse operator block. We use $n=20$ ($40$ components per coarse site).
 \paragraph{Chirality of the coarse operator.} Every column of $\Pq$ is an eigenvector of $\Gfive$
 (Sec.~\ref{sec:agg}), so $\Gfive\Pq=\Pq\sigma_3$, where $\sigma_3$, the coarse chirality matrix
 of Ref.~\cite{Babich}, is $+1$ on the first $n$ and $-1$ on the last $n$ components of each coarse
-site. With Eq.~\eqref{eq:Dsymherm},
+site. With Eq.~\eqref{eq:DBherm},
 \begin{equation}
-\Dc\dg=\Pq\dg\Dsym\dg\Pq=\Pq\dg\Gfive\Dsym\Gfive\Pq=\sigma_3\Dc\sigma_3 ,
+\Dc\dg=\Pq\dg\DB\dg\Pq=\Pq\dg\Gfive\DB\Gfive\Pq=\sigma_3\Dc\sigma_3 ,
 \end{equation}
 so $\sigma_3\Dc$ is Hermitian. The same steps do not apply to the shared-basis $\Dc=\Pro\dg D\Pro$
 at $c\neq0$ or to $\Dcpv$, since neither $D$ nor $\Dpv$ is $\Gfive$-Hermitian. The coarse
@@ -1599,7 +1599,7 @@ two bases.
   \node[val]     (k1) at (5.9,-2)    {$c_1$\exactval{\Pv c_1=\hat t}};
   \node[mcmat]   (mc) at (7.45,-2)   {$M_c$};
   \node[val]     (k2) at (9.0,-2)    {$c_2$\exactval{=\Pq\dg D\hat s}};
-  \node[qsolve]  (c2) at (11.8,-2)   {$(\Pq\dg\Dsym\Pq)^{-1}$};
+  \node[qsolve]  (c2) at (11.8,-2)   {$(\Pq\dg\DB\Pq)^{-1}$};
   \node[val]     (w4) at (13.1,-1)   {$v$\exactval{=B_5\hat s}};
   \node[val]     (e)  at (14.4,0)    {$e$\exactval{=y}};
   \draw[->] (r)  -- node[lab,sloped,above,pos=0.55] {$J O_R$} (w1);
@@ -1789,7 +1789,7 @@ each four-dimensional aggregate, and adding coarse levels below the first to avo
 coarse-grid deflation. \New At $L_s=8$ the shared-basis coarsening of $D$ converges on all tested
 lattices up to $24^3\times48$ in both actions. At $L_s=16$ on $24^4$ with three fixed bootstrap
 rounds, it converges in action~S ($18$--$33$ iterations) and stalls on two of three configurations
-in action~B, where the split-basis coarsening of $\Dsym=DB_5^{-1}$ converges ($23$--$29$
+in action~B, where the split-basis coarsening of $\DB=DB_5^{-1}$ converges ($23$--$29$
 iterations).
 Although the factorized correction is exact on the test vectors only for the
 right-preconditioned form, omitting the Pauli--Villars lift $\hat t$ from the shared basis causes
@@ -2251,9 +2251,9 @@ $19$ steps is $0.46$ (no plateau), below the rate $R/c=0.6$ of the bound on the 
 \section{\New True modes and wrong-wall ghosts of the split basis}
 \label{sec:ghosts}
 
-\New We separate the true low modes of $H_5=\Gfive\Dsym$ in $\operatorname{range}\Pq$ from their
+\New We separate the true low modes of $H_5=\Gfive\DB$ in $\operatorname{range}\Pq$ from their
 wrong-wall ghosts (Sec.~\ref{sec:ls16comp}) by the residual of each direction and of its
-reflection. For a unit coarse vector $w$ let $\zeta(w)=\|\Dsym\Pq w\|=\|H_5\Pq w\|$, since $\Gfive$
+reflection. For a unit coarse vector $w$ let $\zeta(w)=\|\DB\Pq w\|=\|H_5\Pq w\|$, since $\Gfive$
 is unitary. We diagonalize $H_c=\Pq\dg H_5\Pq$ on the span $V_k$ of the $k=16$ lowest right singular
 vectors of $\Dc$; this fixes the signs of the Ritz values $\theta_j$, which $\Dc\dg\Dc=H_c^2$ leaves
 open, and gives unit Ritz vectors $w_1,\dots,w_k$ with $\zeta(w_j)\ge|\theta_j|$ by
@@ -2276,7 +2276,7 @@ have $\zeta=1.50$--$1.53$ and stay at $|\theta|\ge8\times10^{-3}$.
 At $L_s=8$ no spurious direction appears as the volume grows: every measured $\xi_i$ on the four
 $24^3\times48$ configurations is below $100$ in both actions. On $24^4$ at $L_s=16$ the pair ratio
 no longer separates the directions, since at most one Ritz vector per configuration has $\Pi>10$.
-There the lowest eigenvalue of the Gram matrix $V_k\dg\Pq\dg\Dsym\dg\Dsym\Pq V_k$ gives the smallest
+There the lowest eigenvalue of the Gram matrix $V_k\dg\Pq\dg\DB\dg\DB\Pq V_k$ gives the smallest
 fine residual $\tilde\zeta_1$ of a unit vector in $\Pq V_k$. With three fixed rounds it grows from
 $16^4$ to $24^4$, from $0.0021$ to $0.010$--$0.048$ in action~S and from $0.017$ to $0.11$--$0.21$
 in action~B. Five rounds in action~B lower the three smallest $\tilde\zeta_j$ from $0.11$--$0.30$ to

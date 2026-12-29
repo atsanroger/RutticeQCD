@@ -50,7 +50,7 @@ the mean with its standard error over the four configurations, computed with the
 The solvers
 without the multigrid and the pseudospectra (Appendix~\ref{sec:spectral}) use configuration~1. \New Both actions
 (Sec.~\ref{sec:opsetups}) use the shared-basis coarsening of $D$ (Eq.~\eqref{eq:corrplain}) at
-$L_s=8$; Table~\ref{tab:setups} lists the parameters. The split-basis coarsening of $\Dsym$
+$L_s=8$; Table~\ref{tab:setups} lists the parameters. The split-basis coarsening of $\DB$
 (Eq.~\eqref{eq:corr}) is needed at $L_s=16$ in action~B, where the shared basis stalls on two of
 three configurations. Sec.~\ref{sec:ls16comp} compares both nine-point variants across $L_s=8$ and
 $L_s=16$. Timings are
@@ -579,7 +579,7 @@ $24^4$ & $20$ & B & split, $n=16$ & $4^3\times2$ & 1 & $54$ & -- & -- & --\\
 
 \paragraph{The ratio $\xi_i$.} \New A coarse direction whose prolongation the fine operator maps
 far outside the coarse space makes the coarse step leave a large fine residual. Let $D_q$ be the
-coarsened quark operator, $D_q=D$ for the shared basis with $\Pro$ and $D_q=\Dsym$ for the split basis
+coarsened quark operator, $D_q=D$ for the shared basis with $\Pro$ and $D_q=\DB$ for the split basis
 with $\Pq$ in place of $\Pro$, and let $\Dc=\Pro\dg D_q\Pro=\sum_i\sigma_i u_iv_i\dg$ be the
 singular value decomposition, with $\sigma_1\le\sigma_2\le\dots$. For each unit right singular
 vector $v_i$ we define the fine residual norm $\zeta_i=\|D_q\Pro v_i\|$ and the ratio
@@ -592,7 +592,7 @@ with $\Pro\dg w_i^\perp=0$ gives $\|w_i^\perp\|=\sigma_i\sqrt{\xi_i^2-1}$. An ex
 $e=\Pro\Dc^{-1}\Pro\dg h$ cancels the coarse component $u_i\dg\Pro\dg h$ of a residual $h$ and
 leaves a fine residual of norm $|u_i\dg\Pro\dg h|\,\sqrt{\xi_i^2-1}$ outside
 $\operatorname{range}\Pro$. For the split basis, $\Dc=\sigma_3H_c$ with the Hermitian indefinite
-matrix $H_c=\Pq\dg H_5\Pq$ and $H_5=\Gfive\Dsym$~\cite{BY} (Sec.~\ref{sec:split}), so each
+matrix $H_c=\Pq\dg H_5\Pq$ and $H_5=\Gfive\DB$~\cite{BY} (Sec.~\ref{sec:split}), so each
 $\sigma_i=|\theta_i|$ for a Ritz value $\theta_i$ of $H_5$ on $\operatorname{range}\Pq$.
 Expanding $\Pq v_i=\sum_a c_a|\lambda_a\rangle$ in eigenstates of $H_5$ gives~\cite{BrowerStag}
 \begin{equation}
@@ -613,8 +613,8 @@ reflections of true low modes. Let $\psi_0\approx\Pq c$ be an eigenstate of $H_5
 $|\lambda|$, localized on one wall. Because $\Gfive\Pq=\Pq\sigma_3$, its reflection
 $\phi=\Gfive\psi_0\approx\Pq\sigma_3c$ also lies in $\operatorname{range}\Pq$; $\Gfive=\gamma_5R$
 keeps the four-dimensional chirality and moves $\phi$ to the opposite wall. Its Rayleigh quotient
-$\phi\dg H_5\phi=\psi_0\dg\Dsym\phi$ is a matrix element between states on opposite walls, while
-its residual $\|\Dsym\phi\|$ need not be small. We call such a direction, with a small Ritz value
+$\phi\dg H_5\phi=\psi_0\dg\DB\phi$ is a matrix element between states on opposite walls, while
+its residual $\|\DB\phi\|$ need not be small. We call such a direction, with a small Ritz value
 and a residual of order one, a \emph{wrong-wall ghost}; by Eq.~\eqref{eq:pollution} it has a large
 $\xi_i$. On $16^4$ configuration~4 in action~S, the ghost at $L_s=12$ has
 $|\theta|=4.4\times10^{-4}$ and $\zeta\approx1.1$ and is the direction of $\xi_{\max}=2402$; in
