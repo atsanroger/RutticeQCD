@@ -583,7 +583,18 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         };
         let m = 2 * k;
         let x = DeviceCoarse::<CT>::from_complex(sites, dim, &mr_start(sites * dim, m))?;
-        let (v, _, sigma, applications) = self.correction.quark_low_singular(x, k, iters, tol);
+        let adjoint = Rc::new(self.correction.diag_parts().4.adjoint()?);
+        let of_it = adjoint.clone();
+        let blocks = FnMap(move |out: &mut DeviceCoarse<CT>, inp: &DeviceCoarse<CT>| {
+            of_it.apply_block_inverses(out, inp);
+        });
+        let (v, _, sigma, applications) = self.correction.quark_low_singular(
+            x,
+            k,
+            iters,
+            tol,
+            Some((&adjoint, Box::new(blocks))),
+        );
         eprintln!(
             "mr: {k} of {m} vectors, {iters} rounds, |r|^2/|b|^2 < {tol:.0e}: {applications} coarse applications, {:.1} s; sigma {}",
             start.elapsed().as_secs_f64(),

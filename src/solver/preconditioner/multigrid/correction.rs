@@ -687,7 +687,7 @@ where
             .field_from(m, &|v, x, i| start[(v * sites + x) * dim + i])
             .expect("the start of the low directions");
         let (v, _, sigma, applications) =
-            self.quark_low_singular(x, k, settings.rounds, settings.tolerance_sqr);
+            self.quark_low_singular(x, k, settings.rounds, settings.tolerance_sqr, None);
         eprintln!(
             "least squares: {} rounds to {:.0e}, {applications} coarse applications, sigma {:.3e} .. {:.3e}",
             settings.rounds,
@@ -878,6 +878,7 @@ where
         k: usize,
         iters: usize,
         tol: f64,
+        mut adjoint: Option<(&D, Box<dyn LinearFn<C> + '_>)>,
     ) -> (C, C, Vec<f64>, usize) {
         let m = x.num_vectors();
         assert!(m >= k);
@@ -885,6 +886,34 @@ where
         orthonormalize(&mut x);
         for _ in 0..iters {
             let mut y = x.zeros_like();
+            // (D_c†D_c)⁻¹ = D_c⁻¹ D_c†⁻¹ has the singular vectors of the smallest σ on top; D_c⁻¹
+            // alone goes to the lowest eigenvectors, others where D_c is not normal.
+            if let Some((adjoint, blocks)) = adjoint.as_mut() {
+                let mut t = x.zeros_like();
+                solve_shared(
+                    *adjoint,
+                    Some(&mut **blocks),
+                    None,
+                    &self.coarse_applications,
+                    &mut |a, m, x, b| {
+                        let stop = Stop::simple(tol, 5000);
+                        let solver = CoarseKrylov::BiCgStab;
+                        coarse_solve((&self.steps, "D"), solver, stop, a, m, x, b)
+                    },
+                    &mut t,
+                    &x,
+                );
+                let mut check = x.zeros_like();
+                adjoint.mult(&mut check, &t);
+                check.axpy(&vec![C64::new(-1.0, 0.0); m], &x);
+                let mut left = vec![0.0; m];
+                check.norm_sqr(&mut left);
+                println!(
+                    "mr: |D_c† y - x|^2 at most {:.1e}",
+                    left.iter().fold(0.0f64, |a, b| a.max(*b))
+                );
+                x = t;
+            }
             self.solve_quark_coarse(&mut y, &x, tol, 5000);
             orthonormalize(&mut y);
             x = y;
