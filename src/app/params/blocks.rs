@@ -694,6 +694,7 @@ pub(crate) struct LeastSquaresBlock {
     pub number_of_rounds: usize,
     pub convergence_criterion_squared: f64,
     pub minimum_ratio: f64,
+    pub minimum_image: f64,
 }
 
 impl Default for LeastSquaresBlock {
@@ -704,6 +705,7 @@ impl Default for LeastSquaresBlock {
             number_of_rounds: default.rounds,
             convergence_criterion_squared: default.tolerance_sqr,
             minimum_ratio: default.minimum_ratio,
+            minimum_image: default.minimum_image,
         }
     }
 }

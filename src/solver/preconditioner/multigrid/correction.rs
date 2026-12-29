@@ -652,8 +652,12 @@ where
             }
         }
         if let Some(least_squares) = &mut self.least_squares {
-            let ratio = self.params.least_squares.minimum_ratio;
-            least_squares.inverse = Some(inverse_above(sigma, &gram, ratio));
+            let settings = self.params.least_squares;
+            // |D_c y| or |y| in the denominator of what the directions are chosen by.
+            least_squares.inverse = Some(match settings.minimum_image > 0.0 {
+                true => inverse_above(&vec![1.0; k], &gram, settings.minimum_image),
+                false => inverse_above(sigma, &gram, settings.minimum_ratio),
+            });
         }
         eprintln!(
             "least squares on {k} directions: V {made:.2} s, W†W {:.2} s",
@@ -1281,7 +1285,8 @@ fn dots_with<C: Vector>(v: &C, x: &C, n: usize) -> Vec<C64> {
 /// The inverse of `gram` = W†W, W = S J† P V with D_c V = U Σ, on the directions y of V whose
 /// ratio |S J† P y| / |D_c y| is above `minimum`, zero on the others. The y are the
 /// eigenvectors of Σ⁻¹ W†W Σ⁻¹, orthogonal in both norms, so the least squares on some of them
-/// leave the others alone.
+/// leave the others alone. With ones for `sigma` the ratio is |S J† P y| / |y|, which is about 1 or
+/// more for the images of low modes on the wrong wall and small for true low modes.
 fn inverse_above(sigma: &[f64], gram: &[C64], minimum: f64) -> Vec<C64> {
     let k = sigma.len();
     let mut scaled = vec![C64::ZERO; k * k];
@@ -1306,7 +1311,7 @@ fn inverse_above(sigma: &[f64], gram: &[C64], minimum: f64) -> Vec<C64> {
     let mut ratios: Vec<f64> = lambda.iter().map(|l| l.max(0.0).sqrt()).collect();
     ratios.sort_by(f64::total_cmp);
     ratios.truncate(64);
-    eprintln!("least squares: {taken} of {k} directions above {minimum}, ratios {ratios:.1?}");
+    eprintln!("least squares: {taken} of {k} directions above {minimum}, ratios {ratios:.2?}");
     out
 }
 

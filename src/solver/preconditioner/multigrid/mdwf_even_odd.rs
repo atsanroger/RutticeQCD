@@ -607,6 +607,8 @@ pub struct LeastSquaresParams {
     pub tolerance_sqr: f64,
     /// Only the directions y with |S J† P y| above this times |D_c y| are put right.
     pub minimum_ratio: f64,
+    /// The same with |y| in place of |D_c y|, instead of `minimum_ratio` where it is above 0.
+    pub minimum_image: f64,
 }
 
 impl Default for LeastSquaresParams {
@@ -616,6 +618,7 @@ impl Default for LeastSquaresParams {
             rounds: 8,
             tolerance_sqr: 1e-8,
             minimum_ratio: 0.0,
+            minimum_image: 0.0,
         }
     }
 }
