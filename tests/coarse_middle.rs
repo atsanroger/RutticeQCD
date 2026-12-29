@@ -8,7 +8,7 @@
 use ruttice::fermion::{EoForm, FermionOp, Mdwf, MdwfParams, PvEvenOdd};
 use ruttice::gauge::random_gauge;
 use ruttice::solver::preconditioner::multigrid::{
-    pv_eo_basis_kind, Aggregation, BasisKind, PvEoCycle, PvEoParams,
+    pv_eo_basis_kind, Aggregation, BasisKind, LeastSquaresParams, PvEoCycle, PvEoParams,
 };
 use ruttice::solver::{largest_magnitude, ChebyshevFilter, Gcr, Solver, Stop};
 use ruttice::{
@@ -156,5 +156,77 @@ fn coarse_matrix_gives_the_fine_middle_factors() {
             );
             assert!(steps[0].abs_diff(steps[1]) <= 1);
         }
+    }
+}
+
+/// The least squares after the quark solve with V the whole coarse space: they then give the best
+/// coarse solution whatever the solve before them left, so no solve at all and a tight one end in
+/// the same correction. Without them the two differ.
+#[test]
+fn least_squares_on_the_whole_coarse_space_forget_the_coarse_solve() {
+    let lat = Lattice::single_node([4, 4, 4, 4]);
+    let u = random_gauge(&lat, 171);
+    let pv_params = MdwfParams {
+        mass: 1.0,
+        ..MOBIUS
+    };
+    let (op, pv) = (operator(&lat, MOBIUS, &u), operator(&lat, pv_params, &u));
+    let mut op_alpha = operator(&lat, MOBIUS, &u);
+    op_alpha.set_alpha(0.6);
+    let index = op.even_odd_index().unwrap();
+    let even_random = |n: usize, seed: u64| {
+        let mut h = Field::<f64, Spinor, Half>::with_shape(&lat, 24, MOBIUS.ls, n, 1);
+        h.set_parity(Parity::Even);
+        let whole = random(&lat, MOBIUS.ls, n, seed);
+        extract_parity(&mut h, &whole, index, Parity::Even);
+        h
+    };
+    let agg = Aggregation::new(&lat, [2, 2, 2, 2]);
+    let basis = pv_eo_basis_kind(&op, &pv, &agg, &even_random(2, 172), BasisKind::Shared).unwrap();
+    let r = even_random(1, 173);
+    // More directions than the coarse space has: all of them are taken.
+    let least_squares = LeastSquaresParams {
+        directions: 1 << 20,
+        rounds: 2,
+        tolerance_sqr: 1e-12,
+    };
+    for (op_a, form) in [
+        (&op, EoForm::Right),
+        (&op, EoForm::Left),
+        (&op_alpha, EoForm::Left),
+    ] {
+        let corrected = |iterations: usize, least_squares: LeastSquaresParams| {
+            let params = PvEoParams {
+                coarse_tolerance_sqr: 1e-24,
+                coarse_max_iterations: iterations,
+                pv_tolerance_sqr: 1e-24,
+                least_squares,
+                ..PvEoParams::default()
+            };
+            let mut cycle = PvEoCycle::<_, f64, Aos, f64>::with_coarse_storage(
+                &op,
+                &pv,
+                (op_a, &pv, form),
+                &basis,
+                params,
+            )
+            .unwrap();
+            let mut e = r.zeros_like();
+            cycle.mult(&mut e, &r);
+            e
+        };
+        let without = LeastSquaresParams::default();
+        let plain = relative(&corrected(0, without), &corrected(500, without));
+        let with = relative(&corrected(0, least_squares), &corrected(500, least_squares));
+        eprintln!(
+            "{form:?}, α {}: no coarse solve against a tight one {plain:.2e}, with the least squares {with:.2e}",
+            op_a.alpha()
+        );
+        // A coarse space of random vectors is a small part of the cycle, and so is the difference.
+        assert!(plain > 1e-6, "the missing solve should show: {plain:e}");
+        assert!(
+            with < 1e-8 * plain,
+            "the least squares depend on the solve: {with:e}"
+        );
     }
 }

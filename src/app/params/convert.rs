@@ -612,6 +612,11 @@ impl MultigridBlock {
             d_solver: coarse_d.factor_solve(),
             pv_solver: coarse_pv.factor_solve(),
             coarse_matrices_half: self.coarse_precision() == CoarsePrecision::Half,
+            least_squares: LeastSquaresParams {
+                directions: self.least_squares.number_of_directions,
+                rounds: self.least_squares.number_of_rounds,
+                tolerance_sqr: self.least_squares.convergence_criterion_squared,
+            },
             ..PvEoParams::default()
         };
         let low = LowModeParams {
@@ -637,7 +642,10 @@ impl MultigridBlock {
             first_round: 0,
             max_rounds: self.setup.bootstrap_maximum_number_of_rounds,
             steps: self.setup.bootstrap_number_of_steps,
-            cycle,
+            cycle: PvEoParams {
+                least_squares: LeastSquaresParams::default(),
+                ..cycle
+            },
         };
         (cycle, low, boot)
     }
@@ -788,6 +796,25 @@ impl MultigridBlock {
             return Err(invalid(format!(
                 "{at}.levels_for_pauli_villars: the levels of the Pauli-Villars factor go with MultiGrid_Level1.Coarse_Solver_PV solver_type MINRES (the default is CG on the regularized normal equations, which takes none)"
             )));
+        }
+        let least = &self.least_squares;
+        if least.number_of_directions > 0 {
+            if self.basis() == BasisChoice::Split {
+                return Err(invalid(format!(
+                    "{at}.Least_Squares is for basis : Shared; remove it or use the shared basis"
+                )));
+            }
+            if normal || level.solver_d(true).factor_solve().regularized().is_some() {
+                return Err(invalid(format!(
+                    "{at}.Least_Squares needs a Krylov solver for the quark factor and the Pauli-Villars operator; remove it, or remove tikhonov_epsilon of MultiGrid_Level1.Coarse_Solver_D and Normal_left"
+                )));
+            }
+            let tolerance = least.convergence_criterion_squared;
+            if least.number_of_rounds == 0 || !(tolerance > 0.0 && tolerance < 1.0) {
+                return Err(invalid(format!(
+                    "{at}.Least_Squares: number_of_rounds must be at least 1 and convergence_criterion_squared between 0 and 1"
+                )));
+            }
         }
         self.setup.rounds_auto(at)?;
         if self.setup.bootstrap_minimum_gain.is_some() {

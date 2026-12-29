@@ -319,6 +319,19 @@ impl Params {
             ),
         )?;
         item(out, "Coarse D", coarse_solver(&l.solver_d(true)))?;
+        let least = &mg.least_squares;
+        if least.number_of_directions > 0 {
+            item(
+                out,
+                "Least sq.",
+                format_args!(
+                    "{} lowest directions of the coarse D ({} rounds, |r|^2/|b|^2 < {:e})",
+                    least.number_of_directions,
+                    least.number_of_rounds,
+                    least.convergence_criterion_squared
+                ),
+            )?;
+        }
         item(out, "Coarse PV", coarse_solver(&l.solver_pv()))?;
         let mut extent = self.main.lattice_size;
         let mut levels = format!("L0 {extent:?}");

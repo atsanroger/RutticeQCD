@@ -591,6 +591,42 @@ pub struct PvEoParams {
     /// For tests: the factors between the two coarse solves applied on the fine lattice
     /// (prolong, O_M, restrict) in place of the coarse matrices M_c = P_q† J O_M J† P_v.
     pub middle_on_fine: bool,
+    /// The least squares after the solve of the quark factor; not in the cycle of the bootstrap.
+    pub least_squares: LeastSquaresParams,
+}
+
+/// The least squares on the lowest directions of the quark coarse operator P†DP, which put right
+/// the coarse solution where it is far from the best one (none by default).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeastSquaresParams {
+    /// The lowest right singular vectors taken; 0 leaves the least squares out.
+    pub directions: usize,
+    /// They are made by this many rounds of inverse iteration on twice as many vectors ...
+    pub rounds: usize,
+    /// ... with coarse solves to |r|²/|b|² below this.
+    pub tolerance_sqr: f64,
+}
+
+impl Default for LeastSquaresParams {
+    fn default() -> Self {
+        Self {
+            directions: 0,
+            rounds: 8,
+            tolerance_sqr: 1e-8,
+        }
+    }
+}
+
+impl PvEoParams {
+    /// Whether the coarse parts made with these settings are those made with `other`: the least
+    /// squares add to the parts and change none of them.
+    pub(crate) fn same_parts(&self, other: &Self) -> bool {
+        let without = |p: &Self| Self {
+            least_squares: LeastSquaresParams::default(),
+            ..*p
+        };
+        without(self) == without(other)
+    }
 }
 
 impl Default for PvEoParams {
@@ -615,6 +651,7 @@ impl Default for PvEoParams {
             power_steps: 50,
             seed: 5,
             middle_on_fine: false,
+            least_squares: LeastSquaresParams::default(),
         }
     }
 }

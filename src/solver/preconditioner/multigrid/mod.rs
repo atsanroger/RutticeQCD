@@ -23,7 +23,7 @@ pub use coarse::CoarseOp;
 pub(crate) use correction::solve_shared;
 pub(crate) use correction::CoarseOperator;
 pub use correction::{Adjoint, ApplyAdjoint, Levels, Transfer};
-pub(crate) use correction::{CoarseSteps, MiddleCache};
+pub(crate) use correction::{CoarseSteps, LowDirections, MiddleCache};
 
 pub use levels::{AbsMultilevel, BlockMap, LevelBootstrap, SignedMultilevel};
 pub use mdwf_backend::MdwfMultigridSettings;
@@ -43,7 +43,7 @@ pub(crate) use mdwf_cycle::{CoarseParts, CycleLayout};
 pub(crate) use mdwf_even_odd::{lifted_vectors, LiftSource};
 pub use mdwf_even_odd::{
     pv_eo_basis, pv_eo_basis_kind, pv_eo_coarse_vectors, BasisKind, CoarseKrylov, FactorSolve,
-    Lifts, PvEoBasis, PvEoParams,
+    LeastSquaresParams, Lifts, PvEoBasis, PvEoParams,
 };
 pub(crate) use mdwf_even_odd::{pv_eo_basis_stored, BasisStorage, SharedOperator};
 pub use mdwf_lexical::{mdwf_multigrid, MdwfCoarse, MdwfMultigridParams, MdwfSmoother};

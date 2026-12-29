@@ -630,7 +630,7 @@ impl<G: GammaRepre> MdwfBackend for OnCpu<G> {
         );
         let start = std::time::Instant::now();
         let index = &self.index;
-        let reuse = settings.bootstrap.cycle == settings.cycle && !settings.coarse_double;
+        let reuse = settings.bootstrap.cycle.same_parts(&settings.cycle) && !settings.coarse_double;
         // The tops of the smoothers of `outers`, in double precision for either cycle.
         let tops = || -> Vec<f64> {
             outers

@@ -7,7 +7,7 @@ use super::*;
 use crate::fermion::EoForm;
 use crate::solver::preconditioner::multigrid::{
     mr_start, Adjoint, ApplyAdjoint, CoarseKrylov, CoarseSteps, Correction, FnMap, LevelBootstrap,
-    Levels, MiddleCache, PvEoParams,
+    Levels, LowDirections, MiddleCache, PvEoParams,
 };
 use crate::{LinearFn, Parity, Vector};
 use std::error::Error;
@@ -54,6 +54,8 @@ pub struct DeviceParts<CT: LevelReal> {
     levels_pv: Option<Rc<Levels<'static, DeviceCoarse<CT>>>>,
     /// The matrices M_c of the corrections made of these parts (`Correction::use_middle`).
     middles: MiddleCache<DeviceBuffer<CT>>,
+    /// The directions of their least squares (`Correction::use_least_squares`).
+    low_directions: LowDirections<DeviceCoarse<CT>>,
 }
 
 impl<CT: LevelReal> Clone for DeviceParts<CT> {
@@ -68,6 +70,7 @@ impl<CT: LevelReal> Clone for DeviceParts<CT> {
             levels_d: self.levels_d.clone(),
             levels_pv: self.levels_pv.clone(),
             middles: self.middles.clone(),
+            low_directions: self.low_directions.clone(),
         }
     }
 }
@@ -174,6 +177,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             levels_d: None,
             levels_pv: None,
             middles: Default::default(),
+            low_directions: Default::default(),
         })
     }
 
@@ -252,6 +256,10 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
                 .set_levels_pv(Box::new(move |out, inp| l(out, inp)));
         }
         c.correction.use_middle(&c.parts.middles)?;
+        if params.least_squares.directions > 0 {
+            let odd = DeviceSpinor::<F>::shape_half(&like.lat, like.ls, Parity::Odd)?;
+            c.correction.use_least_squares(&c.parts.low_directions, odd);
+        }
         Ok(c)
     }
 

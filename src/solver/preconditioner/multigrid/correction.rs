@@ -4,10 +4,10 @@
 
 use super::mdwf_even_odd::{coarse_solve, CoarseKrylov, FactorSolve, PvEoParams};
 use super::MultigridError;
-use crate::fermion::{Dagger, EoForm, EvenOdd};
+use crate::fermion::{Dagger, EoForm, EvenOdd, Schur};
 use crate::field::linear::Watched;
 use crate::solver::{Solver, Stop};
-use crate::{fit, ConvertFrom, LinearFn, Parity, Vector, C64};
+use crate::{fit, ConvertFrom, LinearFn, LinearOp, Parity, Vector, C64};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -443,6 +443,27 @@ pub(crate) struct MiddleKey {
 /// the other outer operators of the same parts reuse them (M_c holds no links).
 pub(crate) type MiddleCache<B> = Rc<RefCell<Vec<(MiddleKey, Rc<B>)>>>;
 
+/// The k lowest right singular vectors V of the quark coarse operator, shared by the corrections of
+/// the same parts and made at the first correction (`Correction::use_least_squares`).
+pub(crate) type LowDirections<C> = Rc<RefCell<Option<Rc<C>>>>;
+
+/// The least squares after the quark coarse solve: c ← c + V a with the a that minimizes |q − S J† P (c + V a)|
+/// on the even sites, S the Schur complement of D and q what the solve of its system aims at. The
+/// coarse solve alone minimizes nothing on the fine lattice, so an error of c along a low
+/// direction of the coarse operator can be much larger than the part of q it stands for.
+struct LeastSquares<V, C> {
+    directions: LowDirections<C>,
+    /// The shape of the fields on the odd sites, released: `Schur` makes its work fields when it
+    /// is applied.
+    odd: V,
+    /// (W†W)⁻¹ for W = S J† P V, k × k by rows, on the links of this correction.
+    inverse: Option<Vec<C64>>,
+}
+
+/// Directions a of V whose |W a|² is below this part of the largest are left out: single precision
+/// does not resolve them.
+const LEAST_SQUARES_CUT: f64 = 1e-7;
+
 /// How many columns of M_c a probe of `Correction::use_middle` makes at once: each needs a
 /// field on the even sites and its coarse fields.
 const MIDDLE_BATCH: usize = 8;
@@ -502,6 +523,8 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     /// M_c = P_q† J O_M J† P_v, the factors between the two coarse solves as one matrix on
     /// each coarse site (`use_middle`); without it they are applied on the fine lattice.
     middle: Option<Rc<D::SiteBlocks>>,
+    /// The least squares after the quark solve, with `params.least_squares.directions` > 0.
+    least_squares: Option<LeastSquares<V, C>>,
 }
 
 impl<'a, V, G, C, O, T, D> Correction<'a, V, G, C, O, T, D>
@@ -569,6 +592,148 @@ where
             coarse_applications: Cell::new(0),
             steps: Default::default(),
             middle: None,
+            least_squares: None,
+        }
+    }
+
+    /// The least squares after the quark solve (`LeastSquares`), if `params` ask for them, with
+    /// the directions `directions`, which the first correction makes if they are not there. `odd`: a
+    /// field on the odd sites.
+    pub(crate) fn use_least_squares(&mut self, directions: &LowDirections<C>, odd: V) {
+        if self.params.least_squares.directions == 0 {
+            return;
+        }
+        assert!(
+            !self.transfer.is_split(),
+            "the least squares are for the shared basis"
+        );
+        self.least_squares = Some(LeastSquares {
+            directions: directions.clone(),
+            odd: released(&odd),
+            inverse: None,
+        });
+    }
+
+    /// V and (W†W)⁻¹ of the least squares, where they are not there yet.
+    fn prepare_least_squares(&mut self) {
+        let Some(least_squares) = &self.least_squares else {
+            return;
+        };
+        if least_squares.inverse.is_some() {
+            return;
+        }
+        let start = std::time::Instant::now();
+        let slot = least_squares.directions.clone();
+        let odd = released(&least_squares.odd);
+        let found = slot.borrow().clone();
+        let v = match found {
+            Some(v) => v,
+            None => {
+                let v = Rc::new(self.low_directions());
+                *slot.borrow_mut() = Some(v.clone());
+                v
+            }
+        };
+        let k = v.num_vectors();
+        let made = start.elapsed().as_secs_f64();
+        let mut schur = Schur::new(self.plain.0, Parity::Even, &released(&self.h), &odd);
+        let (mut x, mut y) = (self.h.zeros_with(1), self.h.zeros_with(1));
+        let mut g = self.transfer.coarse_field(1);
+        let mut s = self.gc.zeros_with(1);
+        // Column j of W†W = V† P† J S† S J† P V.
+        let mut gram = vec![C64::ZERO; k * k];
+        for j in 0..k {
+            g.convert_from(&v.select(&[j]));
+            self.transfer.prolong(&mut x, &g);
+            schur.mult(&mut y, &x);
+            schur.mult_dag(&mut x, &y);
+            self.transfer.restrict(&mut g, &x);
+            s.convert_from(&g);
+            for (i, z) in dots_with(&*v, &s, 0).into_iter().enumerate() {
+                gram[i * k + j] = z;
+            }
+        }
+        if let Some(least_squares) = &mut self.least_squares {
+            least_squares.inverse = Some(hermitian_inverse(k, &gram, LEAST_SQUARES_CUT));
+        }
+        eprintln!(
+            "least squares on {k} directions: V {made:.2} s, W†W {:.2} s",
+            start.elapsed().as_secs_f64() - made
+        );
+    }
+
+    /// The k lowest right singular vectors of the quark coarse operator, from 2k random vectors.
+    fn low_directions(&mut self) -> C {
+        let settings = self.params.least_squares;
+        let (sites, dim) = self.coarse_d.shape();
+        let k = settings.directions.min(sites * dim);
+        let m = (2 * k).min(sites * dim);
+        let start = mr_start(sites * dim, m);
+        let x = self
+            .coarse_d
+            .field_from(m, &|v, x, i| start[(v * sites + x) * dim + i])
+            .expect("the start of the low directions");
+        let (v, _, sigma, applications) =
+            self.quark_low_singular(x, k, settings.rounds, settings.tolerance_sqr);
+        eprintln!(
+            "least squares: {} rounds to {:.0e}, {applications} coarse applications, sigma {:.3e} .. {:.3e}",
+            settings.rounds,
+            settings.tolerance_sqr,
+            sigma[0],
+            sigma[k - 1]
+        );
+        v
+    }
+
+    /// c ← c + V a (`LeastSquares`), from the solutions w and c of the two coarse solves; `h` and
+    /// `e` are scratch on the even sites.
+    fn apply_least_squares(&mut self, e: &mut V) {
+        let Some(least_squares) = &self.least_squares else {
+            return;
+        };
+        let v = least_squares.directions.borrow().clone();
+        let (Some(v), Some(inverse)) = (v, &least_squares.inverse) else {
+            unreachable!("prepared at the start of the correction");
+        };
+        let (k, nv) = (v.num_vectors(), self.c.num_vectors());
+        // h = q = O_M J† P w, as in `middle_fine` before its restriction.
+        self.g_pv.convert_from(&self.w);
+        self.transfer.prolong_pv(&mut self.h, &self.g_pv);
+        if self.form == EoForm::Left {
+            let work = &mut self.work.1;
+            self.outer
+                .1
+                .diag(work, e, &self.h, Parity::Even, Dagger::Yes);
+            self.outer
+                .0
+                .diag(work, &mut self.h, e, Parity::Even, Dagger::No);
+        }
+        // h = ρ = q − S J† P c.
+        let mut schur = Schur::new(
+            self.plain.0,
+            Parity::Even,
+            &released(&self.h),
+            &least_squares.odd,
+        );
+        let mut x = self.h.zeros_like();
+        self.g.convert_from(&self.c);
+        self.transfer.prolong(&mut x, &self.g);
+        schur.mult(e, &x);
+        self.h.axpy(&vec![C64::new(-1.0, 0.0); nv], e);
+        // a = (W†W)⁻¹ W† ρ.
+        schur.mult_dag(&mut x, &self.h);
+        self.transfer.restrict(&mut self.g, &x);
+        self.gc.convert_from(&self.g);
+        let right: Vec<Vec<C64>> = (0..nv).map(|n| dots_with(&*v, &self.gc, n)).collect();
+        for i in 0..k {
+            let a: Vec<C64> = right
+                .iter()
+                .map(|b| {
+                    let row = &inverse[i * k..(i + 1) * k];
+                    row.iter().zip(b).fold(C64::ZERO, |s, (m, z)| s + *m * *z)
+                })
+                .collect();
+            self.c.axpy(&a, &v.select(&vec![i; nv]));
         }
     }
 
@@ -656,8 +821,7 @@ where
         self.coarse_d.site_blocks(blocks)
     }
 
-    #[cfg(feature = "cuda-bridge")]
-    /// For the ghost diagnostic: c = D_c⁻¹ g for the quark coarse operator, by the solver of the cycle
+    /// For the low directions: c = D_c⁻¹ g for the quark coarse operator, by the solver of the cycle
     /// (its preconditioners and levels) to |r|²/|b|² < `tolerance_sqr`.
     pub(crate) fn solve_quark_coarse(&mut self, c: &mut C, g: &C, tolerance_sqr: f64, max: usize) {
         let stop = Stop::simple(tolerance_sqr, max);
@@ -678,8 +842,7 @@ where
         );
     }
 
-    #[cfg(feature = "cuda-bridge")]
-    /// For RUTTICE_GHOST_DIAG=k: the k smallest singular triplets D_c v_j = σ_j u_j of
+    /// For the least squares and RUTTICE_GHOST_DIAG=k: the k smallest singular triplets D_c v_j = σ_j u_j of
     /// the quark coarse operator, by subspace iteration with D_c⁻¹ on the 2k vectors `x` (`iters`
     /// rounds, each a solve of the cycle's coarse solver to |r|²/|b|² < `tol`, then
     /// Gram–Schmidt), and the Rayleigh–Ritz step for D_c†D_c on their span. Returns V, U (D_c V
@@ -796,9 +959,39 @@ where
 
     /// `e` = the coarse correction of `r`, fields on the even sites.
     pub fn correct(&mut self, e: &mut V, r: &V) {
+        self.prepare_least_squares();
+        self.solve_coarse(e, r);
+        self.apply_least_squares(e);
+        let Self {
+            plain: (op, _),
+            outer: (op_a, _),
+            form,
+            transfer,
+            work: (work, _),
+            h,
+            g,
+            c,
+            ..
+        } = self;
+        // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); on a split basis
+        // e = O_L B_e⁻¹ J† P_q c.
+        g.convert_from(c);
+        transfer.prolong(h, g);
+        if transfer.is_split() {
+            op.mult_b_inverse(e, h);
+            h.copy_from(e);
+        }
+        match form {
+            EoForm::Right => op.diag(work, e, h, Parity::Even, Dagger::No),
+            EoForm::Left => op_a.mult_q(e, h, true),
+        }
+    }
+
+    /// The two coarse solves of `correct`: w and c from `r`, with `e` as scratch.
+    fn solve_coarse(&mut self, e: &mut V, r: &V) {
         let nv = r.num_vectors();
         let Self {
-            plain: (op, pv),
+            plain: (_, pv),
             outer: (op_a, pv_a),
             form,
             transfer,
@@ -822,6 +1015,7 @@ where
             coarse_applications: n,
             steps,
             middle,
+            least_squares: _,
         } = self;
         fit(h, r);
         if g.num_vectors() != nv {
@@ -908,18 +1102,6 @@ where
                 c,
                 gc,
             );
-        }
-        // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); on a split basis
-        // e = O_L B_e⁻¹ J† P_q c.
-        g.convert_from(c);
-        transfer.prolong(h, g);
-        if transfer.is_split() {
-            op.mult_b_inverse(e, h);
-            h.copy_from(e);
-        }
-        match form {
-            EoForm::Right => op.diag(work, e, h, even, Dagger::No),
-            EoForm::Left => op_a.mult_q(e, h, true),
         }
     }
 }
@@ -1068,7 +1250,6 @@ impl<T: crate::Storage> CoarseOperator<crate::Field<T, crate::Coarse>>
     }
 }
 
-#[cfg(feature = "cuda-bridge")]
 /// The start of the search of `Correction::quark_low_singular`, `m` vectors of
 /// `n` complex numbers one after the other, the same on every backend.
 pub(crate) fn mr_start(n: usize, m: usize) -> Vec<C64> {
@@ -1082,7 +1263,43 @@ pub(crate) fn mr_start(n: usize, m: usize) -> Vec<C64> {
     (0..m * n).map(|_| C64::new(rnd(), rnd())).collect()
 }
 
-#[cfg(feature = "cuda-bridge")]
+/// The shape of `like`, one vector that has given its memory back (`Vector::release`).
+fn released<V: Vector>(like: &V) -> V {
+    let mut x = like.zeros_with(1);
+    x.release();
+    x
+}
+
+/// ⟨v_i | x_n⟩ for every vector i of `v`.
+fn dots_with<C: Vector>(v: &C, x: &C, n: usize) -> Vec<C64> {
+    let k = v.num_vectors();
+    let mut out = vec![C64::ZERO; k];
+    v.dot(&x.select(&vec![n; k]), &mut out);
+    out
+}
+
+/// The inverse of the Hermitian positive k × k matrix `a` (by rows) on the eigenvectors above
+/// `cut` times its largest eigenvalue, zero on the others.
+fn hermitian_inverse(k: usize, a: &[C64], cut: f64) -> Vec<C64> {
+    let mut symmetric = vec![C64::ZERO; k * k];
+    for i in 0..k {
+        for j in 0..k {
+            symmetric[i * k + j] = (a[i * k + j] + a[j * k + i].conj()).scale(0.5);
+        }
+    }
+    let (lambda, u) = crate::numerics::hermitian_eigen(k, &symmetric);
+    let top = lambda.iter().fold(0.0f64, |m, &l| m.max(l));
+    let mut out = vec![C64::ZERO; k * k];
+    for l in (0..k).filter(|&l| lambda[l] > cut * top) {
+        for i in 0..k {
+            for j in 0..k {
+                out[i * k + j] += (u[i * k + l] * u[j * k + l].conj()).scale(1.0 / lambda[l]);
+            }
+        }
+    }
+    out
+}
+
 /// Gram–Schmidt, twice, on the vectors of `x`.
 pub(crate) fn orthonormalize<C: Vector>(x: &mut C) {
     for _ in 0..2 {

@@ -209,6 +209,8 @@ pub struct CoarseParts<CT: Storage> {
     adjoints: (Option<SharedCoarse<CT>>, Option<SharedCoarse<CT>>),
     /// The matrices M_c of the corrections made of these parts (`Correction::use_middle`).
     middles: super::MiddleCache<BlockMap>,
+    /// The directions of their least squares (`Correction::use_least_squares`).
+    low_directions: super::LowDirections<Field<CT, Coarse>>,
     hi: f64,
 }
 
@@ -227,6 +229,7 @@ impl<CT: Storage> Clone for CoarseParts<CT> {
             levels: (self.levels.0.clone(), self.levels.1.clone()),
             adjoints: (self.adjoints.0.clone(), self.adjoints.1.clone()),
             middles: self.middles.clone(),
+            low_directions: self.low_directions.clone(),
             hi: self.hi,
         }
     }
@@ -463,6 +466,7 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
                 adjoint_pv.map(|a| Rc::new(RefCell::new(a.to_storage::<CT>()))),
             ),
             middles: Default::default(),
+            low_directions: Default::default(),
             hi,
         })
     }
@@ -526,6 +530,9 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         correction
             .use_middle(&parts.middles)
             .expect("the coarse matrix M_c on the CPU");
+        let mut odd = like.zeros_like();
+        odd.set_parity(Parity::Odd);
+        correction.use_least_squares(&parts.low_directions, odd);
         let hi = parts.hi;
         let mut like_l = HalfField::<L, F>::with_shape(&lat, NColorSpinorReals, ls, 1, 1);
         like_l.set_parity(Parity::Even);

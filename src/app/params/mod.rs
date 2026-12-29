@@ -55,7 +55,8 @@ use crate::fermion::{EoForm, MdwfParams, Su3Recon};
 use crate::gauge::CoulombParams;
 use crate::keyword_enum;
 use crate::solver::preconditioner::multigrid::{
-    BootstrapParams, CoarseKrylov, FactorSolve, LevelBootstrap, LowModeParams, PvEoParams,
+    BootstrapParams, CoarseKrylov, FactorSolve, LeastSquaresParams, LevelBootstrap, LowModeParams,
+    PvEoParams,
 };
 use crate::solver::Stop;
 use crate::{Boundary, NDim};

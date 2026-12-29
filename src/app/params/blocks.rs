@@ -449,6 +449,9 @@ pub struct MultigridBlock {
     pub setup: SetupBlock,
     #[serde(rename = "Smoother", default)]
     pub smoother: SmootherBlock,
+    /// Domain-wall fermions, shared basis: least squares after the solve of the quark factor.
+    #[serde(rename = "Least_Squares", default)]
+    pub(crate) least_squares: LeastSquaresBlock,
     #[serde(rename = "MultiGrid_Level1")]
     pub(crate) level1: LevelBlock,
     /// Levels below the coarse lattice, for the solves of the quark factor P†DP.
@@ -511,6 +514,7 @@ impl MultigridBlock {
                 s.bootstrap_number_of_steps != four(),
             ),
             ("Smoother.interval_ratio", self.smoother.interval_ratio != cheb_ratio()),
+            ("Least_Squares", self.least_squares.number_of_directions != 0),
             (
                 "MultiGrid_Level2/3.bootstrap_rounds, bootstrap_iterations",
                 levels
@@ -677,6 +681,27 @@ impl Default for SmootherBlock {
             number_of_cycles: None,
             convergence_criterion_squared: None,
             pre_smoothing: false,
+        }
+    }
+}
+
+/// The least squares on the lowest directions of the quark coarse operator (`LeastSquaresParams`).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(crate) struct LeastSquaresBlock {
+    /// 0 (the default) leaves the least squares out.
+    pub number_of_directions: usize,
+    pub number_of_rounds: usize,
+    pub convergence_criterion_squared: f64,
+}
+
+impl Default for LeastSquaresBlock {
+    fn default() -> Self {
+        let default = LeastSquaresParams::default();
+        Self {
+            number_of_directions: default.directions,
+            number_of_rounds: default.rounds,
+            convergence_criterion_squared: default.tolerance_sqr,
         }
     }
 }

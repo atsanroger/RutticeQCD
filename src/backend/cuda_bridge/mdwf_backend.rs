@@ -127,7 +127,7 @@ fn vectors_in<T: DeviceReal>(
     };
     crate::solver::preconditioner::multigrid::memdiag("device filtered");
     let ending = RefCell::new(None);
-    let same = settings.bootstrap.cycle == settings.cycle && !settings.coarse_double;
+    let same = settings.bootstrap.cycle.same_parts(&settings.cycle) && !settings.coarse_double;
     let mut with = device_correction_with_levels(
         ops,
         agg,
@@ -343,7 +343,7 @@ impl MdwfBackend for OnDevice {
         let agg = Aggregation::new(lat, settings.block);
         // From the parts of `from`: the tops of the smoothers, the top of the bootstrap's
         // operator and, when the bootstrap's cycle is the solve's, the cycle of its first round.
-        let reuse = settings.bootstrap.cycle == settings.cycle && !settings.coarse_double;
+        let reuse = settings.bootstrap.cycle.same_parts(&settings.cycle) && !settings.coarse_double;
         let (mut kept_tops, mut bootstrap_top, mut starting) = match from {
             Some(DeviceKept::Single(p, tops, top)) => (Some(tops), top, reuse.then_some(p)),
             Some(DeviceKept::Double(_, tops, top)) => (Some(tops), top, None),
