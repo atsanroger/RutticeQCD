@@ -47,12 +47,26 @@ thread_local! {
 
 /// `RUTTICE_QUARK_BASIS`: whether P_q holds the t̂ lifts too, and whether it coarsens D_B.
 pub(crate) fn quark_basis() -> (bool, bool) {
-    match crate::env::choice("RUTTICE_QUARK_BASIS", &["s_db", "s_d", "st_db", "st_d"]) {
+    match crate::env::choice(
+        "RUTTICE_QUARK_BASIS",
+        &["s_db", "s_d", "st_db", "st_d", "s_d_pv_st"],
+    ) {
         Some(1) => (false, false),
         Some(2) => (true, true),
         Some(3) => (true, false),
+        Some(4) => (false, false),
         _ => (false, true),
     }
+}
+
+/// `RUTTICE_QUARK_BASIS=s_d_pv_st`: P_q of the s alone, P_v of the s and the t̂.
+pub(crate) fn pv_holds_s() -> bool {
+    std::env::var("RUTTICE_QUARK_BASIS").is_ok_and(|v| v == "s_d_pv_st")
+}
+
+/// `RUTTICE_SEEN=1`: the part of the images of the lifts that the coarse spaces hold.
+pub(crate) fn seen() -> bool {
+    crate::env::is_set("RUTTICE_SEEN")
 }
 
 /// The first diagnostic of the device program that is set.

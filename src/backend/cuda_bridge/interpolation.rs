@@ -441,6 +441,7 @@ impl DeviceBasis {
         ));
         // Split: P_v of the t̂ lifts.
         let mut basis_v = match split {
+            true if crate::diag::pv_holds_s() => Some(Self::empty(agg, ls, 2 * n, half)?),
             true => Some(Self::empty(agg, ls, n, half)?),
             false => None,
         };
@@ -459,7 +460,9 @@ impl DeviceBasis {
                     }
                     basis.add(i, &bs);
                 }
-                if i >= n {
+                if crate::diag::pv_holds_s() {
+                    bv.add(i, s);
+                } else if i >= n {
                     bv.add(i - n, s);
                 }
             } else {
@@ -472,10 +475,57 @@ impl DeviceBasis {
             basis.pv = Some(Box::new(bv));
         }
         trace_checksum("P made on the device", || basis.checksum());
+        if crate::diag::seen() {
+            basis.print_seen((op, pv), &whole, y);
+        }
         if !split && crate::diag::left_modes() {
             basis.print_left_modes((op, pv), &whole, y);
         }
         Ok(basis)
+    }
+
+    /// `RUTTICE_SEEN=1`. The coarse operator P†DP sees of the image D v only |P† D v| / |D v|.
+    /// This prints that share for the lifts v = s, t̂, for D with P_q and for D_PV† with P_v,
+    /// and the sizes |D v| / |v| and |D_PV† v| / |v|.
+    fn print_seen<T: DeviceReal, Y: LiftSource<DeviceSpinor<T>>>(
+        &self,
+        (op, pv): (&CudaMdwf<T>, &CudaMdwf<T>),
+        whole: &DeviceSpinor<T>,
+        y: &Y,
+    ) {
+        let n = y.count();
+        let norms = |v: &DeviceSpinor<T>| {
+            let mut out = vec![0.0; v.vectors];
+            v.norm_sqr(&mut out);
+            out
+        };
+        let image = |a: &CudaMdwf<T>, variant, p: &DeviceBasis, v: &DeviceSpinor<T>| {
+            let mut w = v.zeros_like();
+            a.mult(&mut a.work(), &mut w, v, variant);
+            let mut c = p.coarse_field::<T>(v.vectors);
+            p.restrict(&mut c, &w);
+            let mut inside = vec![0.0; v.vectors];
+            c.norm_sqr(&mut inside);
+            let (whole, size) = (norms(&w), norms(v));
+            (0..v.vectors)
+                .map(|j| ((whole[j] / size[j]).sqrt(), (inside[j] / whole[j]).sqrt()))
+                .collect::<Vec<_>>()
+        };
+        println!("  seen: lift  j   |D v|/|v|   |P_q† D v|/|D v|   |D_PV† v|/|v|   |P_v† D_PV† v|/|D_PV† v|");
+        lifted_vectors((op, pv), &DeviceParities, whole, y, 2, None, |i, v| {
+            let quark = image(op, Variant::D, self, v);
+            let heavy = image(pv, Variant::Dagger, self.pv_basis(), v);
+            for j in 0..v.vectors {
+                let (name, k) = match i < n {
+                    true => ("s", i + j),
+                    false => ("t", i + j - n),
+                };
+                println!(
+                    "  seen: {name} {k:2}   {:.3e}   {:.3e}   {:.3e}   {:.3e}",
+                    quark[j].0, quark[j].1, heavy[j].0, heavy[j].1
+                );
+            }
+        });
     }
 
     /// Whether the shared P holds the left low modes (`RUTTICE_LEFT_MODES=1`). s is a right low
