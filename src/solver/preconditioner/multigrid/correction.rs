@@ -529,6 +529,8 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     middle: Option<Rc<D::SiteBlocks>>,
     /// The least squares after the quark solve, with `params.least_squares.directions` > 0.
     least_squares: Option<LeastSquares<V, C>>,
+    /// Diagnosis: orthonormal vectors taken out of the right-hand side of the quark solve.
+    pub(crate) dropped: Option<C>,
 }
 
 impl<'a, V, G, C, O, T, D> Correction<'a, V, G, C, O, T, D>
@@ -597,6 +599,7 @@ where
             steps: Default::default(),
             middle: None,
             least_squares: None,
+            dropped: None,
         }
     }
 
@@ -1038,6 +1041,7 @@ where
             steps,
             middle,
             least_squares: _,
+            dropped,
         } = self;
         fit(h, r);
         if g.num_vectors() != nv {
@@ -1109,6 +1113,16 @@ where
             ),
         }
 
+        // c = D_c⁻¹ (1 − U U†) g has no part along the W with U = D_c W.
+        if let Some(u) = dropped {
+            assert_eq!(nv, 1, "RUTTICE_DROP takes one right-hand side");
+            for j in 0..u.num_vectors() {
+                let uj = u.select(&[j]);
+                let mut d = [C64::new(0.0, 0.0)];
+                uj.dot(gc, &mut d);
+                gc.axpy(&[-d[0]], &uj);
+            }
+        }
         // c = (P†DP)⁻¹ g, or regularized as the second factor.
         c.set_zero();
         if let (FactorSolve::Regularized { eps }, Some(adj)) = (params.d_solver, coarse_d_adj) {

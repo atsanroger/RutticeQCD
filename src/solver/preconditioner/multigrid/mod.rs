@@ -3,7 +3,7 @@
 mod aggregation;
 mod basis;
 mod coarse;
-mod correction;
+pub(crate) mod correction;
 pub(crate) mod count;
 mod cycle;
 mod levels;

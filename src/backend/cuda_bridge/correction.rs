@@ -284,8 +284,9 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         // correction of the solve; the correction itself is unchanged.
         if let Some(k) = crate::diag::take_ghost_modes() {
             let found = self.low_modes_device(k, 8, 1e-8);
-            if let Err(e) = found.and_then(|v| self.ghost_diag(&v)) {
-                panic!("RUTTICE_GHOST_DIAG: {e}");
+            match found.and_then(|v| self.ghost_diag(&v)) {
+                Ok(u) => self.correction.dropped = u,
+                Err(e) => panic!("RUTTICE_GHOST_DIAG: {e}"),
             }
         }
         self.correction.correct(e, r);
@@ -305,7 +306,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
     /// Then the eigenvectors y_b of M (the combinations of V with the smallest |A P y|): η_b,
     /// θ_b = y_b† H y_b and |(H − θ_b) y_b|, which separate a true mode from a ghost it is
     /// mixed with when the two θ nearly coincide.
-    fn ghost_diag(&self, vz: &[crate::C64]) -> Result<(), Box<dyn Error>> {
+    fn ghost_diag(&self, vz: &[crate::C64]) -> Result<Option<DeviceCoarse<CT>>, Box<dyn Error>> {
         use crate::solver::preconditioner::multigrid::CoarseOperator;
         use crate::{ConvertFrom, C64};
         let (_, _, basis, _, coarse_d) = self.correction.diag_parts();
@@ -481,7 +482,41 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             d.mult_coarsened_in_place(&mut x, basis.coarsens_d_b());
             print_profile(&format!("kappa w{rank}: A P w"), &x)?;
         }
-        Ok(())
+        // RUTTICE_DROP=n: D_c w of the n directions of the largest κ (n < 0: of the smallest)
+        // leaves the right-hand side of the quark solve.
+        let Some(drop) =
+            crate::env::parsed::<i64>("RUTTICE_DROP", "a number of directions").filter(|n| *n != 0)
+        else {
+            return Ok(None);
+        };
+        if drop < 0 {
+            order.reverse();
+        }
+        let count = (drop.unsigned_abs() as usize).min(k);
+        let mut wide = vec![C64::new(0.0, 0.0); count * n];
+        for (o, &a) in wide.chunks_exact_mut(n).zip(&order) {
+            for (l, x) in vz.chunks_exact(n).enumerate() {
+                let c: C64 = (0..k)
+                    .map(|i| kw[l * k + i] * u[i * k + a].scale(1.0 / ks[i].max(1e-30).sqrt()))
+                    .fold(C64::new(0.0, 0.0), |t, y| t + y);
+                for (o, y) in o.iter_mut().zip(x) {
+                    *o += *y * c;
+                }
+            }
+        }
+        let w = DeviceCoarse::<CT>::from_complex(sites, dim, &wide)?;
+        let mut dropped = w.zeros_like();
+        coarse_d.mult(&mut dropped, &w);
+        crate::solver::preconditioner::multigrid::correction::orthonormalize(&mut dropped);
+        println!(
+            "drop: {count} directions, kappa {}",
+            order[..count]
+                .iter()
+                .map(|&a| format!("{:.1}", kappa2[a].max(0.0).sqrt()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        Ok(Some(dropped))
     }
 
     /// For `ghost_diag`: the right singular vectors V of the k smallest singular values of the

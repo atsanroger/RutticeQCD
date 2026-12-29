@@ -13,6 +13,8 @@
 //!   residual, how low they are, how much of them lies outside the coarse space, and where they sit in s.
 //! - `RUTTICE_LEFT_MODES=1`: each time the shared P is made, how much of the left low modes
 //!   Γ5 B5 s lies outside it.
+//! - `RUTTICE_DROP=n`: with `RUTTICE_GHOST_DIAG`, the n directions of the largest κ (n < 0: the
+//!   smallest) leave the coarse quark solves of the run.
 //! - `RUTTICE_FROM_Q=f`: GCR takes its direction from the last q after a step that removed less than the share f of |r|².
 //! - `RUTTICE_GCR_PROBE=1`: of every step of GCR the angle between the residual and its new direction.
 //! - `RUTTICE_BASIS_LIFTS=st|sds|s`: the lifts P is made of (Table basischoice); `st`, the
@@ -152,6 +154,7 @@ pub(crate) fn seen() -> bool {
 pub(crate) fn device_only_set() -> Option<&'static str> {
     [
         "RUTTICE_GHOST_DIAG",
+        "RUTTICE_DROP",
         "RUTTICE_DAGGER_TEST",
         "RUTTICE_LEFT_MODES",
     ]
