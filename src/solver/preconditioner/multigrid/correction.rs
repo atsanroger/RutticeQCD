@@ -529,8 +529,8 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     middle: Option<Rc<D::SiteBlocks>>,
     /// The least squares after the quark solve, with `params.least_squares.directions` > 0.
     least_squares: Option<LeastSquares<V, C>>,
-    /// Diagnosis: orthonormal vectors taken out of the right-hand side of the quark solve.
-    pub(crate) dropped: Option<C>,
+    /// Diagnosis: W and the orthonormal U = D_c W, taken out of the quark solve.
+    pub(crate) dropped: Option<(C, C)>,
 }
 
 impl<'a, V, G, C, O, T, D> Correction<'a, V, G, C, O, T, D>
@@ -1114,7 +1114,7 @@ where
         }
 
         // c = D_c⁻¹ (1 − U U†) g has no part along the W with U = D_c W.
-        if let Some(u) = dropped {
+        if let Some((_, u)) = &*dropped {
             assert_eq!(nv, 1, "RUTTICE_DROP takes one right-hand side");
             for j in 0..u.num_vectors() {
                 let uj = u.select(&[j]);
@@ -1137,6 +1137,24 @@ where
                 &mut |a, m, x, b| coarse_solve((steps, "D"), d_solver, stop, a, m, x, b),
                 c,
                 gc,
+            );
+        }
+        // The solve stops early, and what its residual keeps along U comes back in c as W:
+        // c − W U† D_c c has none of it.
+        if let Some((w, u)) = &*dropped {
+            let mut image = c.zeros_like();
+            coarse_d.mult(&mut image, c);
+            let (mut left, mut all) = (0.0, [0.0]);
+            gc.norm_sqr(&mut all);
+            for j in 0..u.num_vectors() {
+                let mut d = [C64::new(0.0, 0.0)];
+                u.select(&[j]).dot(&image, &mut d);
+                left += d[0].norm_sqr();
+                c.axpy(&[-d[0]], &w.select(&[j]));
+            }
+            println!(
+                "drop: left along U after the solve {:.2e} of |g|",
+                (left / all[0]).sqrt()
             );
         }
     }

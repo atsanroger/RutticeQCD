@@ -306,7 +306,10 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
     /// Then the eigenvectors y_b of M (the combinations of V with the smallest |A P y|): η_b,
     /// θ_b = y_b† H y_b and |(H − θ_b) y_b|, which separate a true mode from a ghost it is
     /// mixed with when the two θ nearly coincide.
-    fn ghost_diag(&self, vz: &[crate::C64]) -> Result<Option<DeviceCoarse<CT>>, Box<dyn Error>> {
+    fn ghost_diag(
+        &self,
+        vz: &[crate::C64],
+    ) -> Result<Option<(DeviceCoarse<CT>, DeviceCoarse<CT>)>, Box<dyn Error>> {
         use crate::solver::preconditioner::multigrid::CoarseOperator;
         use crate::{ConvertFrom, C64};
         let (_, _, basis, _, coarse_d) = self.correction.diag_parts();
@@ -507,7 +510,17 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         let w = DeviceCoarse::<CT>::from_complex(sites, dim, &wide)?;
         let mut dropped = w.zeros_like();
         coarse_d.mult(&mut dropped, &w);
-        crate::solver::preconditioner::multigrid::correction::orthonormalize(&mut dropped);
+        // W is orthonormal for D_c†D_c already; the products show how well.
+        let mut worst = 0.0f64;
+        for i in 0..count {
+            for j in 0..=i {
+                let mut d = [C64::new(0.0, 0.0)];
+                dropped.select(&[i]).dot(&dropped.select(&[j]), &mut d);
+                let one = C64::new(if i == j { 1.0 } else { 0.0 }, 0.0);
+                worst = worst.max((d[0] - one).norm_sqr().sqrt());
+            }
+        }
+        println!("drop: |U†U - 1| at most {worst:.1e}");
         println!(
             "drop: {count} directions, kappa {}",
             order[..count]
@@ -516,7 +529,7 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
                 .collect::<Vec<_>>()
                 .join(" ")
         );
-        Ok(Some(dropped))
+        Ok(Some((w, dropped)))
     }
 
     /// For `ghost_diag`: the right singular vectors V of the k smallest singular values of the
