@@ -531,6 +531,10 @@ impl DeviceBasis {
         lifted_vectors((op, pv), &DeviceParities, whole, y, 2, None, |i, v| {
             let quark = image(op, Variant::D, self, v);
             let heavy = image(pv, Variant::Dagger, self.pv_basis(), v);
+            // Γ5 v, in P too as P is split by chirality: on the other wall.
+            let mut g = v.zeros_like();
+            super::wilson::gamma5(&mut g, v, true);
+            let mirror = image(op, Variant::D, self, &g);
             for j in 0..v.vectors {
                 let (name, k) = match i < n {
                     true => ("s", i + j),
@@ -539,6 +543,10 @@ impl DeviceBasis {
                 println!(
                     "  seen: {name} {k:2}   {:.3e}   {:.3e}   {:.3e}   {:.3e}",
                     quark[j].0, quark[j].1, heavy[j].0, heavy[j].1
+                );
+                println!(
+                    "  mirror: {name} {k:2}   |D Γ5 v|/|v| {:.3e}   |P† D Γ5 v|/|D Γ5 v| {:.3e}",
+                    mirror[j].0, mirror[j].1
                 );
             }
         });
