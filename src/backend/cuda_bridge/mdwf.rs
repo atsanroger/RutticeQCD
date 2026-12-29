@@ -762,7 +762,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         let MdwfParams {
             ls, m5, mass, b, c, ..
         } = self.params;
-        if basis.is_split() {
+        if basis.coarsens_d_b() {
             // D_B = [(1 + Y) B5⁻¹ + (4 − M5)] − ½ K: the hop with b = 1, c = 0.
             let mut site =
                 FifthMatrix::linear(ls, 1.0, 1.0, mass).times(&self.b5_matrix().inverse());

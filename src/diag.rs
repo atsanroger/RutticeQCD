@@ -7,6 +7,8 @@
 //! - `RUTTICE_GHOST_DIAG=k`: at the first coarse correction of the solve, the k lowest
 //!   singular directions of the quark coarse operator, told into true low modes and
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
+//! - `RUTTICE_QUARK_BASIS=s_db|s_d|st_db|st_d`: with a split basis, whether P_q is made of the s lifts alone or of
+//!   the s and t̂ lifts, and whether it coarsens D_B or D; `s_db` is the method.
 //! - `RUTTICE_LEFT_MODES=1`: each time the shared P is made, how much of the left low modes
 //!   Γ5 B5 s lies outside it.
 //! - `RUTTICE_FROM_Q=f`: GCR takes its direction from the last q after a step that removed less than the share f of |r|².
@@ -27,6 +29,16 @@ pub(crate) fn dagger_test() -> bool {
 /// `RUTTICE_LEFT_MODES=1`.
 pub(crate) fn left_modes() -> bool {
     crate::env::switch("RUTTICE_LEFT_MODES")
+}
+
+/// `RUTTICE_QUARK_BASIS`: whether P_q holds the t̂ lifts too, and whether it coarsens D_B.
+pub(crate) fn quark_basis() -> (bool, bool) {
+    match crate::env::choice("RUTTICE_QUARK_BASIS", &["s_db", "s_d", "st_db", "st_d"]) {
+        Some(1) => (false, false),
+        Some(2) => (true, true),
+        Some(3) => (true, false),
+        _ => (false, true),
+    }
 }
 
 /// The first diagnostic of the device program that is set.

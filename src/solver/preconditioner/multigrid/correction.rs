@@ -317,6 +317,10 @@ pub trait Transfer<V, G> {
     fn is_split(&self) -> bool {
         false
     }
+    /// Whether the quark factor is coarsened as D_B.
+    fn coarsens_d_b(&self) -> bool {
+        self.is_split()
+    }
 }
 
 /// A P shared by several corrections (the cycles of Ã and Ã† in HMC).
@@ -341,6 +345,9 @@ impl<V, G, T: Transfer<V, G>> Transfer<V, G> for std::rc::Rc<T> {
     }
     fn is_split(&self) -> bool {
         (**self).is_split()
+    }
+    fn coarsens_d_b(&self) -> bool {
+        (**self).coarsens_d_b()
     }
 }
 
@@ -981,7 +988,7 @@ where
         // e = O_L B_e⁻¹ J† P_q c.
         g.convert_from(c);
         transfer.prolong(h, g);
-        if transfer.is_split() {
+        if transfer.coarsens_d_b() {
             op.mult_b_inverse(e, h);
             h.copy_from(e);
         }

@@ -428,7 +428,8 @@ impl DeviceBasis {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let n = y.count();
         let split = kind == BasisKind::Split;
-        let columns = match split {
+        let (with_t, d_b) = crate::diag::quark_basis();
+        let columns = match split && !with_t {
             true => n,
             false => Lifts::from_env().columns(n),
         };
@@ -450,11 +451,15 @@ impl DeviceBasis {
             // Split: P_q of the B s (columns 0 .. n), P_v of the t̂.
             if let Some(bv) = basis_v.as_mut() {
                 assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
-                if i < n {
+                if i < n || with_t {
                     let mut bs = s.zeros_like();
-                    op.apply_b5(&mut bs, s);
+                    match d_b {
+                        true => op.apply_b5(&mut bs, s),
+                        false => bs.copy_from(s),
+                    }
                     basis.add(i, &bs);
-                } else {
+                }
+                if i >= n {
                     bv.add(i - n, s);
                 }
             } else {
@@ -564,7 +569,8 @@ impl DeviceBasis {
     ) -> Result<DeviceCoarse<T>, CudaError> {
         let n = y.count();
         let split = self.pv.is_some();
-        let columns = match split {
+        let (with_t, d_b) = crate::diag::quark_basis();
+        let columns = match split && !with_t {
             true => n,
             false => Lifts::from_env().columns(n),
         };
@@ -572,12 +578,12 @@ impl DeviceBasis {
             .on(&self.coarse);
         let whole = DeviceSpinor::<T>::zeros_fifth(lat, ls)?.zeros_with(0);
         lifted_vectors((op, pv), &DeviceParities, &whole, y, 2, None, |i, s| {
-            if split && i >= n {
+            if split && i >= n && !with_t {
                 // Split: the levels of the quark factor from P_q† B s.
                 return;
             }
             let mut c = self.coarse_field::<T>(s.vectors);
-            if split {
+            if split && d_b {
                 let mut bs = s.zeros_like();
                 op.apply_b5(&mut bs, s);
                 self.restrict(&mut c, &bs);
@@ -613,6 +619,11 @@ impl DeviceBasis {
     /// The test vectors P is made of.
     pub fn num_test_vectors(&self) -> usize {
         self.n
+    }
+
+    /// Whether the quark factor is coarsened as D_B.
+    pub(crate) fn coarsens_d_b(&self) -> bool {
+        self.pv.is_some() && crate::diag::quark_basis().1
     }
 
     /// Whether the basis is split: P_q for the quark factor, P_v for the Pauli-Villars one.
@@ -775,5 +786,8 @@ impl<T: DeviceReal> Transfer<DeviceSpinor<T>, DeviceCoarse<T>> for DeviceBasis {
     }
     fn is_split(&self) -> bool {
         self.is_split()
+    }
+    fn coarsens_d_b(&self) -> bool {
+        DeviceBasis::coarsens_d_b(self)
     }
 }
