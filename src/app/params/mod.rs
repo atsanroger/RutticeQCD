@@ -649,4 +649,39 @@ convergence_criterion_squared = 1e-18
         let bad = split.replace("basis            : Split", "basis            : Halves");
         assert!(parse(&bad).is_err());
     }
+
+    /// `Setup.bootstrap_coarse_convergence_criterion_squared`: the coarse solves of the bootstrap
+    /// stop there, those of the solve where they did, and the last cycle of the bootstrap is
+    /// still reused; out of (0, 1) it is refused.
+    #[test]
+    fn coarse_tolerance_of_the_bootstrap() {
+        let shared = include_str!("../../../examples/mdwf_pv_eo_mg.yaml");
+        let settings = |text: &str| {
+            let p = parse(text).unwrap();
+            let mg = p.multigrid.as_ref().unwrap();
+            mg.mdwf_settings(PrecisionType::Single)
+        };
+        let with = |value: &str| {
+            let key = "bootstrap_coarse_convergence_criterion_squared";
+            shared.replace(
+                "    bootstrap_number_of_steps  : 4\n",
+                &format!("    bootstrap_number_of_steps  : 4\n    {key} : {value}\n"),
+            )
+        };
+        let plain = settings(shared);
+        assert!(plain.bootstrap.cycle == plain.cycle);
+        let tight = settings(&with("1.0e-4"));
+        assert!(tight.cycle == plain.cycle);
+        assert_eq!(tight.bootstrap.cycle.coarse_tolerance_sqr, 1e-4);
+        assert_eq!(tight.bootstrap.cycle.pv_tolerance_sqr, 1e-4);
+        assert!(tight.bootstrap.cycle != tight.cycle);
+        assert!(tight.bootstrap.cycle.same_parts(&tight.cycle));
+        let mut other = tight.cycle;
+        other.chebyshev_steps += 1;
+        assert!(!tight.bootstrap.cycle.same_parts(&other));
+        for bad in ["0.0", "1.0", "-1.0e-4"] {
+            let e = parse(&with(bad)).unwrap_err().to_string();
+            assert!(e.contains("between 0 and 1"), "{e}");
+        }
+    }
 }

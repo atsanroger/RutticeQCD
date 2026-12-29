@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `MultiGrid.Setup.bootstrap_coarse_convergence_criterion_squared` sets where the coarse solves of the
+  bootstrap stop, apart from those of the solve. Without the key nothing changes.
+
 ## 0.11.2 (2026-12-28)
 
 HMC of domain-wall fermions with the multigrid is faster than with CG. On 24³×48 at mass 0.001, Ls 8,

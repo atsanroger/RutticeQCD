@@ -321,7 +321,10 @@ lowest Ritz vector y alone, by four steps on Ã x = y with the cycle of the roun
 |y − Ã x|²/|y|² at `Setup.bootstrap_convergence_criterion_squared` (0.03) or below, the round is not done
 and the bootstrap ends, after at least 2 and at most 8 rounds. It also ends when two rounds in a row
 lower the Ritz value by less than 1.5. A larger criterion makes the setup shorter and the solves longer,
-which can pay where few solves follow. HMC, when it
+which can pay where few solves follow. `Setup.bootstrap_coarse_convergence_criterion_squared` is where
+the coarse solves of the bootstrap stop. Without it they stop where those of the solve do. With 1.0e-4
+beside 1.0e-2 in the solve, setup S at L_s = 16 on 24⁴ took 4 to 8 s more for the setup, and the solve on
+configuration 000602 took 21 iterations instead of 33. HMC, when it
 improves the vectors of an earlier solve, may end the bootstrap before its first round. That is `Setup.bootstrap_number_of_rounds : auto`,
 the same as no key or an empty value. A file with `Setup.bootstrap_number_of_rounds : N`
 does exactly N rounds; N together with the criterion is refused. Two rounds, the

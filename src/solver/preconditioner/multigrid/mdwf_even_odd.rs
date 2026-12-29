@@ -593,6 +593,19 @@ pub struct PvEoParams {
     pub middle_on_fine: bool,
 }
 
+impl PvEoParams {
+    /// Whether P and the coarse operators made with these settings serve the cycle of `other`
+    /// too: all the settings are equal but where the coarse solves stop.
+    pub(crate) fn same_parts(&self, other: &Self) -> bool {
+        *self
+            == Self {
+                coarse_tolerance_sqr: self.coarse_tolerance_sqr,
+                pv_tolerance_sqr: self.pv_tolerance_sqr,
+                ..*other
+            }
+    }
+}
+
 impl Default for PvEoParams {
     /// The settings of the M5 = 1.0 (stout 0.1 × 3) runs: Chebyshev 8 steps on [hi/10, hi],
     /// coarse solves to 1e-2, the quark factor by BiCGStab, the Pauli-Villars one by CG on its
