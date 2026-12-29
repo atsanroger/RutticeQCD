@@ -513,6 +513,10 @@ impl MultigridBlock {
                 "Setup.bootstrap_number_of_steps",
                 s.bootstrap_number_of_steps != four(),
             ),
+            (
+                "Setup.bootstrap_coarse_convergence_criterion_squared",
+                s.bootstrap_coarse_convergence_criterion_squared.is_some(),
+            ),
             ("Smoother.interval_ratio", self.smoother.interval_ratio != cheb_ratio()),
             ("Least_Squares", self.least_squares.number_of_directions != 0),
             (
@@ -629,6 +633,9 @@ pub struct SetupBlock {
     pub bootstrap_maximum_number_of_rounds: Option<usize>,
     #[serde(default = "four")]
     pub bootstrap_number_of_steps: usize,
+    /// Domain-wall fermions: where the coarse solves of the bootstrap's cycle stop, both factors;
+    /// without it where those of the solve do.
+    pub(crate) bootstrap_coarse_convergence_criterion_squared: Option<f64>,
     #[serde(default = "setup_seed")]
     pub seed: u64,
     /// Low modes of Ã from a checkpoint file instead of the filter (see `app::mdwf`).
@@ -646,6 +653,7 @@ impl Default for SetupBlock {
             bootstrap_minimum_gain: None,
             bootstrap_maximum_number_of_rounds: None,
             bootstrap_number_of_steps: four(),
+            bootstrap_coarse_convergence_criterion_squared: None,
             seed: setup_seed(),
             checkpoint: None,
         }
