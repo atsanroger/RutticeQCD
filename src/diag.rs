@@ -64,6 +64,11 @@ pub(crate) fn pv_holds_s() -> bool {
     std::env::var("RUTTICE_QUARK_BASIS").is_ok_and(|v| v == "s_d_pv_st")
 }
 
+/// `RUTTICE_MIDDLE_ON_FINE=1`: the middle factor on the fine lattice.
+pub(crate) fn middle_on_fine() -> bool {
+    crate::env::is_set("RUTTICE_MIDDLE_ON_FINE")
+}
+
 /// `RUTTICE_SEEN=1`: the part of the images of the lifts that the coarse spaces hold.
 pub(crate) fn seen() -> bool {
     crate::env::is_set("RUTTICE_SEEN")
