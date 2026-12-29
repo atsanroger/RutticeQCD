@@ -427,6 +427,60 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
                 quad(&s, &y)
             );
         }
+        // κ(w) = |A P w| / |P†A P w| = |A P w| / |D_c w|: how much longer the image is than what
+        // the coarse lattice sees of it. A P D_c⁻¹ P† r is longer than P† r by up to the largest κ.
+        // On the span of V its square is the largest eigenvalue of L⁻¹ M L⁻†, K = L L†.
+        let (ks, kw) = crate::numerics::hermitian_eigen(k, &kk);
+        let mut scaled = vec![C64::new(0.0, 0.0); k * k];
+        for i in 0..k {
+            for j in 0..k {
+                let (ci, cj) = (col(&kw, i), col(&kw, j));
+                let mut t = C64::new(0.0, 0.0);
+                for (l, x) in apply(&m, &cj).iter().enumerate() {
+                    t += ci[l].conj() * *x;
+                }
+                scaled[i * k + j] = t.scale(1.0 / (ks[i].max(1e-30) * ks[j].max(1e-30)).sqrt());
+            }
+        }
+        let (kappa2, u) = crate::numerics::hermitian_eigen(k, &scaled);
+        let mut order: Vec<usize> = (0..k).collect();
+        order.sort_by(|&a, &b| kappa2[b].total_cmp(&kappa2[a]));
+        println!(
+            "kappa: {}",
+            order
+                .iter()
+                .map(|&a| format!("{:.2}", kappa2[a].max(0.0).sqrt()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        for (rank, &a) in order.iter().take(4).enumerate() {
+            let mut c = vec![C64::new(0.0, 0.0); k];
+            for i in 0..k {
+                let f = u[i * k + a].scale(1.0 / ks[i].max(1e-30).sqrt());
+                for (l, x) in col(&kw, i).iter().enumerate() {
+                    c[l] += *x * f;
+                }
+            }
+            let norm = len(&c);
+            c.iter_mut().for_each(|x| *x = x.scale(1.0 / norm));
+            println!(
+                "kappa w{rank}: kappa {:.2} |A P w| {:.3e} |D_c w| {:.3e}",
+                kappa2[a].max(0.0).sqrt(),
+                quad(&m, &c).max(0.0).sqrt(),
+                quad(&kk, &c).max(0.0).sqrt()
+            );
+            let mut wide = vec![C64::new(0.0, 0.0); n];
+            for (l, x) in c.iter().enumerate() {
+                for (o, y) in wide.iter_mut().zip(&vz[l * n..(l + 1) * n]) {
+                    *o += *y * *x;
+                }
+            }
+            let mut x = basis.fine_field::<F>(1)?;
+            basis.prolong(&mut x, &DeviceCoarse::<F>::from_complex(sites, dim, &wide)?);
+            print_profile(&format!("kappa w{rank}: P w  "), &x)?;
+            d.mult_coarsened_in_place(&mut x, basis.coarsens_d_b());
+            print_profile(&format!("kappa w{rank}: A P w"), &x)?;
+        }
         Ok(())
     }
 
@@ -581,4 +635,38 @@ impl<CT: LevelReal> DeviceParts<CT> {
     pub(crate) fn basis(&self) -> &DeviceBasis {
         &self.basis
     }
+}
+
+/// The share of |x|² on each s of the fifth dimension, one line for each γ5, and the share of the
+/// 1 % of the sites of the four-dimensional lattice that hold the most of it.
+fn print_profile<F: DeviceReal>(name: &str, x: &DeviceSpinor<F>) -> Result<(), Box<dyn Error>> {
+    let ls = x.ls;
+    let host = x.to_host()?;
+    let mut profile = vec![[0.0f64; 2]; ls];
+    let mut sites = Vec::new();
+    for spinor in host.as_slice().chunks_exact(24 * ls) {
+        let mut site = 0.0;
+        for (s_5th, w) in spinor.chunks_exact(24).enumerate() {
+            for c in 0..12 {
+                let plus = (w[c] + w[12 + c]).powi(2) / 2.0;
+                let minus = (w[c] - w[12 + c]).powi(2) / 2.0;
+                profile[s_5th][0] += plus;
+                profile[s_5th][1] += minus;
+                site += plus + minus;
+            }
+        }
+        sites.push(site);
+    }
+    let total: f64 = sites.iter().sum();
+    sites.sort_by(|a, b| b.total_cmp(a));
+    let top: f64 = sites.iter().take(sites.len() / 100).sum();
+    for (k, sign) in ["+", "-"].iter().enumerate() {
+        let line: Vec<String> = profile
+            .iter()
+            .map(|p| format!("{:.1e}", p[k] / total))
+            .collect();
+        println!("{name} g5{sign} {}", line.join(" "));
+    }
+    println!("{name} on the top 1 % of the sites {:.3}", top / total);
+    Ok(())
 }
