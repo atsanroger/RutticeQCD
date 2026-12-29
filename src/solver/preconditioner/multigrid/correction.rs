@@ -966,6 +966,25 @@ where
         )
     }
 
+    /// Diagnosis, after `correct` of one vector: |P_v† h|, |w|, |g|, |c| and |D_c c|.
+    #[cfg(feature = "cuda-bridge")]
+    pub(crate) fn chain_norms(&self) -> [f64; 5] {
+        let norm = |v: &C| {
+            let mut x = [0.0];
+            v.norm_sqr(&mut x);
+            x[0].sqrt()
+        };
+        let mut image = self.c.zeros_like();
+        self.coarse_d.mult(&mut image, &self.c);
+        [
+            norm(&self.gc_pv),
+            norm(&self.w),
+            norm(&self.gc),
+            norm(&self.c),
+            norm(&image),
+        ]
+    }
+
     /// The steps of the coarse solves, for the log.
     pub(crate) fn steps(&self) -> &Rc<CoarseSteps> {
         &self.steps

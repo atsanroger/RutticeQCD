@@ -290,6 +290,40 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             }
         }
         self.correction.correct(e, r);
+        if crate::env::is_set("RUTTICE_CHAIN") && r.num_vectors() == 1 {
+            if let Err(e) = self.print_chain(e, r) {
+                panic!("RUTTICE_CHAIN: {e}");
+            }
+        }
+    }
+
+    /// Diagnosis: how much every stage of the correction lengthens: the restriction, the
+    /// Pauli-Villars solve, the factors between, the quark solve, and |D P c| against the
+    /// right-hand side g of that solve and against what the coarse lattice sees of it.
+    fn print_chain(&self, e: &DeviceSpinor<F>, r: &DeviceSpinor<F>) -> Result<(), Box<dyn Error>> {
+        let norm = |v: &DeviceSpinor<F>| {
+            let mut x = [0.0];
+            v.norm_sqr(&mut x);
+            x[0].sqrt()
+        };
+        let [gpv, w, g, c, seen] = self.correction.chain_norms();
+        let (fine_c, _, basis, _, _) = self.correction.diag_parts();
+        let d: &CudaMdwf<F> = self.correction.plain_op();
+        let mut x = basis.fine_field::<F>(1)?;
+        basis.prolong(&mut x, fine_c);
+        d.mult_coarsened_in_place(&mut x, basis.coarsens_d_b());
+        let image = norm(&x);
+        println!(
+            "chain: gpv/r {:.2e} w/gpv {:.2e} g/w {:.2e} c/g {:.2e} DPc/g {:.2e} kappa(c) {:.2e} e/r {:.2e}",
+            gpv / norm(r),
+            w / gpv,
+            g / w,
+            c / g,
+            image / g,
+            image / seen,
+            norm(e) / norm(r)
+        );
+        Ok(())
     }
 
     /// The diagnostic of the paper's Appendix E (`diag::ghost_modes`): tells the true low modes
