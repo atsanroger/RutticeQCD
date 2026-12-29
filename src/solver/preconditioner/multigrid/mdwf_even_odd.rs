@@ -178,7 +178,7 @@ impl<F: Storage> PvEoBasis<F> {
 
     /// P† D B5⁻¹ P for the quark operator `op`, its coarse operator on a split basis. D B5⁻¹ is
     /// Γ5-Hermitian (Γ5 D† Γ5 = B5 D B5⁻¹), so its adjoint is Γ5 of it as for D itself.
-    pub fn coarse_op_dsym<G: GammaRepre>(
+    pub fn coarse_op_of_d_b<G: GammaRepre>(
         &self,
         op: &Mdwf<F, G>,
         work: &mut <Mdwf<F, G> as FermionOp<Field<F, Spinor>>>::Work,

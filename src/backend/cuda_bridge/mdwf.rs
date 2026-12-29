@@ -763,8 +763,9 @@ impl<T: DeviceReal> CudaMdwf<T> {
             ls, m5, mass, b, c, ..
         } = self.params;
         if basis.is_split() {
-            // D_sym = [(1 + Y) B⁻¹ + (4 − M5)] − ½ K: the hop with b = 1, c = 0.
-            let mut site = FifthMatrix::linear(ls, 1.0, 1.0, mass).times(&self.dsym_b().inverse());
+            // D_B = [(1 + Y) B5⁻¹ + (4 − M5)] − ½ K: the hop with b = 1, c = 0.
+            let mut site =
+                FifthMatrix::linear(ls, 1.0, 1.0, mass).times(&self.b5_matrix().inverse());
             for s_5th in 0..ls {
                 site.plus[s_5th * ls + s_5th] += 4.0 - m5;
                 site.minus[s_5th * ls + s_5th] += 4.0 - m5;
@@ -1106,28 +1107,28 @@ impl<T: DeviceReal> NeffQ<DeviceSpinor<T>> for CudaMdwf<T> {
     }
     fn mult_b_inverse(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
         let m = must(FifthProduct::new(
-            &self.dsym_b().inverse(),
+            &self.b5_matrix().inverse(),
             &[Factor::Inverse],
         ));
         self.gemm(out, inp, &m, None);
     }
 }
 
-/// On a split basis the quark operator's coarse operator is that of D_sym = D B⁻¹ =
-/// (1 + Y) B⁻¹ + W with B = b − cY, Γ5-Hermitian; P_q holds B s for the lifts s.
+/// On a split basis the quark operator's coarse operator is that of D_B = D B5⁻¹ =
+/// (1 + Y) B5⁻¹ + W with B5 = b − cY, Γ5-Hermitian; P_q holds B5 s for the lifts s.
 impl<T: DeviceReal> CudaMdwf<T> {
-    /// B = b − cY at the quark mass.
-    fn dsym_b(&self) -> FifthMatrix {
+    /// B5 = b − cY at the quark mass.
+    fn b5_matrix(&self) -> FifthMatrix {
         let MdwfParams { ls, mass, b, c, .. } = self.params;
         FifthMatrix::linear(ls, b, -c, mass)
     }
-    /// `out = B inp`, on the whole lattice or one parity.
-    pub(crate) fn dsym_lift(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
-        let m = must(FifthProduct::new(&self.dsym_b(), &[Factor::B]));
+    /// `out = B5 inp`, on the whole lattice or one parity.
+    pub(crate) fn apply_b5(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
+        let m = must(FifthProduct::new(&self.b5_matrix(), &[Factor::B]));
         self.gemm(out, inp, &m, None);
     }
     /// For the ghost diagnostic: `x ← A x` on the whole lattice for the operator A that the
-    /// quark factor coarsens, D B⁻¹ on a split basis, else D; one field of scratch (two fine
+    /// quark factor coarsens, D B5⁻¹ on a split basis, else D; one field of scratch (two fine
     /// fields in all).
     pub(crate) fn mult_coarsened_in_place(&self, x: &mut DeviceSpinor<T>, split: bool) {
         let mut w = x.zeros_like();
@@ -1139,13 +1140,13 @@ impl<T: DeviceReal> CudaMdwf<T> {
             x.copy_from(&w);
         }
     }
-    /// `x ← A† x` with one field of scratch: Γ5 D B⁻¹ Γ5 for D B⁻¹ (Γ5-Hermitian), and
-    /// D† = Γ5 B D B⁻¹ Γ5 for D (from Γ5 D† Γ5 = B D B⁻¹).
+    /// `x ← A† x` with one field of scratch: Γ5 D B5⁻¹ Γ5 for D B5⁻¹ (Γ5-Hermitian), and
+    /// D† = Γ5 B5 D B5⁻¹ Γ5 for D (from Γ5 D† Γ5 = B5 D B5⁻¹).
     pub(crate) fn mult_coarsened_dagger_in_place(&self, x: &mut DeviceSpinor<T>, split: bool) {
         let mut u = x.zeros_like();
         super::wilson::gamma5(&mut u, x, true);
         let binv = must(FifthProduct::new(
-            &self.dsym_b().inverse(),
+            &self.b5_matrix().inverse(),
             &[Factor::Inverse],
         ));
         self.gemm(x, &u, &binv, None);
@@ -1153,7 +1154,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
         if split {
             super::wilson::gamma5(x, &u, true);
         } else {
-            self.dsym_lift(x, &u);
+            self.apply_b5(x, &u);
             super::wilson::gamma5(&mut u, x, true);
             x.copy_from(&u);
         }

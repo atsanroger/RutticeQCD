@@ -16,7 +16,7 @@
 \newcommand{\Gfive}{\Gamma_5}
 \newcommand{\Pro}{\mathcal P}
 \newcommand{\Dc}{\mathcal D_{\mathrm c}}
-\newcommand{\Dsym}{D_{\mathrm{sym}}}
+\newcommand{\DB}{D_B}
 \newcommand{\Pp}{P_{+}}
 \newcommand{\Pm}{P_{-}}
 
@@ -53,12 +53,12 @@ with mass $-M_5$ ($K$ the Wilson hop), $Y$ is the hop in the fifth dimension,
 $(Y\psi)_s=-\Pm\psi_{s+1}-\Pp\psi_{s-1}$ with the mass terms at the walls, and $B_5=b-cY$. $B_5$
 acts within a four-dimensional site. The operator
 \begin{equation}
-\Dsym=DB_5^{-1}
-\label{eq:dsym}
+\DB=DB_5^{-1}
+\label{eq:DB}
 \end{equation}
-therefore reaches one site in four dimensions, as $D$ does, and $D^{-1}=B_5^{-1}\Dsym^{-1}$. With
+therefore reaches one site in four dimensions, as $D$ does, and $D^{-1}=B_5^{-1}\DB^{-1}$. With
 $\Gfive=\gamma_5R$ and $(R\psi)_s=\psi_{L_s-1-s}$, the two walls $s=0$ and $s=L_s-1$ are exchanged
-by $\Gfive$.
+by $\Gfive$. Since $\Gfive B_5\dg\Gfive=B_5$ and $\Gfive D\dg\Gfive=B_5DB_5^{-1}$, $\DB$ is $\Gfive$-Hermitian, $\Gfive\DB\dg\Gfive=\DB$.
 
 \paragraph{Coarse space.} The lattice is divided into blocks $X$ of $4^4$ sites, $256$ blocks on
 $16^4$; a block holds all $s$. On each block a coarse space has orthonormal fine fields
@@ -78,7 +78,7 @@ of the quark factor.
 \begin{itemize}
 \item \textbf{plain}. $\Pro$ from $\{s_j,\hat t_j\}$, $n=16$, $64$ columns per block, and $A=D$.
 \item \textbf{split}. $\Pro$ from $\{B_5s_j\}$ alone, $n=20$, $40$ columns per block, and
-$A=\Dsym$. The Pauli--Villars factor has its own coarse space from $\{\hat t_j\}$.
+$A=\DB$. The Pauli--Villars factor has its own coarse space from $\{\hat t_j\}$.
 \end{itemize}
 In both cases the quark coarse operator is
 \begin{equation}
