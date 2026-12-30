@@ -427,9 +427,9 @@ impl DeviceBasis {
         kind: BasisKind,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let n = y.count();
-        let split = kind == BasisKind::Split;
-        let (with_t, d_b) = crate::diag::quark_basis();
         let both = crate::diag::both();
+        let split = kind == BasisKind::Split && both.is_none();
+        let (with_t, d_b) = crate::diag::quark_basis();
         let left = crate::diag::left_in_quark();
         let columns = match split && !with_t {
             true => n,
@@ -461,21 +461,22 @@ impl DeviceBasis {
                     basis.add(i + n, &bs);
                 } else if !left && (i < n || with_t) {
                     let mut bs = s.zeros_like();
-                    match both.map_or(d_b, |b5s| b5s && i < n) {
+                    match d_b {
                         true => op.apply_b5(&mut bs, s),
                         false => bs.copy_from(s),
                     }
                     basis.add(i, &bs);
-                    if both.is_some() {
-                        bv.add(i, &bs);
-                        return;
-                    }
                 }
                 if crate::diag::pv_holds_s() {
                     bv.add(i, s);
                 } else if i >= n {
                     bv.add(i - n, s);
                 }
+            } else if both == Some(true) && i < n {
+                assert!(i + s.vectors <= n, "a chunk of lifts of one kind");
+                let mut bs = s.zeros_like();
+                op.apply_b5(&mut bs, s);
+                basis.add(i, &bs);
             } else {
                 basis.add(i, s);
             }
@@ -681,7 +682,7 @@ impl DeviceBasis {
                 }
                 return;
             }
-            if split && both.map_or(d_b, |b5s| b5s && i < n) {
+            if both.map_or(split && d_b, |b5s| b5s && i < n) {
                 let mut bs = s.zeros_like();
                 op.apply_b5(&mut bs, s);
                 self.restrict(&mut c, &bs);
@@ -721,7 +722,7 @@ impl DeviceBasis {
 
     /// Whether the quark factor is coarsened as D_B.
     pub(crate) fn coarsens_d_b(&self) -> bool {
-        self.pv.is_some() && crate::diag::quark_basis().1
+        (self.pv.is_some() || crate::diag::both().is_some()) && crate::diag::quark_basis().1
     }
 
     /// Whether the basis is split: P_q for the quark factor, P_v for the Pauli-Villars one.

@@ -100,14 +100,12 @@ fn quark_basis_name() -> String {
     }
 }
 
-/// Whether P_v holds two vectors for each test vector: the s and the t̂ (`s_d_pv_st`, `left_d`), or
-/// what P_q holds (`both`).
+/// Whether P_v holds the s and the t̂ (`s_d_pv_st`).
 pub(crate) fn pv_holds_s() -> bool {
-    let name = quark_basis_name();
-    name == "s_d_pv_st" || name == "left_d" || both().is_some()
+    quark_basis_name() == "s_d_pv_st"
 }
 
-/// P_q and P_v the same, of the t̂ and of the s (`false`) or the B5 s (`true`), whichever operator
+/// One P for both factors, of the t̂ and of the s (`false`) or the B5 s (`true`), whichever operator
 /// is coarsened. `both_d` is the shared basis; `both_db` holds the left low modes Γ5 B5 s and
 /// coarsens D_B; `both_b5s_d` and `both_s_db` take these two changes apart.
 pub(crate) fn both() -> Option<bool> {
@@ -119,7 +117,7 @@ pub(crate) fn both() -> Option<bool> {
 }
 
 /// `RUTTICE_QUARK_BASIS=left_d`: P_q of the s and the B5 s, so that it holds the right and the left
-/// low modes of D, which it coarsens; P_v of the s and the t̂ as in the shared basis.
+/// low modes of D, which it coarsens; P_v of the t̂. Its control is `st_d`.
 pub(crate) fn left_in_quark() -> bool {
     quark_basis_name() == "left_d"
 }
