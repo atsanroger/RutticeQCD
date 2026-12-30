@@ -429,7 +429,8 @@ impl DeviceBasis {
         let n = y.count();
         let split = kind == BasisKind::Split;
         let (with_t, d_b) = crate::diag::quark_basis();
-        let both_db = crate::diag::both_db();
+        let both = crate::diag::both();
+        let left = crate::diag::left_in_quark();
         let columns = match split && !with_t {
             true => n,
             false => Lifts::from_env().columns(n),
@@ -453,14 +454,19 @@ impl DeviceBasis {
             // Split: P_q of the B s (columns 0 .. n), P_v of the t̂.
             if let Some(bv) = basis_v.as_mut() {
                 assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
-                if i < n || with_t {
+                if left && i < n {
                     let mut bs = s.zeros_like();
-                    match d_b && !(both_db && i >= n) {
+                    op.apply_b5(&mut bs, s);
+                    basis.add(i, s);
+                    basis.add(i + n, &bs);
+                } else if !left && (i < n || with_t) {
+                    let mut bs = s.zeros_like();
+                    match both.map_or(d_b, |b5s| b5s && i < n) {
                         true => op.apply_b5(&mut bs, s),
                         false => bs.copy_from(s),
                     }
                     basis.add(i, &bs);
-                    if both_db {
+                    if both.is_some() {
                         bv.add(i, &bs);
                         return;
                     }
@@ -649,7 +655,8 @@ impl DeviceBasis {
         let n = y.count();
         let split = self.pv.is_some();
         let (with_t, d_b) = crate::diag::quark_basis();
-        let both_db = crate::diag::both_db();
+        let both = crate::diag::both();
+        let left = crate::diag::left_in_quark();
         let columns = match split && !with_t {
             true => n,
             false => Lifts::from_env().columns(n),
@@ -663,7 +670,18 @@ impl DeviceBasis {
                 return;
             }
             let mut c = self.coarse_field::<T>(s.vectors);
-            if split && d_b && !(both_db && i >= n) {
+            if left {
+                if i < n {
+                    let mut bs = s.zeros_like();
+                    op.apply_b5(&mut bs, s);
+                    self.restrict(&mut c, &bs);
+                    out.assign(&(i + n..i + n + s.vectors).collect::<Vec<_>>(), &c);
+                    self.restrict(&mut c, s);
+                    out.assign(&(i..i + s.vectors).collect::<Vec<_>>(), &c);
+                }
+                return;
+            }
+            if split && both.map_or(d_b, |b5s| b5s && i < n) {
                 let mut bs = s.zeros_like();
                 op.apply_b5(&mut bs, s);
                 self.restrict(&mut c, &bs);
