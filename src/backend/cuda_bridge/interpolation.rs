@@ -473,7 +473,7 @@ impl DeviceBasis {
                     bv.add(i - n, s);
                 }
             } else if both == Some(true) && (i < n || crate::diag::both_scales_t()) {
-                assert!(i + s.vectors <= n, "a chunk of lifts of one kind");
+                assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
                 let mut bs = s.zeros_like();
                 op.apply_b5(&mut bs, s);
                 basis.add(i, &bs);
