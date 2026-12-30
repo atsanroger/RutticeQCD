@@ -7,7 +7,7 @@
 //! - `RUTTICE_GHOST_DIAG=k`: at the first coarse correction of the solve, the k lowest
 //!   singular directions of the quark coarse operator, told into true low modes and
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
-//! - `RUTTICE_QUARK_BASIS=s_db|s_d|st_db|st_d`: with a split basis, whether P_q is made of the s lifts alone or of
+//! - `RUTTICE_QUARK_BASIS=s_db|s_d|st_db|st_d|s_d_pv_st|both_db`: with a split basis, whether P_q is made of the s lifts alone or of
 //!   the s and t̂ lifts, and whether it coarsens D_B or D; `s_db` is the method.
 //! - `RUTTICE_RESIDUAL_PARTS=1`: at the end of a solve the error e = D⁻¹ r and the left vector l = (D D†)⁻¹ r of its
 //!   residual, how low they are, how much of them lies outside the coarse space, and where they sit in s.
@@ -47,7 +47,15 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-const QUARK_BASES: [&str; 6] = ["s_db", "s_d", "st_db", "st_d", "s_d_pv_st", "shared"];
+const QUARK_BASES: [&str; 7] = [
+    "s_db",
+    "s_d",
+    "st_db",
+    "st_d",
+    "s_d_pv_st",
+    "both_db",
+    "shared",
+];
 
 thread_local! {
     /// The choice of `RUTTICE_LAST_BASIS` once the last basis is made.
@@ -67,22 +75,32 @@ pub(crate) fn start_last_basis() -> Option<bool> {
 pub(crate) fn quark_basis() -> (bool, bool) {
     let choice = match LAST_CHOICE.get() {
         Some(last) => Some(last),
-        None => crate::env::choice("RUTTICE_QUARK_BASIS", &QUARK_BASES[..5]),
+        None => crate::env::choice("RUTTICE_QUARK_BASIS", &QUARK_BASES[..6]),
     };
     match choice {
         Some(1) => (false, false),
         Some(2) => (true, true),
         Some(3) => (true, false),
         Some(4) => (false, false),
+        Some(5) => (true, true),
         _ => (false, true),
     }
 }
 
-/// `RUTTICE_QUARK_BASIS=s_d_pv_st`: P_q of the s alone, P_v of the s and the t̂.
+/// `RUTTICE_QUARK_BASIS=s_d_pv_st`: P_v of the s and the t̂; `both_db`: of the B5 s and the t̂.
 pub(crate) fn pv_holds_s() -> bool {
+    let holds = |v: &str| v == "s_d_pv_st" || v == "both_db";
     match LAST_CHOICE.get() {
-        Some(last) => QUARK_BASES[last] == "s_d_pv_st",
-        None => std::env::var("RUTTICE_QUARK_BASIS").is_ok_and(|v| v == "s_d_pv_st"),
+        Some(last) => holds(QUARK_BASES[last]),
+        None => std::env::var("RUTTICE_QUARK_BASIS").is_ok_and(|v| holds(&v)),
+    }
+}
+
+/// `RUTTICE_QUARK_BASIS=both_db`: P_q and P_v are the same, of the B5 s and the t̂ (not B5 t̂).
+pub(crate) fn both_db() -> bool {
+    match LAST_CHOICE.get() {
+        Some(last) => QUARK_BASES[last] == "both_db",
+        None => std::env::var("RUTTICE_QUARK_BASIS").is_ok_and(|v| v == "both_db"),
     }
 }
 

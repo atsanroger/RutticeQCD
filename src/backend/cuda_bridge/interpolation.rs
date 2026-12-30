@@ -429,6 +429,7 @@ impl DeviceBasis {
         let n = y.count();
         let split = kind == BasisKind::Split;
         let (with_t, d_b) = crate::diag::quark_basis();
+        let both_db = crate::diag::both_db();
         let columns = match split && !with_t {
             true => n,
             false => Lifts::from_env().columns(n),
@@ -454,11 +455,15 @@ impl DeviceBasis {
                 assert!(i + s.vectors <= n || i >= n, "a chunk of lifts of one kind");
                 if i < n || with_t {
                     let mut bs = s.zeros_like();
-                    match d_b {
+                    match d_b && !(both_db && i >= n) {
                         true => op.apply_b5(&mut bs, s),
                         false => bs.copy_from(s),
                     }
                     basis.add(i, &bs);
+                    if both_db {
+                        bv.add(i, &bs);
+                        return;
+                    }
                 }
                 if crate::diag::pv_holds_s() {
                     bv.add(i, s);
@@ -644,6 +649,7 @@ impl DeviceBasis {
         let n = y.count();
         let split = self.pv.is_some();
         let (with_t, d_b) = crate::diag::quark_basis();
+        let both_db = crate::diag::both_db();
         let columns = match split && !with_t {
             true => n,
             false => Lifts::from_env().columns(n),
@@ -657,7 +663,7 @@ impl DeviceBasis {
                 return;
             }
             let mut c = self.coarse_field::<T>(s.vectors);
-            if split && d_b {
+            if split && d_b && !(both_db && i >= n) {
                 let mut bs = s.zeros_like();
                 op.apply_b5(&mut bs, s);
                 self.restrict(&mut c, &bs);
