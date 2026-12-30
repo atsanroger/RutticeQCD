@@ -33,6 +33,10 @@ The proposed paragraph is withdrawn. The reviewer's numbers were checked against
 - All runs used RUTTICE_FROM_Q=0.1, a diagnostic switch. Without it {s, t} with D and PV {t} on v2
   goes from 69 steps to above 120.
 
+- The term and the ratio kappa do not decide convergence. In action B on v2, {s, t} with D and PV {t}
+  converges in 69 steps with kappa 1348 and a largest second term / sigma of 116. The shared run
+  that does not converge has 1027 and 77.
+
 What stays is the observation that one space {B5 s, t} with D_B converges in the eight cases.
 The sections below are kept as they were reviewed.
 
