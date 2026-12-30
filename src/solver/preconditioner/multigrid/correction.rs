@@ -1248,7 +1248,30 @@ where
         }
 
         // c = D_c⁻¹ (1 − U U†) g has no part along the W with U = D_c W.
-        if let Some((_, u)) = &*dropped {
+        let watch = crate::env::switch("RUTTICE_DROP_WATCH");
+        if let (true, Some((_, u))) = (watch, &*dropped) {
+            // How much of the source of the quark solve lies along every direction.
+            let mut all = [0.0];
+            gc.norm_sqr(&mut all);
+            let parts: Vec<f64> = (0..u.num_vectors())
+                .map(|j| {
+                    let mut d = [C64::new(0.0, 0.0)];
+                    u.select(&[j]).dot(gc, &mut d);
+                    d[0].norm_sqr() / all[0]
+                })
+                .collect();
+            let total: f64 = parts.iter().sum();
+            println!(
+                "fed: |U† g|/|g| {:.3e} of each {}",
+                total.sqrt(),
+                parts
+                    .iter()
+                    .map(|x| format!("{:.1e}", x.sqrt()))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+        }
+        if let (false, Some((_, u))) = (watch, &*dropped) {
             assert_eq!(nv, 1, "RUTTICE_DROP takes one right-hand side");
             for j in 0..u.num_vectors() {
                 let uj = u.select(&[j]);
@@ -1275,7 +1298,7 @@ where
         }
         // The solve stops early, and what its residual keeps along U comes back in c as W:
         // c − W U† D_c c has none of it.
-        if let Some((w, u)) = &*dropped {
+        if let (false, Some((w, u))) = (watch, &*dropped) {
             let mut image = c.zeros_like();
             coarse_d.mult(&mut image, c);
             let (mut left, mut all) = (0.0, [0.0]);

@@ -191,6 +191,8 @@ pub(crate) fn device_only_set() -> Option<&'static str> {
     [
         "RUTTICE_GHOST_DIAG",
         "RUTTICE_DROP",
+        "RUTTICE_DROP_WATCH",
+        "RUTTICE_EXACT",
         "RUTTICE_DAGGER_TEST",
         "RUTTICE_LEFT_MODES",
     ]
