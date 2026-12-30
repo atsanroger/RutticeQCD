@@ -472,7 +472,7 @@ impl DeviceBasis {
                 } else if i >= n {
                     bv.add(i - n, s);
                 }
-            } else if both == Some(true) && i < n {
+            } else if both == Some(true) && (i < n || crate::diag::both_scales_t()) {
                 assert!(i + s.vectors <= n, "a chunk of lifts of one kind");
                 let mut bs = s.zeros_like();
                 op.apply_b5(&mut bs, s);
@@ -682,7 +682,9 @@ impl DeviceBasis {
                 }
                 return;
             }
-            if both.map_or(split && d_b, |b5s| b5s && i < n) {
+            if both.map_or(split && d_b, |b5s| {
+                b5s && (i < n || crate::diag::both_scales_t())
+            }) {
                 let mut bs = s.zeros_like();
                 op.apply_b5(&mut bs, s);
                 self.restrict(&mut c, &bs);

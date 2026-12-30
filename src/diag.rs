@@ -7,7 +7,7 @@
 //! - `RUTTICE_GHOST_DIAG=k`: at the first coarse correction of the solve, the k lowest
 //!   singular directions of the quark coarse operator, told into true low modes and
 //!   wrong-wall ghosts (Appendix E); the correction itself is unchanged.
-//! - `RUTTICE_QUARK_BASIS=s_db|s_d|st_db|st_d|s_d_pv_st|both_db|both_d|both_b5s_d|both_s_db|left_d`: with a split basis, whether P_q is made of the s lifts alone or of
+//! - `RUTTICE_QUARK_BASIS=s_db|s_d|st_db|st_d|s_d_pv_st|both_db|both_d|both_b5s_d|both_s_db|left_d|both_b5st_db`: with a split basis, whether P_q is made of the s lifts alone or of
 //!   the s and t̂ lifts, and whether it coarsens D_B or D; `s_db` is the method.
 //! - `RUTTICE_RESIDUAL_PARTS=1`: at the end of a solve the error e = D⁻¹ r and the left vector l = (D D†)⁻¹ r of its
 //!   residual, how low they are, how much of them lies outside the coarse space, and where they sit in s.
@@ -47,7 +47,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-const QUARK_BASES: [&str; 11] = [
+const QUARK_BASES: [&str; 12] = [
     "s_db",
     "s_d",
     "st_db",
@@ -58,6 +58,7 @@ const QUARK_BASES: [&str; 11] = [
     "both_b5s_d",
     "both_s_db",
     "left_d",
+    "both_b5st_db",
     "shared",
 ];
 
@@ -79,14 +80,14 @@ pub(crate) fn start_last_basis() -> Option<bool> {
 pub(crate) fn quark_basis() -> (bool, bool) {
     let choice = match LAST_CHOICE.get() {
         Some(last) => Some(last),
-        None => crate::env::choice("RUTTICE_QUARK_BASIS", &QUARK_BASES[..10]),
+        None => crate::env::choice("RUTTICE_QUARK_BASIS", &QUARK_BASES[..11]),
     };
     match choice {
         Some(1) => (false, false),
         Some(2) => (true, true),
         Some(3) => (true, false),
         Some(4) => (false, false),
-        Some(5 | 8) => (true, true),
+        Some(5 | 8 | 10) => (true, true),
         Some(6 | 7 | 9) => (true, false),
         _ => (false, true),
     }
@@ -110,10 +111,16 @@ pub(crate) fn pv_holds_s() -> bool {
 /// coarsens D_B; `both_b5s_d` and `both_s_db` take these two changes apart.
 pub(crate) fn both() -> Option<bool> {
     match quark_basis_name().as_str() {
-        "both_db" | "both_b5s_d" => Some(true),
+        "both_db" | "both_b5s_d" | "both_b5st_db" => Some(true),
         "both_d" | "both_s_db" => Some(false),
         _ => None,
     }
+}
+
+/// `both_b5st_db`: one P of the B5 s and the B5 t̂, with D_B, so that the images D_B P are those of the
+/// shared basis with D and only the test side P† differs.
+pub(crate) fn both_scales_t() -> bool {
+    quark_basis_name() == "both_b5st_db"
 }
 
 /// `RUTTICE_QUARK_BASIS=left_d`: P_q of the s and the B5 s, so that it holds the right and the left
