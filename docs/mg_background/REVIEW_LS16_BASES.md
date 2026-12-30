@@ -8,6 +8,34 @@ Every number comes from `data/ls16_bases_20261230.tsv`, one row per solve, 74 ro
 `program` is the commit on `exp/basis-cause`, whose diagnostic switches stay out of main. The CUDA
 kernels in `cuda_bridge/` are those of main.
 
+## Outcome of the first review (2026-12-30)
+
+The proposed paragraph is withdrawn. The reviewer's numbers were checked against the logs.
+
+- Coarse D converges in action B on all four configurations once the Pauli-Villars factor has its own
+  space {t}. Steps for 502, 602, 702, v2 with n = 16:
+
+  | quark space | operator | PV space | steps |
+  |---|---|---|---|
+  | {s} | D | {t} | 48, 49, 51, 64 |
+  | {B5 s} | D_B | {t} | 47, 51, 49, 57 |
+  | {s, t} | D | {t} | 35, 84, 38, 69 |
+  | {s, t} | D | the same {s, t} | 26, 48, above 120, above 120 |
+  | {B5 s, t} | D_B | the same {B5 s, t} | 27, 34, 35, 33 |
+
+  So coarse D fails in action B only together with one space for both factors.
+- The term P^dag D_B z is an identity and nearly cancels the first term (0.1211 against 0.1213 for
+  sigma = 0.0021). It is no error of the coarse operator and proves no cause.
+- 702 in action B is slow, 1.6e-17 after 120 steps and still falling. It is no stall.
+- The smoother is mixed into the comparison of the four corners. Action S with the 12 steps used for
+  B does not converge in 120 steps (v2 3.3e-4, 702 3.3e-8, 602 7.1e-15). M5 = 1.8 with stout links
+  takes 25 steps with 12 smoother steps and stops at 3.9e-4 with 8.
+- All runs used RUTTICE_FROM_Q=0.1, a diagnostic switch. Without it {s, t} with D and PV {t} on v2
+  goes from 69 steps to above 120.
+
+What stays is the observation that one space {B5 s, t} with D_B converges in the eight cases.
+The sections below are kept as they were reviewed.
+
 ## Setting
 
 24^4, m = 0.001, 4^4 blocks, three levels, one right-hand side, GCR(2) to 1e-18, stopped at 120
@@ -82,7 +110,7 @@ singular vector alone. "Image" is the smallest |D_q P w| of the 32 directions.
 | M5 1.8 smeared, v2, L_s 16 | D / D_B | 25 / 29 | 118 / 89 | 0.56 / 0.35 | |
 | S v2, L_s 16 | D / D_B | 19 / 29 | 116 / 131 | 0.03 / 0.02 | |
 
-## Proposed paragraph
+## Proposed paragraph (withdrawn)
 
 > Coarsening D_B on a single space, spanned by the lifts B5 s and t, converges in both actions at
 > L_s = 16 on 24^4, in 25-36 iterations on all four configurations. Action S permits D in place of
