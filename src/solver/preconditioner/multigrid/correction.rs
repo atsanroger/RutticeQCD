@@ -532,7 +532,7 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     /// Diagnosis: W and the orthonormal U = D_c W, taken out of the quark solve.
     pub(crate) dropped: Option<(C, C)>,
     /// Diagnosis (`diag::exact_factors`): a field on the odd sites for its shape, and J† D_PV^-† J h
-    /// or its coarse approximation, the source of the quark factor.
+    /// or its coarse approximation after O_M, the source of the quark factor.
     pub(crate) exact: Option<(V, V)>,
 }
 
@@ -1104,7 +1104,10 @@ where
             exact.as_ref(),
         ) {
             exact_half(*op, odd, h, u, false, Stop::simple(1e-6, 4000));
-            op.diag(work, e, h, Parity::Even, Dagger::No);
+            match form {
+                EoForm::Right => op.diag(work, e, h, Parity::Even, Dagger::No),
+                EoForm::Left => op_a.mult_q(e, h, true),
+            }
             return;
         }
         // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); on a split basis
@@ -1172,10 +1175,7 @@ where
         }
         let exact_pv = exact.is_some() && crate::diag::solving() && crate::diag::exact_factors().0;
         if let (true, Some((odd, u))) = (exact_pv, exact.as_mut()) {
-            assert!(
-                *form == EoForm::Right && nv == 1,
-                "RUTTICE_EXACT: right form, one source"
-            );
+            assert_eq!(nv, 1, "RUTTICE_EXACT takes one right-hand side");
             exact_half(*pv, odd, u, h, true, Stop::simple(1e-10, 1000));
         }
         // The Pauli-Villars step restricts and prolongs with P_v (P unless the basis is split).
@@ -1231,16 +1231,20 @@ where
             ),
         }
 
-        match exact.as_mut() {
-            Some((_, u)) if exact_pv => {
-                transfer.restrict(g, u);
-                gc.convert_from(g);
-            }
-            Some((_, u)) if crate::diag::solving() => {
+        if let (true, Some((_, u))) = (crate::diag::solving(), exact.as_mut()) {
+            if !exact_pv {
                 g_pv.convert_from(w);
                 transfer.prolong_pv(u, g_pv);
             }
-            _ => (),
+            // u becomes O_M u, the source of the quark factor, as in `middle_fine`.
+            if *form == EoForm::Left {
+                pv_a.diag(work_a, e, u, even, Dagger::Yes);
+                op_a.diag(work_a, u, e, even, Dagger::No);
+            }
+            if exact_pv {
+                transfer.restrict(g, u);
+                gc.convert_from(g);
+            }
         }
 
         // c = D_c⁻¹ (1 − U U†) g has no part along the W with U = D_c W.
