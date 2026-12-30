@@ -519,6 +519,48 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             d.mult_coarsened_in_place(&mut x, basis.coarsens_d_b());
             print_profile(&format!("kappa w{rank}: A P w"), &x)?;
         }
+        // What coarsening D instead of D_B = D B5⁻¹ changes. With B5 P w = P a + z and P† z = 0,
+        // D_c w = P† D_B P a + P† D_B z. The last term is absent where B5 leaves the span of P
+        // invariant; it matters for w once it is as large as σ = |D_c w|.
+        if !basis.coarsens_d_b() {
+            let norm = |v: &DeviceSpinor<F>| {
+                let mut x = [0.0];
+                v.norm_sqr(&mut x);
+                x[0].sqrt()
+            };
+            let size = |c: &DeviceCoarse<F>| -> Result<f64, Box<dyn Error>> {
+                Ok(c.to_complex()?
+                    .iter()
+                    .map(|z| z.norm_sqr())
+                    .sum::<f64>()
+                    .sqrt())
+            };
+            for (l, w) in vz.chunks_exact(n).enumerate() {
+                let mut x = basis.fine_field::<F>(1)?;
+                basis.prolong(&mut x, &DeviceCoarse::<F>::from_complex(sites, dim, w)?);
+                let mut z = x.zeros_like();
+                d.apply_b5(&mut z, &x);
+                let length = norm(&z);
+                let mut a = basis.coarse_field::<F>(1);
+                basis.restrict(&mut a, &z);
+                basis.prolong(&mut x, &a);
+                z.axpy(&[C64::new(-1.0, 0.0)], &x);
+                let outside = norm(&z);
+                d.mult_coarsened_in_place(&mut z, true);
+                basis.restrict(&mut a, &z);
+                let term = size(&a)?;
+                d.mult_coarsened_in_place(&mut x, true);
+                basis.restrict(&mut a, &x);
+                let mut one = vec![C64::new(0.0, 0.0); k];
+                one[l] = C64::new(1.0, 0.0);
+                println!(
+                    "leak v{l}: outside P {:.3e} |P†D_B z| {term:.3e} |P†D_B P a| {:.3e} sigma {:.3e}",
+                    outside / length,
+                    size(&a)?,
+                    quad(&kk, &one).max(0.0).sqrt()
+                );
+            }
+        }
         // RUTTICE_DROP=n: D_c w of the n directions of the largest κ (n < 0: of the smallest)
         // leaves the right-hand side of the quark solve.
         let Some(drop) =
