@@ -1,0 +1,75 @@
+log	action	conf	Ls	setup_basis	last_space	operator	n	program	steps	converged	true_residual_sq	solve_s	setup_s	peak_GiB	sigma_1	kappa_max	kappa_median	kappa_gt_100	image_min	image_median	extra_over_sigma_median	extra_over_sigma_max	extra_over_sigma_gt_20
+two_shared_502_base	S	502	16	same	{s,t}	D	16	619c7ab	19	yes	3.55e-19	7.38	183.09	16.71									
+two_split_502_both	S	502	16	same	{B5s,t}	D_B	16	619c7ab	27	yes	6.04e-19	10.38	182.64	16.71									
+two_B_split_502_base	B	502	16	same	split B5s|t	D_B	16	619c7ab	47	yes	6.89e-19	22.53	168.70	15.89									
+n20_B_split_502_base	B	502	16	same	split B5s|t	D_B	20	619c7ab	22	yes	9.65e-19	10.78	214.57	17.94									
+two_B_split_502_both	B	502	16	same	{B5s,t}	D_B	16	619c7ab	27	yes	3.29e-19	13.55	200.11	16.71									
+two_shared_602_base	S	602	16	same	{s,t}	D	16	619c7ab	21	yes	7.34e-19	8.81	194.69	16.71									
+two_split_602_both	S	602	16	same	{B5s,t}	D_B	16	619c7ab	28	yes	4.27e-19	11.05	189.34	16.71									
+two_B_split_602_base	B	602	16	same	split B5s|t	D_B	16	619c7ab	51	yes	4.30e-19	24.42	169.32	16.36									
+n20_B_split_602_base	B	602	16	same	split B5s|t	D_B	20	619c7ab	28	yes	5.47e-19	14.04	214.94	17.94									
+two_B_split_602_both	B	602	16	same	{B5s,t}	D_B	16	619c7ab	34	yes	2.30e-19	16.82	199.34	16.71									
+two_shared_702_base	S	702	16	same	{s,t}	D	16	619c7ab	25	yes	6.97e-19	10.87	193.70	16.71									
+two_split_702_both	S	702	16	same	{B5s,t}	D_B	16	619c7ab	36	yes	5.91e-19	14.38	187.83	17.19									
+two_B_split_702_base	B	702	16	same	split B5s|t	D_B	16	619c7ab	49	yes	7.15e-19	23.59	170.78	15.89									
+n20_B_split_702_base	B	702	16	same	split B5s|t	D_B	20	619c7ab	32	yes	4.81e-19	16.27	221.59	17.94									
+two_B_split_702_both	B	702	16	same	{B5s,t}	D_B	16	619c7ab	35	yes	5.80e-19	18.02	201.38	16.71									
+two_shared_v2_base	S	v2	16	same	{s,t}	D	16	619c7ab	19	yes	4.66e-19	7.87	189.39	16.71									
+two_split_v2_both	S	v2	16	same	{B5s,t}	D_B	16	619c7ab	25	yes	7.88e-19	9.75	187.07	16.71									
+two_B_split_v2_base	B	v2	16	same	split B5s|t	D_B	16	619c7ab	57	yes	3.15e-19	27.84	169.54	15.89									
+n20_B_split_v2_base	B	v2	16	same	split B5s|t	D_B	20	619c7ab	30	yes	1.98e-19	15.60	214.13	17.94									
+two_B_split_v2_both	B	v2	16	same	{B5s,t}	D_B	16	619c7ab	33	yes	3.74e-19	16.64	198.92	16.71									
+n20_B_split_v2_both	B	v2	16	same	{B5s,t}	D_B	20	619c7ab	28	yes	7.47e-19	15.43	280.20	19.23									
+two_B_shared_v2_last_both_b5s_d	B	v2	16	{s,t} D	{B5s,t}	D	16	619c7ab	120	no	4.28e-17	60.47	204.00	17.19									
+two_B_shared_v2_last_both_s_db	B	v2	16	{s,t} D	{s,t}	D_B	16	619c7ab	103	yes	3.55e-19	49.92	203.52	16.71									
+two_B_shared_v2_last_both_db	B	v2	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	39	yes	3.15e-19	19.48	202.92	16.71									
+two_B_shared_v2_last_left_d	B	v2	16	{s,t} D	quark {s,B5s}, PV {t}	D	16	619c7ab	120	no	8.63e-7	74.89	200.33	20.55									
+two_B_shared_v2_last_st_d	B	v2	16	{s,t} D	quark {s,t}, PV {t}	D	16	619c7ab	108	yes	5.41e-19	55.13	199.77	20.55									
+two_B_shared_702_last_both_b5s_d	B	702	16	{s,t} D	{B5s,t}	D	16	619c7ab	120	no	9.65e-15	62.08	204.77	17.19									
+two_B_shared_702_last_both_s_db	B	702	16	{s,t} D	{s,t}	D_B	16	619c7ab	84	yes	4.02e-19	40.44	203.90	16.71									
+two_B_shared_702_last_both_db	B	702	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	45	yes	6.32e-19	22.87	205.28	16.71									
+two_B_shared_702_last_left_d	B	702	16	{s,t} D	quark {s,B5s}, PV {t}	D	16	619c7ab	120	no	2.84e-6	83.83	202.01	20.55									
+two_B_shared_702_last_st_d	B	702	16	{s,t} D	quark {s,t}, PV {t}	D	16	619c7ab	69	yes	4.20e-19	35.48	201.10	20.55									
+two_shared_702_last_both_b5s_d	S	702	16	{s,t} D	{B5s,t}	D	16	619c7ab	26	yes	2.79e-19	11.54	192.14	16.71									
+two_shared_702_last_both_s_db	S	702	16	{s,t} D	{s,t}	D_B	16	619c7ab	120	no	1.92e-12	48.37	191.57	17.19									
+two_shared_702_last_both_db	S	702	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	120	no	1.61e-5	51.95	191.77	17.19									
+two_shared_702_last_left_d	S	702	16	{s,t} D	quark {s,B5s}, PV {t}	D	16	619c7ab	120	no	2.13e-11	80.37	188.82	20.55									
+two_shared_702_last_st_d	S	702	16	{s,t} D	quark {s,t}, PV {t}	D	16	619c7ab	27	yes	8.69e-19	11.82	188.62	20.07									
+two_shared_502_last_both_db	S	502	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	38	yes	3.32e-19	15.11	182.56	17.19									
+two_shared_602_last_both_db	S	602	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	32	yes	1.96e-19	13.50	194.04	16.71									
+two_shared_v2_last_both_db	S	v2	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	29	yes	3.23e-19	12.13	189.03	16.71									
+two_shared_702_c4_last_both_db	S	702	16	{s,t} D	{B5s,t} (coarse solves 1e-4)	D_B	16	619c7ab	120	no	4.02e-7	61.83	193.01	17.19									
+two_shared_702_c6_last_both_db	S	702	16	{s,t} D	{B5s,t} (coarse solves 1e-6)	D_B	16	619c7ab	120	no	1.54e-5	92.30	193.29	17.19									
+two_shared_702_2grid_last_both_db	S	702	16	{s,t} D	{B5s,t} (two levels)	D_B	16	619c7ab	51	yes	9.24e-19	47.01	215.39	17.11									
+two_shared_702_2grid_last_both_d	S	702	16	same	{s,t} (two levels)	D	16	619c7ab	25	yes	6.95e-19	25.88	215.85	16.64									
+two_shared_702_2grid_t2_last_both_db	S	702	16	{s,t} D	{B5s,t} (two levels, 4^3x2)	D_B	16	619c7ab	120	no	3.33e3	375.97	398.19	18.14									
+two_B_shared_502_L12_chain	B	502	12	same	{s,t}	D	16	ea7a0de	19	yes	3.83e-19		159.30	14.07									
+two_B_shared_502_chain	B	502	16	same	{s,t}	D	16	ea7a0de	26	yes	2.35e-19		208.91	16.71									
+two_B_shared_602_L12_chain	B	602	12	same	{s,t}	D	16	ea7a0de	33	yes	2.49e-19		159.46	14.07									
+two_B_shared_602_chain	B	602	16	same	{s,t}	D	16	ea7a0de	48	yes	4.94e-19		209.25	16.71									
+two_B_shared_702_L8_chain	B	702	8	same	{s,t}	D	16	ea7a0de	16	yes	5.57e-19		96.98	12.59									
+two_B_shared_702_L12_chain	B	702	12	same	{s,t}	D	16	ea7a0de	25	yes	6.25e-19		159.90	14.07									
+two_B_shared_702_chain	B	702	16	same	{s,t}	D	16	ea7a0de	120	no	2.23e-17		209.08	17.19									
+two_shared_502_L8_chain	S	502	8	same	{s,t}	D	16	ea7a0de	14	yes	1.69e-19		91.83	12.59									
+two_shared_502_chain	S	502	16	same	{s,t}	D	16	ea7a0de	19	yes	3.55e-19		187.34	16.71									
+two_shared_602_L8_chain	S	602	8	same	{s,t}	D	16	ea7a0de	15	yes	4.91e-19		97.09	12.59									
+two_shared_602_L12_chain	S	602	12	same	{s,t}	D	16	ea7a0de	19	yes	1.31e-19		154.31	14.07									
+two_shared_602_chain	S	602	16	same	{s,t}	D	16	ea7a0de	21	yes	7.34e-19		199.24	16.71									
+two_shared_702_L8_chainsing	S	702	8	same	{s,t}	D	16	ea7a0de	17	yes	7.26e-19		97.64	12.59									
+two_shared_702_L12_chainsing	S	702	12	same	{s,t}	D	16	ea7a0de	21	yes	6.45e-19		153.46	14.07									
+two_shared_702_chain	S	702	16	same	{s,t}	D	16	ea7a0de	25	yes	6.97e-19		197.71	16.71									
+two_B_shared_502_leak	B	502	16	same	{s,t}	D	16	922d7d1	26	yes	2.35e-19		203.77	16.71	1.817e-3	482	70	13	0.66	1.59	11.5	36.4	9
+two_B_shared_602_leak	B	602	16	same	{s,t}	D	16	922d7d1	48	yes	4.94e-19		204.07	16.71	2.420e-3	451	88	15	0.63	1.60	12.9	30.9	10
+two_B_shared_702_leak	B	702	16	same	{s,t}	D	16	922d7d1	120	no	2.23e-17		204.52	17.19	2.105e-3	834	77	14	0.81	1.45	14.1	67.5	13
+two_B_shared_702_L8_leak	B	702	8	same	{s,t}	D	16	922d7d1	16	yes	5.57e-19		94.08	12.59	4.571e-3	95	23	0	0.18	0.74	5.3	15.3	0
+two_shared_702_leak	S	702	16	same	{s,t}	D	16	922d7d1	25	yes	6.97e-19		192.94	16.71	1.282e-3	178	30	3	0.04	1.13	7.0	44.7	3
+two_shared_702_L8_leak	S	702	8	same	{s,t}	D	16	922d7d1	17	yes	7.26e-19		94.98	12.59	1.537e-3	90	25	0	0.05	1.09	8.4	51.5	4
+two_shared_v2_spec_d	S	v2	16	same	{s,t}	D	16	619c7ab	19	yes	4.66e-19		189.38	16.71	1.273e-3	116	22	2	0.03	1.24			
+two_shared_v2_spec_db	S	v2	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	29	yes	3.23e-19		189.00	16.71	8.536e-4	131	27	3	0.02	0.83			
+cross_M10_bare_shared_spec_d	M5 1.0 bare	v2	16	same	{s,t}	D	16	619c7ab	23	yes	3.82e-19		229.21	16.30	1.093e-2	38	15	0	0.22	0.77			
+cross_M10_bare_shared_spec_db	M5 1.0 bare	v2	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	31	yes	4.79e-19		228.68	16.30	4.244e-3	44	17	0	0.10	0.47			
+cross_M18_smeared_shared_spec_d	M5 1.8 smeared	v2	16	same	{s,t}	D	16	619c7ab	25	yes	9.09e-19		202.90	16.30	7.846e-3	118	34	1	0.56	1.35			
+cross_M18_smeared_shared_spec_db	M5 1.8 smeared	v2	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	29	yes	2.16e-19		202.56	16.30	6.607e-3	89	29	0	0.35	0.92			
+two_B_shared_v2_spec_d	B	v2	16	same	{s,t}	D	16	619c7ab	120	no	2.94e-12		203.78	17.19	1.716e-3	1027	87	15	1.02	1.63			
+two_B_shared_v2_spec_db	B	v2	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	39	yes	3.15e-19		202.79	16.71	1.183e-3	479	77	14	0.47	1.14			
+two_B_shared_702_chain_both_db	B	702	16	{s,t} D	{B5s,t}	D_B	16	619c7ab	45	yes	6.32e-19		208.16	16.71	1.303e-3	378	67	13	0.35	0.99			
