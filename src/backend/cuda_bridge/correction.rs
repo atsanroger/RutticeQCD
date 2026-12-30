@@ -260,6 +260,10 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
             let odd = DeviceSpinor::<F>::shape_half(&like.lat, like.ls, Parity::Odd)?;
             c.correction.use_least_squares(&c.parts.low_directions, odd);
         }
+        if crate::diag::exact_factors() != (false, false) {
+            let odd = DeviceSpinor::<F>::shape_half(&like.lat, like.ls, Parity::Odd)?;
+            c.correction.exact = Some((odd, like.zeros_with(1)));
+        }
         Ok(c)
     }
 

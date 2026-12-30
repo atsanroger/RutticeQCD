@@ -225,6 +225,33 @@ thread_local! {
 /// ghost diagnostic.
 pub(crate) fn arm_ghost_modes() {
     GHOST_ARMED.with(|a| a.set(true));
+    SOLVING.with(|a| a.set(true));
+}
+
+#[cfg(feature = "cuda-bridge")]
+thread_local! {
+    /// Set once the setup is over.
+    static SOLVING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// `RUTTICE_EXACT=pv|quark|both`: in the solve, after the setup, these factors of the coarse
+/// correction are solved on the fine lattice: D_PV^-† J h in place of P_v D_PV,c^-1 P_v† J h, and
+/// D^-1 in place of P D_c^-1 P†. (Pauli-Villars factor, quark factor.)
+pub(crate) fn exact_factors() -> (bool, bool) {
+    match crate::env::choice("RUTTICE_EXACT", &["pv", "quark", "both"]) {
+        Some(0) => (true, false),
+        Some(1) => (false, true),
+        Some(_) => (true, true),
+        None => (false, false),
+    }
+}
+
+/// Whether the setup is over.
+pub(crate) fn solving() -> bool {
+    #[cfg(feature = "cuda-bridge")]
+    return SOLVING.with(|a| a.get());
+    #[cfg(not(feature = "cuda-bridge"))]
+    false
 }
 
 #[cfg(feature = "cuda-bridge")]

@@ -531,6 +531,56 @@ pub struct Correction<'a, V, G, C, O: NeffQ<V>, T, D: CoarseOperator<C>> {
     least_squares: Option<LeastSquares<V, C>>,
     /// Diagnosis: W and the orthonormal U = D_c W, taken out of the quark solve.
     pub(crate) dropped: Option<(C, C)>,
+    /// Diagnosis (`diag::exact_factors`): a field on the odd sites for its shape, and J† D_PV^-† J h
+    /// or its coarse approximation, the source of the quark factor.
+    pub(crate) exact: Option<(V, V)>,
+}
+
+/// Diagnosis: `out` = S⁻¹ b or S^-† b on the even sites of `op`, by CG on S†S.
+fn exact_half<V: Vector, O: NeffQ<V>>(
+    op: &O,
+    odd: &V,
+    out: &mut V,
+    b: &V,
+    dagger: bool,
+    stop: Stop,
+) {
+    let mut schur = Schur::new(op, Parity::Even, &released(b), odd);
+    let mut source = b.zeros_like();
+    match dagger {
+        true => source.copy_from(b),
+        false => schur.mult_dag(&mut source, b),
+    }
+    let mut y = b.zeros_like();
+    let mut t = b.zeros_like();
+    let mut steps = 0usize;
+    let mut normal = FnMap(|to: &mut V, from: &V| {
+        fit(&mut t, from);
+        schur.mult(&mut t, from);
+        schur.mult_dag(to, &t);
+        steps += 1;
+    });
+    let _ = crate::solver::Cg::inner(stop).solve(&mut normal, None, &mut y, &source);
+    match dagger {
+        true => schur.mult(out, &y),
+        false => out.copy_from(&y),
+    }
+    let mut left = b.zeros_like();
+    match dagger {
+        true => schur.mult_dag(&mut left, out),
+        false => schur.mult(&mut left, out),
+    }
+    left.axpy(&vec![C64::new(-1.0, 0.0); b.num_vectors()], b);
+    let norm = |v: &V| {
+        let mut x = vec![0.0; v.num_vectors()];
+        v.norm_sqr(&mut x);
+        x[0]
+    };
+    println!(
+        "exact {}: {steps} steps, |r|^2/|b|^2 {:.1e}",
+        if dagger { "pv" } else { "quark" },
+        norm(&left) / norm(b)
+    );
 }
 
 impl<'a, V, G, C, O, T, D> Correction<'a, V, G, C, O, T, D>
@@ -600,6 +650,7 @@ where
             middle: None,
             least_squares: None,
             dropped: None,
+            exact: None,
         }
     }
 
@@ -1044,8 +1095,18 @@ where
             h,
             g,
             c,
+            exact,
             ..
         } = self;
+        if let (true, true, Some((odd, u))) = (
+            crate::diag::solving(),
+            crate::diag::exact_factors().1,
+            exact.as_ref(),
+        ) {
+            exact_half(*op, odd, h, u, false, Stop::simple(1e-6, 4000));
+            op.diag(work, e, h, Parity::Even, Dagger::No);
+            return;
+        }
         // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); on a split basis
         // e = O_L B_e⁻¹ J† P_q c.
         g.convert_from(c);
@@ -1090,6 +1151,7 @@ where
             middle,
             least_squares: _,
             dropped,
+            exact,
         } = self;
         fit(h, r);
         if g.num_vectors() != nv {
@@ -1107,6 +1169,14 @@ where
         match form {
             EoForm::Right => pv.diag(work, h, r, even, Dagger::Yes),
             EoForm::Left => pv_a.mult_q(h, r, true),
+        }
+        let exact_pv = exact.is_some() && crate::diag::solving() && crate::diag::exact_factors().0;
+        if let (true, Some((odd, u))) = (exact_pv, exact.as_mut()) {
+            assert!(
+                *form == EoForm::Right && nv == 1,
+                "RUTTICE_EXACT: right form, one source"
+            );
+            exact_half(*pv, odd, u, h, true, Stop::simple(1e-10, 1000));
         }
         // The Pauli-Villars step restricts and prolongs with P_v (P unless the basis is split).
         transfer.restrict_pv(g_pv, h);
@@ -1159,6 +1229,18 @@ where
                 gc,
                 &*w,
             ),
+        }
+
+        match exact.as_mut() {
+            Some((_, u)) if exact_pv => {
+                transfer.restrict(g, u);
+                gc.convert_from(g);
+            }
+            Some((_, u)) if crate::diag::solving() => {
+                g_pv.convert_from(w);
+                transfer.prolong_pv(u, g_pv);
+            }
+            _ => (),
         }
 
         // c = D_c⁻¹ (1 − U U†) g has no part along the W with U = D_c W.
