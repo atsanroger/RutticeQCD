@@ -606,7 +606,14 @@ impl<'a> DeviceSolver<'a> {
                 let m = map
                     .as_mut()
                     .map(|m| m.as_mut() as &mut dyn LinearFn<DeviceSpinor>);
-                let result = s.solve_with(stop, &mut a, m, sol, rhs);
+                let ritz = crate::diag::ritz();
+                let result = if ritz > 0 {
+                    let mut gcr = Gcr::new(stop, s.number_of_kept_directions);
+                    gcr.ritz = Some((ritz, Vector::keep));
+                    gcr.solve(&mut a, m, sol, rhs)
+                } else {
+                    s.solve_with(stop, &mut a, m, sol, rhs)
+                };
                 Attempt {
                     result,
                     stalled: false,
