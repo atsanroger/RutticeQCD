@@ -602,3 +602,32 @@ pub(crate) fn smeared_part(
     );
     v
 }
+
+/// Whether `RUTTICE_Y_SAVE` or `RUTTICE_Y_LOAD` is set.
+#[cfg(feature = "cuda-bridge")]
+pub(crate) fn swaps_vectors() -> bool {
+    crate::env::is_set("RUTTICE_Y_SAVE") || crate::env::is_set("RUTTICE_Y_LOAD")
+}
+
+/// `RUTTICE_Y_SAVE=file` writes the test vectors y at the end of the setup, `RUTTICE_Y_LOAD=file` puts
+/// those of another run in their place: vectors made on other links with the operator of this run,
+/// which still makes the lifts s and t̂ of them.
+#[cfg(feature = "cuda-bridge")]
+pub(crate) fn swap_vectors<T: Copy>(y: &mut [T]) -> std::io::Result<()> {
+    use std::io::{Read, Write as _};
+    let bytes = std::mem::size_of_val(y);
+    // SAFETY: the reals of `y` are plain f32 or f64 without padding, any bytes are valid values of
+    // them, and the slice covers exactly their memory.
+    let raw = unsafe { std::slice::from_raw_parts_mut(y.as_mut_ptr().cast::<u8>(), bytes) };
+    if let Some(path) = crate::env::parsed::<String>("RUTTICE_Y_SAVE", "a file") {
+        std::fs::File::create(&path)?.write_all(raw)?;
+        println!("test vectors: {bytes} bytes written to {path}");
+    }
+    if let Some(path) = crate::env::parsed::<String>("RUTTICE_Y_LOAD", "a file") {
+        let mut file = std::fs::File::open(&path)?;
+        assert_eq!(file.metadata()?.len(), bytes as u64, "{path}: another size");
+        file.read_exact(raw)?;
+        println!("test vectors: {bytes} bytes read from {path}");
+    }
+    Ok(())
+}

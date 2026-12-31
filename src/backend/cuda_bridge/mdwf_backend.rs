@@ -382,7 +382,7 @@ impl MdwfBackend for OnDevice {
                 let parts = match ended {
                     // The cycle the probe ended the bootstrap on: made of these vectors with the
                     // settings of the solve, so the parts below would be the same.
-                    Some(parts) => {
+                    Some(parts) if !crate::diag::swaps_vectors() => {
                         report(SetupStage::Checksum("P", &|| {
                             parts.basis().checksum().expect("a checksum on the device")
                         }));
@@ -390,10 +390,11 @@ impl MdwfBackend for OnDevice {
                         let parked = y.stash()?;
                         (parked, DeviceKept::Single(parts, tops, bootstrap_top))
                     }
-                    None => {
+                    _ => {
                         // The test vectors are not needed on the device for P (made of them two
                         // at a time) and the coarse parts: on the host from here.
-                        let parked = y.stash()?;
+                        let mut parked = y.stash()?;
+                        crate::diag::swap_vectors(parked.reals_mut())?;
                         let (basis, levels) = basis_in(ops, &agg, settings, &parked, report)?;
                         let levels = levels.as_ref();
                         let parts = match settings.coarse_double {

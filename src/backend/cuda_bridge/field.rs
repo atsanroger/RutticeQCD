@@ -333,6 +333,11 @@ impl<T: DeviceReal> Stashed<T> {
         &self.lat
     }
 
+    /// The reals of all the vectors.
+    pub(crate) fn reals_mut(&mut self) -> &mut [T] {
+        &mut self.host
+    }
+
     /// The vectors `range` on the device.
     pub(crate) fn part(&self, range: std::ops::Range<usize>) -> Result<DeviceSpinor<T>, CudaError> {
         let one = self.one();
