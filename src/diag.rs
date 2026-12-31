@@ -212,6 +212,16 @@ pub(crate) fn from_q() -> Option<f64> {
     crate::env::parsed("RUTTICE_FROM_Q", "a share of |r|^2")
 }
 
+#[cfg(feature = "cuda-bridge")]
+/// `RUTTICE_SOLVE_STEPS=n`, `RUTTICE_SOLVE_RATIO=r`: the smoother of the solve in place of that of the
+/// file, the setup and with it P unchanged.
+pub(crate) fn solve_smoother(steps: usize, ratio: f64) -> (usize, f64) {
+    let steps = crate::env::parsed("RUTTICE_SOLVE_STEPS", "a number of steps").unwrap_or(steps);
+    let ratio = crate::env::parsed("RUTTICE_SOLVE_RATIO", "a ratio above 1").unwrap_or(ratio);
+    println!("  smoother of the solve: {steps} steps, ratio {ratio}");
+    (steps, ratio)
+}
+
 /// n of `RUTTICE_RITZ=n`: GCR prints the products of its first n residuals and its coefficients, from
 /// which the eigenvalues of A M on their span follow.
 pub(crate) fn ritz() -> usize {
