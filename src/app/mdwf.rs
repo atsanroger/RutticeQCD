@@ -1425,6 +1425,11 @@ where
             },
             (MapOfSolve::Kept(map), _) => {
                 let result = map.counted(steps, applications, record, |m| {
+                    if crate::diag::ritz() > 0 {
+                        let mut gcr = Gcr::new(stop, s.number_of_kept_directions);
+                        gcr.ritz = Some((crate::diag::ritz(), Vector::keep));
+                        return gcr.solve(&mut a, m, sol, rhs);
+                    }
                     s.solve_with(stop, &mut a, m, sol, rhs)
                 });
                 Attempt {

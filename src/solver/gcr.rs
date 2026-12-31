@@ -43,7 +43,11 @@ pub struct Gcr<V> {
     /// Diagnosis: with `Some`, of every step |A z|²/|v|² and |<v, A z>|²/(|v|²|A z|²) before the
     /// orthogonalization, z = M v, the share of |r|² the step removed, and whether v was q.
     pub(crate) probe: Option<Vec<(f64, f64, f64, bool)>>,
+    /// Diagnosis: the number of first residuals whose products are printed, and how one is kept.
+    pub(crate) ritz: Option<(usize, KeepOnHost<V>)>,
 }
+
+type KeepOnHost<V> = fn(&V) -> Box<dyn Fn() -> V>;
 
 impl<V: Vector> Gcr<V> {
     pub fn new(stop: Stop, k: usize) -> Self {
@@ -58,6 +62,7 @@ impl<V: Vector> Gcr<V> {
             first_cycle: 0.0,
             from_q_below: crate::diag::from_q(),
             probe: crate::diag::gcr_probe().then(Vec::new),
+            ritz: None,
         }
     }
 
@@ -109,6 +114,9 @@ impl<V: Vector> Solver<V> for Gcr<V> {
         // The largest |r|²/|b|² before every step, for `stall`.
         let mut largest: Vec<f64> = Vec::new();
         self.stalled = false;
+        // Diagnosis: the first residuals, kept on the host.
+        let ritz = self.ritz.map_or(0, |(n, _)| n);
+        let mut residuals: Vec<Box<dyn Fn() -> V>> = Vec::new();
         loop {
             a.mult_xpay(r, x, &minus_one, b);
             // `next`: the slot of the pair made in the coming step; the kept ones are the
@@ -144,6 +152,14 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                     if n > window && now * factor > largest[n - 1 - window] {
                         self.stalled = true;
                         break;
+                    }
+                }
+                if iterations < ritz {
+                    let (_, keep) = self.ritz.expect("ritz is not 0");
+                    residuals.push(keep(r));
+                    for (i, old) in residuals.iter().enumerate() {
+                        old().dot(r, &mut dots);
+                        println!("ritz gram {i} {iterations} {:.17e} {:.17e}", dots[0].re, dots[0].im);
                     }
                 }
                 let slots = self.pairs.len();
@@ -182,6 +198,9 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                         (&r[0], &mut l[z])
                     };
                     left.1.dot(&right.1, &mut dots);
+                    if iterations < ritz {
+                        println!("ritz h {iterations} {back} {:.17e} {:.17e}", dots[0].re, dots[0].im);
+                    }
                     let minus: Vec<C64> = dots.iter().map(|d| -*d).collect();
                     right.1.axpy(&minus, &left.1);
                     right.0.axpy(&minus, &left.0);
@@ -220,6 +239,15 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                         if from_q { "q" } else { "r" }
                     );
                     p.push((raw.0, raw.1, share, from_q));
+                }
+                if iterations < ritz {
+                    println!(
+                        "ritz step {iterations} {:.17e} {:.17e} {:.17e} {}",
+                        nq[0].sqrt(),
+                        dots[0].re,
+                        dots[0].im,
+                        from_q as u8
+                    );
                 }
                 from_q = !full && self.from_q_below.is_some_and(|f| share < f);
                 x.axpy(&dots, zv);

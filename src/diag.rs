@@ -212,6 +212,12 @@ pub(crate) fn from_q() -> Option<f64> {
     crate::env::parsed("RUTTICE_FROM_Q", "a share of |r|^2")
 }
 
+/// n of `RUTTICE_RITZ=n`: GCR prints the products of its first n residuals and its coefficients, from
+/// which the eigenvalues of A M on their span follow.
+pub(crate) fn ritz() -> usize {
+    crate::env::parsed("RUTTICE_RITZ", "a number of residuals").unwrap_or(0)
+}
+
 /// `RUTTICE_GCR_PROBE=1`.
 pub(crate) fn gcr_probe() -> bool {
     crate::env::switch("RUTTICE_GCR_PROBE")
