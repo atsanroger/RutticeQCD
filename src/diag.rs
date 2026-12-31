@@ -222,6 +222,12 @@ pub(crate) fn solve_smoother(steps: usize, ratio: f64) -> (usize, f64) {
     (steps, ratio)
 }
 
+#[cfg(feature = "cuda-bridge")]
+/// `RUTTICE_TOP_STEPS=n`: the steps of the power iteration for the top of the smoother.
+pub(crate) fn top_steps(steps: usize) -> usize {
+    crate::env::parsed("RUTTICE_TOP_STEPS", "a number of steps").unwrap_or(steps)
+}
+
 /// n of `RUTTICE_RITZ=n`: GCR prints the products of its first n residuals and its coefficients, from
 /// which the eigenvalues of A M on their span follow.
 pub(crate) fn ritz() -> usize {

@@ -95,7 +95,10 @@ pub fn top_of<T: DeviceReal, A: LinearFn<DeviceSpinor<T>>>(
         &DeviceSpinor::<T>::from_host(&host)?,
         Parity::Even,
     );
-    Ok(1.1 * largest_magnitude(a, &mut start, steps))
+    let steps = crate::diag::top_steps(steps);
+    let top = 1.1 * largest_magnitude(a, &mut start, steps);
+    println!("  top of the smoother: {top:.6e} after {steps} power steps");
+    Ok(top)
 }
 
 /// The lowest `keep` of `low.vectors` vectors of Chebyshev-filtered subspace iteration on Ã†Ã
