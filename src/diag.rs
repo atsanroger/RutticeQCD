@@ -551,3 +551,54 @@ mod dagger {
         Ok(())
     }
 }
+
+/// `RUTTICE_SMEAR_LINKS=rough|random|smooth` with `RUTTICE_SMEAR_SHARE=f`: of the smeared links `v` only
+/// the share f with the largest action in the links `u` (`rough`), the smallest (`smooth`) or any
+/// (`random`) is kept, the others stay those of `u`. The action of a link is that of the six plaquettes
+/// it is in, a gauge invariant, and a smeared link transforms as the link itself.
+pub(crate) fn smeared_part(
+    u: &crate::Field<f64, crate::Gauge>,
+    mut v: crate::Field<f64, crate::Gauge>,
+) -> crate::Field<f64, crate::Gauge> {
+    use crate::gauge::{link, set_link, smearing::uniform, weighted_staples};
+    let Some(kind) = crate::env::choice("RUTTICE_SMEAR_LINKS", &["rough", "random", "smooth"])
+    else {
+        return v;
+    };
+    let share: f64 = crate::env::parsed("RUTTICE_SMEAR_SHARE", "a share of the links")
+        .expect("RUTTICE_SMEAR_LINKS needs RUTTICE_SMEAR_SHARE");
+    let staples = weighted_staples(u, &uniform(1.0));
+    let sites = u.num_sites();
+    let mut order: Vec<(f64, usize, usize)> = Vec::with_capacity(4 * sites);
+    for mu in 0..4 {
+        for x in 0..sites {
+            let loops = link(u, mu, x).mul(&link(&staples, mu, x).adj());
+            let action = 1.0 - loops.trace().re / 18.0;
+            let key = match kind {
+                0 => -action,
+                2 => action,
+                _ => {
+                    // splitmix64 of the number of the link.
+                    let mut z = ((4 * x + mu) as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15);
+                    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+                    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+                    (z ^ (z >> 31)) as f64
+                }
+            };
+            order.push((key, mu, x));
+        }
+    }
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let kept = (share * order.len() as f64).round() as usize;
+    for (_, mu, x) in &order[kept..] {
+        let old = link(u, *mu, *x);
+        set_link(&mut v, *mu, *x, &old);
+    }
+    println!(
+        "smeared links: {} of {}, the key of the last one {:.4}",
+        kept,
+        order.len(),
+        order[kept.max(1) - 1].0
+    );
+    v
+}

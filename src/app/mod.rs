@@ -296,7 +296,7 @@ pub(crate) fn load_links(
         write_links(out, lat, gauge, &u, None).map_err(io_error)?;
         return Ok(u);
     };
-    let v = g.smearing().apply(&u);
+    let v = crate::diag::smeared_part(&u, g.smearing().apply(&u));
     write_links(out, lat, gauge, &u, Some((&g, &v))).map_err(io_error)?;
     Ok(v)
 }
@@ -321,7 +321,7 @@ pub(crate) fn load_links_on_device(
     let u = read_links(lat, gauge, file)?;
     let device_u = crate::backend::cuda_bridge::DeviceLinks::from_host(&u)?;
     let v = match g.smearing().levels_on_device(&device_u)?.pop() {
-        Some(last) => last.to_host()?,
+        Some(last) => crate::diag::smeared_part(&u, last.to_host()?),
         None => return Ok(load_links(lat, gauge, None, file, out)?),
     };
     write_links(out, lat, gauge, &u, Some((&g, &v)))?;
