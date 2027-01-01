@@ -1274,10 +1274,34 @@ unchanged.
 
 $\tilde A$ is not Hermitian, so its eigenvalues are in general complex. Chebyshev iteration can
 then be defined by an ellipse in the complex plane with foci $\lambda_{\rm lo}$ and
-$\lambda_{\rm hi}$~\cite{Manteuffel}; we use the degenerate ellipse, the interval itself, and
-choose $\kappa_s$ by hand.\ifresults{} An interval that is too wide or too narrow can make the outer
-solve stagnate, and the interval that works differs between the two actions of
-Sec.~\ref{sec:results} (Secs.~\ref{sec:setups} and \ref{sec:sensitivity}).\fi
+$\lambda_{\rm hi}$~\cite{Manteuffel}; we use the degenerate ellipse, the interval itself.
+
+\paragraph{\New The largest useful ratio $\kappa_s$.} A wide interval reaches lower eigenvalues, but
+it can amplify complex ones. We now find the eigenvalues for which $|q_\nu(\lambda)|\le1$. Let
+$z=(\bar\lambda-\lambda)/\delta$ and write $z=\frac12(\zeta+\zeta^{-1})$ with $\rho=|\zeta|\ge1$. Then
+$T_\nu(z)=\frac12(\zeta^\nu+\zeta^{-\nu})$, so
+\begin{equation*}
+|T_\nu(z)|\le\tfrac12\big(\rho^\nu+\rho^{-\nu}\big).
+\end{equation*}
+At $\lambda=0$ the argument is $\tau_c>1$, $\zeta$ is real, and
+$T_\nu(\tau_c)=\frac12(\rho_0^\nu+\rho_0^{-\nu})$ with $\rho_0=\tau_c+\sqrt{\tau_c^2-1}$. Hence
+$|q_\nu(\lambda)|\le1$ for every $\nu$ when $\rho\le\rho_0$. When $\rho>\rho_0$, $|q_\nu|$ grows as
+$(\rho/\rho_0)^\nu$ for large $\nu$, so more steps amplify the component more. The points of equal
+$\rho$ form the ellipse $|z-1|+|z+1|=\rho+\rho^{-1}$, and $\rho_0+\rho_0^{-1}=2\tau_c$. In terms of
+$\lambda$ the condition $\rho\le\rho_0$ is
+\begin{equation}
+|\lambda-\lambda_{\rm lo}|+|\lambda-\lambda_{\rm hi}|\le\lambda_{\rm lo}+\lambda_{\rm hi} ,
+\label{eq:ellipse}
+\end{equation}
+the ellipse with foci $\lambda_{\rm lo}$ and $\lambda_{\rm hi}$ that passes through $0$. A larger
+$\kappa_s$ makes this ellipse thinner. The largest $\kappa_s$ that satisfies
+Eq.~\eqref{eq:ellipse} for the whole spectrum is therefore a limit that does not depend on $\nu$.
+For free fermions $\tilde A$ is block diagonal in the momentum, with one $4L_s\times4L_s$ matrix per
+momentum. On $24^4$ with $m=0.001$, $\alpha=0.6$ and $\lambda_{\rm hi}$ equal to $1.1$ times the spectral
+radius, all momenta together give the limits $\kappa_s=24$ at $M_5=1.0$, for $L_s=8$ and $16$, and
+$\kappa_s=51$ and $54$ at $M_5=1.8$.\ifresults{} The values in use are $10$ in action~S ($M_5=1.0$)
+and $30$ in action~B ($M_5=1.8$). In Table~\ref{tab:sensitivity} the ratio $30$ works in action~B and
+fails in action~S, and the ratio $100$ fails in both.\fi
 
 \New Evaluating $x=p(\tilde A)b$ by the Chebyshev recurrence of Appendix~\ref{sec:cgform},
 Eq.~\eqref{eq:cheb_rec}, costs $\nu-1$ applications of $\tilde A$, since the last step only updates
