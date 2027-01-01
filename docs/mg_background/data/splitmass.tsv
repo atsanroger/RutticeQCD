@@ -1,0 +1,24 @@
+# Table splitmass. As splitop.tsv, n = 20.
+lattice	L_s	configuration	mass	operator	iterations	solve_s	log
+24^3x48	8	1	0.1	D	7	2.96	mass48_m01_d_steps.log
+24^3x48	8	1	0.05	D	9	3.77	mass48_m005_d_steps.log
+24^3x48	8	1	0.02	D	13	5.45	mass48_m002_d_steps.log
+24^3x48	8	1	0.01	D	16	6.78	mass48_m001_d_steps.log
+24^3x48	8	1	0.005	D	17	7.35	mass48_m0005_d_steps.log
+24^3x48	8	1	0.002	D	19	8.39	mass48_m0002_d_steps.log
+24^3x48	8	1	0.001	D	20	8.96	mass48_m0001_d_steps.log
+24^4	16	1	0.01	D	25	12.40	mass16_m001_d_steps.log
+24^4	16	1, second seed	0.01	D	21	10.37	mass16_m001_seed22_d_steps.log
+24^4	16	3	0.01	D	20	9.60	mass16_m001_602_d_steps.log
+24^4	16	4	0.01	D	21	10.14	mass16_m001_702_d_steps.log
+24^3x48	8	1	0.1	D_B	7	2.97	mass48_m01_db_steps.log
+24^3x48	8	1	0.05	D_B	9	3.79	mass48_m005_db_steps.log
+24^3x48	8	1	0.02	D_B	13	5.56	mass48_m002_db_steps.log
+24^3x48	8	1	0.01	D_B	15	6.49	mass48_m001_db_steps.log
+24^3x48	8	1	0.005	D_B	17	7.49	mass48_m0005_db_steps.log
+24^3x48	8	1	0.002	D_B	19	8.66	mass48_m0002_db_steps.log
+24^3x48	8	1	0.001	D_B	19	8.80	mass48_m0001_db_steps.log
+24^4	16	1	0.01	D_B	stall	63.90	mass16_m001_db_steps.log
+24^4	16	1, second seed	0.01	D_B	20	9.91	mass16_m001_seed22_db_steps.log
+24^4	16	3	0.01	D_B	21	10.07	mass16_m001_602_db_steps.log
+24^4	16	4	0.01	D_B	22	10.74	mass16_m001_702_db_steps.log

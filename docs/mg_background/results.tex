@@ -580,9 +580,12 @@ $24^4$ & $20$ & B & split, $n=16$ & $4^3\times2$ & 1 & $54$ & -- & -- & --\\
 \paragraph{\New The operator coarsened with the split basis.} The split basis changes two things
 against the shared basis, the prolongations and the coarsened quark operator. To tell them apart,
 we coarsen $D$ with $\hat s$ in $\Pq$ and $\hat t$ in $\Pv$, and compare with $\DB$, whose $\Pq$ holds
-$B_5\hat s$ (Table~\ref{tab:splitop}). The iterations of the two operators differ by at most two on
-every configuration. In action~B the separation of the two bases therefore suffices for
-convergence on $24^4$ at $L_s=16$.
+$B_5\hat s$ (Table~\ref{tab:splitop}). At $m=0.001$ the iterations of the two
+operators differ by at most two on every configuration, so in action~B the separation of the two
+bases suffices for convergence on $24^4$ at $L_s=16$. Table~\ref{tab:splitmass} gives the dependence
+on the quark mass. At $L_s=8$ the two operators differ by at most one iteration from $m=0.1$ to
+$0.001$. At $L_s=16$ and $m=0.01$ the solve with $\DB$ stalls on configuration~1 with one of two
+seeds of the setup, and $D$ converges in all four solves.
 
 \begin{table}[t]
 \centering
@@ -598,6 +601,36 @@ lattice & $L_s$ & $n$ & configurations & $D$ & $\DB$\\
 \midrule
 $24^4$ & $16$ & $20$ & 1--4 & $29$, $24$, $28$, $31$ & $27$, $23$, $29$, $30$\\
 $24^3\times48$ & $8$ & $16$ & 1--3 & $25$, $25$, $23$ & $24$, $25$, $22$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{\New GCR(2) iterations in action~B with the split basis ($n=20$), coarsening $D$ or $\DB$
+in the setup and in the solve, as a function of the quark mass, $4^4$ blocks, three bootstrap rounds,
+one random right-hand side. ``stall'' marks a solve that does not converge in $120$ iterations.}
+\label{tab:splitmass}
+\footnotesize
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\multicolumn{8}{@{}l}{$24^3\times48$, $L_s=8$, configuration 1}\\
+$m$ & $0.1$ & $0.05$ & $0.02$ & $0.01$ & $0.005$ & $0.002$ & $0.001$\\
+\midrule
+$D$ & $7$ & $9$ & $13$ & $16$ & $17$ & $19$ & $20$\\
+$\DB$ & $7$ & $9$ & $13$ & $15$ & $17$ & $19$ & $19$\\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\multicolumn{5}{@{}l}{$24^4$, $L_s=16$, $m=0.01$}\\
+configuration & 1 & 1, second seed & 3 & 4\\
+\midrule
+$D$ & $25$ & $21$ & $20$ & $21$\\
+$\DB$ & stall & $20$ & $21$ & $22$\\
 \bottomrule
 \end{tabular}
 \end{table}
