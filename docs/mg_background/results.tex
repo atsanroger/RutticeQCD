@@ -577,6 +577,31 @@ $24^4$ & $20$ & B & split, $n=16$ & $4^3\times2$ & 1 & $54$ & -- & -- & --\\
 \end{tabular}
 \end{table}
 
+\paragraph{\New The operator coarsened with the split basis.} The split basis changes two things
+against the shared basis, the prolongations and the coarsened quark operator. To tell them apart,
+we coarsen $D$ with $\hat s$ in $\Pq$ and $\hat t$ in $\Pv$, and compare with $\DB$, whose $\Pq$ holds
+$B_5\hat s$ (Table~\ref{tab:splitop}). The iterations of the two operators differ by at most two on
+every configuration. In action~B the separation of the two bases therefore suffices for
+convergence on $24^4$ at $L_s=16$.
+
+\begin{table}[t]
+\centering
+\caption{\New GCR(2) iterations in action~B with the split basis, coarsening $D$ or $\DB$ in the
+setup and in the solve, $m=0.001$, $4^4$ blocks, three bootstrap rounds, one random right-hand side.
+The configurations are numbered as in Table~\ref{tab:configs}.}
+\label{tab:splitop}
+\footnotesize
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}llllll@{}}
+\toprule
+lattice & $L_s$ & $n$ & configurations & $D$ & $\DB$\\
+\midrule
+$24^4$ & $16$ & $20$ & 1--4 & $29$, $24$, $28$, $31$ & $27$, $23$, $29$, $30$\\
+$24^3\times48$ & $8$ & $16$ & 1--3 & $25$, $25$, $23$ & $24$, $25$, $22$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \paragraph{The ratio $\xi_i$.} \New A coarse direction whose prolongation the fine operator maps
 far outside the coarse space makes the coarse step leave a large fine residual. Let $D_q$ be the
 coarsened quark operator, $D_q=D$ for the shared basis with $\Pro$ and $D_q=\DB$ for the split basis

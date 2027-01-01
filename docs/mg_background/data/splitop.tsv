@@ -1,0 +1,16 @@
+# Table splitop. Action B, split basis, D or D_B in setup and solve. Logs in rounds_20261227/night_20261227/large_ls/quality; program of branch exp/basis-cause, released solver settings.
+lattice	L_s	configuration	operator	n	iterations	solve_s	log
+24^4	16	1	D	20	29	14.79	main_B_split_v2_plaind_steps.log
+24^4	16	1	D_B	20	27	13.94	main_B_split_v2_db_steps.log
+24^4	16	2	D	20	24	11.76	main_B_split_502_plaind_steps.log
+24^4	16	2	D_B	20	23	11.32	main_B_split_502_db_steps.log
+24^4	16	3	D	20	28	13.68	main_B_split_602_plaind_steps.log
+24^4	16	3	D_B	20	29	14.49	main_B_split_602_db_steps.log
+24^4	16	4	D	20	31	15.33	main_B_split_702_plaind_steps.log
+24^4	16	4	D_B	20	30	15.76	main_B_split_702_db_steps.log
+24^3x48	8	1	D	16	25	10.61	vol_B_v2_clean_steps.log
+24^3x48	8	1	D_B	16	24	10.51	vol_B_v2_db_steps.log
+24^3x48	8	2	D	16	25	10.59	vol_B_702_clean_steps.log
+24^3x48	8	2	D_B	16	25	11.41	vol_B_702_db_steps.log
+24^3x48	8	3	D	16	23	9.73	vol_B_802_clean_steps.log
+24^3x48	8	3	D_B	16	22	9.84	vol_B_802_db_steps.log
