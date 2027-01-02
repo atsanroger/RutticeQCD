@@ -333,8 +333,8 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         for j in 0..k {
             let mut x = basis.fine_field::<F>(1)?;
             basis.prolong(&mut x, &vf.select(&[j]));
-            d.mult_coarsened_in_place(&mut x, basis.is_split());
-            d.mult_coarsened_dagger_in_place(&mut x, basis.is_split());
+            d.mult_in_place(&mut x);
+            d.mult_dagger_in_place(&mut x);
             let mut gc = vf.select(&[j]);
             basis.restrict(&mut gc, &x);
             gf.assign(&[j], &gc);

@@ -175,22 +175,6 @@ impl<F: Storage> PvEoBasis<F> {
     ) -> CoarseOp<F> {
         on_basis!(self, b => CoarseOp::build(op, work, b.pv_basis()))
     }
-
-    /// P† D B5⁻¹ P for the quark operator `op`, its coarse operator on a split basis. D B5⁻¹ is
-    /// Γ5-Hermitian (Γ5 D† Γ5 = B5 D B5⁻¹), so its adjoint is Γ5 of it as for D itself.
-    pub fn coarse_op_of_d_b<G: GammaRepre>(
-        &self,
-        op: &Mdwf<F, G>,
-        work: &mut <Mdwf<F, G> as FermionOp<Field<F, Spinor>>>::Work,
-    ) -> Result<CoarseOp<F>, MultigridError> {
-        let mut b5_inv =
-            super::correction::FnMap(|out: &mut Field<F, Spinor>, inp: &Field<F, Spinor>| {
-                op.mult_b5(out, inp, true)
-            });
-        let built =
-            on_basis!(self, b => CoarseOp::build_with(op, work, b, Some(&mut b5_inv), false))?;
-        Ok(built.with_gamma5_adjoint())
-    }
 }
 
 /// Which full-lattice vectors P is made of, for each y_j (`diag::basis_lifts`): `st`
@@ -334,8 +318,8 @@ pub enum BasisKind {
     /// One P for both factors, of the s and t̂ lifts; the quark factor coarsened as P† D P.
     #[default]
     Shared,
-    /// P_q of the B s lifts for the quark factor, coarsened as P_q† D B⁻¹ P_q with
-    /// B = b − cY, and P_v of the t̂ lifts for the Pauli-Villars factor (`Basis::pv`).
+    /// P_q of the s lifts for the quark factor, coarsened as P_q† D P_q, and P_v of the t̂
+    /// lifts for the Pauli-Villars factor (`Basis::pv`).
     Split,
 }
 
@@ -350,7 +334,7 @@ pub fn pv_eo_basis<F: Storage, G: GammaRepre>(
     pv_eo_basis_kind(op, pv, agg, y, BasisKind::Shared)
 }
 
-/// `pv_eo_basis` of the kind `kind`: shared, or split into P_q of the B5 s lifts and P_v of
+/// `pv_eo_basis` of the kind `kind`: shared, or split into P_q of the s lifts and P_v of
 /// the t̂ lifts.
 pub fn pv_eo_basis_kind<F: Storage, G: GammaRepre>(
     op: &Mdwf<F, G>,
@@ -380,7 +364,7 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
     ) -> Result<Basis<F, S>, MultigridError> {
         let lat = agg.fine_lattice().clone();
         let n = y.num_vectors();
-        // Split (as `DeviceBasis::pv_eo`): P_q of the B s (n columns) and P_v of the t̂
+        // Split (as `DeviceBasis::pv_eo`): P_q of the s (n columns) and P_v of the t̂
         // (n columns).
         let split = kind == BasisKind::Split;
         if split && Lifts::from_env() != Lifts::ST {
@@ -397,33 +381,15 @@ pub fn pv_eo_basis_stored<F: Storage, G: GammaRepre>(
         let (mut builder, mut builder_v) = (new(columns), split.then(|| new(n)));
         let mut work = op.work();
         let whole = Field::<F, Spinor>::with_shape(&lat, NColorSpinorReals, op.params().ls, 1, 1);
-        // B5 s as in the multigrid note.
-        #[allow(non_snake_case)]
-        let (mut g5, mut B5_s) = (whole.zeros_like(), whole.zeros_like());
+        let mut g5 = whole.zeros_like();
         let sites = Some(lat.num_global_sites() as f64);
-        lifted_vectors(
-            (op, pv),
-            &**index_of(op),
-            &whole,
-            y,
-            1,
-            sites,
-            |i, v| match (&mut builder_v, i < n) {
-                (Some(bv), false) => {
-                    op.mult_gamma5(&mut work, &mut g5, v);
-                    bv.add(i - n, v, &g5);
-                }
-                (Some(_), true) => {
-                    op.mult_b5(&mut B5_s, v, false);
-                    op.mult_gamma5(&mut work, &mut g5, &B5_s);
-                    builder.add(i, &B5_s, &g5);
-                }
-                _ => {
-                    op.mult_gamma5(&mut work, &mut g5, v);
-                    builder.add(i, v, &g5);
-                }
-            },
-        );
+        lifted_vectors((op, pv), &**index_of(op), &whole, y, 1, sites, |i, v| {
+            op.mult_gamma5(&mut work, &mut g5, v);
+            match &mut builder_v {
+                Some(bv) if i >= n => bv.add(i - n, v, &g5),
+                _ => builder.add(i, v, &g5),
+            }
+        });
         let mut basis = builder.finish()?;
         if let Some(bv) = builder_v {
             basis.pv = Some(Box::new(bv.finish()?));
@@ -447,7 +413,7 @@ pub fn pv_eo_coarse_vectors<F: Storage, G: GammaRepre>(
     let lat = basis.aggregation().fine_lattice().clone();
     let n = y.num_vectors();
     // Split (as `DeviceBasis::pv_eo_coarse_vectors`): the levels of the quark factor from
-    // P_q† B5 s alone.
+    // P_q† s alone.
     let split = basis.is_split();
     let columns = match split {
         true => n,
@@ -455,20 +421,12 @@ pub fn pv_eo_coarse_vectors<F: Storage, G: GammaRepre>(
     };
     let mut restricted: Vec<Option<CoarseField>> = (0..columns).map(|_| None).collect();
     let whole = Field::<F, Spinor>::with_shape(&lat, NColorSpinorReals, op.params().ls, 1, 1);
-    // B5 s as in the multigrid note.
-    #[allow(non_snake_case)]
-    let mut B5_s = whole.zeros_like();
     lifted_vectors((op, pv), &**index_of(op), &whole, y, 1, None, |i, v| {
         if split && i >= n {
             return;
         }
         let mut c = basis.coarse_field(1);
-        if split {
-            op.mult_b5(&mut B5_s, v, false);
-            basis.restrict(&mut c, &B5_s);
-        } else {
-            basis.restrict(&mut c, v);
-        }
+        basis.restrict(&mut c, v);
         let mut d = coarse_field::<f64, F>(basis, 1);
         d.convert_from(&c);
         restricted[i] = Some(d);

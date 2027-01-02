@@ -299,8 +299,8 @@ matrices of the coarse operators in half precision, with the coarse solves in si
 for domain-wall fermions on the device, in propagator runs and in HMC. With `basis : Split` it needs a
 `number_of_test_vectors` that is a multiple of 4. The default is `single`. The
 domain-wall multigrid makes one
-prolongation for both factors unless `MultiGrid.basis : Split`, which makes P_q of the B s lifts
-for the quark factor (coarsened as P_q† D B⁻¹ P_q, B = b − cY) and P_v of the t̂ lifts for the
+prolongation for both factors unless `MultiGrid.basis : Split`, which makes P_q of the s lifts
+for the quark factor (coarsened as P_q† D P_q) and P_v of the t̂ lifts for the
 Pauli–Villars factor. Which basis each setup of the multigrid note needs (its Sec. V.E, Tables
 9 and 10; 4⁴ blocks, m = 0.001):
 

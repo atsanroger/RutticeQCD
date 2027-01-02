@@ -73,8 +73,8 @@ MultiGrid:
   ## memory of the multigrid
   basis_precision  : half
   ## basis = {Shared, Split}: one prolongation for the quark and Pauli-Villars factors, or a
-  ## split pair (P_q of B s for the quark factor coarsened as P_q^dag D B^-1 P_q, B = b - cY,
-  ## and P_v for the Pauli-Villars factor). Shared at L_s = 8 in both setups and for setup S
+  ## split pair (P_q of s for the quark factor, coarsened as P_q^dag D P_q, and P_v of t-hat
+  ## for the Pauli-Villars factor). Shared at L_s = 8 in both setups and for setup S
   ## at L_s = 16; Split for setup B at L_s = 16, where the shared basis stalls
   ## (MDWF_MULTIGRID_NOTE Sec. V.E, the table in docs/USAGE.md).
   basis            : Shared

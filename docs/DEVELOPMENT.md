@@ -165,7 +165,7 @@ The domain-wall multigrid is still changing. The multigrid note
 (`docs/mg_background/MDWF_MULTIGRID_NOTE`, Sec. III) defines two coarse operators of the quark
 factor. The first is P† D P with one basis shared by the quark and Pauli–Villars factors, the
 coarsening of D itself; `main` runs it by default, and the note uses it for every result at
-L_s = 8 (32 test vectors). The second is P_q† D B5⁻¹ P_q, with B5 = b − cY and separate bases
+L_s = 8 (32 test vectors). The second is P_q† D P_q with separate bases
 for the two factors (the split basis), chosen by `MultiGrid.basis : Split` (the default is
 `Shared`, [USAGE.md](USAGE.md)); the note uses it at L_s = 16 in setup B (M5 = 1.8, bare
 links), where the shared basis stalls, and compares the two at L_s = 8 and 16 (Sec. V.E). The

@@ -437,8 +437,7 @@ impl<T: Storage, G: GammaRepre, L: MdwfLayout<T>> Mdwf<T, G, L> {
     }
 
     /// `out = B5 inp`, or `B5⁻¹ inp`, B5 = b − cY at the mass of this operator
-    /// (`MdwfParams::b5_site`), on the sites `inp` has. On a split basis D B5⁻¹ is the operator
-    /// the quark factor coarsens, and P_q holds B5 s for the lifts s.
+    /// (`MdwfParams::b5_site`), on the sites `inp` has.
     pub(crate) fn mult_b5<S: Sites>(
         &self,
         out: &mut Field<T, Spinor, S, L>,

@@ -102,9 +102,6 @@ impl<F: Storage> Transfer<HalfField<Aos, F>, CoarseField<F>> for HalfTransfer<'_
     fn prolong_pv(&self, fine: &mut HalfField<Aos, F>, coarse: &CoarseField<F>) {
         self.basis.prolong_half_pv(fine, coarse, &self.index);
     }
-    fn is_split(&self) -> bool {
-        self.basis.is_split()
-    }
 }
 
 impl<F: Storage, G: GammaRepre> NeffQ<HalfField<Aos, F>> for Mdwf<F, G> {
@@ -114,10 +111,6 @@ impl<F: Storage, G: GammaRepre> NeffQ<HalfField<Aos, F>> for Mdwf<F, G> {
     fn site_parameters(&self) -> [f64; 6] {
         let p = self.params();
         [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
-    }
-    /// B5⁻¹ on the even sites (site-local), as on the device.
-    fn mult_b_inverse(&self, out: &mut HalfField<Aos, F>, inp: &HalfField<Aos, F>) {
-        self.mult_b5(out, inp, true);
     }
 }
 
@@ -400,12 +393,8 @@ impl<'a, G: GammaRepre, CT: Storage, L: CycleLayout<F>, F: Storage> PvEoCycle<'a
         // The coarse operators, with the even-odd form where they are solved in it, and the
         // matrices on the coarse sites that precondition their solves.
         // Built as the fields are stored; the inverses on the coarse sites in double precision.
-        // On a split basis the quark factor is coarsened as P_q† D B5⁻¹ P_q.
-        let mut coarse_d = match basis.is_split() {
-            true => basis.coarse_op_of_d_b(op, &mut op.work())?,
-            false => basis.coarse_op(op, &mut op.work()),
-        }
-        .to_storage::<f64>();
+        // On a split basis the quark factor is coarsened with P_q.
+        let mut coarse_d = basis.coarse_op(op, &mut op.work()).to_storage::<f64>();
         // The regularized solve of the first factor also applies (P†DP)†.
         let adjoint_d = params.d_solver.regularized().map(|_| coarse_d.adjoint());
         // The second factor: P†D_PV P for MINRES on its Hermitian form, else its exact

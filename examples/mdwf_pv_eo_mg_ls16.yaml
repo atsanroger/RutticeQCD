@@ -41,8 +41,8 @@ Solver:
 
 MultiGrid:
   coarse_precision : single
-  ## Split: P_q of the B s lifts for the quark factor (coarsened as P_q^dag D B^-1 P_q,
-  ## B = b - cY) and P_v of the t-hat lifts for the Pauli-Villars factor, half of the test
+  ## Split: P_q of the s lifts for the quark factor (coarsened as P_q^dag D P_q)
+  ## and P_v of the t-hat lifts for the Pauli-Villars factor, half of the test
   ## vectors each.
   basis            : Split
   Setup:

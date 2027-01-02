@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `MultiGrid.basis : Split` coarsens the domain-wall operator D itself, with P_q of the lifts s. It
+  coarsened D_B = D B5⁻¹ with P_q of B5 s before. With separate bases the two take the same number of
+  iterations within 2 in setup B (24⁴ at Ls 16, 24³×48 at Ls 8, mass 0.001), so D_B is removed.
+  Iteration counts with the split basis change slightly.
+
 ## 0.11.2 (2026-12-28)
 
 HMC of domain-wall fermions with the multigrid is faster than with CG. On 24³×48 at mass 0.001, Ls 8,

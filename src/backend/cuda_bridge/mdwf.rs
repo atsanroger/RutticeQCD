@@ -750,7 +750,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
 
     /// The blocks (double precision) and the links (in the precision `L`) of P† D P on the
     /// device (`coarse_op::coarse_blocks`): the part of D within a site is C, the hops those of
-    /// `b − c Y`. On a split basis (P_q, the quark operator) those of P_q† D B⁻¹ P_q.
+    /// `b − c Y`.
     fn coarse_blocks<L: DeviceReal>(
         &self,
         basis: &DeviceBasis,
@@ -759,27 +759,7 @@ impl<T: DeviceReal> CudaMdwf<T> {
             self.alpha == 1.0,
             "the coarse operator is that of the plain operator"
         );
-        let MdwfParams {
-            ls, m5, mass, b, c, ..
-        } = self.params;
-        if basis.is_split() {
-            // D_B = [(1 + Y) B5⁻¹ + (4 − M5)] − ½ K: the hop with b = 1, c = 0.
-            let mut site =
-                FifthMatrix::linear(ls, 1.0, 1.0, mass).times(&self.b5_matrix().inverse());
-            for s_5th in 0..ls {
-                site.plus[s_5th * ls + s_5th] += 4.0 - m5;
-                site.minus[s_5th * ls + s_5th] += 4.0 - m5;
-            }
-            let site = FifthProduct::new(&site, &[Factor::C, Factor::Inverse])?;
-            return super::coarse_op::coarse_blocks(
-                basis,
-                (&*self.gauge, &self.geometry, self.exchange.as_deref()),
-                [0.5, mass, 1.0, 0.0],
-                &|out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>| {
-                    self.gemm(out, inp, &site, None)
-                },
-            );
-        }
+        let MdwfParams { mass, b, c, .. } = self.params;
         super::coarse_op::coarse_blocks(
             basis,
             (&*self.gauge, &self.geometry, self.exchange.as_deref()),
@@ -1105,59 +1085,30 @@ impl<T: DeviceReal> NeffQ<DeviceSpinor<T>> for CudaMdwf<T> {
         let p = &self.params;
         [p.ls as f64, p.m5, p.mass, p.b, p.c, self.alpha()]
     }
-    fn mult_b_inverse(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
-        let m = must(FifthProduct::new(
-            &self.b5_matrix().inverse(),
-            &[Factor::Inverse],
-        ));
-        self.gemm(out, inp, &m, None);
-    }
 }
 
-/// On a split basis the quark operator's coarse operator is that of D_B = D B5⁻¹ =
-/// (1 + Y) B5⁻¹ + W with B5 = b − cY, Γ5-Hermitian; P_q holds B5 s for the lifts s.
+/// Products for the ghost diagnostic.
 impl<T: DeviceReal> CudaMdwf<T> {
-    /// B5 = b − cY at the quark mass.
-    fn b5_matrix(&self) -> FifthMatrix {
-        let MdwfParams { ls, mass, b, c, .. } = self.params;
-        FifthMatrix::linear(ls, b, -c, mass)
-    }
-    /// `out = B5 inp`, on the whole lattice or one parity.
-    pub(crate) fn apply_b5(&self, out: &mut DeviceSpinor<T>, inp: &DeviceSpinor<T>) {
-        let m = must(FifthProduct::new(&self.b5_matrix(), &[Factor::B]));
-        self.gemm(out, inp, &m, None);
-    }
-    /// For the ghost diagnostic: `x ← A x` on the whole lattice for the operator A that the
-    /// quark factor coarsens, D B5⁻¹ on a split basis, else D; one field of scratch (two fine
-    /// fields in all).
-    pub(crate) fn mult_coarsened_in_place(&self, x: &mut DeviceSpinor<T>, split: bool) {
+    /// `x ← D x` of the plain operator on the whole lattice, with one field of scratch.
+    pub(crate) fn mult_in_place(&self, x: &mut DeviceSpinor<T>) {
         let mut w = x.zeros_like();
-        if split {
-            self.mult_b_inverse(&mut w, x);
-            self.mult_plain(x, &w);
-        } else {
-            self.mult_plain(&mut w, x);
-            x.copy_from(&w);
-        }
+        self.mult_plain(&mut w, x);
+        x.copy_from(&w);
     }
-    /// `x ← A† x` with one field of scratch: Γ5 D B5⁻¹ Γ5 for D B5⁻¹ (Γ5-Hermitian), and
-    /// D† = Γ5 B5 D B5⁻¹ Γ5 for D (from Γ5 D† Γ5 = B5 D B5⁻¹).
-    pub(crate) fn mult_coarsened_dagger_in_place(&self, x: &mut DeviceSpinor<T>, split: bool) {
+    /// `x ← D† x` with one field of scratch: D† = Γ5 B5 D B5⁻¹ Γ5 with B5 = b − cY at the
+    /// quark mass.
+    pub(crate) fn mult_dagger_in_place(&self, x: &mut DeviceSpinor<T>) {
+        let MdwfParams { ls, mass, b, c, .. } = self.params;
+        let b5 = FifthMatrix::linear(ls, b, -c, mass);
+        let b5_inverse = must(FifthProduct::new(&b5.inverse(), &[Factor::Inverse]));
+        let b5 = must(FifthProduct::new(&b5, &[Factor::B]));
         let mut u = x.zeros_like();
         super::wilson::gamma5(&mut u, x, true);
-        let binv = must(FifthProduct::new(
-            &self.b5_matrix().inverse(),
-            &[Factor::Inverse],
-        ));
-        self.gemm(x, &u, &binv, None);
+        self.gemm(x, &u, &b5_inverse, None);
         self.mult_plain(&mut u, x);
-        if split {
-            super::wilson::gamma5(x, &u, true);
-        } else {
-            self.apply_b5(x, &u);
-            super::wilson::gamma5(&mut u, x, true);
-            x.copy_from(&u);
-        }
+        self.gemm(x, &u, &b5, None);
+        super::wilson::gamma5(&mut u, x, true);
+        x.copy_from(&u);
     }
 }
 

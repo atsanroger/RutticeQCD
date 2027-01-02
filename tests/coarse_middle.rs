@@ -104,8 +104,8 @@ fn coarse_matrix_gives_the_fine_middle_factors() {
     let stop = Stop::simple(1e-24, 500);
     let params = PvEoParams::default();
 
-    // The shared basis (P†DP, M_c = P† J O_M J† P), then the split one (P_q†D_B P_q with
-    // P_q of the B5 s and P_v of the t̂, M_c = P_q† J O_M J† P_v).
+    // The shared basis (P†DP, M_c = P† J O_M J† P), then the split one (P_q†DP_q with
+    // P_q of the s and P_v of the t̂, M_c = P_q† J O_M J† P_v).
     let on_fine = PvEoParams {
         middle_on_fine: true,
         ..params

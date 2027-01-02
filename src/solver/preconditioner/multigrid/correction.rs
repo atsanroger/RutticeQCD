@@ -312,11 +312,6 @@ pub trait Transfer<V, G> {
     fn prolong_pv(&self, fine: &mut V, coarse: &G) {
         self.prolong(fine, coarse)
     }
-    /// Whether the basis is split (`BasisKind::Split`): P_q, made of the B s, for the quark
-    /// factor and P_v for the Pauli-Villars one.
-    fn is_split(&self) -> bool {
-        false
-    }
 }
 
 /// A P shared by several corrections (the cycles of Ã and Ã† in HMC).
@@ -338,9 +333,6 @@ impl<V, G, T: Transfer<V, G>> Transfer<V, G> for std::rc::Rc<T> {
     }
     fn prolong_pv(&self, fine: &mut V, coarse: &G) {
         (**self).prolong_pv(fine, coarse)
-    }
-    fn is_split(&self) -> bool {
-        (**self).is_split()
     }
 }
 
@@ -424,9 +416,6 @@ pub(crate) fn minres_on_hermitian<C: Vector, D: CoarseOperator<C> + ?Sized>(
 pub trait NeffQ<V>: EvenOdd<V> {
     /// `out = Q inp`, or `Q⁻¹ inp`.
     fn mult_q(&self, out: &mut V, inp: &V, inverse: bool);
-    /// `out = B⁻¹ inp` with B = b − cY, site-local: on a split basis the quark factor is
-    /// coarsened as P_q† D B⁻¹ P_q, so its correction ends with B⁻¹.
-    fn mult_b_inverse(&self, out: &mut V, inp: &V);
     /// The parameters its site-local factors depend on: L_s, M5, m, b, c and Neff's α.
     fn site_parameters(&self) -> [f64; 6];
 }
@@ -909,14 +898,10 @@ where
                 gc,
             );
         }
-        // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form); on a split basis
-        // e = O_L B_e⁻¹ J† P_q c.
+        // e = O_L J† P c: C_e (right form) or Q_e⁻¹ (left form), with P_q for P on a
+        // split basis.
         g.convert_from(c);
         transfer.prolong(h, g);
-        if transfer.is_split() {
-            op.mult_b_inverse(e, h);
-            h.copy_from(e);
-        }
         match form {
             EoForm::Right => op.diag(work, e, h, even, Dagger::No),
             EoForm::Left => op_a.mult_q(e, h, true),
