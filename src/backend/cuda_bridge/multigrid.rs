@@ -330,15 +330,7 @@ pub fn two_grid<'a, T: DeviceReal>(
         Some(hi) => hi,
         None => top_of(&mut operator(), lat, even, cycle.seed, cycle.power_steps)?,
     };
-    let (steps, ratio) =
-        crate::diag::solve_smoother(cycle.chebyshev_steps, cycle.chebyshev_ratio);
-    let smoother = Chebyshev::new(
-        operator(),
-        steps,
-        hi / ratio,
-        hi,
-        even,
-    )
-    .release_scratch();
+    let (steps, ratio) = crate::diag::solve_smoother(cycle.chebyshev_steps, cycle.chebyshev_ratio);
+    let smoother = Chebyshev::new(operator(), steps, hi / ratio, hi, even).release_scratch();
     Ok(TwoGrid::new(smoother, correction, even))
 }

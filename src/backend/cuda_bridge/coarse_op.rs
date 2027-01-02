@@ -919,6 +919,51 @@ impl<T: DeviceReal> DeviceCoarseOp<T> {
         }
     }
 
+    /// Diagnosis (`diag::coarse_exchange`): writes the links (f32), blocks (f64) and tables of this
+    /// operator and waits for `k` directions, complex numbers in double precision in the order of
+    /// `DeviceCoarse::from_complex`.
+    pub(super) fn exchange_directions(
+        &self,
+        prefix: &str,
+        k: usize,
+    ) -> Result<Vec<crate::C64>, Box<dyn std::error::Error>> {
+        let mut widened = None;
+        let links = self.links(&mut widened)?.download()?;
+        let links: Vec<u8> = links
+            .iter()
+            .flat_map(|x| (*x as f32).to_le_bytes())
+            .collect();
+        std::fs::write(format!("{prefix}.links"), links)?;
+        let diag = self.diag_f64.download()?;
+        let diag: Vec<u8> = diag.iter().flat_map(|x| x.to_le_bytes()).collect();
+        std::fs::write(format!("{prefix}.diag"), diag)?;
+        let (neighbor_sites, odd) = self.tables();
+        let sites: Vec<u8> = [&[self.sites as u32, self.dim as u32], neighbor_sites, odd]
+            .concat()
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        // Written last: the other program waits for it.
+        std::fs::write(format!("{prefix}.sites.part"), sites)?;
+        std::fs::rename(format!("{prefix}.sites.part"), format!("{prefix}.sites"))?;
+        let path = format!("{prefix}.dirs");
+        while !std::path::Path::new(&path).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let raw = std::fs::read(&path)?;
+        let values: Vec<f64> = raw
+            .chunks_exact(8)
+            .map(|b| f64::from_le_bytes(b.try_into().expect("8 bytes")))
+            .collect();
+        if values.len() != 2 * k * self.sites * self.dim {
+            return Err(format!("{path}: {} reals", values.len()).into());
+        }
+        Ok(values
+            .chunks_exact(2)
+            .map(|z| crate::C64::new(z[0], z[1]))
+            .collect())
+    }
+
     /// `v = Γ5 v`: −1 on the second half of the components of a site.
     pub fn gamma5(&self, v: &mut DeviceCoarse<T>) {
         assert!((v.sites, v.dim) == (self.sites, self.dim));

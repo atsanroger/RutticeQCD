@@ -625,6 +625,14 @@ pub(crate) fn smeared_part(
     v
 }
 
+/// `RUTTICE_COARSE_EXCHANGE=prefix`, with `RUTTICE_GHOST_DIAG=k`: the quark coarse operator is written to
+/// `prefix.links`, `.diag` and `.sites`, and the k directions of the diagnosis are read from
+/// `prefix.dirs` once another program has made them.
+#[cfg(feature = "cuda-bridge")]
+pub(crate) fn coarse_exchange() -> Option<String> {
+    crate::env::parsed("RUTTICE_COARSE_EXCHANGE", "a path")
+}
+
 /// Whether `RUTTICE_Y_SAVE` or `RUTTICE_Y_LOAD` is set.
 #[cfg(feature = "cuda-bridge")]
 pub(crate) fn swaps_vectors() -> bool {

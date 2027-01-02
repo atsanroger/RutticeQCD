@@ -159,7 +159,10 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                     residuals.push(keep(r));
                     for (i, old) in residuals.iter().enumerate() {
                         old().dot(r, &mut dots);
-                        println!("ritz gram {i} {iterations} {:.17e} {:.17e}", dots[0].re, dots[0].im);
+                        println!(
+                            "ritz gram {i} {iterations} {:.17e} {:.17e}",
+                            dots[0].re, dots[0].im
+                        );
                     }
                 }
                 let slots = self.pairs.len();
@@ -199,7 +202,10 @@ impl<V: Vector> Solver<V> for Gcr<V> {
                     };
                     left.1.dot(&right.1, &mut dots);
                     if iterations < ritz {
-                        println!("ritz h {iterations} {back} {:.17e} {:.17e}", dots[0].re, dots[0].im);
+                        println!(
+                            "ritz h {iterations} {back} {:.17e} {:.17e}",
+                            dots[0].re, dots[0].im
+                        );
                     }
                     let minus: Vec<C64> = dots.iter().map(|d| -*d).collect();
                     right.1.axpy(&minus, &left.1);

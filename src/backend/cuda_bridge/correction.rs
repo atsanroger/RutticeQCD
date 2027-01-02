@@ -287,7 +287,14 @@ impl<'a, F: DeviceReal, CT: LevelReal> DeviceCorrection<'a, F, CT> {
         // The diagnostic of the paper's Appendix E (`diag::ghost_modes`): once, at the first
         // correction of the solve; the correction itself is unchanged.
         if let Some(k) = crate::diag::take_ghost_modes() {
-            let found = self.low_modes_device(k, 8, 1e-8);
+            let found = match crate::diag::coarse_exchange() {
+                Some(prefix) => self
+                    .correction
+                    .diag_parts()
+                    .4
+                    .exchange_directions(&prefix, k),
+                None => self.low_modes_device(k, 8, 1e-8),
+            };
             match found.and_then(|v| self.ghost_diag(&v)) {
                 Ok(u) => self.correction.dropped = u,
                 Err(e) => panic!("RUTTICE_GHOST_DIAG: {e}"),
